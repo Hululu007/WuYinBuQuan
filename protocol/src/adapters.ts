@@ -210,47 +210,120 @@ export function lxManifest(meta: LxScriptMeta, inited: LxInitedPayload): PluginM
   };
 }
 
+/** LRC 时间戳 [mm:ss.xx] → ms（小数位按十进制补齐/截断到毫秒）。 */
+function lrcTagMs(min: string, sec: string, frac?: string): number {
+  return Number(min) * 60000 + Number(sec) * 1000 +
+    Number((frac ?? "0").padEnd(3, "0").slice(0, 3));
+}
+
+/**
+ * 行级 LRC 文本 → {startMs,text}[]（与 Android Adapters.kt
+ * parseLrcToLinesJson 同语义）：[offset:±ms] 全局偏移、一行多
+ * 时间戳展开（副歌复用 [00:10][01:10]text）、增强 LRC 字级
+ * 标签 <mm:ss.xx> 剥离、负时间钳 0、按 startMs 升序。
+ */
+function parseLrcLines(text: string): Array<{ startMs: number; text: string }> {
+  const offsetMs = Number(text.match(/\[offset:([+-]?\d+)\]/)?.[1] ?? 0);
+  const tagRe = /\[(\d+):(\d+)(?:\.(\d+))?\]/g;
+  const out: Array<{ startMs: number; text: string }> = [];
+  for (const line of text.split(/\r?\n/)) {
+    const tags = [...line.matchAll(tagRe)];
+    if (tags.length === 0) continue;
+    const last = tags[tags.length - 1]!;
+    const body = line
+      .slice((last.index ?? 0) + last[0].length)
+      .replace(/<\d+:\d+(?:\.\d+)?>/g, "");
+    for (const tag of tags) {
+      out.push({
+        startMs: Math.max(0, lrcTagMs(tag[1]!, tag[2]!, tag[3]) + offsetMs),
+        text: body,
+      });
+    }
+  }
+  return out.sort((a, b) => a.startMs - b.startMs);
+}
+
+/**
+ * 译文按最近时间戳对齐（±600ms 内，Android 同口径）：tlyric 与
+ * 原文常差几十毫秒，精确匹配会整首丢译文；同一译文行只用一次
+ * 防错配相邻行，空白译文不挂。原地修改 lines（已有 translation
+ * 的行跳过，供逐字行挂 tlyric 复用）。
+ */
+export function attachTranslation(lines: LyricLine[], translationRaw?: string | null): LyricLine[] {
+  if (!translationRaw?.trim() || lines.length === 0) return lines;
+  const pool = parseLrcLines(translationRaw);
+  for (const line of lines) {
+    if (line.translation) continue;
+    let bestIdx = -1;
+    let bestDiff = Infinity;
+    pool.forEach((t, i) => {
+      const diff = Math.abs(t.startMs - line.startMs);
+      if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
+    });
+    if (bestIdx >= 0 && bestDiff <= 600 && pool[bestIdx]!.text.trim()) {
+      line.translation = pool[bestIdx]!.text;
+      pool.splice(bestIdx, 1);
+    }
+  }
+  return lines;
+}
+
+/**
+ * 行归一化（与 Android PlayerViewModel.parseLyricJson 同语义）：
+ * 按 startMs 升序、startMs 钳 ≥0、空 word 过滤、word 按 startMs
+ * 升序且 endMs≥startMs、行 endMs 缺失/倒挂时取下一行 start
+ * （仍不大于本行则 +5s）、空白 translation 丢弃。
+ */
+export function normalizeLyricLines(lines: LyricLine[]): LyricLine[] {
+  const parsed = lines
+    .map((l) => {
+      const words = (l.words ?? [])
+        .filter((w) => w.text)
+        .map((w) => {
+          const startMs = Math.max(0, w.startMs);
+          return { text: w.text, startMs, endMs: Math.max(startMs, w.endMs) };
+        })
+        .sort((a, b) => a.startMs - b.startMs);
+      const line: LyricLine = {
+        startMs: Math.max(0, l.startMs),
+        endMs: l.endMs,
+        text: l.text,
+        ...(l.translation?.trim() ? { translation: l.translation } : {}),
+        ...(words.length ? { words } : {}),
+      };
+      return line;
+    })
+    .sort((a, b) => a.startMs - b.startMs);
+  return parsed.map((line, i) => {
+    if (line.endMs > line.startMs) return line;
+    const next = parsed[i + 1]?.startMs;
+    return { ...line, endMs: next !== undefined && next > line.startMs ? next : line.startMs + 5000 };
+  });
+}
+
 /** 行级 LRC 文本 → LyricLine[]（endMs 取下一行 start，末行 +5s）。 */
 export function parseLrc(raw: string, translationRaw?: string): LyricLine[] {
-  const parse = (text: string) => {
-    const out: Array<{ startMs: number; text: string }> = [];
-    for (const line of text.split(/\r?\n/)) {
-      const m = line.match(/\[(\d+):(\d+)(?:\.(\d+))?\](.*)/);
-      if (!m) continue;
-      const ms = Number(m[1]) * 60000 + Number(m[2]) * 1000 +
-        Number((m[3] ?? "0").padEnd(3, "0").slice(0, 3));
-      out.push({ startMs: ms, text: m[4] ?? "" });
-    }
-    return out.sort((a, b) => a.startMs - b.startMs);
-  };
-  const main = parse(raw);
-  const trans = translationRaw ? new Map(parse(translationRaw).map((l) => [l.startMs, l.text])) : null;
-  return main.map((l, i) => {
-    const line: LyricLine = {
-      startMs: l.startMs,
-      endMs: main[i + 1]?.startMs ?? l.startMs + 5000,
-      text: l.text,
-    };
-    const t = trans?.get(l.startMs);
-    if (t) line.translation = t;
-    return line;
-  });
+  const main = parseLrcLines(raw);
+  const lines: LyricLine[] = main.map((l, i) => ({
+    startMs: l.startMs,
+    endMs: main[i + 1]?.startMs ?? l.startMs + 5000,
+    text: l.text,
+  }));
+  return normalizeLyricLines(attachTranslation(lines, translationRaw));
 }
 
 export function musicFreeLyricToResult(raw: MusicFreeLyric): LyricResult | null {
   if (raw.lines && raw.lines.length > 0) {
-    return {
-      wordTimed: raw.lines.some((l) => (l.words?.length ?? 0) > 0),
-      lines: raw.lines.map((l) => ({
-        startMs: l.start,
-        endMs: l.end ?? l.start + 5000,
-        text: l.original,
-        ...(l.translation ? { translation: l.translation } : {}),
-        ...(l.words
-          ? { words: l.words.map((w) => ({ text: w.text, startMs: w.start, endMs: w.end })) }
-          : {}),
-      })),
-    };
+    const lines = normalizeLyricLines(raw.lines.map((l) => ({
+      startMs: l.start,
+      endMs: l.end ?? l.start + 5000,
+      text: l.original,
+      ...(l.translation ? { translation: l.translation } : {}),
+      ...(l.words
+        ? { words: l.words.map((w) => ({ text: w.text, startMs: w.start, endMs: w.end })) }
+        : {}),
+    })));
+    return { wordTimed: lines.some((l) => (l.words?.length ?? 0) > 0), lines };
   }
   if (raw.rawLrc) return { wordTimed: false, lines: parseLrc(raw.rawLrc, raw.translation) };
   return null;
@@ -263,20 +336,23 @@ export function lxLyricToResult(raw: LxLyricResult): LyricResult {
     for (const line of raw.lxlyric.split(/\r?\n/)) {
       const head = line.match(/\[(\d+):(\d+)(?:\.(\d+))?\](.*)/);
       if (!head) continue;
-      const startMs = Number(head[1]) * 60000 + Number(head[2]) * 1000 +
-        Number((head[3] ?? "0").padEnd(3, "0").slice(0, 3));
-      const words: LyricLine["words"] = [];
+      const startMs = lrcTagMs(head[1]!, head[2]!, head[3]);
+      const words: NonNullable<LyricLine["words"]> = [];
       let text = "";
       for (const seg of (head[4] ?? "").matchAll(/<(\d+),(\d+)>([^<]*)/g)) {
+        if (!seg[3]) continue;
         const off = Number(seg[1]);
         const dur = Number(seg[2]);
-        words.push({ text: seg[3] ?? "", startMs: startMs + off, endMs: startMs + off + dur });
-        text += seg[3] ?? "";
+        words.push({ text: seg[3], startMs: startMs + off, endMs: startMs + off + dur });
+        text += seg[3];
       }
-      const endMs = words.length ? words[words.length - 1]!.endMs : startMs + 5000;
-      lines.push({ startMs, endMs, text, ...(words.length ? { words } : {}) });
+      if (words.length === 0) continue;
+      lines.push({ startMs, endMs: words[words.length - 1]!.endMs, text, words });
     }
-    if (lines.length) return { wordTimed: true, lines };
+    if (lines.length) {
+      // 逐字优先时译文 tlyric 原被整段丢弃（Android 已修，TS 同步）
+      return { wordTimed: true, lines: normalizeLyricLines(attachTranslation(lines, raw.tlyric)) };
+    }
   }
   return { wordTimed: false, lines: parseLrc(raw.lyric, raw.tlyric ?? undefined) };
 }

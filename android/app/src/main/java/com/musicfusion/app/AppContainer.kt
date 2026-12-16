@@ -125,17 +125,24 @@ class AppContainer(context: Context) {
         trackOf = { badge -> discoverViewModel.trackOf(badge) },
     )
 
-    /** 三期 K 歌播放器：双轨伴奏/人声，播完 advance 下一首。 */
+    /** 三期 K 歌录音器：人声/伴奏 PCM 旁路 + 离线混音/混响写 WAV。 */
+    val karaokeRecorder = KaraokeRecorder(
+        outputDir = java.io.File(context.filesDir, "karaoke-recordings"),
+    )
+
+    /**
+     * 三期 K 歌播放器：双轨伴奏/人声，播完 advance 下一首；
+     * 伴奏轨 PCM 经 TeeAudioProcessor 旁路喂录音器（仅录音中）。
+     */
     val karaokePlayer = KaraokePlayer(
         context = context,
         scope = appScope,
         onError = { message -> karaokeViewModel.onPlayerError(message) },
         onEnded = { karaokeViewModel.advance() },
-    )
-
-    /** 三期 K 歌录音器：人声 PCM 旁路 + 离线混音/混响写 WAV。 */
-    val karaokeRecorder = KaraokeRecorder(
-        outputDir = java.io.File(context.filesDir, "karaoke-recordings"),
+        onAccompanimentPcm = { samples, positionMs ->
+            karaokeRecorder.onAccompanimentPcm(samples, positionMs)
+        },
+        isPcmTapEnabled = { karaokeRecorder.isRecording },
     )
 
     /** 三期 K 歌麦克风采集：USB 麦优先，音高点喂打分管线、PCM 旁路录音。 */

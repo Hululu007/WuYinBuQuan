@@ -660,7 +660,7 @@ class KaraokeViewModel(
 
     /**
      * 开始/停止录音：开始需已开麦（人声 PCM 旁路喂 KaraokeRecorder）；
-     * 停止离线混音写 WAV（伴奏解码未喂时只有人声+混响，明示）。
+     * 停止离线混音写 WAV（伴奏 PCM 旁路同步录入，未播伴奏时明示）。
      */
     fun toggleRecording() {
         val recorder = karaokeRecorder ?: run {
@@ -705,7 +705,7 @@ class KaraokeViewModel(
                         "混音完成（${result.durationMs / 1000}s），可上传服务端"
                     else ->
                         "混音完成（${result.durationMs / 1000}s，人声+混响；" +
-                            "伴奏轨解码未接入）"
+                            "录音期间未录到伴奏）"
                 },
             )
         }

@@ -105,5 +105,7 @@ docker compose -f server/docker-compose.yml up -d --build
 | `recognition-verify.mjs` | 听歌识曲骨架（未配置落 unconfigured 明示不伪造、mock 引擎虚构标注、radio 当前曲共用链、非法/超限、鉴权隔离/admin、删除清理、重启恢复、protocol 纯逻辑） |
 | `mini-player-verify.mjs` | Web 迷你播放页 + 桌面歌词模式（/mini 标记/接线/快捷键/MediaSession、无外部资源、脚本可编译、HEAD、/player 与 /admin 入口、stream Range、逐字歌词回读） |
 | `compose-verify.mjs` | 部署配置静态校验（compose 结构/变量默认值/健康检查/曲库卷可写、.env.example 覆盖代码 env、deploy 文档关键词；不实 build Docker） |
+| `lyric-adapters-verify.mjs` | protocol 歌词适配（LRC offset/多时间戳/增强标签、译文最近对齐、行归一化、lxlyric 挂 tlyric；与 Android 同语义） |
+| `accompaniment-pcm-verify.mjs` | 伴奏 PCM 转换镜像（PCM16/Float 下混、44.1k→48k 重采样、不支持编码拒绝） |
 
 全部脚本：`for f in tools/*-verify.mjs; do node "$f"; done`（转码类需 ffmpeg，缺失时退化断言）。

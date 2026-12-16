@@ -12,9 +12,10 @@ import kotlin.math.tanh
  * 三期 K 歌录音与混响静态骨架（未编译/未真机验证）：
  * - 人声 PCM 由 MicCapture.onPcmFrame 旁路喂入（与音高检测共用
  *   一次采集，不二次开 AudioRecord），带歌曲进度时间戳；
- * - 伴奏 PCM 由宿主解码步喂入 onAccompanimentPcm（MediaCodec
- *   解码伴奏轨尚未接入——未喂时混音文件只有人声+混响，
- *   [hasAccompaniment] 明示，不冒充已混伴奏）；
+ * - 伴奏 PCM 由 KaraokePlayer 的 TeeAudioProcessor 旁路喂入
+ *   onAccompanimentPcm（解码后 PCM 转 48k 单声道，仅录音中
+ *   拷贝；录音期间伴奏未播放则无伴奏帧，[hasAccompaniment]
+ *   明示，不冒充已混伴奏）；
  * - 停止时离线混音：按时间戳对齐两轨（以最早帧为零点，帧间
  *   空缺补零）、人声过 Schroeder 混响（4 comb + 2 allpass，
  *   参数对齐 protocol ReverbSettings）、双轨增益、tanh 软限幅、
@@ -68,7 +69,7 @@ data class KaraokeRecordingFile(
     val file: File,
     val durationMs: Long,
     val sampleRate: Int,
-    /** 是否真混入伴奏轨（false=只有人声+混响，宿主解码步未喂）。 */
+    /** 是否真混入伴奏轨（false=只有人声+混响，录音期伴奏未播放）。 */
     val hasAccompaniment: Boolean,
     val mix: RecordingMixSettings,
 )
@@ -102,7 +103,7 @@ class KaraokeRecorder(
         }
     }
 
-    /** 伴奏解码步喂入（宿主 MediaCodec 解码后调用，未接入前为空）。 */
+    /** 伴奏 PCM 旁路喂入（KaraokePlayer TeeAudioProcessor 回调）。 */
     fun onAccompanimentPcm(samples: FloatArray, songPositionMs: Long) {
         if (!isRecording || samples.isEmpty()) return
         synchronized(accompanimentFrames) {

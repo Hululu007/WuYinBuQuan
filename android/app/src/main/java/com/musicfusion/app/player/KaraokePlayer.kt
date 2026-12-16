@@ -1,13 +1,22 @@
 package com.musicfusion.app.player
 
 import android.content.Context
+import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import com.musicfusion.app.karaoke.VocalMode
 import com.musicfusion.app.karaoke.clampKeyShift
 import com.musicfusion.app.karaoke.dualTrackVolumes
@@ -36,7 +45,14 @@ import kotlin.math.pow
  * 升降调：PlaybackParameters pitch = 2^(半音/12)、speed 保持
  * 漂移校正倍速（人声轨两者相乘组合），标准音高线由打分侧同步
  * 平移（scoreKaraokeLine keyShiftSemitones）。
+ * 伴奏 PCM 旁路：伴奏轨 DefaultAudioSink 处理链首位挂
+ * TeeAudioProcessor（解码后 PCM 拷贝，不改播放通路），转
+ * 48k 单声道 float 喂录音器 onAccompanimentPcm 离线混音；
+ * 仅录音中（isPcmTapEnabled）才转换拷贝，平时零开销。tee 在
+ * Sonic 变调之前，录到的伴奏为原调——升降调演唱时混音伴奏
+ * 与人声调性不一致，已知取舍，真机步评估后置 tee 的自定义链。
  */
+@OptIn(UnstableApi::class)
 class KaraokePlayer(
     context: Context,
     private val scope: CoroutineScope,
@@ -44,11 +60,57 @@ class KaraokePlayer(
     private val onReady: () -> Unit = {},
     /** 伴奏轨播完（宿主 advance 下一首）。 */
     private val onEnded: () -> Unit = {},
+    /** 伴奏 PCM 旁路（48k 单声道 float + 歌曲进度ms，喂录音器）。 */
+    private val onAccompanimentPcm: (FloatArray, Long) -> Unit = { _, _ -> },
+    /** 旁路开关（录音中才 true，避免平时拷贝开销）。 */
+    private val isPcmTapEnabled: () -> Boolean = { false },
 ) {
     private val accompanimentHttpFactory = DefaultHttpDataSource.Factory()
     private val vocalHttpFactory = DefaultHttpDataSource.Factory()
 
-    private val accompanimentPlayer: ExoPlayer = ExoPlayer.Builder(context)
+    /** 伴奏进度近似值（主线程同步循环刷新，音频线程锚定时间戳用）。 */
+    @Volatile private var lastKnownPositionMs: Long = 0
+
+    private val accompanimentPcmSink = object : TeeAudioProcessor.AudioBufferSink {
+        private var sampleRateHz = 48_000
+        private var channelCount = 2
+        private var encoding = C.ENCODING_PCM_16BIT
+        /** 下一缓冲的歌曲进度锚点；flush（seek/切歌/格式变）后重锚。 */
+        private var nextBufferStartMs: Long? = null
+
+        override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
+            this.sampleRateHz = sampleRateHz
+            this.channelCount = channelCount
+            this.encoding = encoding
+            nextBufferStartMs = null
+        }
+
+        override fun handleBuffer(buffer: ByteBuffer) {
+            if (!isPcmTapEnabled()) { nextBufferStartMs = null; return }
+            val mono = AccompanimentPcmConverter.toMono48k(
+                buffer, sampleRateHz, channelCount, encoding) ?: return
+            if (mono.isEmpty()) return
+            val startMs = nextBufferStartMs ?: lastKnownPositionMs
+            onAccompanimentPcm(mono, startMs)
+            nextBufferStartMs = startMs + mono.size * 1000L / 48_000
+        }
+    }
+
+    private val accompanimentPlayer: ExoPlayer = ExoPlayer.Builder(
+        context,
+        object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setAudioProcessorChain(
+                    DefaultAudioSink.DefaultAudioProcessorChain(
+                        arrayOf(TeeAudioProcessor(accompanimentPcmSink))))
+                .setEnableFloatOutput(enableFloatOutput)
+                .build()
+        },
+    )
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(accompanimentHttpFactory))
         .build()
@@ -122,6 +184,7 @@ class KaraokePlayer(
         this.keyShiftSemitones = clampKeyShift(keyShiftSemitones)
         vocalOffsetMs = result.vocalOffsetMs ?: 0
         vocalDriftRate = 1f
+        lastKnownPositionMs = 0
         accompanimentHttpFactory.setDefaultRequestProperties(result.headers)
         accompanimentPlayer.setMediaItem(MediaItem.fromUri(result.url))
         accompanimentPlayer.prepare()
@@ -168,6 +231,7 @@ class KaraokePlayer(
 
     /** 拖动进度：伴奏轨 seek，人声轨按偏移对齐 seek 并复位倍速。 */
     fun seekTo(positionMs: Long) {
+        lastKnownPositionMs = positionMs.coerceAtLeast(0)
         accompanimentPlayer.seekTo(positionMs.coerceAtLeast(0))
         if (hasVocalTrack) {
             vocalDriftRate = 1f
@@ -220,6 +284,7 @@ class KaraokePlayer(
             var wasPlaying = true
             while (isActive) {
                 delay(500)
+                lastKnownPositionMs = positionMs
                 if (!hasVocalTrack) continue
                 val playing = accompanimentPlayer.isPlaying
                 if (!playing) {
@@ -258,6 +323,55 @@ class KaraokePlayer(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 伴奏 PCM 转换纯逻辑：TeeAudioProcessor 缓冲（PCM16/Float、
+ * 任意声道/采样率）→ 48k 单声道 float（与 MicCapture/
+ * KaraokeRecorder 口径对齐）。不支持的编码返回 null 不冒充。
+ * 重采样为线性插值（录音混音口径，真机听感再评估高质量重采样）。
+ */
+object AccompanimentPcmConverter {
+
+    fun toMono48k(
+        buffer: ByteBuffer,
+        sampleRateHz: Int,
+        channelCount: Int,
+        encoding: Int,
+    ): FloatArray? {
+        if (sampleRateHz <= 0 || channelCount <= 0) return null
+        val bytesPerSample = when (encoding) {
+            C.ENCODING_PCM_16BIT -> 2
+            C.ENCODING_PCM_FLOAT -> 4
+            else -> return null
+        }
+        val frameBytes = bytesPerSample * channelCount
+        val frames = buffer.remaining() / frameBytes
+        if (frames == 0) return FloatArray(0)
+        val dup = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+        val mono = FloatArray(frames)
+        for (f in 0 until frames) {
+            var sum = 0f
+            for (ch in 0 until channelCount) {
+                sum += if (encoding == C.ENCODING_PCM_16BIT) {
+                    dup.short / 32768f
+                } else {
+                    dup.float
+                }
+            }
+            mono[f] = sum / channelCount
+        }
+        if (sampleRateHz == 48_000) return mono
+        val outLength = (frames.toLong() * 48_000 / sampleRateHz)
+            .toInt().coerceAtLeast(1)
+        return FloatArray(outLength) { i ->
+            val src = i.toDouble() * sampleRateHz / 48_000
+            val idx = src.toInt().coerceAtMost(frames - 1)
+            val frac = (src - idx).toFloat()
+            val next = mono[(idx + 1).coerceAtMost(frames - 1)]
+            mono[idx] * (1f - frac) + next * frac
         }
     }
 }
