@@ -139,6 +139,12 @@ class KaraokeViewModel(
 
     private var reverbPreset: ReverbPreset = ReverbPreset.KTV
     private var lastRecording: KaraokeRecordingFile? = null
+    /** 最近录音的歌曲元数据（停止时捕获，上传时不用当前曲冒充）。 */
+    private var lastRecordingTitle: String = ""
+    private var lastRecordingArtists: List<String> = emptyList()
+    private var lastRecordingScore: Int? = null
+    /** 已上传的录音文件路径（防同一条重复上传，新录音后失效）。 */
+    private var uploadedRecordingPath: String? = null
 
     /** 队列项伴奏搜索上下文（状态机项之外保留）。 */
     private data class QueueContext(
@@ -169,6 +175,11 @@ class KaraokeViewModel(
     private var accompanimentResolveGeneration = 0
     /** 取链在途（暂停键连点不重复取链重播）。 */
     private var accompanimentResolving = false
+    /** 取链在途的候选 key / 歌曲 id（同候选连点防重复提交）。 */
+    private var accompanimentResolvingKey: String? = null
+    private var accompanimentResolvingForId: String? = null
+    /** 部分插件搜索失败提示（自动开唱消息会盖掉，取链结果后附带）。 */
+    private var accompanimentSearchWarning: String? = null
 
     private var scoringPipeline: ScoringPipelineState? = null
     private var referenceLines: List<KaraokeReferenceLine> = emptyList()
@@ -206,6 +217,10 @@ class KaraokeViewModel(
         requestedBy: String?,
         context: QueueContext,
     ): Boolean {
+        if (title.isBlank()) {
+            syncQueue(message = "歌名为空，无法点歌")
+            return false
+        }
         val id = "kq-${++nextEntrySeq}"
         val result = enqueueKaraoke(
             queueState,
@@ -228,7 +243,8 @@ class KaraokeViewModel(
                 message = if (result.item.status ==
                     KaraokeQueueStatus.PLAYING)
                     "《$title》正在演唱中"
-                else "已在点歌队列中：《$title》（第 ${position + 1} 首）",
+                else "已在点歌队列中：《$title》" +
+                    "（第 ${position.coerceAtLeast(0) + 1} 首）",
             )
             return false
         }
@@ -246,7 +262,11 @@ class KaraokeViewModel(
     fun remove(item: KaraokeQueueItemUi) = remove(item.id)
 
     fun remove(id: String) {
-        val target = queueState.items.firstOrNull { it.id == id } ?: return
+        val target = queueState.items.firstOrNull { it.id == id } ?: run {
+            // 连点移除/客人已删：给可见反馈，不静默
+            syncQueue(message = "该歌曲已不在队列中")
+            return
+        }
         val result = removeKaraokeItem(queueState, id)
         if (!result.removed) {
             syncQueue(message = "正在演唱的歌曲不能移除，请切歌")
@@ -260,7 +280,10 @@ class KaraokeViewModel(
     fun pinToTop(item: KaraokeQueueItemUi) = pinToTop(item.id)
 
     fun pinToTop(id: String) {
-        val target = queueState.items.firstOrNull { it.id == id } ?: return
+        val target = queueState.items.firstOrNull { it.id == id } ?: run {
+            syncQueue(message = "该歌曲已不在队列中，无法顶歌")
+            return
+        }
         val next = queueState.items.firstOrNull {
             it.status == KaraokeQueueStatus.QUEUED
         }
@@ -295,14 +318,23 @@ class KaraokeViewModel(
             return
         }
         val finalScore = finishScoring()
+        // 录音不跨歌：切歌/唱完先自动停止混音保存（元数据仍是
+        // 上一首），否则下一首人声会串进同一条录音
+        val recordingNote = if (_state.value.isRecording)
+            finalizeRecording(finalScore) else null
         karaokePlayer?.stop()
         accompanimentStartedForId = null
         accompanimentResolveGeneration++
         accompanimentResolving = false
+        accompanimentResolvingKey = null
+        accompanimentResolvingForId = null
+        accompanimentSearchWarning = null
+        _state.update { it.copy(isResolvingAccompaniment = false) }
         queueState = if (skipped) skipCurrentKaraokeItem(queueState)
         else advanceKaraokeQueue(queueState)
         val next = currentKaraokeItem(queueState)
         val scoreText = finalScore?.let { "上一首总分 $it 分；" } ?: ""
+        val recordingText = recordingNote?.let { "；$it" } ?: ""
         if (next == null) {
             cancelAccompanimentSearch()
             candidateIndex.clear()
@@ -315,8 +347,8 @@ class KaraokeViewModel(
                 )
             }
             syncQueue(
-                message = scoreText + if (skipped) "已切歌，队列为空"
-                else "队列已唱完",
+                message = scoreText + (if (skipped) "已切歌，队列为空"
+                else "队列已唱完") + recordingText,
                 resetPerformance = true,
             )
             // 收尾总分保留展示（resetPerformance 已清，写回）
@@ -325,7 +357,8 @@ class KaraokeViewModel(
             }
         } else {
             syncQueue(
-                message = scoreText + "下一首：《${next.title}》",
+                message = scoreText + "下一首：《${next.title}》" +
+                    recordingText,
                 resetPerformance = true,
             )
             searchAccompaniment()
@@ -433,6 +466,17 @@ class KaraokeViewModel(
             _state.update { it.copy(message = "已是当前伴奏：${ui.title}") }
             return
         }
+        // 同候选取链在途连点不重复提交（改选其他候选仍可切换，
+        // 旧取链结果由代次守卫丢弃）
+        if (accompanimentResolving &&
+            accompanimentResolvingKey == key &&
+            accompanimentResolvingForId ==
+            currentKaraokeItem(queueState)?.id
+        ) {
+            _state.update { it.copy(message = "伴奏取链中，请稍候") }
+            return
+        }
+        accompanimentSearchWarning = null
         _state.update {
             it.copy(
                 selectedAccompanimentKey = key,
@@ -456,12 +500,19 @@ class KaraokeViewModel(
         val context = contexts[current.id] ?: QueueContext()
         val generation = ++accompanimentGeneration
         accompanimentJob?.cancel()
+        // 新搜索作废旧取链，防旧候选在候选列表清空后迟到开唱
+        accompanimentResolveGeneration++
+        accompanimentResolving = false
+        accompanimentResolvingKey = null
+        accompanimentResolvingForId = null
+        accompanimentSearchWarning = null
         val plugins = pluginManager.accompanimentPlugins()
         if (plugins.isEmpty()) {
             candidateIndex.clear()
             _state.update {
                 it.copy(
                     isSearchingAccompaniment = false,
+                    isResolvingAccompaniment = false,
                     accompanimentCandidates = emptyList(),
                     selectedAccompanimentKey = null,
                     message = "没有声明伴奏能力的插件" +
@@ -473,6 +524,7 @@ class KaraokeViewModel(
         _state.update {
             it.copy(
                 isSearchingAccompaniment = true,
+                isResolvingAccompaniment = false,
                 accompanimentCandidates = emptyList(),
                 selectedAccompanimentKey = null,
             )
@@ -551,6 +603,11 @@ class KaraokeViewModel(
                 )
             }
             val first = candidates.firstOrNull()
+            // 自动取链开唱的消息会盖掉部分失败提示，先存下附带
+            accompanimentSearchWarning =
+                if (failed > 0 && candidates.isNotEmpty())
+                    "部分插件搜索失败（$failed/${plugins.size}）"
+                else null
             _state.update {
                 it.copy(
                     isSearchingAccompaniment = false,
@@ -578,8 +635,27 @@ class KaraokeViewModel(
 
     /** 已选候选取链并开唱（accompanimentUrl -> KaraokePlayer）。 */
     fun startSelectedAccompaniment() {
-        val current = currentKaraokeItem(queueState) ?: return
-        val (plugin, candidate) = selectedCandidate() ?: return
+        val current = currentKaraokeItem(queueState) ?: run {
+            _state.update {
+                it.copy(message = "队列为空，先点一首歌再播放伴奏")
+            }
+            return
+        }
+        val selectedKey = _state.value.selectedAccompanimentKey
+        val (plugin, candidate) = selectedCandidate() ?: run {
+            _state.update {
+                it.copy(message = "暂无已选伴奏候选，等待搜索完成或换一首")
+            }
+            return
+        }
+        // 同候选同歌曲取链在途不重复提交（行内连点/播放键连点）
+        if (accompanimentResolving &&
+            accompanimentResolvingKey == selectedKey &&
+            accompanimentResolvingForId == current.id
+        ) {
+            _state.update { it.copy(message = "伴奏取链中，请稍候") }
+            return
+        }
         val player = karaokePlayer
         if (player == null) {
             _state.update { it.copy(message = "K 歌播放器未装配") }
@@ -587,6 +663,9 @@ class KaraokeViewModel(
         }
         val generation = ++accompanimentResolveGeneration
         accompanimentResolving = true
+        accompanimentResolvingKey = selectedKey
+        accompanimentResolvingForId = current.id
+        _state.update { it.copy(isResolvingAccompaniment = true) }
         viewModelScope.launch {
             val result = withTimeoutOrNull(ACCOMPANIMENT_TIMEOUT_MS) {
                 try {
@@ -601,33 +680,60 @@ class KaraokeViewModel(
                 return@launch
             }
             accompanimentResolving = false
+            accompanimentResolvingKey = null
+            accompanimentResolvingForId = null
             if (currentKaraokeItem(queueState)?.id != current.id) {
+                _state.update {
+                    it.copy(isResolvingAccompaniment = false)
+                }
                 return@launch
             }
-            if (result == null) {
+            val warning = accompanimentSearchWarning
+            accompanimentSearchWarning = null
+            val warningText = warning?.let { "（$it）" } ?: ""
+            if (result == null || result.url.isBlank()) {
                 accompanimentStartedForId = null
                 _state.update {
                     it.copy(
+                        isResolvingAccompaniment = false,
                         isPlayingAccompaniment = false,
-                        message = "伴奏取链失败，可改选其他候选",
+                        message = "伴奏取链失败，可改选其他候选" +
+                            warningText,
                     )
                 }
                 return@launch
             }
             resetScoring()
-            player.load(
-                result = result,
-                fallbackTier = candidate.tier,
-                vocalMode = _state.value.vocalMode.toVocalMode(),
-                keyShiftSemitones = _state.value.keyShiftSemitones,
-            )
+            val loaded = runCatching {
+                player.load(
+                    result = result,
+                    fallbackTier = candidate.tier,
+                    vocalMode = _state.value.vocalMode.toVocalMode(),
+                    keyShiftSemitones = _state.value.keyShiftSemitones,
+                )
+            }
+            if (loaded.isFailure) {
+                accompanimentStartedForId = null
+                _state.update {
+                    it.copy(
+                        isResolvingAccompaniment = false,
+                        isPlayingAccompaniment = false,
+                        message = "伴奏加载失败：" +
+                            (loaded.exceptionOrNull()?.message
+                                ?: "未知错误") + "，可改选其他候选",
+                    )
+                }
+                return@launch
+            }
             accompanimentStartedForId = current.id
             _state.update {
                 it.copy(
+                    isResolvingAccompaniment = false,
                     isPlayingAccompaniment = true,
-                    message = if (player.isVocalReductionPending)
+                    message = (if (player.isVocalReductionPending)
                         "消人声处理待接入，当前为原曲播放"
-                    else "伴奏已开唱：${candidate.tier.label}",
+                    else "伴奏已开唱：${candidate.tier.label}") +
+                        warningText,
                 )
             }
         }
@@ -646,6 +752,11 @@ class KaraokeViewModel(
      * onSungPitchPoint 喂打分管线。返回启动结果供 UI 提示。
      */
     fun startMic(): MicStartResult? {
+        // 连点开麦不重启采集会话（录音中重启会丢人声帧）
+        if (_state.value.isMicOn) {
+            _state.update { it.copy(message = "麦克风已开启") }
+            return null
+        }
         val mic = micCapture ?: run {
             _state.update { it.copy(message = "麦克风采集未装配") }
             return null
@@ -666,7 +777,12 @@ class KaraokeViewModel(
                 result
             }
             MicStartResult.NoPermission -> {
-                _state.update { it.copy(message = "未授予麦克风权限") }
+                _state.update {
+                    it.copy(
+                        message = "未授予麦克风权限，无法开麦" +
+                            "（在系统设置中允许麦克风后重试）",
+                    )
+                }
                 result
             }
             is MicStartResult.Failed -> {
@@ -677,6 +793,15 @@ class KaraokeViewModel(
     }
 
     fun stopMic() {
+        // 录音中关麦且无无线麦兜底会静默断人声，先停录音再关麦
+        if (_state.value.isRecording &&
+            _state.value.wirelessMicConnectedCount == 0
+        ) {
+            _state.update {
+                it.copy(message = "录音中，先点「停止并混音」再关麦")
+            }
+            return
+        }
         micCapture?.stop()
         _state.update { it.copy(isMicOn = false, micLabel = null) }
     }
@@ -688,8 +813,18 @@ class KaraokeViewModel(
         } else startMic()
 
     fun onMicError(message: String) {
+        // 麦克风出错/权限被拒且无无线麦兜底：已录部分先保存，
+        // 不让录音状态悬空到用户手动停止才发现没人声
+        val recordingNote = if (_state.value.isRecording &&
+            _state.value.wirelessMicConnectedCount == 0
+        ) finalizeRecording() else null
         _state.update {
-            it.copy(isMicOn = false, micLabel = null, message = message)
+            it.copy(
+                isMicOn = false,
+                micLabel = null,
+                message = message +
+                    (recordingNote?.let { note -> "；$note" } ?: ""),
+            )
         }
     }
 
@@ -705,6 +840,7 @@ class KaraokeViewModel(
     /**
      * 开始/停止录音：开始需已开麦（人声 PCM 旁路喂 KaraokeRecorder）；
      * 停止离线混音写 WAV（伴奏 PCM 旁路同步录入，未播伴奏时明示）。
+     * 无伴奏时开始即提示只录人声（清唱录音仍允许，不等停止才发现）。
      */
     fun toggleRecording() {
         val recorder = karaokeRecorder ?: run {
@@ -716,15 +852,53 @@ class KaraokeViewModel(
                 _state.value.wirelessMicConnectedCount == 0
             ) {
                 _state.update {
-                    it.copy(message = "先开麦或连接手机无线麦再录音")
+                    it.copy(
+                        message = "先点「开麦唱歌」（需麦克风权限）" +
+                            "或连接手机无线麦再录音",
+                    )
                 }
                 return
             }
             recorder.start()
+            val state = _state.value
             _state.update {
-                it.copy(isRecording = true, message = "录音中，唱完点停止并混音")
+                it.copy(
+                    isRecording = true,
+                    message = when {
+                        state.isPlayingAccompaniment ->
+                            "录音中，唱完点停止并混音"
+                        state.title.isBlank() ->
+                            "录音中（队列为空、未播伴奏，" +
+                                "将只录人声+混响）"
+                        state.isSearchingAccompaniment ||
+                            state.isResolvingAccompaniment ->
+                            "录音中（伴奏尚未开唱，" +
+                                "开唱前将只录人声+混响）"
+                        state.selectedAccompanimentKey == null ->
+                            "录音中（暂无伴奏候选，" +
+                                "将只录人声+混响）"
+                        else ->
+                            "录音中（伴奏未播放/已暂停，" +
+                                "将只录人声+混响）"
+                    },
+                )
             }
             return
+        }
+        val note = finalizeRecording()
+        _state.update { it.copy(message = note) }
+    }
+
+    /**
+     * 停止录音并离线混音，返回结果提示（不写 message，
+     * 调用方决定拼法）：手动停止/切歌/唱完/麦克风出错共用。
+     * 空录或写盘失败保留上一条录音的上传入口，不覆盖；
+     * 成功才替换并捕获当前曲元数据供上传。
+     */
+    private fun finalizeRecording(scoreOverride: Int? = null): String {
+        val recorder = karaokeRecorder ?: run {
+            _state.update { it.copy(isRecording = false) }
+            return "录音器未装配，未生成录音"
         }
         val mix = RecordingMixSettings(
             reverb = ReverbSettings.ofPreset(reverbPreset),
@@ -737,21 +911,39 @@ class KaraokeViewModel(
             },
             keyShiftSemitones = _state.value.keyShiftSemitones,
         )
-        val result = recorder.stopAndMix(mix, System.currentTimeMillis())
+        val outcome = runCatching {
+            recorder.stopAndMix(mix, System.currentTimeMillis())
+        }
+        val result = outcome.getOrNull()
+        if (result == null) {
+            _state.update { it.copy(isRecording = false) }
+            val kept = if (lastRecording != null)
+                "（上一条录音仍可上传）" else ""
+            return if (outcome.isFailure) {
+                "混音保存失败：" +
+                    (outcome.exceptionOrNull()?.message ?: "未知错误") +
+                    kept
+            } else {
+                "没有录到人声，未生成录音$kept"
+            }
+        }
         lastRecording = result
+        lastRecordingTitle = _state.value.title
+        lastRecordingArtists = _state.value.artists
+        lastRecordingScore = scoreOverride ?: _state.value.totalScore
+        uploadedRecordingPath = null
         _state.update {
             it.copy(
                 isRecording = false,
-                lastRecordingName = result?.file?.name,
-                message = when {
-                    result == null -> "没有录到人声，未生成录音"
-                    result.hasAccompaniment ->
-                        "混音完成（${result.durationMs / 1000}s），可上传服务端"
-                    else ->
-                        "混音完成（${result.durationMs / 1000}s，人声+混响；" +
-                            "录音期间未录到伴奏）"
-                },
+                lastRecordingName = result.file.name,
+                isLastRecordingUploaded = false,
             )
+        }
+        return if (result.hasAccompaniment) {
+            "混音完成（${result.durationMs / 1000}s），可上传服务端"
+        } else {
+            "混音完成（${result.durationMs / 1000}s，人声+混响；" +
+                "录音期间未录到伴奏）"
         }
     }
 
@@ -765,15 +957,21 @@ class KaraokeViewModel(
             _state.update { it.copy(message = "还没有录音可上传") }
             return
         }
+        if (uploadedRecordingPath == recording.file.absolutePath) {
+            _state.update { it.copy(message = "这条录音已上传服务端") }
+            return
+        }
         val client = recordingClientProvider?.invoke() ?: run {
             _state.update {
                 it.copy(message = "未连接服务端，录音已保存在本机")
             }
             return
         }
-        val title = _state.value.title.ifBlank { "K歌录音" }
-        val artists = _state.value.artists
-        val score = _state.value.totalScore
+        // 用录音停止时捕获的元数据，不用当前曲（可能已切歌）
+        val title = lastRecordingTitle.ifBlank { "K歌录音" }
+        val artists = lastRecordingArtists
+        val score = lastRecordingScore
+        val uploadingPath = recording.file.absolutePath
         _state.update {
             it.copy(isUploadingRecording = true, message = "正在上传录音…")
         }
@@ -808,14 +1006,25 @@ class KaraokeViewModel(
                         .toString(),
                 )
             }.onSuccess {
+                uploadedRecordingPath = uploadingPath
                 _state.update {
-                    it.copy(isUploadingRecording = false,
-                        message = "录音已上传服务端")
+                    it.copy(
+                        isUploadingRecording = false,
+                        // 上传期间录了新一条时不误标新录音已上传
+                        isLastRecordingUploaded =
+                            lastRecording?.file?.absolutePath ==
+                                uploadingPath,
+                        message = "录音已上传服务端",
+                    )
                 }
             }.onFailure { err ->
                 _state.update {
-                    it.copy(isUploadingRecording = false,
-                        message = "录音上传失败：${err.message}")
+                    it.copy(
+                        isUploadingRecording = false,
+                        message = "录音上传失败：" +
+                            (err.message ?: "未知错误") +
+                            "，可重试上传",
+                    )
                 }
             }
         }
@@ -1075,6 +1284,11 @@ class KaraokeViewModel(
      * 连接/失败/拒绝等大事同时进 message 提示行。
      */
     fun onWebRtcMicStatus(status: WebRtcMicStatus) {
+        // 无线麦全部断开且本地麦未开：录音已无人声来源，
+        // 先保存已录部分（状态更新后再拼提示）
+        val orphanedRecording = _state.value.isRecording &&
+            !_state.value.isMicOn && status.connectedCount == 0 &&
+            _state.value.wirelessMicConnectedCount > 0
         _state.update { state ->
             val major = status.phase == WebRtcMicPhase.CONNECTED ||
                 status.phase == WebRtcMicPhase.FAILED ||
@@ -1095,6 +1309,12 @@ class KaraokeViewModel(
                     else -> status.label
                 },
             )
+        }
+        if (orphanedRecording) {
+            val note = finalizeRecording()
+            _state.update {
+                it.copy(message = "无线麦已断开；$note")
+            }
         }
     }
 

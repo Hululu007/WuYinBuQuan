@@ -142,6 +142,8 @@ data class KaraokeUiState(
     /** 已选候选 key（[AccompanimentCandidateUi.key]），无候选为 null。 */
     val selectedAccompanimentKey: String? = null,
     val isSearchingAccompaniment: Boolean = false,
+    /** 已选候选取链中（行内显示「取链中…」，同候选连点不重复取链）。 */
+    val isResolvingAccompaniment: Boolean = false,
     /** 伴奏是否正在播放（取链开唱后）。 */
     val isPlayingAccompaniment: Boolean = false,
     /** 麦克风是否开启及设备标签（USB 麦优先）。 */
@@ -151,6 +153,8 @@ data class KaraokeUiState(
     val isRecording: Boolean = false,
     /** 录音上传中（防重复提交，按钮置灰）。 */
     val isUploadingRecording: Boolean = false,
+    /** 最近录音已上传服务端（按钮置灰防重复上传，新录音后重置）。 */
+    val isLastRecordingUploaded: Boolean = false,
     val reverbLabel: String = "KTV大厅",
     val lastRecordingName: String? = null,
     /**
@@ -338,7 +342,11 @@ fun KaraokeScreen(
                         enabled = state.keyShiftSemitones < 6,
                         onClick = { onKeyShiftChange(state.keyShiftSemitones + 1) },
                     ) { Text("升调", fontSize = tokens.bodySize) }
-                    TextButton(onClick = onSkip) {
+                    TextButton(
+                        // 队列为空无歌可切，置灰配合下方队列空态
+                        enabled = state.queue.isNotEmpty(),
+                        onClick = onSkip,
+                    ) {
                         Text("切歌", fontSize = tokens.bodySize)
                     }
             }
@@ -404,11 +412,15 @@ fun KaraokeScreen(
                 if (state.lastRecordingName != null) {
                     TextButton(
                         onClick = onUploadRecording,
-                        enabled = !state.isUploadingRecording,
+                        enabled = !state.isUploadingRecording &&
+                            !state.isLastRecordingUploaded,
                     ) {
                         Text(
-                            if (state.isUploadingRecording) "上传中…"
-                            else "上传录音",
+                            when {
+                                state.isUploadingRecording -> "上传中…"
+                                state.isLastRecordingUploaded -> "已上传"
+                                else -> "上传录音"
+                            },
                             fontSize = tokens.bodySize,
                             color = tokens.primary,
                         )
@@ -632,7 +644,16 @@ fun KaraokeScreen(
                                     )
                                 }
                                 Text(
-                                    if (selected) "✓ 已选" else "选择",
+                                    when {
+                                        selected &&
+                                            state.isResolvingAccompaniment ->
+                                            "取链中…"
+                                        selected &&
+                                            state.isPlayingAccompaniment ->
+                                            "✓ 播放中"
+                                        selected -> "✓ 已选"
+                                        else -> "选择"
+                                    },
                                     fontSize = tokens.bodySize,
                                     fontWeight = if (selected)
                                         FontWeight.Bold else FontWeight.Normal,
@@ -652,6 +673,10 @@ fun KaraokeScreen(
                 fontWeight = FontWeight.SemiBold,
                 color = tokens.onBackground,
             )
+            // 下一首下标：正在唱的后一位（无正在唱时队首），
+            // 行内标「下一首」且不再显示顶歌
+            val nextQueueIndex =
+                if (state.queue.firstOrNull()?.isPlaying == true) 1 else 0
             LazyColumn(
                 modifier = Modifier.fillMaxWidth()
                     .heightIn(max = tokens.queueListMaxHeight),
@@ -661,7 +686,8 @@ fun KaraokeScreen(
                     // 整卡可点即顶歌（正在唱点按由 ViewModel 提示）
                     Card(
                         onClick = { onQueueItemClick(item) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
+                            .semantics { selected = item.isPlaying },
                         shape = cardShape, colors = cardColors,
                     ) {
                         Row(
@@ -675,6 +701,9 @@ fun KaraokeScreen(
                                         (if (item.isPlaying) "▶ " else "${index + 1}. ") +
                                             item.title,
                                         fontSize = tokens.itemTitleSize,
+                                        fontWeight = if (item.isPlaying)
+                                            FontWeight.Bold
+                                        else FontWeight.Normal,
                                         color = if (item.isPlaying) tokens.primary
                                         else tokens.onSurface,
                                         maxLines = 2,
@@ -682,6 +711,11 @@ fun KaraokeScreen(
                                     )
                                 Text(
                                     listOfNotNull(
+                                        when {
+                                            item.isPlaying -> "正在唱"
+                                            index == nextQueueIndex -> "下一首"
+                                            else -> null
+                                        },
                                         item.artists.joinToString(" / ")
                                             .takeIf { it.isNotBlank() },
                                         item.requestedBy?.let { "$it 点" },
@@ -693,12 +727,8 @@ fun KaraokeScreen(
                                 )
                             }
                             if (!item.isPlaying) {
-                                // 已是下一首（正在唱的后一位/无正在唱时队首）
-                                // 不再显示顶歌
-                                val nextIndex =
-                                    if (state.queue.firstOrNull()?.isPlaying == true)
-                                        1 else 0
-                                if (index != nextIndex) {
+                                // 已是下一首不再显示顶歌（行内已标注）
+                                if (index != nextQueueIndex) {
                                     TextButton(
                                         onClick = { onPinQueueItem(item) },
                                     ) {

@@ -331,4 +331,8 @@ dependencies {
     // 扫码点歌二维码生成（ui/QrCodeImage.kt MultiFormatWriter）。
     // 版本占位，未编译验证，CI 首跑校准。
     implementation("com.google.zxing:core:3.5.3")
+
+    // 纯逻辑单元测试（工程化门禁：CI 必跑 testDebugUnitTest，
+    // 见 docs/golden-paths.md）。只测无 Android 依赖的逻辑。
+    testImplementation("junit:junit:4.13.2")
 }

@@ -1,6 +1,7 @@
 package com.musicfusion.app.ui
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,8 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -21,13 +22,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.musicfusion.app.data.db.RadioStationRow
 import com.musicfusion.app.radio.RadioSleepTimerState
+import com.musicfusion.app.radio.RadioStreamUrl
 import com.musicfusion.app.sync.RadioRecordingInfo
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 import com.musicfusion.app.ui.theme.MusicFusionTokens
@@ -42,6 +50,9 @@ import com.musicfusion.app.ui.theme.MusicFusionTokens
  * 录制区：服务端拉流录制（立即/定时/列表/停止/删除/回放，
  * RadioRecordingsViewModel 接线）；未连接服务端整区置灰明示，
  * 独立模式无本机录制，不冒充。
+ * TV 焦点：全部按钮走 RadioTextButton，D-pad 聚焦有主色描边+
+ * 浅主色底（Material 默认焦点层在电视上几乎看不见）；横向
+ * 列表用 LazyRow 带 key，焦点移动时能滚入画面。
  */
 data class RadioUiState(
     val stations: List<RadioStationRow> = emptyList(),
@@ -70,6 +81,36 @@ data class RadioRecordingsUiState(
     val message: String? = null,
 )
 
+/** 电台页按钮：TV D-pad 聚焦描边+底色，手机触摸外观不变。 */
+@Composable
+private fun RadioTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(tokens.buttonRadius)
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
+            .background(
+                if (focused) tokens.primary.copy(alpha = 0.16f)
+                else tokens.primary.copy(alpha = 0f),
+                shape,
+            )
+            .border(
+                width = if (focused) 2.dp else 0.dp,
+                color = if (focused) tokens.primary
+                    else tokens.primary.copy(alpha = 0f),
+                shape = shape,
+            ),
+    ) { content() }
+}
+
 @Composable
 fun RadioScreen(
     state: RadioUiState,
@@ -95,6 +136,8 @@ fun RadioScreen(
     var showAdd by remember { mutableStateOf(false) }
     // 录制目标台：行内「录制」点选，缺省当前播放台/收藏首台/首台
     var recordStationId by remember { mutableStateOf<String?>(null) }
+    // 待确认删除的台 id（按 id 存，列表刷新后不拿旧快照删错台）
+    var pendingDeleteStationId by remember { mutableStateOf<String?>(null) }
     // 进入页拉取录制列表 + 录制中轮询，离开停轮询（服务端录制继续）
     LaunchedEffect(Unit) { onRecordingsEnter() }
     DisposableEffect(Unit) { onDispose { onRecordingsLeave() } }
@@ -112,11 +155,18 @@ fun RadioScreen(
                 "电台", fontSize = tokens.titleSize,
                 fontWeight = FontWeight.Bold, color = tokens.onBackground,
             )
-            TextButton(onClick = { showAdd = true }) { Text("添加流地址") }
+            RadioTextButton(onClick = { showAdd = true }) { Text("添加流地址") }
         }
         // 旋钮调台示意：左右切换收藏台。按 id 记选中台而非下标：
         // 收藏增减/列表重排后不跳台，下标越界也不会让 ▶ 按了没反应。
         val favorites = state.stations.filter { it.isFavorite }
+        // 有效录制台只算一次：行内 ● 标记与录制区目标一致，
+        // 缺省目标（播放台/收藏首台）也标 ●，不让用户以为没选上
+        val recordTarget = state.stations
+            .firstOrNull { it.id == recordStationId }
+            ?: state.stations.firstOrNull { it.id == state.playingId }
+            ?: favorites.firstOrNull()
+            ?: state.stations.firstOrNull()
         if (favorites.isNotEmpty()) {
             var knobId by remember { mutableStateOf<String?>(null) }
             val knobIndex = favorites.indexOfFirst { it.id == knobId }
@@ -131,26 +181,53 @@ fun RadioScreen(
                     modifier = Modifier.fillMaxWidth().padding(tokens.cardPadding),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    TextButton(onClick = {
-                        knobId = favorites[
-                            (knobIndex - 1 + favorites.size) % favorites.size
-                        ].id
-                    }) { Text("◀") }
-                    TextButton(onClick = { onPlayStation(current) }) {
-                        Text("◎ ${current.name}", fontSize = tokens.itemTitleSize)
+                    RadioTextButton(
+                        onClick = {
+                            knobId = favorites[
+                                (knobIndex - 1 + favorites.size) % favorites.size
+                            ].id
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = "上一个收藏台"
+                        },
+                    ) { Text("◀") }
+                    RadioTextButton(
+                        onClick = { onPlayStation(current) },
+                        modifier = Modifier.weight(1f).semantics {
+                            contentDescription = "播放收藏台 ${current.name}"
+                        },
+                    ) {
+                        Text(
+                            "◎ ${current.name}",
+                            fontSize = tokens.itemTitleSize,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    TextButton(onClick = {
-                        knobId = favorites[
-                            (knobIndex + 1) % favorites.size
-                        ].id
-                    }) { Text("▶") }
+                    RadioTextButton(
+                        onClick = {
+                            knobId = favorites[
+                                (knobIndex + 1) % favorites.size
+                            ].id
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = "下一个收藏台"
+                        },
+                    ) { Text("▶") }
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-            listOf(15, 30, 60).forEach { minutes ->
+        if (state.stations.isNotEmpty() && favorites.isEmpty()) {
+            Text(
+                "暂无收藏台：点台名旁的「☆ 收藏」后可用旋钮调台",
+                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+            )
+        }
+        // LazyRow 带 key：小屏/大字号下睡眠档位+取消定时不挤出
+        // 屏幕，TV 焦点移动时能滚入画面
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+            items(listOf(15, 30, 60), key = { "sleep-$it" }) { minutes ->
                 val selected = state.sleepTimer?.minutes == minutes
-                TextButton(onClick = { onSleepTimer(minutes) }) {
+                RadioTextButton(onClick = { onSleepTimer(minutes) }) {
                     Text(
                         (if (selected) "● " else "") + "睡眠 ${minutes} 分",
                         color = if (selected) tokens.primary
@@ -158,8 +235,13 @@ fun RadioScreen(
                     )
                 }
             }
-            if (state.sleepTimer != null)
-                TextButton(onClick = { onSleepTimer(null) }) { Text("取消定时") }
+            if (state.sleepTimer != null) {
+                item(key = "sleep-cancel") {
+                    RadioTextButton(onClick = { onSleepTimer(null) }) {
+                        Text("取消定时")
+                    }
+                }
+            }
         }
         state.sleepTimer?.let { timer ->
             Text(
@@ -193,24 +275,35 @@ fun RadioScreen(
                             fontWeight = FontWeight.Bold,
                             color = tokens.onBackground,
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                        // LazyRow 带 key：TV 焦点右移时滚入画面；
+                        // distinctBy 防重复 id 撞 key 崩溃
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement =
                                 Arrangement.spacedBy(tokens.chipSpacing),
                         ) {
-                            state.recentStations.forEach { station ->
-                                TextButton(
+                            items(
+                                state.recentStations.distinctBy { it.id },
+                                key = { it.id },
+                            ) { station ->
+                                RadioTextButton(
                                     onClick = { onPlayStation(station) },
                                 ) {
                                     Text(
-                                        (if (state.playingId == station.id &&
-                                                state.isPlaying
-                                            ) "▶ " else "") + station.name,
+                                        // 与台列表同口径：播/暂停/失败
+                                        // 三态都标，不只标正在播
+                                        when {
+                                            state.playingId != station.id -> ""
+                                            state.playbackError != null -> "⚠ "
+                                            state.isPlaying -> "▶ "
+                                            else -> "⏸ "
+                                        } + station.name,
                                         color = if (state.playingId ==
                                                 station.id
                                             ) tokens.primary
                                             else tokens.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -227,35 +320,50 @@ fun RadioScreen(
                         modifier = Modifier.fillMaxWidth().padding(tokens.cardPadding),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column {
-                            TextButton(onClick = { onPlayStation(station) }) {
+                        // 左列 weight：长台名不把右侧操作按钮挤出卡片
+                        Column(modifier = Modifier.weight(1f)) {
+                            RadioTextButton(onClick = { onPlayStation(station) }) {
                                 Text(
                                     when {
                                         state.playingId != station.id -> ""
+                                        state.playbackError != null -> "⚠ "
                                         state.isPlaying -> "▶ "
                                         else -> "⏸ "
                                     } + station.name,
                                     fontSize = tokens.itemTitleSize,
                                     color = if (state.playingId == station.id)
                                         tokens.primary else tokens.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             Text(
+                                // 自定义台无国家/语言时显示流地址，
+                                // 同名台能分清是哪条流，不留空行
                                 listOfNotNull(station.country, station.language)
-                                    .joinToString(" · "),
+                                    .joinToString(" · ")
+                                    .ifBlank { station.streamUrl },
                                 fontSize = tokens.captionSize,
                                 color = tokens.onSurfaceMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Column {
                             if (state.playingId == station.id) {
-                                TextButton(onClick = onTogglePlayPause) {
+                                RadioTextButton(onClick = onTogglePlayPause) {
                                     Text(
-                                        if (state.isPlaying) "暂停" else "继续播放",
+                                        when {
+                                            state.isPlaying -> "暂停"
+                                            // 失败后是重连，不是续播
+                                            state.playbackError != null ->
+                                                "重试播放"
+                                            else -> "继续播放"
+                                        },
                                     )
                                 }
                             }
-                            TextButton(onClick = { onToggleFavorite(station) }) {
+                            RadioTextButton(onClick = { onToggleFavorite(station) }) {
                                 Text(
                                     if (station.isFavorite) "★ 已收藏"
                                     else "☆ 收藏",
@@ -265,9 +373,12 @@ fun RadioScreen(
                                 )
                             }
                             if (!station.isFavorite) {
-                                // 取消收藏后可彻底删除，不在列表里堆积
-                                TextButton(
-                                    onClick = { onRemoveStation(station) },
+                                // 取消收藏后可彻底删除，不在列表里堆积；
+                                // 先确认，防误点直接删台且无撤销
+                                RadioTextButton(
+                                    onClick = {
+                                        pendingDeleteStationId = station.id
+                                    },
                                 ) {
                                     Text(
                                         "删除",
@@ -275,12 +386,13 @@ fun RadioScreen(
                                     )
                                 }
                             }
-                            TextButton(
-                                enabled = recordingsState.serverConnected,
+                            // 未连接服务端也可先选录制台（录制区会
+                            // 明示需连接），置灰无反馈反而像按钮坏了
+                            RadioTextButton(
                                 onClick = { recordStationId = station.id },
                             ) {
                                 Text(
-                                    if (recordStationId == station.id)
+                                    if (recordTarget?.id == station.id)
                                         "录制台 ●" else "设为录制台",
                                 )
                             }
@@ -289,23 +401,20 @@ fun RadioScreen(
                 }
             }
             if (state.stations.isEmpty()) {
-                item {
+                item(key = "radio-empty") {
                     Text(
                         "暂无电台：添加自定义流地址，或连接服务端同步电台目录",
                         fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
                     )
                 }
             }
-            item {
-                val target = state.stations
-                    .firstOrNull { it.id == recordStationId }
-                    ?: state.stations.firstOrNull { it.id == state.playingId }
-                    ?: favorites.firstOrNull()
-                    ?: state.stations.firstOrNull()
+            // 带 key：空态出现/消失时录制区位置变化不丢
+            // 区内 remember 状态（时长选择/待删确认）
+            item(key = "radio-recordings") {
                 RadioRecordingsSection(
                     tokens = tokens,
                     state = recordingsState,
-                    targetStation = target,
+                    targetStation = recordTarget,
                     playingRecordingId = state.playingRecordingId,
                     onRefresh = onRefreshRecordings,
                     onRecordNow = onRecordNow,
@@ -318,33 +427,71 @@ fun RadioScreen(
             }
         }
     }
+    // 删除确认：按 id 在当前列表查，台已被删则弹窗自动消失，
+    // 不对旧快照重复执行删除
+    state.stations.firstOrNull { it.id == pendingDeleteStationId }
+        ?.let { station ->
+            AlertDialog(
+                onDismissRequest = { pendingDeleteStationId = null },
+                title = { Text("删除电台") },
+                text = {
+                    Text(
+                        "删除「${station.name}」？将同时移出最近播放，" +
+                            "此操作不可恢复。" +
+                            if (state.playingId == station.id)
+                                "该台正在播放，删除将停止播放。" else "",
+                    )
+                },
+                confirmButton = {
+                    RadioTextButton(onClick = {
+                        onRemoveStation(station)
+                        pendingDeleteStationId = null
+                    }) { Text("删除") }
+                },
+                dismissButton = {
+                    RadioTextButton(
+                        onClick = { pendingDeleteStationId = null },
+                    ) { Text("取消") }
+                },
+            )
+        }
     if (showAdd) {
         var name by remember { mutableStateOf("") }
         var url by remember { mutableStateOf("") }
-        // 先 trim 再校验：粘贴带空格的地址不该被判不合法；
-        // 只认 http:// / https:// 前缀（旧实现 "httpxxx" 也放行）
+        // 与仓库层同一校验口径：trim 后须 http/https+主机名、
+        // 地址内无空格（"http://"、"http://a b" 不再放行落库）
         val trimmedUrl = url.trim()
-        val urlValid = trimmedUrl.startsWith("http://") ||
-            trimmedUrl.startsWith("https://")
+        val urlValid = RadioStreamUrl.isValid(trimmedUrl)
         AlertDialog(
             onDismissRequest = { showAdd = false },
             title = { Text("添加电台") },
             text = {
                 Column {
-                    OutlinedTextField(name, { name = it }, label = { Text("名称") })
+                    OutlinedTextField(
+                        name, { name = it },
+                        label = { Text("名称") },
+                        isError = name.isNotEmpty() && name.isBlank(),
+                        supportingText = {
+                            if (name.isNotEmpty() && name.isBlank())
+                                Text("请填写电台名称")
+                        },
+                    )
                     OutlinedTextField(
                         url, { url = it },
                         label = { Text("流地址 URL") },
                         isError = url.isNotBlank() && !urlValid,
                         supportingText = {
                             if (url.isNotBlank() && !urlValid)
-                                Text("须以 http:// 或 https:// 开头")
+                                Text(
+                                    "须为 http:// 或 https:// 开头" +
+                                        "且包含主机名，地址内不能有空格",
+                                )
                         },
                     )
                 }
             },
             confirmButton = {
-                TextButton(
+                RadioTextButton(
                     enabled = name.isNotBlank() && urlValid,
                     onClick = {
                         onAddCustom(name.trim(), trimmedUrl)
@@ -353,7 +500,7 @@ fun RadioScreen(
                 ) { Text("添加") }
             },
             dismissButton = {
-                TextButton(onClick = { showAdd = false }) { Text("取消") }
+                RadioTextButton(onClick = { showAdd = false }) { Text("取消") }
             },
         )
     }
@@ -383,7 +530,8 @@ private fun RadioRecordingsSection(
     val connected = state.serverConnected
     var durationMinutes by remember { mutableStateOf(60) }
     var showSchedule by remember { mutableStateOf(false) }
-    var pendingDelete by remember { mutableStateOf<RadioRecordingInfo?>(null) }
+    // 待确认删除的录制 id（按 id 在当前列表查，不拿旧快照）
+    var pendingDeleteId by remember { mutableStateOf<String?>(null) }
     val cardShape = RoundedCornerShape(tokens.cardRadius)
     val cardColors = CardDefaults.cardColors(
         containerColor = tokens.card, contentColor = tokens.onSurface,
@@ -401,7 +549,7 @@ private fun RadioRecordingsSection(
                 "电台录制（服务端）", fontSize = tokens.sectionTitleSize,
                 fontWeight = FontWeight.Bold, color = tokens.onBackground,
             )
-            TextButton(enabled = connected && !state.loading,
+            RadioTextButton(enabled = connected && !state.loading,
                 onClick = onRefresh) {
                 Text(if (state.loading) "刷新中…" else "刷新")
             }
@@ -424,11 +572,15 @@ private fun RadioRecordingsSection(
                     fontSize = tokens.itemTitleSize,
                     color = if (connected) tokens.onSurface
                         else tokens.onSurfaceMuted,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Row(horizontalArrangement =
+                // LazyRow 带 key：5 个时长档在小屏/大字号下
+                // 不挤出卡片，TV 焦点能滚入画面
+                LazyRow(horizontalArrangement =
                     Arrangement.spacedBy(tokens.chipSpacing)) {
-                    listOf(15, 30, 60, 120, 360).forEach { minutes ->
-                        TextButton(
+                    items(listOf(15, 30, 60, 120, 360),
+                        key = { "record-duration-$it" }) { minutes ->
+                        RadioTextButton(
                             enabled = connected,
                             onClick = { durationMinutes = minutes },
                         ) {
@@ -444,14 +596,14 @@ private fun RadioRecordingsSection(
                 }
                 Row(horizontalArrangement =
                     Arrangement.spacedBy(tokens.chipSpacing)) {
-                    TextButton(
+                    RadioTextButton(
                         enabled = connected && targetStation != null &&
                             !state.creating,
                         onClick = {
                             targetStation?.let { onRecordNow(it, durationMinutes) }
                         },
                     ) { Text(if (state.creating) "提交中…" else "立即录制") }
-                    TextButton(
+                    RadioTextButton(
                         enabled = connected && targetStation != null &&
                             !state.creating,
                         onClick = { showSchedule = true },
@@ -460,8 +612,10 @@ private fun RadioRecordingsSection(
             }
         }
         state.message?.let { message ->
+            // 与电台主消息同色：失败/成功反馈都要看得见，
+            // 不用弱化色埋在列表里
             Text(message, fontSize = tokens.bodySize,
-                color = tokens.onSurfaceMuted)
+                color = tokens.primary)
         }
         if (connected && state.recordings.isEmpty() && !state.loading) {
             Text(
@@ -469,17 +623,21 @@ private fun RadioRecordingsSection(
                 fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
             )
         }
-        state.recordings.forEach { recording ->
-            RecordingRow(
-                tokens = tokens,
-                recording = recording,
-                busy = recording.id in state.busyIds,
-                isPlaying = playingRecordingId == recording.id,
-                onStop = { onStop(recording) },
-                onDelete = { pendingDelete = recording },
-                onPlay = { onPlay(recording) },
-                onStopPlayback = onStopPlayback,
-            )
+        // key(id)：轮询刷新/删除后行身份稳定，不串行；
+        // distinctBy 防重复 id 撞 key
+        state.recordings.distinctBy { it.id }.forEach { recording ->
+            key(recording.id) {
+                RecordingRow(
+                    tokens = tokens,
+                    recording = recording,
+                    busy = recording.id in state.busyIds,
+                    isPlaying = playingRecordingId == recording.id,
+                    onStop = { onStop(recording) },
+                    onDelete = { pendingDeleteId = recording.id },
+                    onPlay = { onPlay(recording) },
+                    onStopPlayback = onStopPlayback,
+                )
+            }
         }
     }
     if (showSchedule && targetStation != null) {
@@ -493,9 +651,10 @@ private fun RadioRecordingsSection(
             },
         )
     }
-    pendingDelete?.let { recording ->
+    state.recordings.firstOrNull { it.id == pendingDeleteId }
+        ?.let { recording ->
         AlertDialog(
-            onDismissRequest = { pendingDelete = null },
+            onDismissRequest = { pendingDeleteId = null },
             title = { Text("删除录制") },
             text = {
                 Text(
@@ -504,13 +663,13 @@ private fun RadioRecordingsSection(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                RadioTextButton(onClick = {
                     onDelete(recording)
-                    pendingDelete = null
+                    pendingDeleteId = null
                 }) { Text("删除") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
+                RadioTextButton(onClick = { pendingDeleteId = null }) {
                     Text("取消")
                 }
             },
@@ -545,9 +704,15 @@ private fun RecordingRow(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    recording.stationName ?: recording.title ?: "未命名电台",
+                    // 空字符串台名也回落，不显示空白标题
+                    recording.stationName?.ifBlank { null }
+                        ?: recording.title?.ifBlank { null }
+                        ?: "未命名电台",
                     fontSize = tokens.itemTitleSize,
                     fontWeight = FontWeight.Bold, color = tokens.onSurface,
+                    // 长台名不把状态字挤出卡片
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     recordingStatusLabel(recording.status),
@@ -575,24 +740,27 @@ private fun RecordingRow(
                 },
                 fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
             )
-            recording.nowPlaying?.let { nowPlaying ->
-                Text("♪ $nowPlaying", fontSize = tokens.captionSize,
-                    color = tokens.onSurfaceMuted)
-            }
-            recording.error?.let { error ->
+            recording.nowPlaying?.takeIf { it.isNotBlank() }
+                ?.let { nowPlaying ->
+                    Text("♪ $nowPlaying", fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            recording.error?.takeIf { it.isNotBlank() }?.let { error ->
+                // 失败原因用主色，不用弱化色埋掉
                 Text(error, fontSize = tokens.captionSize,
-                    color = tokens.onSurfaceMuted)
+                    color = tokens.primary)
             }
             Row(horizontalArrangement =
                 Arrangement.spacedBy(tokens.chipSpacing)) {
                 if (recording.isPlayable) {
-                    TextButton(
+                    RadioTextButton(
                         enabled = !busy,
                         onClick = if (isPlaying) onStopPlayback else onPlay,
                     ) { Text(if (isPlaying) "停止播放" else "播放") }
                 }
                 if (recording.isActive) {
-                    TextButton(enabled = !busy, onClick = onStop) {
+                    RadioTextButton(enabled = !busy, onClick = onStop) {
                         Text(
                             when {
                                 busy -> "处理中…"
@@ -602,7 +770,7 @@ private fun RecordingRow(
                         )
                     }
                 }
-                TextButton(
+                RadioTextButton(
                     // 录制中服务端删除 409：置灰并明示先停止
                     enabled = !busy && recording.status != "recording",
                     onClick = onDelete,
@@ -632,6 +800,13 @@ private fun ScheduleRecordingDialog(
     val formatter = remember {
         java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     }
+    // 严格解析：默认 SMART 会把 2026-02-30 静默改成 02-28，
+    // 用户预约的时间被偷偷挪走；STRICT 须用 uuuu 年份
+    val parseFormatter = remember {
+        java.time.format.DateTimeFormatter
+            .ofPattern("uuuu-MM-dd HH:mm")
+            .withResolverStyle(java.time.format.ResolverStyle.STRICT)
+    }
     var startText by remember {
         mutableStateOf(
             java.time.LocalDateTime.now().plusHours(1).format(formatter))
@@ -640,7 +815,7 @@ private fun ScheduleRecordingDialog(
         mutableStateOf(initialDurationMinutes.toString())
     }
     val startAt = runCatching {
-        java.time.LocalDateTime.parse(startText.trim(), formatter)
+        java.time.LocalDateTime.parse(startText.trim(), parseFormatter)
             .atZone(java.time.ZoneId.systemDefault())
     }.getOrNull()
     val durationMinutes = durationText.trim().toIntOrNull()
@@ -658,7 +833,7 @@ private fun ScheduleRecordingDialog(
                 Row {
                     listOf(30L to "+30 分", 60L to "+1 小时",
                         120L to "+2 小时").forEach { (offset, label) ->
-                        TextButton(onClick = {
+                        RadioTextButton(onClick = {
                             startText = java.time.LocalDateTime.now()
                                 .plusMinutes(offset).format(formatter)
                         }) { Text(label) }
@@ -677,11 +852,15 @@ private fun ScheduleRecordingDialog(
                     durationText, { durationText = it },
                     label = { Text("时长（分钟，1..360）") },
                     isError = !durationValid,
+                    supportingText = {
+                        if (!durationValid)
+                            Text("时长须为 1..360 的整数分钟")
+                    },
                 )
             }
         },
         confirmButton = {
-            TextButton(
+            RadioTextButton(
                 enabled = startValid && durationValid,
                 onClick = {
                     val iso = startAt!!.toInstant().toString()
@@ -690,7 +869,7 @@ private fun ScheduleRecordingDialog(
             ) { Text("预约录制") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            RadioTextButton(onClick = onDismiss) { Text("取消") }
         },
     )
 }

@@ -35,6 +35,51 @@ import java.util.UUID
  * Media3 直播流播放 + 睡眠定时。国内台覆盖有限，靠自定义导入补充。
  */
 
+/**
+ * 电台流地址校验（纯逻辑，UI 与仓库共用同一口径，可 Node 镜像验证）：
+ * 只认 http/https（大小写不敏感，粘贴的 "HTTP://…" 是合法地址），
+ * 须有非空主机名，地址内不能有空白（粘贴带空格/换行多半是复制
+ * 串行），显式端口须为 1..65535。旧口径只查小写前缀，
+ * "http://"、"http://a b"、"http://host:abc" 都会放行，
+ * 落库后点播才失败且原因不明。
+ */
+object RadioStreamUrl {
+    fun isValid(raw: String): Boolean {
+        val url = raw.trim()
+        if (url.isEmpty() || url.any { it.isWhitespace() }) return false
+        val schemeEnd = url.indexOf("://")
+        if (schemeEnd <= 0) return false
+        val scheme = url.substring(0, schemeEnd).lowercase()
+        if (scheme != "http" && scheme != "https") return false
+        val authority = url.substring(schemeEnd + 3)
+            .substringBefore('/').substringBefore('?').substringBefore('#')
+        // 去掉 userinfo（user:pass@host），主机名在最后一个 @ 之后
+        val hostPort = authority.substringAfterLast('@')
+        if (hostPort.isEmpty()) return false
+        val host: String
+        val port: String?
+        if (hostPort.startsWith("[")) {
+            // IPv6 字面量 [::1] 或 [::1]:8080
+            val close = hostPort.indexOf(']')
+            if (close <= 1) return false
+            host = hostPort.substring(1, close)
+            val rest = hostPort.substring(close + 1)
+            if (rest.isNotEmpty() && !rest.startsWith(":")) return false
+            port = rest.removePrefix(":").ifEmpty { null }
+            if (rest == ":") return false
+        } else {
+            host = hostPort.substringBefore(':')
+            port = if (':' in hostPort) hostPort.substringAfter(':') else null
+        }
+        if (host.isEmpty()) return false
+        if (port != null) {
+            val portNumber = port.toIntOrNull() ?: return false
+            if (portNumber !in 1..65535) return false
+        }
+        return true
+    }
+}
+
 data class RadioBrowserStation(
     val uuid: String,
     val name: String,
@@ -78,7 +123,12 @@ class RadioBrowserClient(
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val stream = o.optString("url_resolved").ifBlank { o.optString("url") }
-            if (stream.isBlank()) return@mapNotNull null
+            // 无 uuid 的条目收藏时会撞 id "rb:"，无名/非 http 流
+            // 点播必失败：目录脏数据在入口丢弃，不进 UI
+            if (o.optString("stationuuid").isBlank() ||
+                o.optString("name").isBlank() ||
+                !RadioStreamUrl.isValid(stream)
+            ) return@mapNotNull null
             RadioBrowserStation(
                 uuid = o.optString("stationuuid"),
                 name = o.optString("name").trim(),
@@ -107,10 +157,13 @@ object PlaylistImport {
             when {
                 line.startsWith("#EXTINF:") ->
                     pendingName = line.substringAfterLast(',').trim().ifBlank { null }
-                line.startsWith("http://") || line.startsWith("https://") -> {
+                RadioStreamUrl.isValid(line) -> {
                     out += (pendingName ?: line) to line
                     pendingName = null
                 }
+                // 无效流地址行（rtsp/残缺 http）丢弃且不把台名
+                // 错挂到下一条有效地址上
+                "://" in line -> pendingName = null
             }
         }
         return out
@@ -126,7 +179,13 @@ object PlaylistImport {
             if (m.groupValues[1].equals("File", true)) files[idx] = m.groupValues[3].trim()
             else titles[idx] = m.groupValues[3].trim()
         }
-        return files.toSortedMap().map { (idx, url) -> (titles[idx] ?: url) to url }
+        // 空 File/非 http 流丢弃；空 Title 回落流地址，
+        // 不产生无名台（旧实现 Title1= 会得到空台名）
+        return files.toSortedMap()
+            .filterValues { RadioStreamUrl.isValid(it) }
+            .map { (idx, url) ->
+                (titles[idx]?.ifBlank { null } ?: url) to url
+            }
     }
 
     fun parseAuto(text: String): List<Pair<String, String>> =
@@ -162,6 +221,9 @@ class RadioRepository(
 ) {
     /** 最近播放读-改-写串行化，连点多台不丢记录。 */
     private val recentMutex = Mutex()
+
+    /** 自定义台查重-建行串行化，连点/重复导入同 URL 不建双行。 */
+    private val customMutex = Mutex()
 
     fun observeStations() = database.radioStations().observeAll()
 
@@ -204,6 +266,10 @@ class RadioRepository(
     ): List<RadioBrowserStation> = browser.search(name, country, language, tag)
 
     suspend fun favoriteFromDirectory(station: RadioBrowserStation) {
+        require(station.uuid.isNotBlank() && station.name.isNotBlank() &&
+            RadioStreamUrl.isValid(station.streamUrl)) {
+            "电台信息不完整，无法收藏"
+        }
         val now = Instant.now().toString()
         val id = "rb:${station.uuid}"
         // 已存在时保留原 createdAt，只刷新资料并置收藏
@@ -232,28 +298,43 @@ class RadioRepository(
     suspend fun addCustom(
         name: String, streamUrl: String,
     ): Pair<RadioStationRow, Boolean> {
+        // 仓库层再校验一遍（不只靠 UI 按钮置灰）：无名台/残缺
+        // 地址不落库，异常文案由 UI 直接展示给用户
+        val trimmedName = name.trim()
         val url = streamUrl.trim()
-        database.radioStations().byStreamUrl(url)?.let { existing ->
-            if (!existing.isFavorite) setFavorite(existing.id, true)
-            return existing.copy(isFavorite = true) to false
+        require(trimmedName.isNotEmpty()) { "请填写电台名称" }
+        require(RadioStreamUrl.isValid(url)) {
+            "流地址不合法：须为 http:// 或 https:// 开头" +
+                "且包含主机名，地址内不能有空格"
         }
-        val now = Instant.now().toString()
-        val row = RadioStationRow(
-            id = UUID.randomUUID().toString(),
-            name = name.trim(), streamUrl = url,
-            origin = "custom", isFavorite = true,
-            createdAt = now, updatedAt = now,
-        )
-        database.radioStations().upsert(row)
-        return row to true
+        return customMutex.withLock {
+            database.radioStations().byStreamUrl(url)?.let { existing ->
+                if (!existing.isFavorite) setFavorite(existing.id, true)
+                return@withLock existing.copy(isFavorite = true) to false
+            }
+            val now = Instant.now().toString()
+            val row = RadioStationRow(
+                id = UUID.randomUUID().toString(),
+                name = trimmedName, streamUrl = url,
+                origin = "custom", isFavorite = true,
+                createdAt = now, updatedAt = now,
+            )
+            database.radioStations().upsert(row)
+            row to true
+        }
     }
 
-    /** 导入播放列表，返回实际新增数（已存在的同 URL 不重复计）。 */
+    /**
+     * 导入播放列表，返回实际新增数（已存在的同 URL 不重复计）。
+     * 单条不合法跳过，不中断整批导入（已导入的也不回滚成
+     * 「一半成功却报失败」）。
+     */
     suspend fun importPlaylist(text: String): Int {
         val entries = PlaylistImport.parseAuto(text)
         var added = 0
         entries.forEach { (name, url) ->
-            if (addCustom(name, url).second) added++
+            if (!RadioStreamUrl.isValid(url)) return@forEach
+            if (addCustom(name.ifBlank { url }, url).second) added++
         }
         return added
     }
@@ -341,14 +422,39 @@ class RadioPlayer(
             override fun onPlayerError(error: PlaybackException) {
                 _isPlaying.value = false
                 val name = _playing.value?.name
-                _playbackError.value =
-                    (if (name != null) "「$name」" else "") +
-                        "播放失败：流地址不可达或格式不支持，可稍后重试"
+                _playbackError.value = when {
+                    name != null ->
+                        "「$name」播放失败：流地址不可达或格式不支持，" +
+                            "可点「重试播放」"
+                    // 录制回放失败不是电台流的问题，文案分开，
+                    // 免得用户去查电台地址
+                    _playingRecordingId.value != null ->
+                        "录制回放失败：文件不可达或格式不支持，可稍后重试"
+                    else -> "播放失败：流地址不可达或格式不支持，可稍后重试"
+                }
             }
         })
     }
 
     fun play(station: RadioStationRow) {
+        // 同台同地址重播（最近播放/旋钮/台名误点）：已在播不
+        // 断流重连，暂停中直接续播到直播边缘；出错/已结束/
+        // 地址已变才走下面的完整重载
+        val current = _playing.value
+        if (current?.id == station.id &&
+            current.streamUrl == station.streamUrl &&
+            _playingRecordingId.value == null &&
+            player.playerError == null &&
+            player.playbackState != Player.STATE_ENDED &&
+            player.playbackState != Player.STATE_IDLE
+        ) {
+            _playing.value = station
+            if (!player.isPlaying) {
+                player.seekToDefaultPosition()
+                player.play()
+            }
+            return
+        }
         // 清掉录制回放的鉴权头，避免 Bearer 泄漏给电台源站
         httpFactory.setDefaultRequestProperties(emptyMap())
         _playingRecordingId.value = null
@@ -386,16 +492,30 @@ class RadioPlayer(
     }
 
     fun toggle() {
+        // 无当前台/录制时不空转 play()（界面本不该给出入口，
+        // 兜底防状态错位时按了没反应又无提示的假播放）
+        if (_playing.value == null && _playingRecordingId.value == null) return
         if (player.isPlaying) {
             player.pause()
-        } else {
+            return
+        }
+        when {
             // 出错后直接 play 不恢复，须重新 prepare 同一 MediaItem
-            if (player.playerError != null) {
+            player.playerError != null -> {
                 _playbackError.value = null
                 player.prepare()
             }
-            player.play()
+            // 直播流被源站断开到 ENDED：重新 prepare 重连，
+            // 直接 play 只会停在结束态装作继续播放
+            player.playbackState == Player.STATE_ENDED &&
+                _playing.value != null -> player.prepare()
+            // 录制文件播完再续：回到开头
+            player.playbackState == Player.STATE_ENDED ->
+                player.seekTo(0)
+            // 直播暂停续播跳到直播边缘，不播暂停期间的旧缓冲
+            _playing.value != null -> player.seekToDefaultPosition()
         }
+        player.play()
     }
 
     fun stop() {
@@ -421,14 +541,19 @@ class RadioPlayer(
             _sleepTimer.value = null
             return
         }
-        val deadline = System.currentTimeMillis() + minutes * 60_000L
-        _sleepTimer.value = RadioSleepTimerState(minutes, deadline, minutes)
+        // 上限 24 小时：防异常大分钟数让剩余分钟换算溢出，
+        // 界面档位（15/30/60）与互斥转移都远在此内
+        val cappedMinutes = minutes.coerceAtMost(24 * 60)
+        val deadline =
+            System.currentTimeMillis() + cappedMinutes * 60_000L
+        _sleepTimer.value =
+            RadioSleepTimerState(cappedMinutes, deadline, cappedMinutes)
         sleepJob = scope.launch {
             while (isActive) {
                 val remainingMs = deadline - System.currentTimeMillis()
                 if (remainingMs <= 0) break
                 _sleepTimer.value = RadioSleepTimerState(
-                    minutes = minutes,
+                    minutes = cappedMinutes,
                     deadlineEpochMs = deadline,
                     remainingMinutes = ((remainingMs + 59_999) / 60_000).toInt(),
                 )
@@ -444,6 +569,11 @@ class RadioPlayer(
 
     fun release() {
         sleepJob?.cancel()
+        sleepJob = null
+        _sleepTimer.value = null
+        _playing.value = null
+        _playingRecordingId.value = null
+        _isPlaying.value = false
         player.release()
     }
 

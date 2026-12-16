@@ -3,6 +3,7 @@ package com.musicfusion.app.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.musicfusion.app.data.db.RadioStationRow
+import com.musicfusion.app.radio.RadioStreamUrl
 import com.musicfusion.app.sync.RadioRecordingInfo
 import com.musicfusion.app.sync.ServerClient
 import com.musicfusion.app.sync.ServerErrorKind
@@ -23,7 +24,8 @@ import kotlinx.coroutines.launch
  * 时 5 秒轮询刷新（nowPlaying/大小/终态），离开页面停轮询；
  * 另有手动刷新。错误按 httpStatus 区分：401 登录失效、
  * 404 不存在（他人录制同 404）、409 并发超限/录制中删除、
- * 400 参数不合法。
+ * 400 参数不合法。刷新带代次守卫：轮询/手动/操作后刷新并发时
+ * 旧响应不覆盖新列表；轮询静默刷新不清操作反馈消息。
  */
 class RadioRecordingsViewModel(
     private val clientProvider: () -> ServerClient?,
@@ -35,37 +37,72 @@ class RadioRecordingsViewModel(
 
     private var pollJob: Job? = null
 
+    /** 是否在电台页内（离页后异步完成不再重启轮询）。 */
+    private var entered = false
+
+    /**
+     * 刷新代次：每次 refresh/本地增删改成功都递增，迟到的旧
+     * 列表响应按代次丢弃。否则轮询请求在创建录制前发出、
+     * 创建后才返回，会把刚建的录制从列表里抹掉（甚至让
+     * 轮询误判无进行中而停掉），删除后旧列表也会让录制复活。
+     */
+    private var refreshGeneration = 0
+
     /** 进入电台页：拉取 + 按需轮询（重复调用幂等）。 */
     fun onEnter() {
+        entered = true
         refresh()
         startPolling()
     }
 
     /** 离开电台页：停轮询（录制在服务端继续，不受影响）。 */
     fun onLeave() {
+        entered = false
         pollJob?.cancel()
         pollJob = null
+        // 在途刷新结果作废，避免离页后还改状态/弹旧消息
+        refreshGeneration++
+        _state.update { it.copy(loading = false) }
     }
 
-    fun refresh() {
+    fun refresh() = refreshInternal(silent = false)
+
+    /**
+     * [silent] 轮询/操作失败后对齐用：不清操作反馈消息。
+     * 旧实现轮询每 5 秒成功刷新就清 message，「开始录制」
+     * 提示转瞬即逝；操作失败后为对齐状态触发的刷新更会
+     * 把刚写的失败原因直接抹掉，用户只看到列表变了。
+     */
+    private fun refreshInternal(silent: Boolean) {
         val client = clientProvider()
         if (client == null) {
+            refreshGeneration++
             _state.update {
+                // 断开后不留旧列表/旧消息/卡住的提交中状态
                 it.copy(serverConnected = false, recordings = emptyList(),
-                    loading = false)
+                    loading = false, creating = false,
+                    busyIds = emptySet(), message = null)
             }
             return
         }
+        val generation = ++refreshGeneration
         _state.update { it.copy(serverConnected = true, loading = true) }
         viewModelScope.launch {
             runCatching { client.listRadioRecordings() }
                 .onSuccess { recordings ->
+                    if (generation != refreshGeneration) return@onSuccess
                     _state.update {
-                        it.copy(loading = false, recordings = recordings,
-                            message = null)
+                        it.copy(
+                            loading = false,
+                            // 服务端若返回重复 id，列表 key 会撞，
+                            // 入口先去重保序
+                            recordings = recordings.distinctBy { r -> r.id },
+                            message = if (silent) it.message else null,
+                        )
                     }
                 }
                 .onFailure { err ->
+                    if (generation != refreshGeneration) return@onFailure
                     // 失败保留旧列表，只记消息（401 时提示重新登录）
                     _state.update {
                         it.copy(loading = false,
@@ -95,16 +132,33 @@ class RadioRecordingsViewModel(
             return
         }
         if (_state.value.creating) return
+        // 客户端先校验（与服务端上限同口径）：不合法直接明示，
+        // 不发一趟注定 400 的请求再翻译错误码
+        if (durationMinutes !in 1..360) {
+            _state.update {
+                it.copy(message = "录制时长须为 1..360 分钟")
+            }
+            return
+        }
+        if (!RadioStreamUrl.isValid(station.streamUrl)) {
+            _state.update {
+                it.copy(message = "该电台流地址不合法，无法录制：" +
+                    station.name.ifBlank { "未命名电台" })
+            }
+            return
+        }
         _state.update { it.copy(creating = true, message = null) }
         viewModelScope.launch {
             runCatching {
                 client.createRadioRecording(
-                    streamUrl = station.streamUrl,
+                    streamUrl = station.streamUrl.trim(),
                     durationSec = durationMinutes * 60,
-                    stationName = station.name,
+                    stationName = station.name.ifBlank { "未命名电台" },
                     startAtIso = startAtIso,
                 )
             }.onSuccess { recording ->
+                // 本地列表已含新录制，在途旧刷新作废防覆盖
+                refreshGeneration++
                 _state.update {
                     it.copy(
                         creating = false,
@@ -115,7 +169,8 @@ class RadioRecordingsViewModel(
                         else "开始录制：${station.name}",
                     )
                 }
-                startPolling()
+                // 已离页则不重启轮询（回页 onEnter 会再拉取）
+                if (entered) startPolling()
             }.onFailure { err ->
                 _state.update {
                     it.copy(creating = false,
@@ -164,13 +219,19 @@ class RadioRecordingsViewModel(
         _state.update { it.copy(busyIds = it.busyIds + id, message = null) }
         viewModelScope.launch {
             runCatching { block(client) }
+                .onSuccess {
+                    // 本地列表已按操作结果更新，在途旧刷新作废，
+                    // 防删除的录制被旧列表带回来
+                    refreshGeneration++
+                }
                 .onFailure { err ->
                     _state.update {
                         it.copy(message = "$label" + "录制失败：${describe(err)}")
                     }
-                    // 404/409 多为状态已变，刷新列表对齐服务端
+                    // 404/409 多为状态已变，静默刷新对齐服务端
+                    // （不清刚写的失败原因）
                     if ((err as? ServerException)?.httpStatus in listOf(404, 409))
-                        refresh()
+                        refreshInternal(silent = true)
                 }
             _state.update { it.copy(busyIds = it.busyIds - id) }
         }
@@ -181,14 +242,14 @@ class RadioRecordingsViewModel(
      * 静默刷新，无进行中即停（手动刷新兜底）。已有轮询不重复起。
      */
     private fun startPolling() {
-        if (pollJob?.isActive == true) return
+        if (!entered || pollJob?.isActive == true) return
         pollJob = viewModelScope.launch {
             while (true) {
                 delay(POLL_INTERVAL_MS)
-                if (clientProvider() == null) break
+                if (!entered || clientProvider() == null) break
                 if (!_state.value.loading &&
                     _state.value.recordings.none { it.isActive }) break
-                refresh()
+                refreshInternal(silent = true)
             }
         }
     }

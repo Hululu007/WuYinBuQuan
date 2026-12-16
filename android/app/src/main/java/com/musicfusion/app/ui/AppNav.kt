@@ -114,6 +114,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     var mineMessage by rememberSaveable { mutableStateOf<String?>(null) }
     /** 曲库页操作反馈（歌单/收藏/下载/扫描），LibraryScreen 顶部展示。 */
     var libraryMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    /** 发现页下载反馈（提交中/成功/失败），DiscoverScreen 内展示。 */
+    var discoverDownloadMessage by rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
+    /** 发现页下载提交中的「歌曲+目标」键集（防重复提交）。 */
+    var discoverDownloadingKeys by remember {
+        mutableStateOf<Set<String>>(emptySet())
+    }
     /** 待写入 SAF 所选位置的插件备份（导出先组装、选完位置再落盘）。 */
     var pendingBackupExport by remember {
         mutableStateOf<PluginBackupExport?>(null)
@@ -467,7 +475,11 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             ) {
             when (current) {
                 Tab.DISCOVER -> DiscoverScreen(
-                    state = discoverState,
+                    // 下载提交状态/反馈由 AppNav 持有注入（VM 状态不含）
+                    state = discoverState.copy(
+                        downloadMessage = discoverDownloadMessage,
+                        downloadingKeys = discoverDownloadingKeys,
+                    ),
                     onKeywordChange = container.discoverViewModel::onKeywordChange,
                     onSearch = container.discoverViewModel::onSearch,
                     onToggleSource = container.discoverViewModel::onToggleSource,
@@ -480,8 +492,32 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         playerExpanded = true
                     },
                     onDownload = { track, target ->
-                        container.discoverViewModel.rememberDownloadTarget(target)
-                        downloadTrack(container, track, target) { mineMessage = it }
+                        // 防重复提交：同曲同目标在途时只提示、不再提交
+                        val key = discoverDownloadKey(track, target)
+                        if (key in discoverDownloadingKeys) {
+                            discoverDownloadMessage =
+                                "正在提交下载，请勿重复点击：${track.title}"
+                        } else {
+                            discoverDownloadingKeys =
+                                discoverDownloadingKeys + key
+                            discoverDownloadMessage =
+                                "正在提交下载：${track.title}" +
+                                    "（${downloadTargetLabel(target)}）"
+                            container.discoverViewModel
+                                .rememberDownloadTarget(target)
+                            downloadTrack(
+                                container, track, target,
+                                onMessage = { message ->
+                                    // 发现页内可见，同时保留「我的」页回显
+                                    discoverDownloadMessage = message
+                                    mineMessage = message
+                                },
+                                onFinished = {
+                                    discoverDownloadingKeys =
+                                        discoverDownloadingKeys - key
+                                },
+                            )
+                        }
                     },
                     onGoMine = { current = Tab.MINE },
                 )
@@ -1077,89 +1113,97 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     }
 }
 
+/** 发现页下载目标文案（提交中反馈用，与下拉菜单选项口径一致）。 */
+private fun downloadTargetLabel(target: DownloadTarget): String = when (target) {
+    DownloadTarget.DEVICE -> "下载歌曲到本地（离线）"
+    DownloadTarget.NAS -> "下载歌曲到 NAS 服务器"
+    DownloadTarget.MV_LOCAL -> "下载 MV 到本地（离线）"
+    DownloadTarget.MV -> "下载 MV 到 NAS 服务器"
+}
+
 /**
  * 下载分发：本机走 LocalDownloader；NAS 先经插件解析 downloadUrl，
  * 再提交服务端 POST /api/downloads 入库（未连接时 UI 已置灰，
- * 此处再兜底拦截）。结果经 onMessage 回显（Mine 页 message）。
+ * 此处再兜底拦截）。结果经 onMessage 回显（发现页 + Mine 页）；
+ * 无论成功/失败/拦截，onFinished 必回调一次（调用方据此解除
+ * 防重复提交键）。MV 目标转 [downloadTrackMv]。
  */
 private fun downloadTrack(
     container: AppContainer,
     track: com.musicfusion.app.data.MergedTrackUi,
     target: DownloadTarget,
+    // onFinished 置于 onMessage 之前：播放页旧调用以尾随 lambda 传 onMessage
+    onFinished: () -> Unit = {},
     onMessage: (String) -> Unit = {},
 ) {
     if (target == DownloadTarget.MV || target == DownloadTarget.MV_LOCAL) {
         downloadTrackMv(container, track, onMessage,
-            local = target == DownloadTarget.MV_LOCAL)
+            local = target == DownloadTarget.MV_LOCAL,
+            onFinished = onFinished)
         return
     }
     if (target == DownloadTarget.NAS && !container.syncManager.isConnected) {
-        onMessage("未连接服务端，无法存 NAS（独立模式可存本机）")
+        onMessage("未连接服务端，无法下载歌曲到 NAS 服务器" +
+            "（独立模式可下载到本地离线）")
+        onFinished()
         return
     }
     val badge = track.sources.firstOrNull { it.pluginId != null }
-        ?: track.sources.firstOrNull() ?: return
+        ?: track.sources.firstOrNull() ?: run {
+            onMessage("该歌曲没有可下载的来源：${track.title}")
+            onFinished()
+            return
+        }
     val plugin = badge.pluginId?.let { id ->
         container.pluginManager.playPlugins().firstOrNull { it.manifest.id == id }
     } ?: run {
         onMessage("该来源无在线插件，无法解析下载地址")
+        onFinished()
         return
     }
     val pluginTrack = container.discoverViewModel.trackOf(badge) ?: run {
         onMessage("缺少原始歌曲信息，无法下载（请从发现页搜索结果下载）")
+        onFinished()
         return
     }
     container.appScope.launch {
-        val resolved = runCatching {
-            plugin.downloadUrl(pluginTrack, QualityTier.STANDARD)
-        }.getOrNull() ?: run {
-            onMessage("解析下载地址失败：${track.title}")
-            return@launch
-        }
-        if (target == DownloadTarget.NAS) {
-            if (local) {
-        val ext = resolved.url.substringBefore('?')
-            .substringAfterLast('.', "").lowercase()
-        container.downloader.enqueue(
-            DownloadRequest(
-                track = com.musicfusion.app.data.MergedTrackUi(
-                    title = title, artists = artists, album = album,
-                    durationMs = candidate.durationMs ?: songDurationMs,
-                    coverUrl = coverUrl, hasMv = true,
-                    sources = emptyList(),
-                    inLibrary = recordingId != null,
-                    recordingId = recordingId,
-                ),
-                url = resolved.url, headers = resolved.headers,
-                format = ext.takeIf {
-                    it in setOf("mp4", "mkv", "webm", "mov", "m4v", "ts")
-                } ?: "mp4",
-                coverUrl = coverUrl, isMv = true,
-                pluginId = plugin.manifest.id,
-                quality = resolved.quality
-                    ?: candidate.qualities.firstOrNull(),
-                mvMetaJson = mvMeta.toString(),
-            ),
-        )
-        onMessage("已加入本机 MV 下载（离线）：$title")
-        return
-    }
-    container.syncManager.createNasDownload(
-                url = resolved.url, headers = resolved.headers,
-                title = track.title, artists = track.artists,
-                album = track.album, coverUrl = track.coverUrl,
-            ).fold(
-                onSuccess = { onMessage("已提交 NAS 下载入库：${track.title}") },
-                onFailure = { onMessage("NAS 下载提交失败：${it.message}") },
-            )
-        } else {
-            container.downloader.enqueue(
-                DownloadRequest(
-                    track = track, url = resolved.url, headers = resolved.headers,
-                    coverUrl = track.coverUrl,
-                ),
-            )
-            onMessage("已加入本机下载：${track.title}")
+        try {
+            val resolved = runCatching {
+                plugin.downloadUrl(pluginTrack, QualityTier.STANDARD)
+            }.getOrNull() ?: run {
+                onMessage("解析下载地址失败：${track.title}")
+                return@launch
+            }
+            if (target == DownloadTarget.NAS) {
+                container.syncManager.createNasDownload(
+                    url = resolved.url, headers = resolved.headers,
+                    title = track.title, artists = track.artists,
+                    album = track.album, coverUrl = track.coverUrl,
+                ).fold(
+                    onSuccess = {
+                        onMessage("已提交 NAS 下载入库：${track.title}")
+                    },
+                    onFailure = {
+                        onMessage("NAS 下载提交失败：${it.message}")
+                    },
+                )
+            } else {
+                container.downloader.enqueue(
+                    DownloadRequest(
+                        track = track, url = resolved.url,
+                        headers = resolved.headers,
+                        coverUrl = track.coverUrl,
+                    ),
+                )
+                onMessage("已加入本机下载：${track.title}")
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onMessage("下载提交失败：${track.title}" +
+                "（${e.message ?: "未知错误"}）")
+        } finally {
+            onFinished()
         }
     }
 }
@@ -1174,9 +1218,12 @@ private fun downloadTrackMv(
     track: com.musicfusion.app.data.MergedTrackUi,
     onMessage: (String) -> Unit,
     local: Boolean = false,
+    onFinished: () -> Unit = {},
 ) {
     if (!local && !container.syncManager.isConnected) {
-        onMessage("未连接服务端，无法下载 MV 入库（独立模式可在线播放 MV）")
+        onMessage("未连接服务端，无法下载 MV 到 NAS 服务器" +
+            "（独立模式可下载 MV 到本地离线）")
+        onFinished()
         return
     }
     val badge = track.sources.firstOrNull { it.pluginId != null }
@@ -1184,6 +1231,7 @@ private fun downloadTrackMv(
         container.pluginManager.mvPlugins().firstOrNull { it.manifest.id == id }
     } ?: container.pluginManager.mvPlugins().firstOrNull() ?: run {
         onMessage("没有声明 MV 能力的插件，无法下载 MV")
+        onFinished()
         return
     }
     val pluginTrack = badge?.let { container.discoverViewModel.trackOf(it) }
@@ -1191,21 +1239,30 @@ private fun downloadTrackMv(
             platformSongId = "", title = track.title, artists = track.artists,
             durationMs = track.durationMs, coverUrl = track.coverUrl)
     container.appScope.launch {
-        val candidate = runCatching { plugin.mvSearch(pluginTrack) }
-            .getOrNull()
-            ?.maxByOrNull { it.alignConfidence ?: 0.0 }
-            ?: run {
-                onMessage("未找到 MV 候选：${track.title}")
-                return@launch
-            }
-        submitMvDownload(
-            container, plugin, candidate,
-            title = track.title, artists = track.artists,
-            album = track.album, coverUrl = track.coverUrl,
-            recordingId = track.recordingId,
-            songDurationMs = track.durationMs,
-            onMessage = onMessage, local = local,
-        )
+        try {
+            val candidate = runCatching { plugin.mvSearch(pluginTrack) }
+                .getOrNull()
+                ?.maxByOrNull { it.alignConfidence ?: 0.0 }
+                ?: run {
+                    onMessage("未找到 MV 候选：${track.title}")
+                    return@launch
+                }
+            submitMvDownload(
+                container, plugin, candidate,
+                title = track.title, artists = track.artists,
+                album = track.album, coverUrl = track.coverUrl,
+                recordingId = track.recordingId,
+                songDurationMs = track.durationMs,
+                onMessage = onMessage, local = local,
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onMessage("MV 下载提交失败：${track.title}" +
+                "（${e.message ?: "未知错误"}）")
+        } finally {
+            onFinished()
+        }
     }
 }
 
@@ -1316,6 +1373,33 @@ private suspend fun submitMvDownload(
         ?.let { mvMeta.put("offsetMs", it) }
     (resolved.alignConfidence ?: candidate.alignConfidence)
         ?.let { mvMeta.put("alignConfidence", it) }
+    if (local) {
+        val ext = resolved.url.substringBefore('?')
+            .substringAfterLast('.', "").lowercase()
+        container.downloader.enqueue(
+            DownloadRequest(
+                track = com.musicfusion.app.data.MergedTrackUi(
+                    title = title, artists = artists, album = album,
+                    durationMs = candidate.durationMs ?: songDurationMs,
+                    coverUrl = coverUrl, hasMv = true,
+                    sources = emptyList(),
+                    inLibrary = recordingId != null,
+                    recordingId = recordingId,
+                ),
+                url = resolved.url, headers = resolved.headers,
+                format = ext.takeIf {
+                    it in setOf("mp4", "mkv", "webm", "mov", "m4v", "ts")
+                } ?: "mp4",
+                coverUrl = coverUrl, isMv = true,
+                pluginId = plugin.manifest.id,
+                quality = resolved.quality
+                    ?: candidate.qualities.firstOrNull(),
+                mvMetaJson = mvMeta.toString(),
+            ),
+        )
+        onMessage("已加入本机 MV 下载（离线）：$title")
+        return
+    }
     container.syncManager.createNasDownload(
         url = resolved.url, headers = resolved.headers,
         title = title, artists = artists, album = album, coverUrl = coverUrl,

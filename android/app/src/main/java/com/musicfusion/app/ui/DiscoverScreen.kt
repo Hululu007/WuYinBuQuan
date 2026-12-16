@@ -3,6 +3,7 @@ package com.musicfusion.app.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,12 +13,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -36,8 +38,11 @@ import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 /**
  * 发现页（静态骨架，未编译验证；按已确认原型）：
  * 聚合搜索框 + 搜索来源 chips（仅声明 search 的插件，LX 不出现）+
- * 同歌归并结果列表（来源/音质/已入库徽标）+ 下载长按弹层
- * （存本机 / 存 NAS / 下载 MV 入库二期，未连接服务端后两项置灰）。
+ * 同歌归并结果列表（来源/音质/已入库徽标）+ 行内「下载 ▾」下拉菜单
+ * （与 MV 候选行内下载统一：歌曲/MV 分组，各选本地离线 / NAS 服务器，
+ * 未连接服务端时 NAS 项置灰标注；长按卡片同样打开此菜单）。
+ * 下载提交中状态与成功/失败反馈经 [DiscoverUiState.downloadingKeys] /
+ * [DiscoverUiState.downloadMessage] 在本页可见（AppNav 接线注入）。
  * 数据由 ViewModel 提供：多插件并行 search → merge 归并（protocol/src/merge.ts 语义）。
  * 工具页布局两主题共用，间距/圆角/字号/卡片色全读主题令牌。
  */
@@ -57,9 +62,29 @@ data class DiscoverUiState(
     val hasSearched: Boolean = false,
     val serverConnected: Boolean = false,
     val lastDownloadTarget: DownloadTarget = DownloadTarget.DEVICE,
+    /** 下载提交反馈（提交中/成功/失败），发现页内展示，null = 无提示。 */
+    val downloadMessage: String? = null,
+    /** 下载提交中的「歌曲+目标」键集（防重复提交，见 [discoverDownloadKey]）。 */
+    val downloadingKeys: Set<String> = emptySet(),
 )
 
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * 发现页下载防重复键：同一首歌同一目标只允许一个在途提交
+ * （歌曲本地与 MV 本地等不同目标可并行）。歌曲身份优先用来源
+ * locator 集（归并后唯一），无来源时退回歌名/歌手/专辑/时长。
+ */
+internal fun discoverDownloadKey(
+    track: MergedTrackUi,
+    target: DownloadTarget,
+): String {
+    val trackKey = track.sources.map { it.locator }
+        .filter { it.isNotBlank() }
+        .takeIf { it.isNotEmpty() }?.joinToString(",")
+        ?: listOf(track.title, track.artistText, track.album.orEmpty(),
+            track.durationMs?.toString().orEmpty()).joinToString("|")
+    return "$trackKey|${target.name}"
+}
+
 @Composable
 fun DiscoverScreen(
     state: DiscoverUiState,
@@ -71,7 +96,6 @@ fun DiscoverScreen(
     /** 无可搜索插件时引导去「我的」导入 MusicFree 插件。 */
     onGoMine: () -> Unit = {},
 ) {
-    var downloadFor by remember { mutableStateOf<MergedTrackUi?>(null) }
     val tokens = LocalMusicFusionTokens.current
 
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
@@ -135,6 +159,15 @@ fun DiscoverScreen(
             )
         }
 
+        // 下载反馈常驻发现页（提交中/成功/失败），不再只回显「我的」页
+        state.downloadMessage?.let { message ->
+            Text(
+                message, fontSize = tokens.bodySize,
+                color = tokens.primary,
+                modifier = Modifier.padding(top = tokens.itemSpacing),
+            )
+        }
+
         if (state.sourceNames.isNotEmpty()) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
@@ -157,107 +190,196 @@ fun DiscoverScreen(
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
             itemsIndexed(state.results) { index, track ->
-                Card(
-                    modifier = Modifier.fillMaxWidth().combinedClickable(
-                        onClick = { onPlay(track, index) },
-                        onLongClick = { downloadFor = track },
+                DiscoverTrackCard(
+                    track = track,
+                    serverConnected = state.serverConnected,
+                    downloadingKeys = state.downloadingKeys,
+                    onPlay = { onPlay(track, index) },
+                    onDownload = { target -> onDownload(track, target) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 搜索结果行：点卡片/「播放」播放；「下载 ▾」下拉菜单与 MV 候选
+ * 行内下载统一（本地离线 / NAS 服务器），歌曲与 MV 分组同菜单，
+ * NAS 项未连接服务端时置灰并标注；长按卡片同样打开此菜单。
+ * 某目标提交中时该菜单项置灰标注「提交中…」、按钮文案同步提示，
+ * 其余目标仍可选（防重复由 AppNav 按 discoverDownloadKey 守卫）。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DiscoverTrackCard(
+    track: MergedTrackUi,
+    serverConnected: Boolean,
+    downloadingKeys: Set<String>,
+    onPlay: () -> Unit,
+    onDownload: (DownloadTarget) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    var downloadMenuExpanded by remember { mutableStateOf(false) }
+    val inFlight = DownloadTarget.entries.filter {
+        discoverDownloadKey(track, it) in downloadingKeys
+    }.toSet()
+
+    Card(
+        modifier = Modifier.fillMaxWidth().combinedClickable(
+            onClick = onPlay,
+            onLongClick = { downloadMenuExpanded = true },
+        ),
+        shape = RoundedCornerShape(tokens.cardRadius),
+        colors = CardDefaults.cardColors(
+            containerColor = tokens.card,
+            contentColor = tokens.onSurface,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(tokens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+        ) {
+            Text(
+                track.title, fontSize = tokens.itemTitleSize,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                listOf(track.artistText, track.album.orEmpty(), track.durationText)
+                    .filter { it.isNotEmpty() }.joinToString(" · "),
+                fontSize = tokens.captionSize,
+                color = tokens.onSurfaceMuted,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+                if (track.inLibrary) AssistChip(
+                    onClick = {},
+                    colors = AssistChipDefaults.assistChipColors(
+                        containerColor = tokens.surface,
+                        labelColor = tokens.primary,
                     ),
-                    shape = RoundedCornerShape(tokens.cardRadius),
-                    colors = CardDefaults.cardColors(
-                        containerColor = tokens.card,
-                        contentColor = tokens.onSurface,
+                    label = { Text("已入库", fontSize = tokens.captionSize) },
+                )
+                track.sources.forEach { badge ->
+                    AssistChip(
+                        onClick = {},
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = tokens.surface,
+                            labelColor = tokens.onSurfaceMuted,
+                        ),
+                        label = {
+                            Text(
+                                badge.label +
+                                    (badge.bestQuality?.let { " $it" } ?: ""),
+                                fontSize = tokens.captionSize,
+                            )
+                        },
+                    )
+                }
+                if (track.hasMv) AssistChip(
+                    onClick = {},
+                    colors = AssistChipDefaults.assistChipColors(
+                        containerColor = tokens.surface,
+                        labelColor = tokens.secondary,
                     ),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(tokens.cardPadding),
-                        verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+                    label = { Text("MV", fontSize = tokens.captionSize) },
+                )
+            }
+            // 行内操作：播放一键；下载为单按钮下拉菜单（歌曲/MV 分组，
+            // 各选本地离线 / NAS 服务器），与 MV 候选行内下载统一
+            Row(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+                TextButton(onClick = onPlay) { Text("播放") }
+                Box {
+                    TextButton(onClick = { downloadMenuExpanded = true }) {
+                        Text(if (inFlight.isEmpty()) "下载 ▾" else "下载提交中… ▾")
+                    }
+                    DropdownMenu(
+                        expanded = downloadMenuExpanded,
+                        onDismissRequest = { downloadMenuExpanded = false },
                     ) {
-                        Text(
-                            track.title, fontSize = tokens.itemTitleSize,
-                            fontWeight = FontWeight.Medium,
+                        // 歌曲分组
+                        DropdownMenuItem(
+                            text = {
+                                Text("歌曲", fontSize = tokens.captionSize,
+                                    color = tokens.onSurfaceMuted)
+                            },
+                            enabled = false,
+                            onClick = {},
                         )
-                        Text(
-                            listOf(track.artistText, track.album.orEmpty(), track.durationText)
-                                .filter { it.isNotEmpty() }.joinToString(" · "),
-                            fontSize = tokens.captionSize,
-                            color = tokens.onSurfaceMuted,
+                        DownloadMenuItem(
+                            label = "下载歌曲到本地（离线）",
+                            target = DownloadTarget.DEVICE,
+                            inFlight = inFlight,
+                            serverConnected = serverConnected,
+                            onPick = { target ->
+                                downloadMenuExpanded = false
+                                onDownload(target)
+                            },
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-                            if (track.inLibrary) AssistChip(
-                                onClick = {},
-                                colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = tokens.surface,
-                                    labelColor = tokens.primary,
-                                ),
-                                label = { Text("已入库", fontSize = tokens.captionSize) },
-                            )
-                            track.sources.forEach { badge ->
-                                AssistChip(
-                                    onClick = {},
-                                    colors = AssistChipDefaults.assistChipColors(
-                                        containerColor = tokens.surface,
-                                        labelColor = tokens.onSurfaceMuted,
-                                    ),
-                                    label = {
-                                        Text(
-                                            badge.label +
-                                                (badge.bestQuality?.let { " $it" } ?: ""),
-                                            fontSize = tokens.captionSize,
-                                        )
-                                    },
-                                )
-                            }
-                            if (track.hasMv) AssistChip(
-                                onClick = {},
-                                colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = tokens.surface,
-                                    labelColor = tokens.secondary,
-                                ),
-                                label = { Text("MV", fontSize = tokens.captionSize) },
-                            )
-                        }
+                        DownloadMenuItem(
+                            label = if (serverConnected) "下载歌曲到 NAS 服务器"
+                                else "下载歌曲到 NAS 服务器（未连接）",
+                            target = DownloadTarget.NAS,
+                            inFlight = inFlight,
+                            serverConnected = serverConnected,
+                            onPick = { target ->
+                                downloadMenuExpanded = false
+                                onDownload(target)
+                            },
+                        )
+                        // MV 分组（原长按弹层 MV 选项并入同一菜单，不丢功能）
+                        DropdownMenuItem(
+                            text = {
+                                Text("MV", fontSize = tokens.captionSize,
+                                    color = tokens.onSurfaceMuted)
+                            },
+                            enabled = false,
+                            onClick = {},
+                        )
+                        DownloadMenuItem(
+                            label = "下载 MV 到本地（离线）",
+                            target = DownloadTarget.MV_LOCAL,
+                            inFlight = inFlight,
+                            serverConnected = serverConnected,
+                            onPick = { target ->
+                                downloadMenuExpanded = false
+                                onDownload(target)
+                            },
+                        )
+                        DownloadMenuItem(
+                            label = if (serverConnected) "下载 MV 到 NAS 服务器"
+                                else "下载 MV 到 NAS 服务器（未连接）",
+                            target = DownloadTarget.MV,
+                            inFlight = inFlight,
+                            serverConnected = serverConnected,
+                            onPick = { target ->
+                                downloadMenuExpanded = false
+                                onDownload(target)
+                            },
+                        )
                     }
                 }
             }
         }
     }
+}
 
-    // 下载长按弹层：存本机 / 存 NAS（未连接服务端时 NAS 置灰，独立模式）
-    downloadFor?.let { track ->
-        AlertDialog(
-            onDismissRequest = { downloadFor = null },
-            title = { Text("下载「${track.title}」") },
-            text = {
-                Column {
-                    TextButton(onClick = {
-                        onDownload(track, DownloadTarget.DEVICE); downloadFor = null
-                    }) { Text("存本机") }
-                    TextButton(
-                        enabled = state.serverConnected,
-                        onClick = {
-                            onDownload(track, DownloadTarget.NAS); downloadFor = null
-                        },
-                    ) {
-                        Text(if (state.serverConnected) "存 NAS" else "存 NAS（未连接服务端）")
-                    }
-                    TextButton(onClick = {
-                        onDownload(track, DownloadTarget.MV_LOCAL)
-                        downloadFor = null
-                    }) { Text("下载 MV 到本地（离线）") }
-                    TextButton(
-                        enabled = state.serverConnected,
-                        onClick = {
-                            onDownload(track, DownloadTarget.MV); downloadFor = null
-                        },
-                    ) {
-                        Text(if (state.serverConnected) "下载 MV 入库 NAS"
-                            else "下载 MV 入库 NAS（未连接服务端）")
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { downloadFor = null }) { Text("取消") }
-            },
-        )
-    }
+/**
+ * 下载下拉菜单项：NAS 目标未连接服务端置灰（文案已标注未连接），
+ * 该目标提交中置灰并标注「提交中…」防重复点选。
+ */
+@Composable
+private fun DownloadMenuItem(
+    label: String,
+    target: DownloadTarget,
+    inFlight: Set<DownloadTarget>,
+    serverConnected: Boolean,
+    onPick: (DownloadTarget) -> Unit,
+) {
+    val needsServer = target == DownloadTarget.NAS ||
+        target == DownloadTarget.MV
+    val submitting = target in inFlight
+    DropdownMenuItem(
+        text = { Text(if (submitting) "$label（提交中…）" else label) },
+        enabled = !submitting && (!needsServer || serverConnected),
+        onClick = { onPick(target) },
+    )
 }

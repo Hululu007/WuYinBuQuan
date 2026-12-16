@@ -57,6 +57,21 @@ jobs:
             fi
           fi
           exit "$status"
+      # 工程化门禁：纯逻辑单元测试必跑（docs/golden-paths.md），
+      # 红了先修再继续新功能。失败 annotation 同 Assemble 口径。
+      - name: Unit tests
+        run: |
+          set +e
+          set +o pipefail
+          log="$RUNNER_TEMP/unit-tests.log"
+          gradle :app:testDebugUnitTest --stacktrace --console=plain 2>&1 | tee "$log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E 'FAILED|AssertionError|expected' "$log" | head -n 7 | while IFS= read -r line; do
+              printf '::error title=Unit tests::%s\n' "$(printf '%s' "$line" | cut -c1-900 | sed -e 's/%/%25/g')"
+            done
+          fi
+          exit "$status"
       # lint 一期占位：先不阻断合并，报告留 artifact；基线建立后去掉 continue-on-error
       - name: Lint (placeholder, non-blocking)
         continue-on-error: true

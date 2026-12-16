@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+// 打包前门禁（工程化技能 software-engineering-gates 落地，见 docs/golden-paths.md）。
+// 用法：node tools/prepackage-check.mjs [--quick]
+//   默认：括号平衡 + 敏感文件 + 黄金路径清单 + 全部 verify 脚本
+//   --quick：跳过 verify 脚本（只查结构），打包交付不许用 quick 蒙混
+// 任一失败退出码 1，不许打包。
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const quick = process.argv.includes("--quick");
+let failures = 0;
+const fail = (msg) => { failures++; console.log(`FAIL ${msg}`); };
+const ok = (msg) => console.log(`ok   ${msg}`);
+
+function walk(dir, exts, out = []) {
+  for (const name of readdirSync(dir)) {
+    if (name === "node_modules" || name === ".git" || name === "build") continue;
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walk(p, exts, out);
+    else if (exts.some((e) => name.endsWith(e))) out.push(p);
+  }
+  return out;
+}
+
+// 1) Kotlin 括号平衡粗检。TS 有正则字面量与模板字符串，粗检误报多，
+// TS 侧靠 verify 脚本实跑与 tsc，不在此粗检。
+for (const [dir, exts] of [["android", [".kt", ".kts"]]]) {
+  const base = join(root, dir);
+  if (!existsSync(base)) continue;
+  let bad = 0;
+  for (const file of walk(base, exts)) {
+    const text = readFileSync(file, "utf8")
+      .replace(/"""[\s\S]*?"""/g, "")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/"(?:\\.|[^"\\])*"/g, '""')
+      .replace(/'(?:\\.|[^'\\])*'/g, "''")
+      .replace(/\/\/.*$/gm, "");
+    for (const [open, close] of [["{", "}"], ["(", ")"], ["[", "]"]]) {
+      const o = text.split(open).length - 1;
+      const c = text.split(close).length - 1;
+      if (o !== c) { fail(`括号不平衡 ${relative(root, file)} ${open}${close} ${o}/${c}`); bad++; }
+    }
+  }
+  if (!bad) ok(`${dir} 括号平衡`);
+}
+
+// 2) 敏感文件不许混入打包范围（debug 签名是唯一例外，公开口令）
+const sensitive = walk(root, [".jks", ".keystore", ".p12", ".pem", ".env"])
+  .map((p) => relative(root, p))
+  .filter((p) => p !== "android/app/debug-signing.p12" && !p.endsWith(".env.example"));
+if (sensitive.length) fail(`敏感文件混入: ${sensitive.join(", ")}`);
+else ok("无敏感文件混入（debug-signing.p12 例外）");
+
+// 3) 黄金路径清单存在且非空
+const golden = join(root, "docs/golden-paths.md");
+if (existsSync(golden) && readFileSync(golden, "utf8").includes("已真机确认")) ok("黄金路径清单存在");
+else fail("docs/golden-paths.md 缺失或无已确认路径");
+
+// 4) CI 含单元测试门禁
+const ci = readFileSync(join(root, ".github/workflows/android.yml"), "utf8");
+if (ci.includes("testDebugUnitTest")) ok("CI 含 testDebugUnitTest 门禁");
+else fail("android.yml 缺 testDebugUnitTest");
+
+// 5) 全部 verify 脚本（quick 跳过）
+if (quick) {
+  console.log("skip verify 脚本（--quick，打包交付不许用）");
+} else {
+  const scripts = readdirSync(join(root, "tools"))
+    .filter((n) => n.endsWith("-verify.mjs"))
+    .sort();
+  let passed = 0;
+  for (const name of scripts) {
+    try {
+      execFileSync(process.execPath, [join(root, "tools", name)], {
+        cwd: root, stdio: "pipe", timeout: 120_000,
+      });
+      passed++;
+    } catch (e) {
+      fail(`verify 失败 ${name}: ${String(e.stdout ?? "").split("\n").filter(Boolean).slice(-2).join(" | ")}`);
+    }
+  }
+  if (passed === scripts.length) ok(`verify 脚本 ${passed}/${scripts.length} 全过`);
+}
+
+console.log(failures ? `\nprepackage-check: ${failures} 项失败，不许打包` : "\nprepackage-check: 全部通过，可以打包");
+process.exit(failures ? 1 : 0);
