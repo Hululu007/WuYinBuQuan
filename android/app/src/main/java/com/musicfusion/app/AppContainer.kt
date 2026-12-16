@@ -15,6 +15,7 @@ import com.musicfusion.app.sync.SyncManager
 import com.musicfusion.app.download.LocalDownloader
 import com.musicfusion.app.download.StorageManager
 import com.musicfusion.app.library.LocalLibraryImporter
+import com.musicfusion.app.settings.NavSettingsStore
 import com.musicfusion.app.settings.PlaybackSettingsStore
 import com.musicfusion.app.ui.viewmodel.PlaylistDetailViewModel
 import com.musicfusion.app.radio.RadioBrowserClient
@@ -89,6 +90,9 @@ class AppContainer(context: Context) {
     // 播放设置：省流模式 + 手动码率，存 app_settings；
     // 下方 PlaybackQueue 经 lambda 现读，下首 NAS 曲目起生效
     val playbackSettingsStore = PlaybackSettingsStore(database.settings(), appScope)
+
+    // 底部菜单入口开关：曲库/MV/K歌/电台可关（发现/我的常驻），存 app_settings
+    val navSettingsStore = NavSettingsStore(database.settings(), appScope)
 
     // 存储管理：下载目录占用统计 + 清理（目录与 downloader 同源）
     val storageManager = StorageManager(

@@ -4,7 +4,7 @@
  * 运行：node tools/discover-entries-verify.mjs
  * 覆盖：插件音源右上角印戳水印（半透明/旋转/描边/去重，不占行，
  *       原来源 chips 行移除）/ 下载下拉无 MV 音源时 MV 两项置灰
- *       标注「无MV音源」/ 顶部快捷入口四项与底部菜单同目标 /
+ *       标注「无MV音源」/ 顶部快捷入口已删（入口去重，底部菜单管导航）/
  *       行内 MV（无音源置灰）/K歌快捷及 AppNav 接线。
  */
 import assert from "node:assert";
@@ -39,12 +39,8 @@ check("MV 下载 available 守卫", (discover.match(
 check("菜单项 available 置灰", discover.includes("enabled = available && !submitting"));
 
 // 3) 快捷入口
-check("顶部快捷入口四项", ["MV频道", "K歌", "电台", "曲库"]
-  .every((l) => discover.includes(`"${l}"`)));
-check("快捷入口 AppNav 同目标接线", nav.includes("onOpenMv = { current = Tab.MV }") &&
-  nav.includes("onOpenKaraoke = { current = Tab.KARAOKE }") &&
-  nav.includes("onOpenRadio = { current = Tab.RADIO }") &&
-  nav.includes("onOpenLibrary = { current = Tab.LIBRARY }"));
+check("顶部快捷入口已删", !discover.includes('"MV频道"') &&
+  !discover.includes("onOpenMv") && !nav.includes("onOpenMv"));
 check("行内 MV 无音源置灰标注", discover.includes('"MV（无）"') &&
   discover.includes("enabled = track.hasMv || track.mvId != null"));
 check("行内 MV 接线进剧院", nav.includes("container.playerViewModel.enterMv()") &&

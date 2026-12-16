@@ -71,6 +71,11 @@ data class MineUiState(
     val storage: StorageStats? = null,
     /** 插件清单同步提示（有新版本/服务端有本机未装等，见 PluginSyncDiff.hints）。 */
     val pluginSyncHints: List<String> = emptyList(),
+    /** 底部菜单入口开关（发现/我的常驻不可关，见 NavSettingsStore）。 */
+    val navLibraryEnabled: Boolean = true,
+    val navMvEnabled: Boolean = true,
+    val navKaraokeEnabled: Boolean = true,
+    val navRadioEnabled: Boolean = true,
 )
 
 @Composable
@@ -97,6 +102,8 @@ fun MineScreen(
     onExportPluginBackup: () -> Unit = {},
     /** 导入插件备份（SAF 选备份文件，AppNav 接线）。 */
     onImportPluginBackup: () -> Unit = {},
+    /** 底部菜单入口开关切换（仅曲库/MV/K歌/电台，发现/我的常驻）。 */
+    onNavTabToggle: (Tab, Boolean) -> Unit = { _, _ -> },
 ) {
     val tokens = LocalMusicFusionTokens.current
     val cardShape = RoundedCornerShape(tokens.cardRadius)
@@ -308,6 +315,41 @@ fun MineScreen(
                     verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
                     Text(
+                        "底部菜单", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "关闭后底部菜单隐藏对应入口（电视左栏同口径）；" +
+                            "发现/我的常驻。只隐藏入口不删功能，" +
+                            "歌曲行内 MV/K歌、播放页切换仍可用",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    NavTabToggleRow(
+                        "曲库", state.navLibraryEnabled,
+                    ) { onNavTabToggle(Tab.LIBRARY, it) }
+                    NavTabToggleRow(
+                        "MV", state.navMvEnabled,
+                    ) { onNavTabToggle(Tab.MV, it) }
+                    NavTabToggleRow(
+                        "K歌", state.navKaraokeEnabled,
+                    ) { onNavTabToggle(Tab.KARAOKE, it) }
+                    NavTabToggleRow(
+                        "电台", state.navRadioEnabled,
+                    ) { onNavTabToggle(Tab.RADIO, it) }
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
                         "播放设置", fontSize = tokens.sectionTitleSize,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -487,6 +529,26 @@ fun MineScreen(
                 }
             },
         )
+    }
+}
+
+/** 底部菜单入口开关行：名称 + Switch，长名让出开关固定宽度。 */
+@Composable
+private fun NavTabToggleRow(
+    label: String,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            label, fontSize = tokens.bodySize,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+        )
+        Switch(checked = enabled, onCheckedChange = onToggle)
     }
 }
 

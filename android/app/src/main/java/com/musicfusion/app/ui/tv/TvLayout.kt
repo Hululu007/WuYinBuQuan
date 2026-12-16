@@ -138,6 +138,8 @@ fun TvNavRail(
     current: Tab,
     onSelect: (Tab) -> Unit,
     modifier: Modifier = Modifier,
+    /** 可见入口（底部菜单开关同口径，默认全显；发现/我的常驻）。 */
+    visibleTabs: List<Tab> = Tab.entries,
 ) {
     val tokens = LocalMusicFusionTokens.current
     val firstFocus = remember { FocusRequester() }
@@ -160,7 +162,7 @@ fun TvNavRail(
             fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.height(10.dp))
-        Tab.entries.forEachIndexed { index, tab ->
+        visibleTabs.forEachIndexed { index, tab ->
             val selected = tab == current
             TvFocusableCard(
                 modifier = Modifier.fillMaxWidth().height(84.dp),

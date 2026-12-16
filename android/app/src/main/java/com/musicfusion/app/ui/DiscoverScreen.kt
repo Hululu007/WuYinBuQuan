@@ -43,7 +43,6 @@ import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 /**
  * 发现页（静态骨架，未编译验证；按已确认原型）：
  * 聚合搜索框 + 搜索来源 chips（仅声明 search 的插件，LX 不出现）+
- * 顶部快捷入口（MV频道/K歌/电台/曲库，与底部菜单同目标、就近直达）+
  * 同歌归并结果列表（插件音源右上角印戳水印、已入库徽标）+
  * 行内播放/MV/K歌快捷 +「下载 ▾」下拉菜单
  * （与 MV 候选行内下载统一：歌曲/MV 分组，各选本地离线 / NAS 服务器，
@@ -102,11 +101,6 @@ fun DiscoverScreen(
     onDownload: (MergedTrackUi, DownloadTarget) -> Unit,
     /** 无可搜索插件时引导去「我的」导入 MusicFree 插件。 */
     onGoMine: () -> Unit = {},
-    /** 顶部快捷入口（与底部菜单同目标，发现页就近直达）。 */
-    onOpenMv: () -> Unit = {},
-    onOpenKaraoke: () -> Unit = {},
-    onOpenRadio: () -> Unit = {},
-    onOpenLibrary: () -> Unit = {},
     /** 行内 MV 快捷：播放该曲并进 MV（无 MV 音源时按钮置灰不触发）。 */
     onPlayMv: (MergedTrackUi, Int) -> Unit = { _, _ -> },
     /** 行内 K歌快捷：该曲点入 K 歌队列并切到 K歌页。 */
@@ -129,29 +123,6 @@ fun DiscoverScreen(
             ),
             trailingIcon = { TextButton(onClick = onSearch) { Text("搜索") } },
         )
-
-        // 顶部快捷入口：MV/K歌/电台/曲库就近直达（底部菜单保留，
-        // 两处同目标；入口简化靠就近，不靠删功能）
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
-            modifier = Modifier.fillMaxWidth()
-                .padding(top = tokens.itemSpacing),
-        ) {
-            listOf(
-                "MV频道" to onOpenMv, "K歌" to onOpenKaraoke,
-                "电台" to onOpenRadio, "曲库" to onOpenLibrary,
-            ).forEach { (label, action) ->
-                AssistChip(
-                    onClick = action,
-                    modifier = Modifier.weight(1f),
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = tokens.surface,
-                        labelColor = tokens.primary,
-                    ),
-                    label = { Text(label, fontSize = tokens.bodySize) },
-                )
-            }
-        }
 
         // 无可搜索插件常驻提示：只装 LX 时搜索必然无结果，
         // 先说清 LX 只能取链、搜索需 MusicFree，并给直达入口

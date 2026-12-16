@@ -107,6 +107,25 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val serverConfig by container.serverConfigStore.state.collectAsState()
     val syncStatus by container.syncManager.status.collectAsState()
     val playbackSettings by container.playbackSettingsStore.state.collectAsState()
+    val navSettings by container.navSettingsStore.state.collectAsState()
+    // 底部菜单可见入口：发现/我的常驻，其余按「我的」页开关隐藏
+    val visibleTabs = Tab.entries.filter { tab ->
+        when (tab) {
+            Tab.DISCOVER, Tab.MINE -> true
+            Tab.LIBRARY -> navSettings.libraryEnabled
+            Tab.MV -> navSettings.mvEnabled
+            Tab.KARAOKE -> navSettings.karaokeEnabled
+            Tab.RADIO -> navSettings.radioEnabled
+        }
+    }
+    // 入口被关且当前页正是该页（如启动恢复到已关入口）自动回发现；
+    // 只随可见集变化触发，行内 MV/K歌等上下文入口仍可进入隐藏页
+    LaunchedEffect(visibleTabs) {
+        if (current !in visibleTabs) {
+            openPlaylistId = null
+            current = Tab.DISCOVER
+        }
+    }
     val sleepTimer by container.playerViewModel.sleepTimer.collectAsState()
     var storageStats by remember {
         mutableStateOf<com.musicfusion.app.download.StorageStats?>(null)
@@ -427,7 +446,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     containerColor = tokens.surface,
                     contentColor = tokens.onSurface,
                 ) {
-                    Tab.entries.forEach { tab ->
+                    visibleTabs.forEach { tab ->
                         NavigationBarItem(
                             selected = current == tab,
                             onClick = {
@@ -462,6 +481,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             if (isTv) {
                 TvNavRail(
                     current = current,
+                    visibleTabs = visibleTabs,
                     onSelect = { tab ->
                         if (tab != Tab.LIBRARY || current == Tab.LIBRARY)
                             openPlaylistId = null
@@ -520,11 +540,6 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         }
                     },
                     onGoMine = { current = Tab.MINE },
-                    // 发现页顶部快捷入口：与底部菜单同目标就近直达
-                    onOpenMv = { current = Tab.MV },
-                    onOpenKaraoke = { current = Tab.KARAOKE },
-                    onOpenRadio = { current = Tab.RADIO },
-                    onOpenLibrary = { current = Tab.LIBRARY },
                     // 行内 MV 快捷：乐观切到该曲（current 同步更新）
                     // 后进 MV 候选/剧院，与播放页 MV 入口同链路
                     onPlayMv = { _, index ->
@@ -953,6 +968,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             sleepTimer = sleepTimer,
                             storage = storageStats,
                             pluginSyncHints = pluginSyncHints,
+                            navLibraryEnabled = navSettings.libraryEnabled,
+                            navMvEnabled = navSettings.mvEnabled,
+                            navKaraokeEnabled = navSettings.karaokeEnabled,
+                            navRadioEnabled = navSettings.radioEnabled,
                             plugins = plugins.map { row ->
                                 com.musicfusion.app.plugin.InstalledPlugin(
                                     id = row.id, name = row.name, version = row.version,
@@ -1092,6 +1111,20 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             // 与电台睡眠定时互斥：设定歌曲即取消电台
                             if (minutes != null)
                                 container.radioPlayer.setSleepTimer(null)
+                        },
+                        onNavTabToggle = { tab, enabled ->
+                            when (tab) {
+                                Tab.LIBRARY -> container.navSettingsStore
+                                    .setLibraryEnabled(enabled)
+                                Tab.MV -> container.navSettingsStore
+                                    .setMvEnabled(enabled)
+                                Tab.KARAOKE -> container.navSettingsStore
+                                    .setKaraokeEnabled(enabled)
+                                Tab.RADIO -> container.navSettingsStore
+                                    .setRadioEnabled(enabled)
+                                // 发现/我的常驻，Mine 页不提供开关
+                                Tab.DISCOVER, Tab.MINE -> Unit
+                            }
                         },
                         onClearCompletedDownloads = {
                             scope.launch {
