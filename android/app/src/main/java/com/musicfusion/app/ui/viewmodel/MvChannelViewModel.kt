@@ -50,7 +50,7 @@ class MvChannelViewModel(
     private var searchGeneration = 0
     private var nasGeneration = 0
 
-    /** 频道页内反馈（播放取链/下载结果回显本页，不再只进「我的」）。 */
+    /** 频道页内反馈（播放取链/下载结果回显本页，不再只进「设置」）。 */
     fun showMessage(message: String) =
         _state.update { it.copy(message = message) }
 
@@ -188,7 +188,7 @@ class MvChannelViewModel(
         val plugins = pluginManager.mvPlugins()
         if (plugins.isEmpty()) {
             _state.update {
-                it.copy(message = "没有声明 MV 能力的插件（在「我的」导入后重试）",
+                it.copy(message = "没有声明 MV 能力的插件（在「设置」导入后重试）",
                     candidates = emptyList())
             }
             return

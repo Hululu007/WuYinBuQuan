@@ -556,7 +556,7 @@ private fun RadioRecordingsSection(
         }
         if (!connected) {
             Text(
-                "未连接服务端：录制由服务端拉流保存，需在「我的」连接" +
+                "未连接服务端：录制由服务端拉流保存，需在「设置」连接" +
                     "服务端后使用；独立模式无本机录制。",
                 fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
             )

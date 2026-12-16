@@ -138,7 +138,7 @@ fun TvNavRail(
     current: Tab,
     onSelect: (Tab) -> Unit,
     modifier: Modifier = Modifier,
-    /** 可见入口（底部菜单开关同口径，默认全显；发现/我的常驻）。 */
+    /** 可见入口（底部菜单开关同口径，默认全显；发现/设置常驻）。 */
     visibleTabs: List<Tab> = Tab.entries,
 ) {
     val tokens = LocalMusicFusionTokens.current

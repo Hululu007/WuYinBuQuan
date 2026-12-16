@@ -9,6 +9,7 @@ import com.musicfusion.app.data.SourceBadgeUi
 import com.musicfusion.app.plugin.LoadedPlugin
 import com.musicfusion.app.plugin.PluginManager
 import com.musicfusion.app.plugin.PluginTrack
+import com.musicfusion.app.data.db.AppDatabase
 import com.musicfusion.app.ui.DiscoverUiState
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -29,6 +30,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 class DiscoverViewModel(
     private val pluginManager: PluginManager,
     private val serverConnected: () -> Boolean = { false },
+    /** 空载推荐本地数据源（最近播放/收藏/本地歌曲）；null 时只出榜单。 */
+    private val database: AppDatabase? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DiscoverUiState())
@@ -38,7 +41,62 @@ class DiscoverViewModel(
     private val trackIndex = mutableMapOf<String, PluginTrack>()
     fun trackOf(badge: SourceBadgeUi): PluginTrack? = trackIndex[badge.locator]
 
-    init { refreshSources() }
+    /** 榜单已尝试加载的插件名集（避免每次进发现页重复拉榜单）。 */
+    private var chartAttemptedFor: Set<String> = emptySet()
+
+    init {
+        refreshSources()
+        observeLocalRecommendations()
+        loadChartRecommendations()
+    }
+
+    /**
+     * 空载推荐本地分区：最近播放/收藏/本地歌曲各取前 10，
+     * Flow 观察实时刷新（播完/收藏/扫描后回发现页即更新）。
+     */
+    private fun observeLocalRecommendations() {
+        val db = database ?: return
+        viewModelScope.launch {
+            db.playHistory().observeRecent(10).collect { rows ->
+                _state.update { it.copy(recentTracks = rows) }
+            }
+        }
+        viewModelScope.launch {
+            db.favorites().observeFavorites("local").collect { rows ->
+                _state.update { it.copy(favoriteTracks = rows.take(10)) }
+            }
+        }
+        viewModelScope.launch {
+            db.recordings().observeAll().collect { rows ->
+                _state.update { it.copy(localTracks = rows.take(10)) }
+            }
+        }
+    }
+
+    /**
+     * 空载推荐榜单分区：可搜索插件并行拉首榜（单插件 15s 超时隔离，
+     * 不支持 getTopLists 的插件返回空自动跳过），归并后取前 10。
+     * 同一批插件只拉一次；插件增减后 refreshSources 触发重拉。
+     */
+    fun loadChartRecommendations() {
+        val plugins = pluginManager.searchPlugins()
+        val names = plugins.map { it.manifest.name }.toSet()
+        if (names.isEmpty() || names == chartAttemptedFor) return
+        chartAttemptedFor = names
+        viewModelScope.launch {
+            val perPlugin = plugins.map { plugin ->
+                async {
+                    val tracks = withTimeoutOrNull(15_000) {
+                        runCatching { plugin.chartTracks() }.getOrNull()
+                    }.orEmpty()
+                    tracks.map { plugin to it }
+                }
+            }.awaitAll().flatten()
+            if (perPlugin.isEmpty()) return@launch
+            val chart = merge(perPlugin).take(10)
+            _state.update { it.copy(chartTracks = chart) }
+        }
+    }
 
     fun refreshSources() {
         val names = pluginManager.searchPlugins().map { it.manifest.name }
@@ -54,6 +112,7 @@ class DiscoverViewModel(
                 serverConnected = serverConnected(),
             )
         }
+        loadChartRecommendations()
     }
 
     fun onKeywordChange(keyword: String) =
@@ -84,11 +143,11 @@ class DiscoverViewModel(
                     searching = false, results = emptyList(), hasSearched = true,
                     searchMessage = if (linkOnly.isNotEmpty())
                         "已装的 ${linkOnly.joinToString("、")} 是 LX 音源，" +
-                            "只能取链播放、不能搜索。搜索请到「我的」" +
+                            "只能取链播放、不能搜索。搜索请到「设置」" +
                             "导入 MusicFree 插件。"
                     else
                         "还没有可搜索的插件。LX 音源只能取链播放，" +
-                            "搜索请到「我的」导入 MusicFree 插件。",
+                            "搜索请到「设置」导入 MusicFree 插件。",
                 )
             }
             return

@@ -199,7 +199,7 @@ fun MvChannelScreen(
             } else if (state.mvPluginNames.isEmpty()) {
                 item {
                     Text(
-                        "没有声明 MV 能力的插件：在「我的」导入支持 MV 的音源插件后，" +
+                        "没有声明 MV 能力的插件：在「设置」导入支持 MV 的音源插件后，" +
                             "这里可按自定义搜索词找在线 MV 候选。",
                         fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
                     )

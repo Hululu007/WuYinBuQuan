@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import com.musicfusion.app.data.DownloadTarget
 import com.musicfusion.app.data.MergedTrackUi
+import com.musicfusion.app.data.db.RecordingRow
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 
 /**
@@ -72,7 +73,20 @@ data class DiscoverUiState(
     val downloadMessage: String? = null,
     /** 下载提交中的「歌曲+目标」键集（防重复提交，见 [discoverDownloadKey]）。 */
     val downloadingKeys: Set<String> = emptySet(),
-)
+    /** 空载推荐：最近播放（play_history 前 10）。 */
+    val recentTracks: List<RecordingRow> = emptyList(),
+    /** 空载推荐：收藏（前 10）。 */
+    val favoriteTracks: List<RecordingRow> = emptyList(),
+    /** 空载推荐：本地歌曲（曲库前 10）。 */
+    val localTracks: List<RecordingRow> = emptyList(),
+    /** 空载推荐：插件榜单归并结果（不支持榜单的插件自动跳过）。 */
+    val chartTracks: List<MergedTrackUi> = emptyList(),
+) {
+    /** 是否有任一推荐分区可展示（空载不空白的判定）。 */
+    val hasRecommendations: Boolean
+        get() = recentTracks.isNotEmpty() || favoriteTracks.isNotEmpty() ||
+            localTracks.isNotEmpty() || chartTracks.isNotEmpty()
+}
 
 /**
  * 发现页下载防重复键：同一首歌同一目标只允许一个在途提交
@@ -99,12 +113,18 @@ fun DiscoverScreen(
     onToggleSource: (String) -> Unit,
     onPlay: (MergedTrackUi, Int) -> Unit,
     onDownload: (MergedTrackUi, DownloadTarget) -> Unit,
-    /** 无可搜索插件时引导去「我的」导入 MusicFree 插件。 */
+    /** 无可搜索插件时引导去「设置」导入 MusicFree 插件。 */
     onGoMine: () -> Unit = {},
     /** 行内 MV 快捷：播放该曲并进 MV（无 MV 音源时按钮置灰不触发）。 */
     onPlayMv: (MergedTrackUi, Int) -> Unit = { _, _ -> },
     /** 行内 K歌快捷：该曲点入 K 歌队列并切到 K歌页。 */
     onKaraoke: (MergedTrackUi) -> Unit = {},
+    /** 空载推荐本地分区点播：分区列表 + 目标行（队列为该分区）。 */
+    onPlayRecording: (List<RecordingRow>, RecordingRow) -> Unit = { _, _ -> },
+    /** 空载推荐榜单点播：榜单队列下标定位（同搜索结果口径）。 */
+    onPlayChart: (Int) -> Unit = {},
+    /** 空载推荐榜单行内 MV：榜单队列下标定位后进 MV。 */
+    onPlayChartMv: (Int) -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
 
@@ -155,7 +175,7 @@ fun DiscoverScreen(
                         color = tokens.onSurfaceMuted,
                     )
                     TextButton(onClick = onGoMine) {
-                        Text("去「我的」导入 MusicFree 插件")
+                        Text("去「设置」导入 MusicFree 插件")
                     }
                 }
             }
@@ -169,7 +189,7 @@ fun DiscoverScreen(
             )
         }
 
-        // 下载反馈常驻发现页（提交中/成功/失败），不再只回显「我的」页
+        // 下载反馈常驻发现页（提交中/成功/失败），不再只回显「设置」页
         state.downloadMessage?.let { message ->
             Text(
                 message, fontSize = tokens.bodySize,
@@ -198,17 +218,68 @@ fun DiscoverScreen(
             color = tokens.onSurfaceMuted,
         )
 
+        // 空载推荐：未搜索（或关键词已清空且无结果）时展示
+        // 最近播放/收藏/本地歌曲/插件榜单分区，不再整页空白；
+        // 搜索出结果后只展示结果。无任何推荐数据时给引导文案。
+        val showRecommendations = state.results.isEmpty() &&
+            !state.searching &&
+            (!state.hasSearched || state.keyword.isBlank())
         LazyColumn(verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
-            itemsIndexed(state.results) { index, track ->
-                DiscoverTrackCard(
-                    track = track,
-                    serverConnected = state.serverConnected,
-                    downloadingKeys = state.downloadingKeys,
-                    onPlay = { onPlay(track, index) },
-                    onPlayMv = { onPlayMv(track, index) },
-                    onKaraoke = { onKaraoke(track) },
-                    onDownload = { target -> onDownload(track, target) },
+            if (showRecommendations) {
+                if (!state.hasRecommendations) {
+                    item {
+                        Text(
+                            "搜一首歌开始听，或到「我的」扫描本地歌曲、" +
+                                "收藏喜欢的歌，这里会按最近播放与收藏为你推荐。",
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                }
+                recommendationSection(
+                    title = "最近播放", rows = state.recentTracks,
+                    onPlayRecording = onPlayRecording,
                 )
+                recommendationSection(
+                    title = "我的收藏", rows = state.favoriteTracks,
+                    onPlayRecording = onPlayRecording,
+                )
+                recommendationSection(
+                    title = "本地歌曲", rows = state.localTracks,
+                    onPlayRecording = onPlayRecording,
+                )
+                if (state.chartTracks.isNotEmpty()) {
+                    item {
+                        Text(
+                            "插件榜单", fontSize = tokens.sectionTitleSize,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.onBackground,
+                        )
+                    }
+                    itemsIndexed(state.chartTracks) { index, track ->
+                        DiscoverTrackCard(
+                            track = track,
+                            serverConnected = state.serverConnected,
+                            downloadingKeys = state.downloadingKeys,
+                            onPlay = { onPlayChart(index) },
+                            onPlayMv = { onPlayChartMv(index) },
+                            onKaraoke = { onKaraoke(track) },
+                            onDownload = { target -> onDownload(track, target) },
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(state.results) { index, track ->
+                    DiscoverTrackCard(
+                        track = track,
+                        serverConnected = state.serverConnected,
+                        downloadingKeys = state.downloadingKeys,
+                        onPlay = { onPlay(track, index) },
+                        onPlayMv = { onPlayMv(track, index) },
+                        onKaraoke = { onKaraoke(track) },
+                        onDownload = { target -> onDownload(track, target) },
+                    )
+                }
             }
         }
     }
@@ -429,4 +500,59 @@ private fun DownloadMenuItem(
             (!needsServer || serverConnected),
         onClick = { onPick(target) },
     )
+}
+
+/**
+ * 空载推荐本地分区（最近播放/收藏/本地歌曲共用）：分区标题 +
+ * 歌曲行（歌名/歌手/专辑），点行以该分区为队列点播。
+ * 空分区不渲染标题。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection(
+    title: String,
+    rows: List<RecordingRow>,
+    onPlayRecording: (List<RecordingRow>, RecordingRow) -> Unit,
+) {
+    if (rows.isEmpty()) return
+    item {
+        val tokens = LocalMusicFusionTokens.current
+        Text(
+            title, fontSize = tokens.sectionTitleSize,
+            fontWeight = FontWeight.SemiBold, color = tokens.onBackground,
+        )
+    }
+    items(rows, key = { "$title:${it.id}" }) { row ->
+        val tokens = LocalMusicFusionTokens.current
+        Card(
+            modifier = Modifier.fillMaxWidth()
+                .combinedClickable(onClick = { onPlayRecording(rows, row) }),
+            shape = RoundedCornerShape(tokens.cardRadius),
+            colors = CardDefaults.cardColors(
+                containerColor = tokens.card,
+                contentColor = tokens.onSurface,
+            ),
+        ) {
+            Column(
+                modifier = Modifier.padding(tokens.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+            ) {
+                Text(
+                    row.title, fontSize = tokens.itemTitleSize,
+                    fontWeight = FontWeight.Medium,
+                )
+                val artists = runCatching {
+                    org.json.JSONArray(row.artistsJson).let { arr ->
+                        (0 until arr.length()).map { arr.optString(it) }
+                            .filter { it.isNotBlank() }
+                    }
+                }.getOrDefault(emptyList())
+                Text(
+                    listOf(artists.joinToString(" / "), row.album.orEmpty())
+                        .filter { it.isNotEmpty() }.joinToString(" · "),
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+            }
+        }
+    }
 }

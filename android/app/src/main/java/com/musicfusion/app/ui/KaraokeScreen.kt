@@ -541,7 +541,7 @@ fun KaraokeScreen(
                         }
                     } else if (!state.isServerConnected) {
                         Text(
-                            "未连接服务端：先在「我的」连接 NAS 服务端，" +
+                            "未连接服务端：先在「设置」连接 NAS 服务端，" +
                                 "再开房扫码点歌",
                             fontSize = tokens.captionSize,
                             color = tokens.onSurfaceMuted,

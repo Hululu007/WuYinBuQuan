@@ -29,7 +29,7 @@ import com.musicfusion.app.data.db.RecordingRow
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 
 /**
- * 曲库页（静态骨架，未编译验证；按已确认原型）：
+ * 我的页（原「曲库」，静态骨架，未编译验证；按已确认原型）：
  * 独立模式横幅 + 连接服务端入口、本地歌曲/歌单/收藏分区、下载管理列表。
  * 数据由 AppContainer 的 Room Flow 提供，AppNav 收集后传入。
  * 工具页布局两主题共用，间距/圆角/字号/卡片色全读主题令牌。
@@ -72,6 +72,7 @@ fun LibraryScreen(
         modifier = Modifier.fillMaxSize().padding(tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
     ) {
+        item { SectionTitle("我的") }
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),

@@ -516,7 +516,7 @@ class KaraokeViewModel(
                     accompanimentCandidates = emptyList(),
                     selectedAccompanimentKey = null,
                     message = "没有声明伴奏能力的插件" +
-                        "（在「我的」导入后重试），暂无伴奏候选",
+                        "（在「设置」导入后重试），暂无伴奏候选",
                 )
             }
             return
@@ -1202,7 +1202,7 @@ class KaraokeViewModel(
         }
         if (baseUrl.isNullOrBlank()) {
             _state.update {
-                it.copy(message = "未连接服务端，先在「我的」连接 NAS " +
+                it.copy(message = "未连接服务端，先在「设置」连接 NAS " +
                     "服务端再开房扫码点歌")
             }
             return
@@ -1216,7 +1216,7 @@ class KaraokeViewModel(
             _state.update {
                 it.copy(
                     isServerConnected = false,
-                    message = "未连接服务端，先在「我的」连接 NAS " +
+                    message = "未连接服务端，先在「设置」连接 NAS " +
                         "服务端再开房扫码点歌",
                 )
             }

@@ -67,7 +67,7 @@ fun PlaylistDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    TextButton(onClick = onBack) { Text("‹ 返回曲库") }
+                    TextButton(onClick = onBack) { Text("‹ 返回我的") }
                     // 歌单已删时禁用改名/添加，避免操作落空装成功
                     TextButton(
                         onClick = { showRename = true },

@@ -406,6 +406,41 @@ class MusicFreeAdapter(
         )
     }
 
+    /**
+     * 榜单推荐：getTopLists 取首个榜单，再 getTopListDetail 拉第一页。
+     * 两方法均为 MusicFree 可选能力，缺失/结构不符/失败一律返回空
+     * （发现页只少一个分区，不报错）；曲目解析复用 search 同口径。
+     */
+    override suspend fun chartTracks(): List<PluginTrack> {
+        val json = runCatching {
+            runtime.evalJson(
+                """
+                const p = globalThis.__mfPlugin;
+                if (typeof p.getTopLists !== "function" ||
+                    typeof p.getTopListDetail !== "function") return [];
+                const groups = await p.getTopLists();
+                const list = Array.isArray(groups) ? groups : [];
+                let first = null;
+                for (const g of list) {
+                  const data = g && Array.isArray(g.data) ? g.data : [];
+                  if (data.length) { first = data[0]; break; }
+                  if (g && g.id != null) { first = g; break; }
+                }
+                if (!first) return [];
+                const detail = await p.getTopListDetail(first, 1);
+                const music = detail && (detail.musicList || detail.data);
+                return Array.isArray(music) ? music : [];
+                """.trimIndent(),
+                timeoutMs = 15_000,
+            )
+        }.getOrNull() ?: return emptyList()
+        val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.let { musicFreeItemToTrack(it) }
+                ?.takeIf { it.title.isNotBlank() }
+        }
+    }
+
     override fun close() = runtime.close()
 }
 

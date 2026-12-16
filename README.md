@@ -77,7 +77,7 @@ docker compose -f server/docker-compose.yml up -d --build
 
 未做清单（汇总）：独立 Web SPA、webdav 垫片、降人声处理、自研实时混音/啸叫抑制、HLS 电台录制、HTTP 识曲引擎、Android 识曲 UI、音频指纹实际计算、protocol 模型代码生成（手写同构）、车机布局、Gradle Wrapper、lint 基线、Docker 实 build、真实 Subsonic 客户端联调、正式 release 首发。逐项细节见 `docs/phase1-checklist.md`。
 
-## 验证脚本（tools/，共 42 个，Node 直跑）
+## 验证脚本（tools/，共 49 个，Node 直跑）
 
 | 脚本 | 覆盖 |
 |---|---|
@@ -123,5 +123,6 @@ docker compose -f server/docker-compose.yml up -d --build
 | `compose-verify.mjs` | 部署配置静态校验（compose 结构/变量默认值/健康检查/曲库卷可写、.env.example 覆盖代码 env、deploy 文档关键词；不实 build Docker） |
 | `lyric-adapters-verify.mjs` | protocol 歌词适配（LRC offset/多时间戳/增强标签、译文最近对齐、行归一化、lxlyric 挂 tlyric；与 Android 同语义） |
 | `accompaniment-pcm-verify.mjs` | 伴奏 PCM 转换镜像（PCM16/Float 下混、44.1k→48k 重采样、不支持编码拒绝） |
+| `discover-recommend-verify.mjs` | 改名（曲库->我的/原我的->设置）+ 设置四分组 + 发现页空载推荐（最近/收藏/本地/插件榜单）静态断言 |
 
 全部脚本：`for f in tools/*-verify.mjs; do node "$f"; done`（转码类需 ffmpeg，缺失时退化断言）。

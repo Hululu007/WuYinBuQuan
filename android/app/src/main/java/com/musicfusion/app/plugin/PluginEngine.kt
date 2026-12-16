@@ -199,6 +199,12 @@ interface LoadedPlugin {
         quality: String? = null,
     ): AccompanimentUrlResult? = null
 
+    /**
+     * 发现页空载推荐：插件榜单歌曲（MusicFree getTopLists 首榜）。
+     * 未实现/不支持返回空，宿主只展示本地推荐，不报错不伪造。
+     */
+    suspend fun chartTracks(): List<PluginTrack> = emptyList()
+
     fun close()
 }
 

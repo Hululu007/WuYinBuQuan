@@ -38,7 +38,7 @@ import com.musicfusion.app.ui.theme.ThemeStyle
 import com.musicfusion.app.ui.viewmodel.SleepTimerState
 
 /**
- * 我的页（静态骨架，未编译验证；按已确认原型）：
+ * 设置页（原「我的」，静态骨架，未编译验证；按已确认原型）：
  * 插件管理（导入/启停/能力声明/可靠性、备份导出/导入——
  * 卸载换机前一键备份脚本与元数据，重装后一键恢复；
  * 备份不含 plugin_kv 的 Cookie/账号配置，文案明示）、
@@ -71,7 +71,7 @@ data class MineUiState(
     val storage: StorageStats? = null,
     /** 插件清单同步提示（有新版本/服务端有本机未装等，见 PluginSyncDiff.hints）。 */
     val pluginSyncHints: List<String> = emptyList(),
-    /** 底部菜单入口开关（发现/我的常驻不可关，见 NavSettingsStore）。 */
+    /** 底部菜单入口开关（发现/设置常驻不可关，见 NavSettingsStore）。 */
     val navLibraryEnabled: Boolean = true,
     val navMvEnabled: Boolean = true,
     val navKaraokeEnabled: Boolean = true,
@@ -102,7 +102,7 @@ fun MineScreen(
     onExportPluginBackup: () -> Unit = {},
     /** 导入插件备份（SAF 选备份文件，AppNav 接线）。 */
     onImportPluginBackup: () -> Unit = {},
-    /** 底部菜单入口开关切换（仅曲库/MV/K歌/电台，发现/我的常驻）。 */
+    /** 底部菜单入口开关切换（仅我的/MV/K歌/电台，发现/设置常驻）。 */
     onNavTabToggle: (Tab, Boolean) -> Unit = { _, _ -> },
 ) {
     val tokens = LocalMusicFusionTokens.current
@@ -119,6 +119,12 @@ fun MineScreen(
         modifier = Modifier.fillMaxSize().padding(tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
     ) {
+        item {
+            Text(
+                "设置", fontSize = tokens.sectionTitleSize,
+                fontWeight = FontWeight.Bold, color = tokens.onBackground,
+            )
+        }
         state.message?.let { message ->
             item {
                 Card(
@@ -131,6 +137,81 @@ fun MineScreen(
                     )
                 }
             }
+        }
+        item {
+            Text(
+                "界面", fontSize = tokens.sectionTitleSize,
+                fontWeight = FontWeight.Bold, color = tokens.onBackground,
+            )
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "主题", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "全局界面风格（发现/我的/电台/设置共用布局，仅换配色与密度）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    ThemeStyleChips(state.themeStyle, onThemeStyleChange)
+                    Text(
+                        "播放页风格（可独立于全局，迷你播放条仍随全局）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    PlayerStyleChips(state.playerStyle, onPlayerStyleChange)
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "底部菜单", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "关闭后底部菜单隐藏对应入口（电视左栏同口径）；" +
+                            "发现/设置常驻。只隐藏入口不删功能，" +
+                            "歌曲行内 MV/K歌、播放页切换仍可用",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    NavTabToggleRow(
+                        "我的", state.navLibraryEnabled,
+                    ) { onNavTabToggle(Tab.LIBRARY, it) }
+                    NavTabToggleRow(
+                        "MV", state.navMvEnabled,
+                    ) { onNavTabToggle(Tab.MV, it) }
+                    NavTabToggleRow(
+                        "K歌", state.navKaraokeEnabled,
+                    ) { onNavTabToggle(Tab.KARAOKE, it) }
+                    NavTabToggleRow(
+                        "电台", state.navRadioEnabled,
+                    ) { onNavTabToggle(Tab.RADIO, it) }
+                }
+            }
+        }
+        item {
+            Text(
+                "插件与音源", fontSize = tokens.sectionTitleSize,
+                fontWeight = FontWeight.Bold, color = tokens.onBackground,
+            )
         }
         item {
             Row(
@@ -254,6 +335,12 @@ fun MineScreen(
             }
         }
         item {
+            Text(
+                "曲库与存储", fontSize = tokens.sectionTitleSize,
+                fontWeight = FontWeight.Bold, color = tokens.onBackground,
+            )
+        }
+        item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
@@ -274,104 +361,6 @@ fun MineScreen(
                         Text("未连接（独立模式）。连接后可管理 NAS 本地音源文件、下载入库并同步歌单收藏")
                         TextButton(onClick = { showConnect = true }) { Text("配置连接") }
                     }
-                }
-            }
-        }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardShape, colors = cardColors,
-            ) {
-                Column(
-                    modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
-                ) {
-                    Text(
-                        "主题与设置", fontSize = tokens.sectionTitleSize,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "全局界面风格（发现/曲库/电台/我的共用布局，仅换配色与密度）",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    ThemeStyleChips(state.themeStyle, onThemeStyleChange)
-                    Text(
-                        "播放页风格（可独立于全局，迷你播放条仍随全局）",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    PlayerStyleChips(state.playerStyle, onPlayerStyleChange)
-                }
-            }
-        }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardShape, colors = cardColors,
-            ) {
-                Column(
-                    modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
-                ) {
-                    Text(
-                        "底部菜单", fontSize = tokens.sectionTitleSize,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "关闭后底部菜单隐藏对应入口（电视左栏同口径）；" +
-                            "发现/我的常驻。只隐藏入口不删功能，" +
-                            "歌曲行内 MV/K歌、播放页切换仍可用",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    NavTabToggleRow(
-                        "曲库", state.navLibraryEnabled,
-                    ) { onNavTabToggle(Tab.LIBRARY, it) }
-                    NavTabToggleRow(
-                        "MV", state.navMvEnabled,
-                    ) { onNavTabToggle(Tab.MV, it) }
-                    NavTabToggleRow(
-                        "K歌", state.navKaraokeEnabled,
-                    ) { onNavTabToggle(Tab.KARAOKE, it) }
-                    NavTabToggleRow(
-                        "电台", state.navRadioEnabled,
-                    ) { onNavTabToggle(Tab.RADIO, it) }
-                }
-            }
-        }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardShape, colors = cardColors,
-            ) {
-                Column(
-                    modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
-                ) {
-                    Text(
-                        "播放设置", fontSize = tokens.sectionTitleSize,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "省流模式（仅影响 NAS 转码选源；本地文件直放、在线取链不受影响）",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    DataSaverChips(state.dataSaver, onDataSaverChange)
-                    Text(
-                        "手动码率（选定后覆盖省流与网络上限，下首 NAS 曲目起生效）",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    ManualBitrateChips(
-                        state.manualBitrateKbps, onManualBitrateChange)
-                    Text(
-                        "歌曲睡眠定时（到点暂停歌曲播放；电台定时在电台页单独设定）",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    SleepTimerChips(state.sleepTimer, onSleepTimer)
                 }
             }
         }
@@ -419,6 +408,47 @@ fun MineScreen(
                             ) { Text("清理失败记录") }
                         }
                     }
+                }
+            }
+        }
+        item {
+            Text(
+                "播放", fontSize = tokens.sectionTitleSize,
+                fontWeight = FontWeight.Bold, color = tokens.onBackground,
+            )
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "播放设置", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "省流模式（仅影响 NAS 转码选源；本地文件直放、在线取链不受影响）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    DataSaverChips(state.dataSaver, onDataSaverChange)
+                    Text(
+                        "手动码率（选定后覆盖省流与网络上限，下首 NAS 曲目起生效）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    ManualBitrateChips(
+                        state.manualBitrateKbps, onManualBitrateChange)
+                    Text(
+                        "歌曲睡眠定时（到点暂停歌曲播放；电台定时在电台页单独设定）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    SleepTimerChips(state.sleepTimer, onSleepTimer)
                 }
             }
         }

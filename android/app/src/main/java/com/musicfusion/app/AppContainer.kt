@@ -91,7 +91,7 @@ class AppContainer(context: Context) {
     // 下方 PlaybackQueue 经 lambda 现读，下首 NAS 曲目起生效
     val playbackSettingsStore = PlaybackSettingsStore(database.settings(), appScope)
 
-    // 底部菜单入口开关：曲库/MV/K歌/电台可关（发现/我的常驻），存 app_settings
+    // 底部菜单入口开关：我的/MV/K歌/电台可关（发现/设置常驻），存 app_settings
     val navSettingsStore = NavSettingsStore(database.settings(), appScope)
 
     // 存储管理：下载目录占用统计 + 清理（目录与 downloader 同源）
@@ -108,6 +108,7 @@ class AppContainer(context: Context) {
     val discoverViewModel = DiscoverViewModel(
         pluginManager,
         serverConnected = { syncManager.isConnected },
+        database = database,
     )
 
     // 二期 MV 频道页：NAS MV 库走服务端 /api/mv，在线候选走插件 mvSearch

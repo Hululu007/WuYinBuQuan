@@ -47,7 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 导航（三期六入口）：发现 / 曲库 / MV / K歌 / 电台 / 我的。
+ * 导航（三期六入口）：发现 / 我的 / MV / K歌 / 电台 / 设置。
  * ViewModel 与 Room Flow 在此接线（静态代码，未编译验证）；
  * Mine 页接服务端连接/同步（sync/ 包）、插件文件/URL 导入与
  * 插件备份 SAF 导出/导入回显（备份不含 plugin_kv 配置/Cookie），
@@ -73,11 +73,11 @@ enum class Tab(val label: String, val iconRes: Int) {
     // 矢量图标资源（res/drawable/ic_tab_*.xml，描边风格），
     // 替代早期单字占位（发/曲/M/K/电/我）；TV 左栏共用同一套
     DISCOVER("发现", com.musicfusion.app.R.drawable.ic_tab_discover),
-    LIBRARY("曲库", com.musicfusion.app.R.drawable.ic_tab_library),
+    LIBRARY("我的", com.musicfusion.app.R.drawable.ic_tab_library),
     MV("MV", com.musicfusion.app.R.drawable.ic_tab_mv),
     KARAOKE("K歌", com.musicfusion.app.R.drawable.ic_tab_karaoke),
     RADIO("电台", com.musicfusion.app.R.drawable.ic_tab_radio),
-    MINE("我的", com.musicfusion.app.R.drawable.ic_tab_mine),
+    MINE("设置", com.musicfusion.app.R.drawable.ic_tab_mine),
 }
 
 @Composable
@@ -108,7 +108,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val syncStatus by container.syncManager.status.collectAsState()
     val playbackSettings by container.playbackSettingsStore.state.collectAsState()
     val navSettings by container.navSettingsStore.state.collectAsState()
-    // 底部菜单可见入口：发现/我的常驻，其余按「我的」页开关隐藏
+    // 底部菜单可见入口：发现/设置常驻，其余按「设置」页开关隐藏
     val visibleTabs = Tab.entries.filter { tab ->
         when (tab) {
             Tab.DISCOVER, Tab.MINE -> true
@@ -150,7 +150,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val context = LocalContext.current
     val tokens = LocalMusicFusionTokens.current
 
-    // 进入「我的」页时刷新存储统计（清理后回调内亦刷新）
+    // 进入「设置」页时刷新存储统计（清理后回调内亦刷新）
     LaunchedEffect(current) {
         if (current == Tab.DISCOVER) {
             container.discoverViewModel.refreshSources()
@@ -528,7 +528,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             downloadTrack(
                                 container, track, target,
                                 onMessage = { message ->
-                                    // 发现页内可见，同时保留「我的」页回显
+                                    // 发现页内可见，同时保留「设置」页回显
                                     discoverDownloadMessage = message
                                     mineMessage = message
                                 },
@@ -552,6 +552,31 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     onKaraoke = { track ->
                         container.karaokeViewModel.enqueue(track)
                         current = Tab.KARAOKE
+                    },
+                    // 空载推荐本地分区点播：分区为队列，文件不可用
+                    // 时发现页反馈明示，不展开空播放页（同曲库口径）
+                    onPlayRecording = { rows, row ->
+                        scope.launch {
+                            val started = container.playLocal(rows, row.id)
+                            if (started) {
+                                playerExpanded = true
+                            } else {
+                                discoverDownloadMessage =
+                                    "「${row.title}」本地文件不可用，未能播放（文件可能已被删除）"
+                            }
+                        }
+                    },
+                    // 空载推荐榜单点播/MV：榜单为队列，下标定位
+                    onPlayChart = { index ->
+                        container.playerViewModel.playQueue(
+                            discoverState.chartTracks, index)
+                        playerExpanded = true
+                    },
+                    onPlayChartMv = { index ->
+                        container.playerViewModel.playQueue(
+                            discoverState.chartTracks, index)
+                        playerExpanded = true
+                        container.playerViewModel.enterMv()
                     },
                 )
                 Tab.LIBRARY -> {
@@ -711,7 +736,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     onSearchOnline = container.mvChannelViewModel::searchOnline,
                     onSelectArtist = container.mvChannelViewModel::onSelectArtist,
                     onRefreshNas = container.mvChannelViewModel::refresh,
-                    // 反馈回 MV 页 message（mineMessage 只在「我的」
+                    // 反馈回 MV 页 message（mineMessage 只在「设置」
                     // 显示）；取链成功才展开播放页，失败留在频道页
                     onPlayNas = { recording ->
                         if (playNasMv(container, recording) {
@@ -1122,7 +1147,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     .setKaraokeEnabled(enabled)
                                 Tab.RADIO -> container.navSettingsStore
                                     .setRadioEnabled(enabled)
-                                // 发现/我的常驻，Mine 页不提供开关
+                                // 发现/设置常驻，Mine 页不提供开关
                                 Tab.DISCOVER, Tab.MINE -> Unit
                             }
                         },

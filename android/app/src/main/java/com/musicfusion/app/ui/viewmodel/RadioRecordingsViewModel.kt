@@ -259,7 +259,7 @@ class RadioRecordingsViewModel(
         val server = err as? ServerException
         val detail = err.message?.takeIf { it.isNotBlank() }
         return when (server?.httpStatus) {
-            401, 403 -> "登录已失效，请在「我的」重新连接服务端" +
+            401, 403 -> "登录已失效，请在「设置」重新连接服务端" +
                 (detail?.let { "（$it）" } ?: "")
             404 -> "录制不存在或无权访问" + (detail?.let { "（$it）" } ?: "")
             409 -> "与当前状态冲突（如并发录制已达上限、录制中需先停止）" +
