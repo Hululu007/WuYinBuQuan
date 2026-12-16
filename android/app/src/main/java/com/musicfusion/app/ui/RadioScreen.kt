@@ -1,5 +1,6 @@
 package com.musicfusion.app.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -25,14 +27,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import com.musicfusion.app.data.db.RadioStationRow
+import com.musicfusion.app.radio.RadioSleepTimerState
 import com.musicfusion.app.sync.RadioRecordingInfo
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 import com.musicfusion.app.ui.theme.MusicFusionTokens
 
 /**
  * 电台页（静态骨架，未编译验证；按已确认原型）：
- * 收藏在前、radio-browser 目录分类入口、手动添加流地址、
- * 旋钮拟物调台示意（拖动切换收藏台，正式交互一期电台步打磨）、睡眠定时。
+ * 收藏在前、最近播放（去重/上限 20，点按重播）、手动添加流地址、
+ * 旋钮拟物调台示意（左右切换收藏台）、睡眠定时（与歌曲定时互斥，
+ * AppNav 协调）。收藏/添加/删除/定时均有文字反馈，不静默。
  * 目录数据经服务端代理或客户端直连 radio-browser，一期最小集先收藏+自定义。
  * 工具页布局两主题共用，间距/圆角/字号/卡片色全读主题令牌。
  * 录制区：服务端拉流录制（立即/定时/列表/停止/删除/回放，
@@ -41,8 +45,16 @@ import com.musicfusion.app.ui.theme.MusicFusionTokens
  */
 data class RadioUiState(
     val stations: List<RadioStationRow> = emptyList(),
+    /** 最近播放（最近在前，已按 id 解析为台行，死 id 已丢弃）。 */
+    val recentStations: List<RadioStationRow> = emptyList(),
     val playingId: String? = null,
-    val sleepTimerMinutes: Int? = null,
+    /** 当前台是否实际出声（暂停/睡眠到点后 false）。 */
+    val isPlaying: Boolean = false,
+    val sleepTimer: RadioSleepTimerState? = null,
+    /** 操作反馈（收藏/添加/删除/定时结果），null 不展示。 */
+    val message: String? = null,
+    /** 流播放失败文案（RadioPlayer 透传）。 */
+    val playbackError: String? = null,
     /** 正在回放的服务端录制 id（与 playingId 互斥）。 */
     val playingRecordingId: String? = null,
 )
@@ -62,7 +74,9 @@ data class RadioRecordingsUiState(
 fun RadioScreen(
     state: RadioUiState,
     onPlayStation: (RadioStationRow) -> Unit,
+    onTogglePlayPause: () -> Unit = {},
     onToggleFavorite: (RadioStationRow) -> Unit,
+    onRemoveStation: (RadioStationRow) -> Unit = {},
     onAddCustom: (name: String, streamUrl: String) -> Unit,
     onSleepTimer: (Int?) -> Unit,
     recordingsState: RadioRecordingsUiState = RadioRecordingsUiState(),
@@ -100,11 +114,14 @@ fun RadioScreen(
             )
             TextButton(onClick = { showAdd = true }) { Text("添加流地址") }
         }
-        // 旋钮调台示意：左右切换收藏台
+        // 旋钮调台示意：左右切换收藏台。按 id 记选中台而非下标：
+        // 收藏增减/列表重排后不跳台，下标越界也不会让 ▶ 按了没反应。
         val favorites = state.stations.filter { it.isFavorite }
         if (favorites.isNotEmpty()) {
-            var knobIndex by remember { mutableStateOf(0) }
-            val current = favorites[knobIndex.coerceIn(0, favorites.lastIndex)]
+            var knobId by remember { mutableStateOf<String?>(null) }
+            val knobIndex = favorites.indexOfFirst { it.id == knobId }
+                .takeIf { it >= 0 } ?: 0
+            val current = favorites[knobIndex]
             Card(
                 modifier = Modifier.fillMaxWidth()
                     .padding(vertical = tokens.itemSpacing),
@@ -115,28 +132,93 @@ fun RadioScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     TextButton(onClick = {
-                        knobIndex = (knobIndex - 1 + favorites.size) % favorites.size
+                        knobId = favorites[
+                            (knobIndex - 1 + favorites.size) % favorites.size
+                        ].id
                     }) { Text("◀") }
                     TextButton(onClick = { onPlayStation(current) }) {
                         Text("◎ ${current.name}", fontSize = tokens.itemTitleSize)
                     }
                     TextButton(onClick = {
-                        knobIndex = (knobIndex + 1) % favorites.size
+                        knobId = favorites[
+                            (knobIndex + 1) % favorites.size
+                        ].id
                     }) { Text("▶") }
                 }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
             listOf(15, 30, 60).forEach { minutes ->
+                val selected = state.sleepTimer?.minutes == minutes
                 TextButton(onClick = { onSleepTimer(minutes) }) {
-                    Text("睡眠 ${minutes} 分")
+                    Text(
+                        (if (selected) "● " else "") + "睡眠 ${minutes} 分",
+                        color = if (selected) tokens.primary
+                            else tokens.onSurfaceMuted,
+                    )
                 }
             }
-            if (state.sleepTimerMinutes != null)
+            if (state.sleepTimer != null)
                 TextButton(onClick = { onSleepTimer(null) }) { Text("取消定时") }
         }
+        state.sleepTimer?.let { timer ->
+            Text(
+                "睡眠定时已设定 ${timer.minutes} 分，约剩 " +
+                    "${timer.remainingMinutes} 分钟到点暂停电台" +
+                    "（与歌曲睡眠定时互斥，设定一方自动取消另一方）",
+                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+            )
+        }
+        state.message?.let { message ->
+            Text(
+                message, fontSize = tokens.bodySize, color = tokens.primary,
+                modifier = Modifier.padding(vertical = tokens.chipSpacing),
+            )
+        }
+        state.playbackError?.let { error ->
+            Text(
+                error, fontSize = tokens.bodySize, color = tokens.primary,
+                modifier = Modifier.padding(vertical = tokens.chipSpacing),
+            )
+        }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
-            items(state.stations) { station ->
+            if (state.recentStations.isNotEmpty()) {
+                item(key = "radio-recent") {
+                    Column(
+                        verticalArrangement =
+                            Arrangement.spacedBy(tokens.chipSpacing),
+                    ) {
+                        Text(
+                            "最近播放", fontSize = tokens.sectionTitleSize,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.onBackground,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement =
+                                Arrangement.spacedBy(tokens.chipSpacing),
+                        ) {
+                            state.recentStations.forEach { station ->
+                                TextButton(
+                                    onClick = { onPlayStation(station) },
+                                ) {
+                                    Text(
+                                        (if (state.playingId == station.id &&
+                                                state.isPlaying
+                                            ) "▶ " else "") + station.name,
+                                        color = if (state.playingId ==
+                                                station.id
+                                            ) tokens.primary
+                                            else tokens.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            items(state.stations, key = { it.id }) { station ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = cardShape, colors = cardColors,
@@ -148,8 +230,11 @@ fun RadioScreen(
                         Column {
                             TextButton(onClick = { onPlayStation(station) }) {
                                 Text(
-                                    (if (state.playingId == station.id) "▶ " else "") +
-                                        station.name,
+                                    when {
+                                        state.playingId != station.id -> ""
+                                        state.isPlaying -> "▶ "
+                                        else -> "⏸ "
+                                    } + station.name,
                                     fontSize = tokens.itemTitleSize,
                                     color = if (state.playingId == station.id)
                                         tokens.primary else tokens.onSurface,
@@ -163,8 +248,32 @@ fun RadioScreen(
                             )
                         }
                         Column {
+                            if (state.playingId == station.id) {
+                                TextButton(onClick = onTogglePlayPause) {
+                                    Text(
+                                        if (state.isPlaying) "暂停" else "继续播放",
+                                    )
+                                }
+                            }
                             TextButton(onClick = { onToggleFavorite(station) }) {
-                                Text(if (station.isFavorite) "已收藏" else "收藏")
+                                Text(
+                                    if (station.isFavorite) "★ 已收藏"
+                                    else "☆ 收藏",
+                                    color = if (station.isFavorite)
+                                        tokens.primary
+                                        else tokens.onSurfaceMuted,
+                                )
+                            }
+                            if (!station.isFavorite) {
+                                // 取消收藏后可彻底删除，不在列表里堆积
+                                TextButton(
+                                    onClick = { onRemoveStation(station) },
+                                ) {
+                                    Text(
+                                        "删除",
+                                        color = tokens.onSurfaceMuted,
+                                    )
+                                }
                             }
                             TextButton(
                                 enabled = recordingsState.serverConnected,
@@ -212,19 +321,35 @@ fun RadioScreen(
     if (showAdd) {
         var name by remember { mutableStateOf("") }
         var url by remember { mutableStateOf("") }
+        // 先 trim 再校验：粘贴带空格的地址不该被判不合法；
+        // 只认 http:// / https:// 前缀（旧实现 "httpxxx" 也放行）
+        val trimmedUrl = url.trim()
+        val urlValid = trimmedUrl.startsWith("http://") ||
+            trimmedUrl.startsWith("https://")
         AlertDialog(
             onDismissRequest = { showAdd = false },
             title = { Text("添加电台") },
             text = {
                 Column {
                     OutlinedTextField(name, { name = it }, label = { Text("名称") })
-                    OutlinedTextField(url, { url = it }, label = { Text("流地址 URL") })
+                    OutlinedTextField(
+                        url, { url = it },
+                        label = { Text("流地址 URL") },
+                        isError = url.isNotBlank() && !urlValid,
+                        supportingText = {
+                            if (url.isNotBlank() && !urlValid)
+                                Text("须以 http:// 或 https:// 开头")
+                        },
+                    )
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = name.isNotBlank() && url.startsWith("http"),
-                    onClick = { onAddCustom(name.trim(), url.trim()); showAdd = false },
+                    enabled = name.isNotBlank() && urlValid,
+                    onClick = {
+                        onAddCustom(name.trim(), trimmedUrl)
+                        showAdd = false
+                    },
                 ) { Text("添加") }
             },
             dismissButton = {

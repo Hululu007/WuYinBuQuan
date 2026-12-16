@@ -67,6 +67,7 @@ class AppContainer(context: Context) {
     val downloader = LocalDownloader(
         context, database.downloadTasks(),
         onIngested = { request, file -> libraryImporter.onDownloadIngested(request, file) },
+        sourceDao = database.sources(),
     )
     val radioRepository = RadioRepository(database, RadioBrowserClient(hostNetwork))
     val radioPlayer = RadioPlayer(context, appScope)
@@ -258,8 +259,24 @@ class AppContainer(context: Context) {
                     "${config.serverUrl.trimEnd('/')}/api/mv/stream/$sourceId" to headers
                 }
             },
+            // 歌曲/MV 开始播放：停电台直播与录制回放，电台睡眠
+            // 定时剩余时长转移到歌曲侧（互斥，见 PlayerViewModel）
+            onPlaybackStarted = {
+                val remaining = radioPlayer.sleepTimer.value
+                    ?.remainingMinutes
+                if (radioPlayer.playing.value != null ||
+                    radioPlayer.playingRecordingId.value != null
+                ) {
+                    radioPlayer.stop()
+                } else if (remaining != null) {
+                    radioPlayer.setSleepTimer(null)
+                }
+                remaining
+            },
         )
         appScope.launch {
+            // 回收进程被杀留下的僵尸下载任务（标 failed 可重试）
+            runCatching { downloader.reconcileStaleTasks() }
             serverConfigStore.load() // 恢复连接配置（不自动同步，用户触发/连接时同步）
             pluginManager.restoreEnabled()
             discoverViewModel.refreshSources()
@@ -272,19 +289,73 @@ class AppContainer(context: Context) {
             database = database,
             playlistId = playlistId,
             scope = appScope,
-            playLocal = { recordings, startId -> playLocal(recordings, startId) },
+            playLocal = { recordings, startId, fallback ->
+                playLocal(recordings, startId, fallback)
+            },
         )
 
-    /** 本地歌曲入队播放：Recording + local_file 来源组装 MergedTrack 队列。 */
-    suspend fun playLocal(recordings: List<RecordingRow>, startId: String) {
+    /** 新建歌单（曲库页入口）：返回新歌单 id。空名不建返回 null。 */
+    suspend fun createPlaylist(name: String): String? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return null
+        val now = java.time.Instant.now().toString()
+        val id = java.util.UUID.randomUUID().toString()
+        database.playlists().upsert(
+            com.musicfusion.app.data.db.PlaylistRow(
+                id = id, name = trimmed, createdAt = now, updatedAt = now,
+            ),
+        )
+        return id
+    }
+
+    /** 删除歌单：条目经 FK 级联删除，本地文件/曲库记录不受影响。 */
+    suspend fun deletePlaylist(playlistId: String) {
+        database.playlists().deleteById(playlistId)
+    }
+
+    /** 曲库页取消收藏（与播放页收藏同一 favorites 表，列表 Flow 即时刷新）。 */
+    suspend fun removeFavorite(recordingId: String) {
+        database.favorites().remove("local", recordingId)
+    }
+
+    /**
+     * 本地歌曲入队播放：Recording + local_file/nas_file 来源组装
+     * MergedTrack 队列。返回是否真正起播：
+     * - 无任何可用来源 → false（调用方明示，不展开空播放页）；
+     * - 起播曲不可用且 fallbackToFirst=false（单曲点播）→ false，
+     *   不偷换成另一首；=true（歌单播放全部）→ 顺延队列首曲。
+     * 本地文件已被外部删除（availability 仍 available）时在此
+     * 检出：标 unavailable 并跳过该来源，避免入队后播放报错
+     * 且状态永远不更新。
+     */
+    suspend fun playLocal(
+        recordings: List<RecordingRow>,
+        startId: String,
+        fallbackToFirst: Boolean = false,
+    ): Boolean {
         val tracks = recordings.mapNotNull { row ->
-            // unavailable = 文件已被存储清理删除，跳过该来源
-            // （同歌有 NAS 来源时仍可播 NAS；全不可用则该曲不入队）
-            val sources = database.sources().ofRecording(row.id)
+            val candidates = database.sources().ofRecording(row.id)
                 .filter {
                     (it.kind == "local_file" || it.kind == "nas_file") &&
                         it.availability != "unavailable"
                 }
+            // 绝对路径本地文件查存在性；content:// Uri 无法用
+            // File 判断，保持原样交播放器。suspend 标记不能放
+            // 进 filter 谓词，显式循环收集。
+            val sources = mutableListOf<com.musicfusion.app.data.db.SourceRow>()
+            for (src in candidates) {
+                val missing = src.kind == "local_file" &&
+                    src.locator.startsWith("/") &&
+                    !java.io.File(src.locator).isFile
+                if (missing) {
+                    database.sources().markLocalFileUnavailable(
+                        locator = src.locator,
+                        now = java.time.Instant.now().toString(),
+                    )
+                } else {
+                    sources += src
+                }
+            }
             if (sources.isEmpty()) return@mapNotNull null
             val artists = runCatching {
                 val arr = org.json.JSONArray(row.artistsJson)
@@ -305,8 +376,11 @@ class AppContainer(context: Context) {
                 inLibrary = true, recordingId = row.id,
             )
         }
-        val start = tracks.indexOfFirst { it.recordingId == startId }.coerceAtLeast(0)
-        if (tracks.isNotEmpty()) playerViewModel.playQueue(tracks, start)
+        if (tracks.isEmpty()) return false
+        val start = tracks.indexOfFirst { it.recordingId == startId }
+        if (start < 0 && !fallbackToFirst) return false
+        playerViewModel.playQueue(tracks, if (start >= 0) start else 0)
+        return true
     }
 
     /**

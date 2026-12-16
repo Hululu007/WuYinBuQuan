@@ -68,7 +68,11 @@ fun PlaylistDetailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     TextButton(onClick = onBack) { Text("‹ 返回曲库") }
-                    TextButton(onClick = { showRename = true }) { Text("重命名") }
+                    // 歌单已删时禁用改名/添加，避免操作落空装成功
+                    TextButton(
+                        onClick = { showRename = true },
+                        enabled = !state.loaded || state.playlistName.isNotEmpty(),
+                    ) { Text("重命名") }
                 }
                 Text(
                     state.playlistName.ifEmpty {
@@ -83,12 +87,21 @@ fun PlaylistDetailScreen(
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
                 )
+                state.message?.let { message ->
+                    Text(
+                        message, fontSize = tokens.bodySize,
+                        color = tokens.primary,
+                    )
+                }
                 Row {
                     TextButton(
                         onClick = onPlayAll,
                         enabled = state.tracks.isNotEmpty(),
                     ) { Text("▶ 播放全部") }
-                    TextButton(onClick = { showAdd = true }) { Text("添加曲目") }
+                    TextButton(
+                        onClick = { showAdd = true },
+                        enabled = !state.loaded || state.playlistName.isNotEmpty(),
+                    ) { Text("添加曲目") }
                 }
             }
         }
@@ -158,7 +171,9 @@ fun PlaylistDetailScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = name.isNotBlank(),
+                    // 未改动时禁用保存，避免点了没反应以为已保存
+                    enabled = name.isNotBlank() &&
+                        name.trim() != state.playlistName,
                     onClick = { onRename(name.trim()); showRename = false },
                 ) { Text("保存") }
             },

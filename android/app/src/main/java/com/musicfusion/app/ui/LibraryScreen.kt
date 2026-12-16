@@ -9,12 +9,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import com.musicfusion.app.data.db.DownloadTaskRow
@@ -37,6 +43,8 @@ data class LibraryUiState(
     val playlistCounts: Map<String, Int> = emptyMap(),
     val favorites: List<RecordingRow> = emptyList(),
     val downloads: List<DownloadTaskRow> = emptyList(),
+    /** 操作反馈（新建/删除歌单、取消收藏、下载重试/移除、扫描结果）。 */
+    val message: String? = null,
 )
 
 @Composable
@@ -48,7 +56,13 @@ fun LibraryScreen(
     onRetryDownload: (DownloadTaskRow) -> Unit,
     onRemoveDownload: (DownloadTaskRow) -> Unit,
     onScanLocal: () -> Unit = {},
+    onCreatePlaylist: (String) -> Unit = {},
+    onDeletePlaylist: (PlaylistRow) -> Unit = {},
+    onRemoveFavorite: (RecordingRow) -> Unit = {},
 ) {
+    var showCreatePlaylist by remember { mutableStateOf(false) }
+    var pendingDeletePlaylist by remember { mutableStateOf<PlaylistRow?>(null) }
+    var pendingDeleteDownload by remember { mutableStateOf<DownloadTaskRow?>(null) }
     val tokens = LocalMusicFusionTokens.current
     val cardShape = RoundedCornerShape(tokens.cardRadius)
     val cardColors = CardDefaults.cardColors(
@@ -78,6 +92,11 @@ fun LibraryScreen(
                             fontSize = tokens.bodySize,
                             color = tokens.onSurfaceMuted,
                         )
+                        Row {
+                            TextButton(onClick = onScanLocal) {
+                                Text("扫描本地歌曲")
+                            }
+                        }
                     } else {
                         Text(
                             "独立模式", fontSize = tokens.sectionTitleSize,
@@ -96,9 +115,17 @@ fun LibraryScreen(
                 }
             }
         }
+        state.message?.let { message ->
+            item {
+                Text(
+                    message, fontSize = tokens.bodySize,
+                    color = tokens.primary,
+                )
+            }
+        }
         if (state.downloads.isNotEmpty()) {
             item { SectionTitle("下载管理") }
-            items(state.downloads) { task ->
+            items(state.downloads, key = { it.id }) { task ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = cardShape, colors = cardColors,
@@ -118,7 +145,7 @@ fun LibraryScreen(
                         )
                         if (task.status == "downloading" || task.status == "tagging") {
                             LinearProgressIndicator(
-                                progress = { task.progress },
+                                progress = { task.progress.coerceIn(0f, 1f) },
                                 color = tokens.primary,
                                 trackColor = tokens.outline,
                                 modifier = Modifier.fillMaxWidth(),
@@ -127,21 +154,60 @@ fun LibraryScreen(
                         Row {
                             if (task.status == "failed")
                                 TextButton(onClick = { onRetryDownload(task) }) { Text("重试") }
-                            TextButton(onClick = { onRemoveDownload(task) }) { Text("移除") }
+                            // 进行中=取消下载（真取消任务+删残留）；
+                            // 已完成=删本机文件（确认后删，来源标
+                            // 不可用）；失败/其他=移除记录。
+                            TextButton(onClick = {
+                                if (task.status == "done")
+                                    pendingDeleteDownload = task
+                                else onRemoveDownload(task)
+                            }) {
+                                Text(when (task.status) {
+                                    "pending", "downloading", "tagging" -> "取消下载"
+                                    "done" -> "删除文件"
+                                    else -> "移除"
+                                })
+                            }
                         }
                     }
                 }
             }
         }
-        item { SectionTitle("歌单") }
-        items(state.playlists) { playlist ->
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                SectionTitle("歌单")
+                TextButton(onClick = { showCreatePlaylist = true }) {
+                    Text("新建歌单")
+                }
+            }
+        }
+        if (state.playlists.isEmpty()) {
+            item {
+                Text(
+                    "暂无歌单：点「新建歌单」创建后，可从本地曲库添加曲目",
+                    fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
+                )
+            }
+        }
+        items(state.playlists, key = { it.id }) { playlist ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(modifier = Modifier.padding(tokens.cardPadding)) {
-                    TextButton(onClick = { onOpenPlaylist(playlist) }) {
-                        Text(playlist.name, fontSize = tokens.itemTitleSize)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        TextButton(onClick = { onOpenPlaylist(playlist) }) {
+                            Text(playlist.name, fontSize = tokens.itemTitleSize)
+                        }
+                        TextButton(onClick = {
+                            pendingDeletePlaylist = playlist
+                        }) { Text("删除") }
                     }
                     Text(
                         "${state.playlistCounts[playlist.id] ?: 0} 首",
@@ -152,17 +218,102 @@ fun LibraryScreen(
             }
         }
         item { SectionTitle("收藏") }
-        items(state.favorites) { track -> TrackRow(track) { onPlayLocal(track) } }
-        item { SectionTitle("本地歌曲") }
-        items(state.localTracks) { track -> TrackRow(track) { onPlayLocal(track) } }
-        if (state.localTracks.isEmpty() && state.favorites.isEmpty()) {
+        if (state.favorites.isEmpty()) {
             item {
                 Text(
-                    "暂无本地歌曲：在发现页搜索后下载到本机，或导入本地文件",
+                    "暂无收藏：在播放页点收藏后会出现在这里",
                     fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
                 )
             }
         }
+        items(state.favorites, key = { "fav-" + it.id }) { track ->
+            TrackRow(
+                track,
+                onPlay = { onPlayLocal(track) },
+                actionLabel = "取消收藏",
+                onAction = { onRemoveFavorite(track) },
+            )
+        }
+        item { SectionTitle("本地歌曲") }
+        if (state.localTracks.isEmpty()) {
+            item {
+                Text(
+                    "暂无本地歌曲：在发现页搜索后下载到本机，或点上方「扫描本地歌曲」导入",
+                    fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
+                )
+            }
+        }
+        items(state.localTracks, key = { "local-" + it.id }) { track ->
+            TrackRow(track) { onPlayLocal(track) }
+        }
+    }
+
+    if (showCreatePlaylist) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCreatePlaylist = false },
+            title = { Text("新建歌单") },
+            text = {
+                OutlinedTextField(
+                    name, { name = it }, label = { Text("歌单名") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        onCreatePlaylist(name.trim())
+                        showCreatePlaylist = false
+                    },
+                ) { Text("创建") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreatePlaylist = false }) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+    pendingDeletePlaylist?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { pendingDeletePlaylist = null },
+            title = { Text("删除歌单") },
+            text = {
+                Text("确定删除歌单「${playlist.name}」？歌单内曲目的本地文件与曲库记录不受影响。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeletePlaylist(playlist)
+                    pendingDeletePlaylist = null
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeletePlaylist = null }) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+    pendingDeleteDownload?.let { task ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteDownload = null },
+            title = { Text("删除下载文件") },
+            text = {
+                Text("确定删除「${task.title}」的本机文件？歌单/收藏中的引用保留，该曲将无法从本机播放，可重新下载。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRemoveDownload(task)
+                    pendingDeleteDownload = null
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteDownload = null }) {
+                    Text("取消")
+                }
+            },
+        )
     }
 }
 
@@ -176,7 +327,12 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun TrackRow(track: RecordingRow, onPlay: () -> Unit) {
+private fun TrackRow(
+    track: RecordingRow,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    onPlay: () -> Unit,
+) {
     val tokens = LocalMusicFusionTokens.current
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -186,8 +342,16 @@ private fun TrackRow(track: RecordingRow, onPlay: () -> Unit) {
         ),
     ) {
         Column(modifier = Modifier.padding(tokens.cardPadding)) {
-            TextButton(onClick = onPlay) {
-                Text(track.title, fontSize = tokens.itemTitleSize)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                TextButton(onClick = onPlay) {
+                    Text(track.title, fontSize = tokens.itemTitleSize)
+                }
+                if (actionLabel != null && onAction != null) {
+                    TextButton(onClick = onAction) { Text(actionLabel) }
+                }
             }
             track.album?.let {
                 Text(
@@ -201,7 +365,7 @@ private fun TrackRow(track: RecordingRow, onPlay: () -> Unit) {
 
 private fun downloadStatusText(task: DownloadTaskRow): String = when (task.status) {
     "pending" -> "等待下载"
-    "downloading" -> "下载中 ${(task.progress * 100).toInt()}%"
+    "downloading" -> "下载中 ${(task.progress.coerceIn(0f, 1f) * 100).toInt()}%"
     "tagging" -> "写入标签…"
     "done" -> when (task.target) {
         "mv" -> "MV 已入库 NAS"

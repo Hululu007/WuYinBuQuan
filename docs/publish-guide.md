@@ -72,9 +72,11 @@ Android/Gradle 产物、IDE/系统文件。推送前仍建议
    （`gradle wrapper` 后提交 `gradlew` + `gradle/wrapper/`），
    workflow 改用 `./gradlew`；lint 去掉 `continue-on-error`
    建立基线。
-5. 签名与发布（后续步）：生成 release keystore（**不入库**，
-   `.gitignore` 已挡 `*.keystore`/`*.jks`；CI 发布用
-   GitHub Secrets 注入），再接 Release 工作流出 APK。
+5. 签名与发布：方案已落地（2026-12-16），见 `docs/release-signing.md`
+   （版本策略、ABI 取舍、keystore 本机生成与双备份、Secrets 命名）；
+   `.github/workflows/release.yml` 手动触发出已签名 APK（Secrets 缺失
+   明确失败、不回落 debug 签名）。剩项目所有者本机生成真实 keystore
+   并配置四个 Secrets 后即可首发。
 
 ## 推送前最后检查清单
 

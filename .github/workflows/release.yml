@@ -1,0 +1,208 @@
+# Android Release 构建（手动触发草案，方案全文见 docs/release-signing.md）
+#
+# 只允许 workflow_dispatch 手动触发：发布是人工决策，不随 push 自动出包。
+# 前置条件：仓库 Settings -> Secrets and variables -> Actions 已配置
+#   RELEASE_KEYSTORE_BASE64 / RELEASE_STORE_PASSWORD /
+#   RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD
+# 任一缺失时本 workflow 在构建前明确失败，绝不回落 debug 签名出发布包
+# （build.gradle.kts 另有 -PrequireReleaseSigning=true 配置阶段拦截，
+#  release buildType 未配置签名时只产出 unsigned，永不借用 debug 签名）。
+# 本 workflow 只产出已签名 APK artifact + 校验摘要，不自动创建
+# GitHub Release；验包（指纹/真机覆盖升级）后再人工发布，见文档清单。
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "语义化版本，如 0.1.0 / 0.2.0-beta.1（MINOR/PATCH <= 99）"
+        required: true
+        type: string
+      build_number:
+        description: "同版本重发序号 BUILD（0..99，首次发布填 0，重发必须递增）"
+        required: false
+        default: "0"
+        type: string
+      abi_mode:
+        description: "ABI 档位（推荐 universal-arm：单包只留 ARM 双 ABI）"
+        required: false
+        default: universal-arm
+        type: choice
+        options:
+          - universal-arm
+          - universal-all
+          - splits-arm
+# 只读仓库即可：出 artifact 不需要写权限（人工建 Release 时用自己的账号）
+permissions:
+  contents: read
+# 同一版本不并发跑，避免两个发布包互相覆盖 artifact/混淆校验结果
+concurrency:
+  group: release-${{ inputs.version_name }}-${{ inputs.build_number }}
+  cancel-in-progress: false
+jobs:
+  build-release:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      # 与 android.yml 同口径：AGP 8.7.3 需 Gradle >= 8.9；仓库暂无
+      # Gradle Wrapper，CI 用 setup-gradle 指定版本，升级时三处一起改
+      # （android/build.gradle.kts 插件版本 + android.yml + 本文件）。
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      # Secrets 缺失即失败：只报缺哪几个名字，绝不打印任何值。
+      - name: Check release signing secrets
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -z "$RELEASE_KEYSTORE_BASE64" ] && missing="$missing RELEASE_KEYSTORE_BASE64"
+          [ -z "$RELEASE_STORE_PASSWORD" ] && missing="$missing RELEASE_STORE_PASSWORD"
+          [ -z "$RELEASE_KEY_ALIAS" ] && missing="$missing RELEASE_KEY_ALIAS"
+          [ -z "$RELEASE_KEY_PASSWORD" ] && missing="$missing RELEASE_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error title=Missing release secrets::缺少 GitHub Secrets:$missing 。按 docs/release-signing.md 在本机生成 keystore 并配置 Secrets 后再触发；本 workflow 不会回落 debug 签名。"
+            exit 1
+          fi
+          echo "release signing secrets present (values not shown)"
+      # 由 version_name + build_number 推导 versionCode（公式见
+      # docs/release-signing.md）：base=MAJOR*1000000+MINOR*10000+PATCH*100+BUILD，
+      # versionCode=base*10（universal 码，splits 拆包再 +ABI 偏移）。
+      # 输入一律经 env 传入脚本，不直接拼进 run，避免脚本注入。
+      - name: Compute versionCode
+        env:
+          VERSION_NAME_INPUT: ${{ inputs.version_name }}
+          BUILD_NUMBER_INPUT: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$VERSION_NAME_INPUT" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error title=Bad version_name::version_name 必须是 MAJOR.MINOR.PATCH（可带 -beta.1 后缀），收到: $VERSION_NAME_INPUT"
+            exit 1
+          fi
+          if ! printf '%s' "$BUILD_NUMBER_INPUT" | grep -Eq '^[0-9]+$'; then
+            echo "::error title=Bad build_number::build_number 必须是 0..99 的整数，收到: $BUILD_NUMBER_INPUT"
+            exit 1
+          fi
+          core="${VERSION_NAME_INPUT%%-*}"
+          major="${core%%.*}"; rest="${core#*.}"
+          minor="${rest%%.*}"; patch="${rest#*.}"
+          # 去前导零，避免 bash 把 08/09 当八进制报错
+          major=$((10#$major)); minor=$((10#$minor)); patch=$((10#$patch))
+          build=$((10#$BUILD_NUMBER_INPUT))
+          if [ "$minor" -gt 99 ] || [ "$patch" -gt 99 ] || [ "$build" -gt 99 ]; then
+            echo "::error title=Version component too large::MINOR/PATCH/BUILD 均须 <= 99（当前 $major.$minor.$patch BUILD=$build），超限请进位到更高位版本号"
+            exit 1
+          fi
+          version_code=$(( (major * 1000000 + minor * 10000 + patch * 100 + build) * 10 ))
+          if [ "$version_code" -le 0 ] || [ "$version_code" -gt 2100000000 ]; then
+            echo "::error title=versionCode out of range::推导 versionCode=$version_code 超出 Android 上限 2100000000"
+            exit 1
+          fi
+          echo "VERSION_NAME=$VERSION_NAME_INPUT" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$version_code" >> "$GITHUB_ENV"
+          echo "versionName=$VERSION_NAME_INPUT build=$build -> versionCode=$version_code (universal)"
+          {
+            echo "### Release 构建参数"
+            echo ""
+            echo "- versionName: \`$VERSION_NAME_INPUT\`"
+            echo "- BUILD（同版本重发序号）: \`$build\`"
+            echo "- versionCode（universal）: \`$version_code\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      # keystore 只解码到 runner 临时目录（job 结束即销毁），不进仓库目录。
+      - name: Decode release keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          keystore="$RUNNER_TEMP/release-signing.p12"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$keystore"
+          chmod 600 "$keystore"
+          if [ ! -s "$keystore" ]; then
+            echo "::error title=Empty keystore::RELEASE_KEYSTORE_BASE64 解码后为空，请检查 Secret 是否为 keystore 文件的完整 base64（见 docs/release-signing.md）"
+            exit 1
+          fi
+          echo "RELEASE_STORE_FILE=$keystore" >> "$GITHUB_ENV"
+          echo "keystore decoded to runner temp (size $(stat -c%s "$keystore") bytes)"
+      - name: Assemble release
+        env:
+          ABI_MODE: ${{ inputs.abi_mode }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          # RELEASE_STORE_FILE / VERSION_NAME / VERSION_CODE 由上两步写入 GITHUB_ENV，
+          # build.gradle.kts 从环境变量读取（密码不走 -P，避免进进程列表）。
+        run: |
+          set -euo pipefail
+          args=(-PrequireReleaseSigning=true)
+          case "$ABI_MODE" in
+            universal-arm) args+=(-PabiFilters=arm64-v8a,armeabi-v7a) ;;
+            universal-all) ;;
+            splits-arm)    args+=(-PabiSplits=true) ;;
+            *) echo "::error title=Bad abi_mode::未知 abi_mode: $ABI_MODE"; exit 1 ;;
+          esac
+          echo "abi_mode=$ABI_MODE gradle args: ${args[*]}"
+          gradle :app:assembleRelease "${args[@]}" --stacktrace --console=plain
+      # 验签：每个 APK 必须 apksigner verify 通过且签名者不是 debug 证书；
+      # 同时把包名/版本/证书指纹/SHA-256 写进摘要，供人工发布前核对
+      # （指纹须与 docs/release-signing.md 记录的 release 指纹一致）。
+      - name: Verify APK signatures
+        env:
+          ABI_MODE: ${{ inputs.abi_mode }}
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          apksigner="$(ls "$sdk"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)"
+          aapt="$(ls "$sdk"/build-tools/*/aapt 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$apksigner" ]; then
+            echo "::error title=apksigner not found::runner 上未找到 Android SDK build-tools/apksigner，无法验签，拒绝产出未验证的发布包"
+            exit 1
+          fi
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*.apk)
+          if [ "${#apks[@]}" -eq 0 ]; then
+            echo "::error title=No release APK::assembleRelease 未产出 APK（unsigned 包名为 *-unsigned.apk，不会被当作发布包上传）"
+            ls -la app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+          {
+            echo ""
+            echo "- abi_mode: \`$ABI_MODE\`"
+            echo ""
+            echo "| APK | 大小 | versionCode/Name | 证书 SHA-256 | 文件 SHA-256 |"
+            echo "|---|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for apk in "${apks[@]}"; do
+            case "$apk" in
+              *-unsigned.apk)
+                echo "::error title=Unsigned APK::$apk 未签名，拒绝作为发布包（检查 Secrets 与签名配置）"
+                exit 1 ;;
+            esac
+            certs="$("$apksigner" verify --verbose --print-certs "$apk")"
+            printf '%s\n' "$certs"
+            if printf '%s' "$certs" | grep -qi 'CN=Android Debug'; then
+              echo "::error title=Debug-signed APK::$apk 是 debug 签名，拒绝作为发布包"
+              exit 1
+            fi
+            fingerprint="$(printf '%s' "$certs" | grep -i 'SHA-256 digest' | head -n 1 | sed 's/.*: *//')"
+            badging=""
+            [ -n "$aapt" ] && badging="$("$aapt" dump badging "$apk" 2>/dev/null | head -n 1 || true)"
+            printf '%s\n' "$badging"
+            size="$(stat -c%s "$apk")"
+            sha="$(sha256sum "$apk" | cut -d' ' -f1)"
+            echo "| \`$(basename "$apk")\` | $size | $badging | \`$fingerprint\` | \`$sha\` |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo "all release APKs signed and verified"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wuyinbuquan-${{ inputs.version_name }}-release
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

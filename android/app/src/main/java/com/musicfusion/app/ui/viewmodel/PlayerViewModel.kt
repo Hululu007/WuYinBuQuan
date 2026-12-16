@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 
@@ -46,8 +48,11 @@ import org.json.JSONArray
  * 按行时长均分生成伪逐字供扫光。曲目切换经 historyRecorder 记录
  * 本地播放历史（AppContainer 装配，写 play_history）。
  * 收藏状态由曲库层注入（favoriteStore），独立模式存本地库。
- * 歌曲睡眠定时在此实现（会话级，不落盘）：到点 pause 歌曲队列；
- * 电台有 RadioPlayer 自己的睡眠定时，两者互不影响。
+ * 歌曲睡眠定时在此实现（会话级，不落盘）：到点 pause 歌曲队列。
+ * 与电台睡眠定时互斥：同一时刻至多一个生效（设定一方取消另一方，
+ * AppNav 协调）；播放来源切换时剩余时长转移到新来源，避免到点
+ * 只停了没在播的那路、正在播的整夜不停。歌曲开始播放经
+ * onPlaybackStarted 停电台并接过其剩余定时（AppContainer 装配）。
  * MV 入口打开多候选选择（[mvPicker]）：NAS MV 来源置首 + 多插件并行
  * mvSearch（单插件 15s 超时隔离），支持自定义搜索词重搜；点选候选
  * 取链成功后才进 MV 同频状态机，搜索/取链期间歌曲音频继续播。
@@ -75,6 +80,11 @@ class PlayerViewModel(
     /** NAS MV 流地址拼装（服务端 /api/mv/stream/:sourceId），独立模式返回 null。 */
     private val nasMvStreamUrl: (SourceBadgeUi) -> Pair<String, Map<String, String>>? =
         { null },
+    /**
+     * 歌曲开始播放时回调（AppContainer 装配）：停电台直播/录制回放，
+     * 返回电台睡眠定时剩余分钟（无则 null）供转移到歌曲侧。
+     */
+    private val onPlaybackStarted: () -> Int? = { null },
 ) : ViewModel() {
 
     interface FavoriteStore {
@@ -474,6 +484,7 @@ class PlayerViewModel(
         sourceKey: String = url,
     ) {
         val player = mvPlayer ?: return
+        takeoverFromRadio()
         closeMvPicker()
         if (_state.value.mvState.mode != MvMode.AUDIO) exitMv()
         if (current == null) {
@@ -526,7 +537,19 @@ class PlayerViewModel(
         applyMvEvent(MvEvent.MvError(message))
     }
 
+    /**
+     * 歌曲开始出声前与电台互斥：停电台，并把电台睡眠定时剩余
+     * 时长转移过来（本侧已有定时则以本侧为准，不覆盖）。
+     */
+    private fun takeoverFromRadio() {
+        val radioRemaining = onPlaybackStarted()
+        if (radioRemaining != null && _sleepTimer.value == null) {
+            setSleepTimer(radioRemaining)
+        }
+    }
+
     fun playQueue(tracks: List<MergedTrackUi>, startIndex: Int) {
+        takeoverFromRadio()
         // 乐观更新：点击即切到目标曲（取链在途显示加载中），
         // 不再等取链成功才换标题——取链失败时旧曲残留会让用户
         // 以为点错歌（真机回归：点七里香仍显示上一首）。
@@ -570,6 +593,9 @@ class PlayerViewModel(
     }
 
     fun togglePlay() {
+        // 恢复播放同样要停电台（旧实现只在电台开播时停歌曲，
+        // 反过来歌曲恢复时电台还在响，两路叠播）
+        if (!queue.isPlaying) takeoverFromRadio()
         queue.togglePlay()
         _state.update { it.copy(isPlaying = queue.isPlaying) }
     }
@@ -587,11 +613,35 @@ class PlayerViewModel(
         if (nextBadge != null && nextBadge != badge) queue.switchSource(nextBadge)
     }
 
+    // 收藏切换串行化：连点时旧实现并发写库，完成顺序不定，
+    // 最终状态可能与最后一次点击相反。
+    private val favoriteMutex = Mutex()
+
     fun toggleFavorite() {
         val track = current ?: return
-        val target = !_state.value.favorite
-        _state.update { it.copy(favorite = target) }
-        viewModelScope.launch { favoriteStore.setFavorite(track, target) }
+        // 未入库在线曲无 recordingId，收藏无处落盘：旧实现照样
+        // 乐观翻转 UI，爱心亮了但曲库收藏里没有，属假反馈。
+        if (track.recordingId == null) return
+        viewModelScope.launch {
+            favoriteMutex.withLock {
+                // 以库内真值为准切换，不信 UI 快照：曲库页取消
+                // 收藏后播放页状态是旧的，按快照切换会反向操作。
+                val before = runCatching {
+                    favoriteStore.isFavorite(track)
+                }.getOrElse { _state.value.favorite }
+                val target = !before
+                if (current === track) {
+                    _state.update { it.copy(favorite = target) }
+                }
+                runCatching { favoriteStore.setFavorite(track, target) }
+                    .onFailure {
+                        // 写库失败回滚 UI，不留假收藏态
+                        if (current === track) {
+                            _state.update { it.copy(favorite = before) }
+                        }
+                    }
+            }
+        }
     }
 
     fun currentTrack(): MergedTrackUi? = current

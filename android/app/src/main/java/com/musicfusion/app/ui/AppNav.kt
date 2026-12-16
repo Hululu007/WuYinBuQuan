@@ -112,6 +112,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         mutableStateOf<com.musicfusion.app.download.StorageStats?>(null)
     }
     var mineMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    /** 曲库页操作反馈（歌单/收藏/下载/扫描），LibraryScreen 顶部展示。 */
+    var libraryMessage by rememberSaveable { mutableStateOf<String?>(null) }
     /** 待写入 SAF 所选位置的插件备份（导出先组装、选完位置再落盘）。 */
     var pendingBackupExport by remember {
         mutableStateOf<PluginBackupExport?>(null)
@@ -494,12 +496,16 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             state = detailState,
                             onBack = { openPlaylistId = null },
                             onPlayAll = {
-                                detailViewModel.playAll()
-                                playerExpanded = true
+                                // 起播成功才展开播放页；文件全不可用
+                                // 时详情页 message 明示，不展开空页
+                                detailViewModel.playAll { started ->
+                                    if (started) playerExpanded = true
+                                }
                             },
                             onPlayTrack = { track ->
-                                detailViewModel.playTrack(track)
-                                playerExpanded = true
+                                detailViewModel.playTrack(track) { started ->
+                                    if (started) playerExpanded = true
+                                }
                             },
                             onRemoveTrack = { track ->
                                 detailViewModel.removeTrack(track.id)
@@ -531,25 +537,95 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     it.playlistId to it.trackCount
                                 },
                                 favorites = favorites, downloads = downloads,
+                                message = libraryMessage,
                             ),
                             onConnectServer = { current = Tab.MINE },
                             onPlayLocal = { row ->
                                 scope.launch {
-                                    container.playLocal(localTracks, row.id)
-                                    playerExpanded = true
+                                    val started = container.playLocal(
+                                        localTracks, row.id)
+                                    if (started) {
+                                        playerExpanded = true
+                                    } else {
+                                        libraryMessage =
+                                            "「${row.title}」本地文件不可用，未能播放（文件可能已被删除）"
+                                    }
                                 }
                             },
                             onScanLocal = {
                                 scope.launch {
-                                    container.libraryImporter.scanMediaStore()
+                                    libraryMessage = "正在扫描本地歌曲…"
+                                    libraryMessage = runCatching {
+                                        val report = container.libraryImporter
+                                            .scanMediaStore()
+                                        "扫描完成：共 ${report.scanned} 首，" +
+                                            "新增 ${report.added}，合并 ${report.merged}" +
+                                            if (report.skipped > 0)
+                                                "，跳过 ${report.skipped}" else ""
+                                    }.getOrElse {
+                                        "扫描失败：${it.message ?: "未知错误"}" +
+                                            "（可能未授予音频读取权限）"
+                                    }
                                 }
                             },
                             onOpenPlaylist = { playlist ->
                                 openPlaylistId = playlist.id
                             },
-                            onRetryDownload = { /* 需原取链请求，下载管理步接入 */ },
+                            onCreatePlaylist = { name ->
+                                scope.launch {
+                                    libraryMessage = runCatching {
+                                        container.createPlaylist(name)
+                                        "已创建歌单「$name」"
+                                    }.getOrElse {
+                                        "创建歌单失败：${it.message ?: "未知错误"}"
+                                    }
+                                }
+                            },
+                            onDeletePlaylist = { playlist ->
+                                scope.launch {
+                                    libraryMessage = runCatching {
+                                        container.deletePlaylist(playlist.id)
+                                        "已删除歌单「${playlist.name}」"
+                                    }.getOrElse {
+                                        "删除歌单失败：${it.message ?: "未知错误"}"
+                                    }
+                                }
+                            },
+                            onRemoveFavorite = { track ->
+                                scope.launch {
+                                    libraryMessage = runCatching {
+                                        container.removeFavorite(track.id)
+                                        "已取消收藏「${track.title}」"
+                                    }.getOrElse {
+                                        "取消收藏失败：${it.message ?: "未知错误"}"
+                                    }
+                                }
+                            },
+                            onRetryDownload = { task ->
+                                scope.launch {
+                                    libraryMessage = if (
+                                        container.downloader.retry(task.id)
+                                    ) "已重新加入下载队列：${task.title}"
+                                    else "无法重试「${task.title}」：任务状态已变化或下载地址缺失"
+                                }
+                            },
                             onRemoveDownload = { task ->
-                                scope.launch { container.downloader.remove(task.id) }
+                                scope.launch {
+                                    val removed = container.downloader.remove(
+                                        task.id,
+                                        deleteFile = task.status == "done",
+                                    )
+                                    libraryMessage = when {
+                                        !removed ->
+                                            "删除「${task.title}」文件失败，任务已保留，可稍后重试"
+                                        task.status == "done" ->
+                                            "已删除「${task.title}」本机文件"
+                                        task.status in setOf(
+                                            "pending", "downloading", "tagging") ->
+                                            "已取消下载：${task.title}"
+                                        else -> "已移除下载记录：${task.title}"
+                                    }
+                                }
                             },
                         )
                     }
@@ -621,34 +697,123 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 Tab.RADIO -> {
                     val stations by container.radioRepository.observeStations()
                         .collectAsState(initial = emptyList())
+                    val recentIds by container.radioRepository
+                        .observeRecentIds()
+                        .collectAsState(initial = emptyList())
                     val radioPlaying by container.radioPlayer.playing.collectAsState()
-                    val sleepMinutes by container.radioPlayer.sleepMinutes.collectAsState()
+                    val radioIsPlaying by container.radioPlayer.isPlayingFlow
+                        .collectAsState()
+                    val radioSleepTimer by container.radioPlayer.sleepTimer
+                        .collectAsState()
+                    val radioError by container.radioPlayer.playbackError
+                        .collectAsState()
                     val recordingsState by container.radioRecordingsViewModel
                         .state.collectAsState()
                     val playingRecordingId by container.radioPlayer
                         .playingRecordingId.collectAsState()
+                    var radioMessage by rememberSaveable {
+                        mutableStateOf<String?>(null)
+                    }
+                    // 最近播放 id 解析为台行（已删台的死 id 丢弃，保序）
+                    val stationById = stations.associateBy { it.id }
+                    val recentStations =
+                        recentIds.mapNotNull { stationById[it] }
                     RadioScreen(
                         state = RadioUiState(
                             stations = stations,
+                            recentStations = recentStations,
                             playingId = radioPlaying?.id,
-                            sleepTimerMinutes = sleepMinutes,
+                            isPlaying = radioIsPlaying,
+                            sleepTimer = radioSleepTimer,
+                            message = radioMessage,
+                            playbackError = radioError,
                             playingRecordingId = playingRecordingId,
                         ),
                         onPlayStation = { station ->
                             container.playerViewModel.pause()
+                            // 歌曲睡眠定时转移到电台（互斥）：电台已有
+                            // 定时则以电台为准，歌曲侧一律取消，避免
+                            // 到点只停歌曲、电台整夜不停
+                            val songTimer =
+                                container.playerViewModel.sleepTimer.value
+                            var transferNote = ""
+                            if (songTimer != null) {
+                                if (container.radioPlayer.sleepTimer
+                                        .value == null
+                                ) {
+                                    container.radioPlayer.setSleepTimer(
+                                        songTimer.remainingMinutes,
+                                    )
+                                    transferNote = "；歌曲睡眠定时已转移" +
+                                        "到电台（约剩 " +
+                                        "${songTimer.remainingMinutes} 分钟）"
+                                }
+                                container.playerViewModel.setSleepTimer(null)
+                            }
                             container.radioPlayer.play(station)
+                            radioMessage =
+                                "正在播放：${station.name}$transferNote"
+                            scope.launch {
+                                runCatching {
+                                    container.radioRepository
+                                        .recordPlayed(station.id)
+                                }
+                            }
+                        },
+                        onTogglePlayPause = {
+                            container.radioPlayer.toggle()
                         },
                         onToggleFavorite = { station ->
                             scope.launch {
-                                container.radioRepository
-                                    .setFavorite(station.id, !station.isFavorite)
+                                radioMessage = runCatching {
+                                    when (container.radioRepository
+                                        .toggleFavorite(station.id)) {
+                                        true -> "已收藏：${station.name}"
+                                        false -> "已取消收藏：${station.name}" +
+                                            "（可点「删除」彻底移除）"
+                                        null -> "电台不存在或已被删除"
+                                    }
+                                }.getOrElse {
+                                    "收藏操作失败：${it.message ?: "未知错误"}"
+                                }
+                            }
+                        },
+                        onRemoveStation = { station ->
+                            if (radioPlaying?.id == station.id)
+                                container.radioPlayer.stop()
+                            scope.launch {
+                                radioMessage = runCatching {
+                                    container.radioRepository
+                                        .remove(station.id)
+                                    "已删除电台：${station.name}"
+                                }.getOrElse {
+                                    "删除失败：${it.message ?: "未知错误"}"
+                                }
                             }
                         },
                         onAddCustom = { name, url ->
-                            scope.launch { container.radioRepository.addCustom(name, url) }
+                            scope.launch {
+                                radioMessage = runCatching {
+                                    val (row, created) = container
+                                        .radioRepository.addCustom(name, url)
+                                    if (created) "已添加并收藏：${row.name}"
+                                    else "该流地址已在列表中，已置为收藏：" +
+                                        row.name
+                                }.getOrElse {
+                                    "添加失败：${it.message ?: "未知错误"}"
+                                }
+                            }
                         },
                         onSleepTimer = { minutes ->
                             container.radioPlayer.setSleepTimer(minutes)
+                            if (minutes != null) {
+                                // 与歌曲睡眠定时互斥：设定电台即取消歌曲
+                                container.playerViewModel.setSleepTimer(null)
+                                radioMessage =
+                                    "电台睡眠定时已设定：$minutes 分钟后暂停"
+                            } else {
+                                radioMessage = "已取消电台睡眠定时"
+                            }
                         },
                         recordingsState = recordingsState,
                         onRecordingsEnter =
@@ -832,7 +997,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             container.playbackSettingsStore::setDataSaver,
                         onManualBitrateChange =
                             container.playbackSettingsStore::setManualBitrateKbps,
-                        onSleepTimer = container.playerViewModel::setSleepTimer,
+                        onSleepTimer = { minutes ->
+                            container.playerViewModel.setSleepTimer(minutes)
+                            // 与电台睡眠定时互斥：设定歌曲即取消电台
+                            if (minutes != null)
+                                container.radioPlayer.setSleepTimer(null)
+                        },
                         onClearCompletedDownloads = {
                             scope.launch {
                                 mineMessage = runCatching {
@@ -1095,6 +1265,15 @@ private fun playRadioRecording(
     val headers = config.token.takeIf { it.isNotBlank() }
         ?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
     container.playerViewModel.pause()
+    // 歌曲睡眠定时转移到电台播放器（互斥，同直播台口径）
+    val songTimer = container.playerViewModel.sleepTimer.value
+    if (songTimer != null) {
+        if (container.radioPlayer.sleepTimer.value == null) {
+            container.radioPlayer
+                .setSleepTimer(songTimer.remainingMinutes)
+        }
+        container.playerViewModel.setSleepTimer(null)
+    }
     container.radioPlayer.playRecording(recording.id, url, headers)
 }
 

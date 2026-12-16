@@ -30,9 +30,12 @@ interface RecordingDao {
     @Query("SELECT * FROM recordings WHERE id = :id")
     suspend fun byId(id: String): RecordingRow?
 
+    // kw 须由调用方转义 \ % _（ESCAPE '\'）：标题含 %/_ 时
+    // 不转义会变通配符，候选被无关行挤出 LIMIT 100 致漏匹配
     @Query(
-        "SELECT * FROM recordings WHERE title LIKE '%' || :kw || '%' " +
-            "OR artists_json LIKE '%' || :kw || '%' ORDER BY updated_at DESC LIMIT 100"
+        "SELECT * FROM recordings WHERE title LIKE '%' || :kw || '%' ESCAPE '\\' " +
+            "OR artists_json LIKE '%' || :kw || '%' ESCAPE '\\' " +
+            "ORDER BY updated_at DESC LIMIT 100"
     )
     suspend fun search(kw: String): List<RecordingRow>
 }
@@ -240,8 +243,28 @@ interface RadioStationDao {
     @Query("SELECT * FROM radio_stations ORDER BY is_favorite DESC, name")
     fun observeAll(): Flow<List<RadioStationRow>>
 
-    @Query("UPDATE radio_stations SET is_favorite = :fav WHERE id = :id")
-    suspend fun setFavorite(id: String, fav: Boolean)
+    @Query("SELECT * FROM radio_stations WHERE id = :id")
+    suspend fun byId(id: String): RadioStationRow?
+
+    /** 自定义台按流地址去重（同一 URL 重复添加/导入不产生多行）。 */
+    @Query("SELECT * FROM radio_stations WHERE stream_url = :streamUrl LIMIT 1")
+    suspend fun byStreamUrl(streamUrl: String): RadioStationRow?
+
+    @Query(
+        "UPDATE radio_stations SET is_favorite = :fav, updated_at = :now " +
+            "WHERE id = :id",
+    )
+    suspend fun setFavorite(id: String, fav: Boolean, now: String)
+
+    /**
+     * 原子切换收藏：不依赖 UI 持有的旧快照，连点两次必切回，
+     * 不会两次都写成同一目标值。
+     */
+    @Query(
+        "UPDATE radio_stations SET is_favorite = 1 - is_favorite, " +
+            "updated_at = :now WHERE id = :id",
+    )
+    suspend fun toggleFavorite(id: String, now: String)
 
     @Query("DELETE FROM radio_stations WHERE id = :id")
     suspend fun delete(id: String)
@@ -260,6 +283,10 @@ interface LyricDao {
 interface AppSettingDao {
     @Query("SELECT value FROM app_settings WHERE key = :key")
     suspend fun get(key: String): String?
+
+    /** 观察单个设置键（电台最近播放列表用，写入即刷新 UI）。 */
+    @Query("SELECT value FROM app_settings WHERE key = :key")
+    fun observe(key: String): Flow<String?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(row: AppSettingRow)

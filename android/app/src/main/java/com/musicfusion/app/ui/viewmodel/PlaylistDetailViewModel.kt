@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 
 /**
@@ -33,14 +35,20 @@ data class PlaylistDetailUiState(
     val libraryCandidates: List<RecordingRow> = emptyList(),
     /** 歌单本身首帧已到（区分加载中与歌单不存在/已删）。 */
     val loaded: Boolean = false,
+    /** 操作反馈（如曲目文件不可用未能起播），详情页顶部展示。 */
+    val message: String? = null,
 )
 
 class PlaylistDetailViewModel(
     private val database: AppDatabase,
     private val playlistId: String,
     private val scope: CoroutineScope,
-    /** AppContainer.playLocal：曲目列表 + 起播 recordingId。 */
-    private val playLocal: suspend (List<RecordingRow>, String) -> Unit,
+    /**
+     * AppContainer.playLocal：曲目列表 + 起播 recordingId +
+     * 起播曲不可用时是否顺延下一首可用曲（播放全部=true，
+     * 单曲点播=false 不偷换歌）；返回是否真正起播。
+     */
+    private val playLocal: suspend (List<RecordingRow>, String, Boolean) -> Boolean,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -48,6 +56,9 @@ class PlaylistDetailViewModel(
     val state: StateFlow<PlaylistDetailUiState> = _state.asStateFlow()
 
     private val jobs = mutableListOf<Job>()
+    // 变更串行化：连点上移/添加/移除时旧实现各 launch 并发读
+    // 同一旧快照，后写覆盖先写（连点两次上移只挪一格）。
+    private val mutationMutex = Mutex()
     private var libraryTracks: List<RecordingRow> = emptyList()
 
     init {
@@ -86,67 +97,109 @@ class PlaylistDetailViewModel(
         return libraryTracks.filter { it.id !in inPlaylist }
     }
 
-    /** 播放全部：整单入队，首曲起播。空歌单不动作（UI 已置灰）。 */
-    fun playAll() {
+    /**
+     * 播放全部：整单入队，首曲起播（首曲文件不可用顺延下一首
+     * 可用曲）。onStarted 回报是否真正起播，AppNav 据此才展开
+     * 播放页；全不可用时 message 明示，不再展开一个没在播的
+     * 播放页装作已播放。空歌单不动作（UI 已置灰）。
+     */
+    fun playAll(onStarted: (Boolean) -> Unit = {}) {
         val tracks = _state.value.tracks
-        val first = tracks.firstOrNull() ?: return
-        scope.launch { playLocal(tracks, first.id) }
+        val first = tracks.firstOrNull() ?: run { onStarted(false); return }
+        scope.launch {
+            val started = playLocal(tracks, first.id, true)
+            if (!started) _state.update {
+                it.copy(message = "歌单曲目本地文件均不可用，未能播放（文件可能已被删除）")
+            }
+            onStarted(started)
+        }
     }
 
     /** 单曲播放：整单入队、以该曲起播（后续顺播歌单顺序）。 */
-    fun playTrack(track: RecordingRow) {
+    fun playTrack(track: RecordingRow, onStarted: (Boolean) -> Unit = {}) {
         val tracks = _state.value.tracks
-        if (tracks.none { it.id == track.id }) return
-        scope.launch { playLocal(tracks, track.id) }
+        if (tracks.none { it.id == track.id }) { onStarted(false); return }
+        scope.launch {
+            val started = playLocal(tracks, track.id, false)
+            if (!started) _state.update {
+                it.copy(message = "「${track.title}」本地文件不可用，未能播放（文件可能已被删除）")
+            }
+            onStarted(started)
+        }
     }
 
     fun rename(name: String) {
         val trimmed = name.trim()
         if (trimmed.isEmpty() || trimmed == _state.value.playlistName) return
         scope.launch {
-            database.playlists().rename(playlistId, trimmed, now())
+            mutationMutex.withLock {
+                // 歌单已被删（详情页还开着）时不写空更新装成功
+                if (database.playlists().byId(playlistId) == null) {
+                    _state.update { it.copy(message = "歌单不存在或已删除，重命名未生效") }
+                    return@withLock
+                }
+                database.playlists().rename(playlistId, trimmed, now())
+            }
         }
     }
 
     /** 从本地曲库添加：追加到末尾（position = 现有最大 + 1）。 */
     fun addTrack(recordingId: String) {
         scope.launch {
-            val dao = database.playlists()
-            val items = dao.itemsOf(playlistId)
-            if (items.any { it.recordingId == recordingId }) return@launch
-            dao.upsertItem(
-                PlaylistItemRow(
-                    playlistId = playlistId,
-                    recordingId = recordingId,
-                    position = (items.maxOfOrNull { it.position } ?: -1) + 1,
-                    addedAt = now(),
-                ),
-            )
-            dao.touch(playlistId, now())
+            mutationMutex.withLock {
+                val dao = database.playlists()
+                // 歌单已删时 upsertItem 会 FK 约束抛错崩溃，先拦截
+                if (dao.byId(playlistId) == null) {
+                    _state.update { it.copy(message = "歌单不存在或已删除，添加未生效") }
+                    return@withLock
+                }
+                val items = dao.itemsOf(playlistId)
+                if (items.any { it.recordingId == recordingId }) return@withLock
+                dao.upsertItem(
+                    PlaylistItemRow(
+                        playlistId = playlistId,
+                        recordingId = recordingId,
+                        position = (items.maxOfOrNull { it.position } ?: -1) + 1,
+                        addedAt = now(),
+                    ),
+                )
+                dao.touch(playlistId, now())
+            }
         }
     }
 
     /** 移除曲目并整表重排 position 0..n-1（不留空洞）。 */
     fun removeTrack(recordingId: String) {
         scope.launch {
-            val dao = database.playlists()
-            dao.deleteItem(playlistId, recordingId)
-            rewritePositions(dao.itemsOf(playlistId).map { it.recordingId })
-            dao.touch(playlistId, now())
+            mutationMutex.withLock {
+                val dao = database.playlists()
+                dao.deleteItem(playlistId, recordingId)
+                rewritePositions(dao.itemsOf(playlistId).map { it.recordingId })
+                dao.touch(playlistId, now())
+            }
         }
     }
 
-    /** 上移/下移一格（delta = -1/+1），越界不动作；重排落库。 */
+    /**
+     * 上移/下移一格（delta = -1/+1），越界不动作；重排落库。
+     * 顺序以锁内现读 DB 条目为准，不用 UI 状态快照：连点时
+     * Flow 尚未刷新回新顺序，旧实现第二次点击按旧顺序算出
+     * 同一结果，连点两次只挪一格。
+     */
     fun moveTrack(recordingId: String, delta: Int) {
-        val ids = _state.value.tracks.map { it.id }.toMutableList()
-        val from = ids.indexOf(recordingId)
-        val to = from + delta
-        if (from < 0 || to !in ids.indices) return
-        ids.removeAt(from)
-        ids.add(to, recordingId)
         scope.launch {
-            rewritePositions(ids)
-            database.playlists().touch(playlistId, now())
+            mutationMutex.withLock {
+                val dao = database.playlists()
+                val ids = dao.itemsOf(playlistId)
+                    .map { it.recordingId }.toMutableList()
+                val from = ids.indexOf(recordingId)
+                val to = from + delta
+                if (from < 0 || to !in ids.indices) return@withLock
+                ids.removeAt(from)
+                ids.add(to, recordingId)
+                rewritePositions(ids)
+                dao.touch(playlistId, now())
+            }
         }
     }
 

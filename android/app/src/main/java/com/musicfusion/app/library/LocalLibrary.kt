@@ -215,7 +215,9 @@ class LocalLibraryImporter(
 
     /** 模糊匹配：归一化歌名+首位歌手相同且时长差 <=4s（或任一时长未知）。 */
     private suspend fun matchByTitleArtist(title: String, meta: AudioMeta): RecordingRow? {
-        val candidates = database.recordings().search(title)
+        val escaped = title.replace("\\", "\\\\")
+            .replace("%", "\\%").replace("_", "\\_")
+        val candidates = database.recordings().search(escaped)
         val wantTitle = normalize(title)
         val wantArtist = normalize(meta.artists.firstOrNull().orEmpty())
         return candidates.firstOrNull { row ->

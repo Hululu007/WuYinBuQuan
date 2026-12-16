@@ -59,10 +59,11 @@ class StorageManager(
                 fileCount = files.size,
                 totalBytes = files.sumOf { it.length() },
                 completedTaskCount = completed.size,
-                completedBytes = completed.sumOf { task ->
-                    task.localPath?.let { File(it) }
-                        ?.takeIf { it.isFile }?.length() ?: 0L
-                },
+                // 同一文件被多条任务引用时只计一次，不虚报可清理量
+                completedBytes = completed.mapNotNull { it.localPath }
+                    .distinct().sumOf { path ->
+                        File(path).takeIf { it.isFile }?.length() ?: 0L
+                    },
                 failedTaskCount = tasks.count { it.status == "failed" },
             )
         }
@@ -86,7 +87,9 @@ class StorageManager(
         var removedTasks = 0
         var markedSources = 0
         var failedFiles = 0
+        val processed = mutableSetOf<String>()
         for (task in completed) {
+            if (!processed.add(task.id)) continue
             val path = task.localPath
             val file = path?.let { File(it) }
             if (file != null && file.exists()) {
@@ -105,6 +108,17 @@ class StorageManager(
             }
             downloadDao.delete(task.id)
             removedTasks++
+            // 同一 localPath 的其他已完成任务：文件已删，一并移除
+            // 其任务行，避免留「已完成但文件不存在」的假状态行
+            if (path != null) {
+                for (sibling in completed) {
+                    if (sibling.id != task.id && sibling.localPath == path &&
+                        processed.add(sibling.id)) {
+                        downloadDao.delete(sibling.id)
+                        removedTasks++
+                    }
+                }
+            }
         }
         return ClearCompletedResult(
             deletedFiles = deletedFiles,

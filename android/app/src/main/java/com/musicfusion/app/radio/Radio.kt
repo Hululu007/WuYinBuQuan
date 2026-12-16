@@ -2,18 +2,26 @@ package com.musicfusion.app.radio
 
 import android.content.Context
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.musicfusion.app.data.db.AppDatabase
+import com.musicfusion.app.data.db.AppSettingRow
 import com.musicfusion.app.data.db.RadioStationRow
 import com.musicfusion.app.plugin.HostNetwork
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -23,6 +31,7 @@ import java.util.UUID
  * 电台最小集（静态代码，未编译验证）：
  * radio-browser 目录客户端（客户端直连，连接服务端后可切服务端代理缓存）、
  * 自定义流地址/M3U/PLS 导入、收藏落库（radio_stations 表）、
+ * 最近播放（app_settings 存 id 列表，去重/上限 20）、
  * Media3 直播流播放 + 睡眠定时。国内台覆盖有限，靠自定义导入补充。
  */
 
@@ -124,11 +133,67 @@ object PlaylistImport {
         if (text.contains("[playlist]", ignoreCase = true)) parsePls(text) else parseM3u(text)
 }
 
+/**
+ * 电台最近播放纯逻辑（无 Android 依赖，可 Node 镜像验证）：
+ * 最近在前、按 id 去重（重播移到最前）、上限 [MAX] 条。
+ * 持久化为 app_settings 里一个 JSON id 数组（免改表结构/升版），
+ * 台本身仍以 radio_stations 为准，解析不到的 id UI 侧丢弃。
+ */
+object RadioRecentLogic {
+    const val MAX = 20
+
+    /** 清洗任意来源的 id 列表：去空白、去重保序、截断上限。 */
+    fun sanitize(ids: List<String>): List<String> =
+        ids.map { it.trim() }.filter { it.isNotEmpty() }
+            .distinct().take(MAX)
+
+    /** 记录一次播放：id 移到最前，其余相对顺序不变。 */
+    fun push(ids: List<String>, id: String): List<String> =
+        if (id.isBlank()) sanitize(ids)
+        else sanitize(listOf(id) + ids)
+
+    fun remove(ids: List<String>, id: String): List<String> =
+        sanitize(ids).filterNot { it == id }
+}
+
 class RadioRepository(
     private val database: AppDatabase,
     private val browser: RadioBrowserClient,
 ) {
+    /** 最近播放读-改-写串行化，连点多台不丢记录。 */
+    private val recentMutex = Mutex()
+
     fun observeStations() = database.radioStations().observeAll()
+
+    /** 最近播放 id 列表（最近在前）；存量损坏/超限读时清洗。 */
+    fun observeRecentIds(): Flow<List<String>> =
+        database.settings().observe(RECENT_KEY).map { parseRecentIds(it) }
+
+    /** 播放即记录（去重/上限见 [RadioRecentLogic]）。 */
+    suspend fun recordPlayed(id: String) {
+        if (id.isBlank()) return
+        recentMutex.withLock {
+            val current = parseRecentIds(database.settings().get(RECENT_KEY))
+            writeRecentIds(RadioRecentLogic.push(current, id))
+        }
+    }
+
+    private fun parseRecentIds(json: String?): List<String> {
+        if (json.isNullOrBlank()) return emptyList()
+        val arr = runCatching { JSONArray(json) }.getOrNull()
+            ?: return emptyList()
+        return RadioRecentLogic.sanitize(
+            (0 until arr.length()).map { arr.optString(it) },
+        )
+    }
+
+    private suspend fun writeRecentIds(ids: List<String>) {
+        database.settings().put(
+            AppSettingRow(
+                RECENT_KEY, JSONArray(ids).toString(),
+            ),
+        )
+    }
 
     /** 目录浏览结果不落库，收藏时才 upsert（离线电台库为增强项）。 */
     suspend fun browseTop(limit: Int = 50): List<RadioBrowserStation> = browser.topVoted(limit)
@@ -140,9 +205,12 @@ class RadioRepository(
 
     suspend fun favoriteFromDirectory(station: RadioBrowserStation) {
         val now = Instant.now().toString()
+        val id = "rb:${station.uuid}"
+        // 已存在时保留原 createdAt，只刷新资料并置收藏
+        val existing = database.radioStations().byId(id)
         database.radioStations().upsert(
             RadioStationRow(
-                id = "rb:${station.uuid}",
+                id = id,
                 name = station.name,
                 streamUrl = station.streamUrl,
                 country = station.country,
@@ -151,41 +219,92 @@ class RadioRepository(
                 faviconUrl = station.faviconUrl,
                 origin = "radio_browser",
                 isFavorite = true,
-                createdAt = now, updatedAt = now,
+                createdAt = existing?.createdAt ?: now, updatedAt = now,
             ),
         )
     }
 
-    suspend fun addCustom(name: String, streamUrl: String): RadioStationRow {
+    /**
+     * 添加自定义台：同流地址已存在则不重复建行，改为置收藏并
+     * 返回 (已有行, false)，UI 据此提示「已在列表中」；
+     * 新建返回 (新行, true)。重复导入播放列表同理去重。
+     */
+    suspend fun addCustom(
+        name: String, streamUrl: String,
+    ): Pair<RadioStationRow, Boolean> {
+        val url = streamUrl.trim()
+        database.radioStations().byStreamUrl(url)?.let { existing ->
+            if (!existing.isFavorite) setFavorite(existing.id, true)
+            return existing.copy(isFavorite = true) to false
+        }
         val now = Instant.now().toString()
         val row = RadioStationRow(
             id = UUID.randomUUID().toString(),
-            name = name, streamUrl = streamUrl,
+            name = name.trim(), streamUrl = url,
             origin = "custom", isFavorite = true,
             createdAt = now, updatedAt = now,
         )
         database.radioStations().upsert(row)
-        return row
+        return row to true
     }
 
+    /** 导入播放列表，返回实际新增数（已存在的同 URL 不重复计）。 */
     suspend fun importPlaylist(text: String): Int {
         val entries = PlaylistImport.parseAuto(text)
-        entries.forEach { (name, url) -> addCustom(name, url) }
-        return entries.size
+        var added = 0
+        entries.forEach { (name, url) ->
+            if (addCustom(name, url).second) added++
+        }
+        return added
     }
 
     suspend fun setFavorite(id: String, favorite: Boolean) =
-        database.radioStations().setFavorite(id, favorite)
+        database.radioStations()
+            .setFavorite(id, favorite, Instant.now().toString())
 
-    suspend fun remove(id: String) = database.radioStations().delete(id)
+    /**
+     * 原子切换收藏并返回切换后的收藏态（台不存在返回 null），
+     * UI 用返回值出提示，不靠点击前的旧快照猜。
+     */
+    suspend fun toggleFavorite(id: String): Boolean? {
+        database.radioStations()
+            .toggleFavorite(id, Instant.now().toString())
+        return database.radioStations().byId(id)?.isFavorite
+    }
+
+    /** 删除电台并同步移出最近播放，避免最近区留死 id。 */
+    suspend fun remove(id: String) {
+        database.radioStations().delete(id)
+        recentMutex.withLock {
+            val current = parseRecentIds(database.settings().get(RECENT_KEY))
+            if (id in current) {
+                writeRecentIds(RadioRecentLogic.remove(current, id))
+            }
+        }
+    }
+
+    companion object {
+        /** app_settings 键：最近播放电台 id JSON 数组。 */
+        const val RECENT_KEY = "radio_recent_station_ids"
+    }
 }
+
+/** 电台睡眠定时状态（与歌曲 SleepTimerState 同形）：设定分钟、截止、剩余（向上取整）。 */
+data class RadioSleepTimerState(
+    val minutes: Int,
+    val deadlineEpochMs: Long,
+    val remainingMinutes: Int,
+)
 
 /**
  * 电台播放器：独立 ExoPlayer 直播流（与歌曲队列互斥，UI 层切换时停另一方）。
- * 睡眠定时到点暂停。服务端电台录制回放复用同一播放器
+ * 睡眠定时到点暂停（会话级不落盘，与歌曲睡眠定时互斥/转移由
+ * AppNav 协调：同一时刻至多一个生效，避免到点只停了没在播的那路）。
+ * 服务端电台录制回放复用同一播放器
  * （[playRecording]，playbackUrl 拼 origin + Bearer 头，与 NAS
  * 流同口径 DefaultHttpDataSource 注入）；录制本身在服务端拉流，
  * 本机不做录制（独立模式不可用，UI 明示）。
+ * 流打不开/断流经 [playbackError] 明示，不再静默装作在播。
  */
 class RadioPlayer(
     context: Context,
@@ -199,18 +318,41 @@ class RadioPlayer(
 
     private val _playing = MutableStateFlow<RadioStationRow?>(null)
     val playing: StateFlow<RadioStationRow?> = _playing
-    private val _sleepMinutes = MutableStateFlow<Int?>(null)
-    val sleepMinutes: StateFlow<Int?> = _sleepMinutes
+    private val _sleepTimer = MutableStateFlow<RadioSleepTimerState?>(null)
+    val sleepTimer: StateFlow<RadioSleepTimerState?> = _sleepTimer
     /** 正在回放的服务端录制 id（与直播台 playing 互斥，二者至多一非空）。 */
     private val _playingRecordingId = MutableStateFlow<String?>(null)
     val playingRecordingId: StateFlow<String?> = _playingRecordingId
+    /** 实际出声态（暂停/睡眠到点后为 false，UI 据此给继续入口）。 */
+    private val _isPlaying = MutableStateFlow(false)
+    val isPlayingFlow: StateFlow<Boolean> = _isPlaying
+    /** 最近一次播放错误文案（新播放/停止时清空）。 */
+    private val _playbackError = MutableStateFlow<String?>(null)
+    val playbackError: StateFlow<String?> = _playbackError
 
     val isPlaying: Boolean get() = player.isPlaying
+
+    init {
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                _isPlaying.value = isPlaying
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                _isPlaying.value = false
+                val name = _playing.value?.name
+                _playbackError.value =
+                    (if (name != null) "「$name」" else "") +
+                        "播放失败：流地址不可达或格式不支持，可稍后重试"
+            }
+        })
+    }
 
     fun play(station: RadioStationRow) {
         // 清掉录制回放的鉴权头，避免 Bearer 泄漏给电台源站
         httpFactory.setDefaultRequestProperties(emptyMap())
         _playingRecordingId.value = null
+        _playbackError.value = null
         player.setMediaItem(
             MediaItem.Builder()
                 .setUri(station.streamUrl)
@@ -231,6 +373,7 @@ class RadioPlayer(
                       headers: Map<String, String> = emptyMap()) {
         httpFactory.setDefaultRequestProperties(headers)
         _playing.value = null
+        _playbackError.value = null
         _playingRecordingId.value = recordingId
         player.setMediaItem(
             MediaItem.Builder()
@@ -243,25 +386,58 @@ class RadioPlayer(
     }
 
     fun toggle() {
-        if (player.isPlaying) player.pause() else player.play()
+        if (player.isPlaying) {
+            player.pause()
+        } else {
+            // 出错后直接 play 不恢复，须重新 prepare 同一 MediaItem
+            if (player.playerError != null) {
+                _playbackError.value = null
+                player.prepare()
+            }
+            player.play()
+        }
     }
 
     fun stop() {
         player.stop()
         _playing.value = null
         _playingRecordingId.value = null
+        _isPlaying.value = false
+        _playbackError.value = null
         httpFactory.setDefaultRequestProperties(emptyMap())
         setSleepTimer(null)
     }
 
+    /**
+     * 设定/取消电台睡眠定时：null 或 <=0 即取消（与歌曲侧同口径，
+     * 旧实现负数会 delay 立即返回、刚设定就暂停）；重设先取消旧
+     * Job。每 15s 刷新剩余分钟；到点 pause（当前台保留，UI 可
+     * 继续播放）并清状态。取消后旧 Job 即使已过 delay 也不误停。
+     */
     fun setSleepTimer(minutes: Int?) {
         sleepJob?.cancel()
-        _sleepMinutes.value = minutes
-        if (minutes != null) {
-            sleepJob = scope.launch {
-                delay(minutes * 60_000L)
+        sleepJob = null
+        if (minutes == null || minutes <= 0) {
+            _sleepTimer.value = null
+            return
+        }
+        val deadline = System.currentTimeMillis() + minutes * 60_000L
+        _sleepTimer.value = RadioSleepTimerState(minutes, deadline, minutes)
+        sleepJob = scope.launch {
+            while (isActive) {
+                val remainingMs = deadline - System.currentTimeMillis()
+                if (remainingMs <= 0) break
+                _sleepTimer.value = RadioSleepTimerState(
+                    minutes = minutes,
+                    deadlineEpochMs = deadline,
+                    remainingMinutes = ((remainingMs + 59_999) / 60_000).toInt(),
+                )
+                delay(minOf(remainingMs, 15_000L))
+            }
+            if (isActive) {
                 player.pause()
-                _sleepMinutes.value = null
+                _isPlaying.value = false
+                _sleepTimer.value = null
             }
         }
     }

@@ -105,8 +105,9 @@ class KaraokePlayer(
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink = DefaultAudioSink.Builder(context)
                 .setAudioProcessorChain(
+                    // Media3 1.5.1: 构造为 vararg AudioProcessor，单参直传
                     DefaultAudioSink.DefaultAudioProcessorChain(
-                        arrayOf(TeeAudioProcessor(accompanimentPcmSink))))
+                        TeeAudioProcessor(accompanimentPcmSink)))
                 .setEnableFloatOutput(enableFloatOutput)
                 .build()
         },
