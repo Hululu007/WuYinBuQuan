@@ -134,7 +134,9 @@ class DiscoverViewModel(
     }
 
     private fun merge(items: List<Pair<LoadedPlugin, PluginTrack>>): List<MergedTrackUi> {
-        trackIndex.clear()
+        // 不清空 trackIndex：队列里上一轮搜索的歌曲切歌/换源时仍需
+        // 原始 PluginTrack 取链，清空会让队列后续歌曲全部取链失败。
+        // 同 locator 新结果覆盖旧值即可。
         val groups = LinkedHashMap<String, MutableList<Pair<LoadedPlugin, PluginTrack>>>()
         for (item in items) {
             val t = item.second

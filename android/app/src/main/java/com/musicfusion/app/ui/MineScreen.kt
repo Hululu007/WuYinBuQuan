@@ -37,7 +37,10 @@ import com.musicfusion.app.ui.viewmodel.SleepTimerState
 
 /**
  * 我的页（静态骨架，未编译验证；按已确认原型）：
- * 插件管理（导入/启停/能力声明/可靠性）、服务端连接配置
+ * 插件管理（导入/启停/能力声明/可靠性、备份导出/导入——
+ * 卸载换机前一键备份脚本与元数据，重装后一键恢复；
+ * 备份不含 plugin_kv 的 Cookie/账号配置，文案明示）、
+ * 服务端连接配置
  * （未连接时说明独立模式可用）、主题设置（全局风格 + 播放页
  * 独立风格，chips 单选，ThemeStore 持久化到 app_settings）、
  * 播放设置（省流模式/手动码率 chips，PlaybackSettingsStore
@@ -88,6 +91,10 @@ fun MineScreen(
     onClearFailedTasks: () -> Unit = {},
     /** 同步插件清单（仅连接服务端时显示入口）。 */
     onSyncPlugins: () -> Unit = {},
+    /** 导出插件备份（SAF 选保存位置，AppNav 接线）。 */
+    onExportPluginBackup: () -> Unit = {},
+    /** 导入插件备份（SAF 选备份文件，AppNav 接线）。 */
+    onImportPluginBackup: () -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     val cardShape = RoundedCornerShape(tokens.cardRadius)
@@ -129,6 +136,24 @@ fun MineScreen(
                     TextButton(onClick = onImportPluginFile) { Text("导入文件") }
                     TextButton(onClick = { showImport = true }) { Text("导入 URL") }
                 }
+            }
+        }
+        item {
+            // 插件备份：卸载/换机前导出、重装后导入恢复，避免
+            // 逐个重新导入。无插件时入口仍显示（导入恢复正是在
+            // 空列表时用；导出无插件由 AppNav 提示不写空文件）。
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row {
+                    TextButton(onClick = onExportPluginBackup) { Text("导出备份") }
+                    TextButton(onClick = onImportPluginBackup) { Text("导入备份") }
+                }
+                Text(
+                    "卸载/换机前导出备份，重装后导入即可恢复全部插件" +
+                        "（含启停状态）。备份只含插件脚本与元数据，" +
+                        "不含插件配置/Cookie，恢复后需登录的插件请重新配置",
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
             }
         }
         if (state.serverConnected) {

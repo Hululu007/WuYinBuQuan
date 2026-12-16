@@ -28,11 +28,18 @@
  *   {durationSec} 占位，stdout JSON 契约见
  *   createCommandRecognitionEngine 注释），如
  *   `fpcalc -json {file}`（Chromaprint，仅算指纹未查库）或自备
- *   一步识曲命令（指纹+候选）。优先级：mock > command > URL。
- *   RECOGNITION_ENGINE_URL（POST 片段字节查候选）仍为预留形状、
- *   适配器未实现：仅设 URL 时明示未生效、任务落 unconfigured，
- *   不实际调用未验证的外部服务。将来 AcoustID 查库接在
- *   fpcalc 指纹之后（match 步）即可，任务链不变。
+ *   一步识曲命令（指纹+候选）。
+ * - AcoustID 查库：env ACOUSTID_API_KEY（用户自备，永不回显）
+ *   + 指纹命令（RECOGNITION_FPCALC_COMMAND 优先，缺省复用
+ *   RECOGNITION_ENGINE_COMMAND）时，fpcalc 形状指纹在 match 步
+ *   POST AcoustID /v2/lookup 查候选（ACOUSTID_API_URL 可覆盖
+ *   端点，测试/mock 用）；命令已直接返回 candidates 时用命令
+ *   候选、不重复查库。单独有 key 缺指纹命令、或单独有
+ *   FPCALC_COMMAND 缺 key，均明示缺什么、任务落 unconfigured，
+ *   不伪造。优先级：mock > AcoustID（key+指纹命令）>
+ *   command > URL。RECOGNITION_ENGINE_URL（POST 片段字节查
+ *   候选）仍为预留形状、适配器未实现：仅设 URL 时明示未生效、
+ *   任务落 unconfigured，不实际调用未验证的外部服务。
  * - 处理为异步：创建回 queued，setImmediate 后 queued→running→
  *   done/failed/unconfigured，客户端轮询 GET /:id。重启恢复：
  *   queued/running 任务重新入队（引擎可用则重跑，未配置则
@@ -144,7 +151,12 @@ export interface RecognitionEngineAdapter {
     note?: string;
   }>;
   match(
-    fingerprint: { engine: string; value: string },
+    fingerprint: {
+      engine: string;
+      value: string;
+      durationMs?: number;
+      note?: string;
+    },
     input: { format: RecognitionFormat; durationMs?: number },
   ): Promise<RecognitionCandidate[]>;
 }
@@ -245,8 +257,9 @@ export function normalizeRecognitionCandidates(
 }
 
 // ---------------------------------------------------------------------------
-// 引擎解析（env）：mock 开关 / 本地命令 / URL 预留 / 未配置
-// 优先级 mock > command > URL（mock 保持现状优先，仅供链路验证）
+// 引擎解析（env）：mock 开关 / AcoustID 查库 / 本地命令 / URL 预留
+// 优先级 mock > AcoustID（key+指纹命令）> command > URL
+// （mock 保持现状优先，仅供链路验证）
 // ---------------------------------------------------------------------------
 
 /**
@@ -564,8 +577,9 @@ function coerceCommandCandidates(raw: unknown): RecognitionCandidate[] {
  * (b) fpcalc 形状（Chromaprint `fpcalc -json` 输出）：
  *     {duration:<秒,浮点>, fingerprint:"<指纹>"}——只算指纹、
  *     无 candidates 字段：候选空、note 明示仅指纹未查库，
- *     任务 done 不伪造候选；将来 AcoustID 查询接在 match 步
- *     用此指纹+duration 查库。
+ *     任务 done 不伪造候选；配 ACOUSTID_API_KEY 时组合引擎
+ *     在 match 步用此指纹+duration 查 AcoustID（note 内部
+ *     作分流信号、不再展示）。
  * durationMs 取值序：fingerprint.durationMs > 顶层 durationMs
  * > 顶层 duration（秒）×1000 > 上传声明 durationMs。
  * 坏 JSON / 缺 fingerprint 又缺 candidates →
@@ -642,7 +656,7 @@ export function parseRecognitionCommandOutput(
     ...(hasCandidates
       ? {}
       : {
-          note: "仅计算指纹，未查库：识曲命令未返回 candidates（fpcalc 形状），候选为空；接入 AcoustID 等曲库查询后才会有候选",
+          note: "仅计算指纹，未查库：识曲命令未返回 candidates（fpcalc 形状）且未配置 AcoustID 查库（ACOUSTID_API_KEY），候选为空",
         }),
   };
 }
@@ -785,6 +799,352 @@ export function createCommandRecognitionEngine(options: {
   };
 }
 
+// ---------------------------------------------------------------------------
+// AcoustID 查库适配器（env ACOUSTID_API_KEY + 指纹命令）
+// ---------------------------------------------------------------------------
+
+/** AcoustID lookup 缺省端点；ACOUSTID_API_URL 可覆盖（测试/mock）。 */
+export const ACOUSTID_DEFAULT_API_URL = "https://api.acoustid.org/v2/lookup";
+/** AcoustID 响应体上限 1MiB（候选 JSON 绰绰有余，防异常响应撑爆内存）。 */
+export const ACOUSTID_MAX_RESPONSE_BYTES = 1024 * 1024;
+
+/**
+ * 归一 ACOUSTID_API_URL：完整 lookup 端点原样用（如 mock 的
+ * http://127.0.0.1:PORT/v2/lookup）；只给 origin/根路径时补
+ * /v2/lookup；其余路径视为自定义端点原样用。非 http/https 或
+ * 解析失败返回 null（调用方明示配置无效，不回显 URL 原文，
+ * 防其中夹带凭据/密钥泄露）。
+ */
+export function normalizeAcoustIdApiUrl(
+  raw: string | undefined,
+): string | null {
+  const value = raw?.trim();
+  if (!value) return ACOUSTID_DEFAULT_API_URL;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.pathname === "" || parsed.pathname === "/") {
+    parsed.pathname = "/v2/lookup";
+  }
+  return parsed.toString();
+}
+
+/** 错误/响应片段进人读信息前脱敏：key 原文一律抹除再截断。 */
+function scrubAcoustIdSecret(text: string, apiKey: string): string {
+  const scrubbed = apiKey ? text.split(apiKey).join("***") : text;
+  return truncateSnippet(scrubbed, 300);
+}
+
+function acoustIdApiError(
+  root: Record<string, unknown>,
+  apiKey: string,
+  httpStatus?: number,
+): RecognitionEngineError {
+  const error =
+    root.error && typeof root.error === "object"
+      ? (root.error as Record<string, unknown>)
+      : {};
+  const code =
+    typeof error.code === "number" || typeof error.code === "string"
+      ? String(error.code)
+      : undefined;
+  const detail =
+    typeof error.message === "string" && error.message.trim()
+      ? scrubAcoustIdSecret(error.message, apiKey)
+      : "";
+  const parts = [
+    httpStatus !== undefined ? `HTTP ${httpStatus}` : "",
+    code !== undefined ? `code=${code}` : "",
+    detail,
+  ].filter(Boolean);
+  return new RecognitionEngineError(
+    "engine_acoustid_api_error",
+    `AcoustID 查库返回错误${parts.length ? `（${parts.join("，")}）` : ""}，候选为空不伪造（请检查 ACOUSTID_API_KEY 与指纹/时长）`,
+  );
+}
+
+/**
+ * AcoustID /v2/lookup 响应解析：results[].recordings[] 展开为
+ * 候选——title、artists[].name、album 取 releasegroups 首选
+ * （type=Album 优先，否则第一个有标题的）、confidence=结果
+ * score、duration（秒）→ durationMs。recordingId 是本地/NAS
+ * 曲库 id 语义，AcoustID 的 MusicBrainz recording id 不冒充、
+ * 恒 null（归一补齐）；无标题 recording 丢弃。status=error 抛
+ * engine_acoustid_api_error，形状不对抛
+ * engine_acoustid_invalid_response，results 空数组 = 查过
+ * 无匹配回 []。最终经 normalizeRecognitionCandidates 去重
+ * （同名同歌手保最高分）/钳制/排序。
+ */
+export function parseAcoustIdLookupResponse(
+  payload: unknown,
+  apiKey = "",
+): RecognitionCandidate[] {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new RecognitionEngineError(
+      "engine_acoustid_invalid_response",
+      "AcoustID 查库响应不是 JSON 对象，候选为空不伪造",
+    );
+  }
+  const root = payload as Record<string, unknown>;
+  if (root.status === "error") throw acoustIdApiError(root, apiKey);
+  if (root.status !== "ok" || !Array.isArray(root.results)) {
+    throw new RecognitionEngineError(
+      "engine_acoustid_invalid_response",
+      `AcoustID 查库响应形状无效（status=${scrubAcoustIdSecret(String(root.status ?? "缺失"), apiKey)}，results 须为数组），候选为空不伪造`,
+    );
+  }
+  const candidates: RecognitionCandidate[] = [];
+  for (const rawResult of root.results) {
+    if (!rawResult || typeof rawResult !== "object") continue;
+    const result = rawResult as Record<string, unknown>;
+    if (!Array.isArray(result.recordings)) continue;
+    const score = typeof result.score === "number" ? result.score : 0;
+    for (const rawRecording of result.recordings) {
+      if (!rawRecording || typeof rawRecording !== "object") continue;
+      const recording = rawRecording as Record<string, unknown>;
+      if (typeof recording.title !== "string" || !recording.title.trim()) {
+        continue;
+      }
+      const artists: string[] = [];
+      if (Array.isArray(recording.artists)) {
+        for (const rawArtist of recording.artists) {
+          if (typeof rawArtist === "string" && rawArtist.trim()) {
+            artists.push(rawArtist.trim());
+          } else if (rawArtist && typeof rawArtist === "object") {
+            const name = (rawArtist as Record<string, unknown>).name;
+            if (typeof name === "string" && name.trim()) {
+              artists.push(name.trim());
+            }
+          }
+        }
+      }
+      let album: string | undefined;
+      if (Array.isArray(recording.releasegroups)) {
+        const groups = recording.releasegroups.filter(
+          (g): g is Record<string, unknown> =>
+            !!g &&
+            typeof g === "object" &&
+            typeof (g as Record<string, unknown>).title === "string" &&
+            !!((g as Record<string, unknown>).title as string).trim(),
+        );
+        const preferred =
+          groups.find((g) => g.type === "Album") ?? groups[0];
+        if (preferred) album = (preferred.title as string).trim();
+      }
+      const durationSec = positiveNumber(recording.duration);
+      candidates.push({
+        title: recording.title.trim(),
+        artists,
+        ...(album ? { album } : {}),
+        confidence: score,
+        ...(durationSec !== undefined
+          ? { durationMs: Math.round(durationSec * 1000) }
+          : {}),
+        recordingId: null,
+      });
+    }
+  }
+  return normalizeRecognitionCandidates(candidates);
+}
+
+/**
+ * AcoustID 查库一次：POST form 到 lookup 端点，字段
+ * client=<key>&meta=recordings+releasegroups+compress&
+ * duration=<秒，整数>&fingerprint=<Chromaprint 指纹>。
+ * key 只进请求体，永不进错误信息/日志（响应片段先脱敏）。
+ * 时长缺失（指纹命令与上传声明都未给）抛
+ * engine_acoustid_missing_duration 明示，不拿假时长查库；
+ * 超时/网络/HTTP/坏 JSON 分别带 engine_acoustid_* code，
+ * 任务落 failed、候选空不伪造。
+ */
+export async function lookupAcoustIdCandidates(options: {
+  apiKey: string;
+  apiUrl?: string;
+  fingerprint: string;
+  durationMs?: number;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}): Promise<RecognitionCandidate[]> {
+  const apiKey = options.apiKey.trim();
+  if (!apiKey) {
+    throw new RecognitionEngineError(
+      "engine_acoustid_unconfigured",
+      "AcoustID 未配置：缺少 ACOUSTID_API_KEY（用户自备），不查库不伪造候选",
+    );
+  }
+  const endpoint = normalizeAcoustIdApiUrl(options.apiUrl);
+  if (endpoint === null) {
+    throw new RecognitionEngineError(
+      "engine_acoustid_invalid_url",
+      "ACOUSTID_API_URL 无效（须为 http/https URL），AcoustID 未查库不伪造候选",
+    );
+  }
+  const durationSec =
+    options.durationMs !== undefined &&
+    Number.isFinite(options.durationMs) &&
+    options.durationMs > 0
+      ? Math.max(1, Math.round(options.durationMs / 1000))
+      : undefined;
+  if (durationSec === undefined) {
+    throw new RecognitionEngineError(
+      "engine_acoustid_missing_duration",
+      "AcoustID 查库缺少片段时长：指纹命令未返回 duration 且上传未声明 durationMs，不拿假时长查库",
+    );
+  }
+  const timeoutMs =
+    options.timeoutMs ?? RECOGNITION_ENGINE_DEFAULT_TIMEOUT_MS;
+  const form = new URLSearchParams({
+    client: apiKey,
+    meta: "recordings+releasegroups+compress",
+    duration: String(durationSec),
+    fingerprint: options.fingerprint,
+  });
+  let response: Response;
+  try {
+    response = await (options.fetchImpl ?? fetch)(endpoint, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        accept: "application/json",
+        "user-agent": "music-fusion-recognition",
+      },
+      body: form.toString(),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    const name = err instanceof Error ? err.name : "";
+    if (name === "TimeoutError" || name === "AbortError") {
+      throw new RecognitionEngineError(
+        "engine_acoustid_timeout",
+        `AcoustID 查库超时（${timeoutMs}ms），候选为空不伪造`,
+      );
+    }
+    const detail =
+      err instanceof Error
+        ? scrubAcoustIdSecret(err.message, apiKey)
+        : "unknown";
+    throw new RecognitionEngineError(
+      "engine_acoustid_network_error",
+      `AcoustID 查库请求失败（网络错误）：${detail}，候选为空不伪造`,
+    );
+  }
+  const text = await response.text().catch(() => "");
+  if (text.length > ACOUSTID_MAX_RESPONSE_BYTES) {
+    throw new RecognitionEngineError(
+      "engine_acoustid_invalid_response",
+      `AcoustID 查库响应超过 ${ACOUSTID_MAX_RESPONSE_BYTES} 字节上限，候选为空不伪造`,
+    );
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    if (!response.ok) {
+      throw new RecognitionEngineError(
+        "engine_acoustid_http_error",
+        `AcoustID 查库 HTTP ${response.status}：${scrubAcoustIdSecret(text, apiKey) || "（空响应）"}，候选为空不伪造`,
+      );
+    }
+    throw new RecognitionEngineError(
+      "engine_acoustid_invalid_response",
+      `AcoustID 查库响应不是合法 JSON：${scrubAcoustIdSecret(text, apiKey) || "（空响应）"}，候选为空不伪造`,
+    );
+  }
+  if (
+    payload &&
+    typeof payload === "object" &&
+    !Array.isArray(payload) &&
+    (payload as Record<string, unknown>).status === "error"
+  ) {
+    throw acoustIdApiError(
+      payload as Record<string, unknown>,
+      apiKey,
+      response.ok ? undefined : response.status,
+    );
+  }
+  if (!response.ok) {
+    throw new RecognitionEngineError(
+      "engine_acoustid_http_error",
+      `AcoustID 查库 HTTP ${response.status}，候选为空不伪造`,
+    );
+  }
+  return parseAcoustIdLookupResponse(payload, apiKey);
+}
+
+/**
+ * AcoustID 组合引擎：指纹步复用本地命令引擎（fpcalc 形状），
+ * match 步分流——命令未返回 candidates（仅指纹 note）时查
+ * AcoustID；命令已返回 candidates（一步识曲，含空数组=已查
+ * 无匹配）时用命令候选、不重复查库。分流决定按指纹值缓存
+ * （TTL 5 分钟同命令缓存），fingerprint 返回不带「未查库」
+ * note（查库在 match 步，任务 message 不误报）；match 未紧跟
+ * fingerprint（无缓存决定）时按裸指纹直接查 AcoustID。
+ * 并发同指纹任务与命令缓存同为已知限制。key 不出现在引擎名/
+ * 状态/错误中。
+ */
+export function createAcoustIdRecognitionEngine(options: {
+  apiKey: string;
+  apiUrl?: string;
+  fingerprintEngine: RecognitionEngineAdapter;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}): RecognitionEngineAdapter {
+  const name = `acoustid+${options.fingerprintEngine.name}`;
+  const decisions = new Map<
+    string,
+    { lookup: boolean; expiresAt: number }
+  >();
+  return {
+    name,
+    mock: false,
+    async fingerprint(input) {
+      const fingerprint = await options.fingerprintEngine.fingerprint(input);
+      const now = Date.now();
+      for (const [key, entry] of decisions) {
+        if (entry.expiresAt <= now) decisions.delete(key);
+      }
+      decisions.set(fingerprint.value, {
+        lookup: fingerprint.note !== undefined,
+        expiresAt: now + RECOGNITION_COMMAND_CACHE_TTL_MS,
+      });
+      while (decisions.size > RECOGNITION_COMMAND_CACHE_MAX) {
+        const oldest = decisions.keys().next().value;
+        if (oldest === undefined) break;
+        decisions.delete(oldest);
+      }
+      return {
+        engine: name,
+        value: fingerprint.value,
+        ...(fingerprint.durationMs !== undefined
+          ? { durationMs: fingerprint.durationMs }
+          : {}),
+      };
+    },
+    async match(fingerprint, input) {
+      const decision = decisions.get(fingerprint.value);
+      decisions.delete(fingerprint.value);
+      if (decision && !decision.lookup) {
+        return options.fingerprintEngine.match(fingerprint, input);
+      }
+      // 查库时长：指纹命令时长优先，上传声明兜底。
+      return lookupAcoustIdCandidates({
+        apiKey: options.apiKey,
+        apiUrl: options.apiUrl,
+        fingerprint: fingerprint.value,
+        durationMs: fingerprint.durationMs ?? input.durationMs,
+        timeoutMs: options.timeoutMs,
+        fetchImpl: options.fetchImpl,
+      });
+    },
+  };
+}
+
 export function recognitionMaxBytesFromEnv(
   env: Record<string, string | undefined>,
 ): number {
@@ -795,14 +1155,27 @@ export function recognitionMaxBytesFromEnv(
 }
 
 /**
- * 按 env 解析引擎与状态（优先级 mock > command > URL）：
+ * 按 env 解析引擎与状态（优先级 mock > AcoustID > command
+ * > URL）：
  * - RECOGNITION_MOCK_ENGINE=1 → mock 引擎（保持现状优先，
- *   同设 COMMAND/URL 时后者不生效并在 message 明示）；
- * - 设了 RECOGNITION_ENGINE_COMMAND → 本地命令引擎接线：
- *   configured=true、name=command:<命令 basename>（不回显
- *   完整模板防参数密钥泄露）、available=模板可解析（不做
- *   启动探测，命令不存在/失败/超时在任务执行时落 failed）；
- *   同设 URL 时 URL 未实现、忽略并明示；
+ *   同设命令/AcoustID/URL 时后者不生效并在 message 明示，
+ *   key 永不回显）；
+ * - ACOUSTID_API_KEY + 指纹命令（RECOGNITION_FPCALC_COMMAND
+ *   优先、缺省复用 RECOGNITION_ENGINE_COMMAND）→ AcoustID
+ *   组合引擎：configured=true、name=acoustid+command:<命令
+ *   basename>、available=模板可解析且 ACOUSTID_API_URL
+ *   （若设）合法；fpcalc 形状指纹 match 步查库，命令自带
+ *   candidates 则不查库。同设 FPCALC 与 ENGINE_COMMAND 时
+ *   后者忽略并明示；同设 URL 时 URL 未实现、忽略并明示。
+ * - 仅 RECOGNITION_ENGINE_COMMAND（无 key）→ 本地命令引擎
+ *   接线：configured=true、name=command:<命令 basename>
+ *   （不回显完整模板防参数密钥泄露）、available=模板可解析
+ *   （不做启动探测，命令不存在/失败/超时在任务执行时落
+ *   failed）；同设 FPCALC_COMMAND/ACOUSTID_API_URL 时因缺
+ *   key 忽略并明示；同设 URL 时 URL 未实现、忽略并明示；
+ * - 部分配置（单独 key 缺指纹命令 / 单独 FPCALC_COMMAND 缺
+ *   key / 单独 ACOUSTID_API_URL）→ configured=false、name=
+ *   null，message 明示缺什么，任务落 unconfigured 不伪造；
  * - 仅设 RECOGNITION_ENGINE_URL → HTTP 适配器未实现：
  *   configured=false 明示未生效、不实际调用，任务落
  *   unconfigured；
@@ -817,7 +1190,19 @@ export function resolveRecognitionEngine(
 } {
   const formats = [...RECOGNITION_FORMATS];
   const command = env.RECOGNITION_ENGINE_COMMAND?.trim();
+  const fpcalcCommand = env.RECOGNITION_FPCALC_COMMAND?.trim();
+  const acoustidKey = env.ACOUSTID_API_KEY?.trim();
+  const acoustidUrl = env.ACOUSTID_API_URL?.trim();
   const url = env.RECOGNITION_ENGINE_URL?.trim();
+  const commandTemplateError = (template: string): string | null => {
+    try {
+      return parseRecognitionCommandTemplate(template).length === 0
+        ? "识曲命令模板为空"
+        : null;
+    } catch (err) {
+      return err instanceof Error ? err.message : "识曲命令模板解析失败";
+    }
+  };
   if (env.RECOGNITION_MOCK_ENGINE === "1") {
     return {
       engine: createMockRecognitionEngine(),
@@ -828,8 +1213,54 @@ export function resolveRecognitionEngine(
         mock: true,
         message:
           "mock 识曲引擎已启用（RECOGNITION_MOCK_ENGINE=1）：结果为虚构示例并标注 mock，仅供链路验证" +
-          (command || url
-            ? "；mock 优先于 RECOGNITION_ENGINE_COMMAND/RECOGNITION_ENGINE_URL，后者当前不生效"
+          (command || fpcalcCommand || acoustidKey || acoustidUrl || url
+            ? "；mock 优先于本地命令/AcoustID/RECOGNITION_ENGINE_URL 配置，后者当前不生效"
+            : ""),
+        maxBytes,
+        formats,
+      },
+    };
+  }
+  const fingerprintCommand = fpcalcCommand || command;
+  if (acoustidKey && fingerprintCommand) {
+    const timeoutMs = recognitionEngineTimeoutMsFromEnv(env);
+    const fingerprintEngine = createCommandRecognitionEngine({
+      command: fingerprintCommand,
+      timeoutMs,
+    });
+    const engine = createAcoustIdRecognitionEngine({
+      apiKey: acoustidKey,
+      apiUrl: acoustidUrl,
+      fingerprintEngine,
+      timeoutMs,
+    });
+    const templateError = commandTemplateError(fingerprintCommand);
+    const acoustidUrlInvalid =
+      normalizeAcoustIdApiUrl(acoustidUrl) === null;
+    const commandEnvName = fpcalcCommand
+      ? "RECOGNITION_FPCALC_COMMAND"
+      : "RECOGNITION_ENGINE_COMMAND";
+    return {
+      engine,
+      status: {
+        configured: true,
+        available: templateError === null && !acoustidUrlInvalid,
+        name: engine.name,
+        mock: false,
+        message:
+          (templateError
+            ? `AcoustID 查库已配置但指纹命令模板无效：${templateError}；任务将落 failed 带 errorCode，不会伪造结果`
+            : acoustidUrlInvalid
+              ? "AcoustID 查库已配置但 ACOUSTID_API_URL 无效（须为 http/https URL，不回显原文）；任务将落 failed 带 errorCode，不会伪造结果"
+              : `AcoustID 查库已启用（ACOUSTID_API_KEY 已配置、不回显；指纹命令 ${commandEnvName}，${engine.name}，超时 ${timeoutMs}ms）：fpcalc 形状指纹在 match 步 POST AcoustID /v2/lookup 查候选，命令若直接返回 candidates 则用命令候选不查库；未做启动探测，命令或查库失败任务落 failed，不伪造候选`) +
+          (acoustidUrl && !acoustidUrlInvalid
+            ? "；API 端点已由 ACOUSTID_API_URL 覆盖（不回显）"
+            : "") +
+          (fpcalcCommand && command
+            ? "；RECOGNITION_FPCALC_COMMAND 优先，RECOGNITION_ENGINE_COMMAND 当前已忽略"
+            : "") +
+          (url
+            ? "；RECOGNITION_ENGINE_URL 的 HTTP 适配器尚未实现、已忽略"
             : ""),
         maxBytes,
         formats,
@@ -839,15 +1270,7 @@ export function resolveRecognitionEngine(
   if (command) {
     const timeoutMs = recognitionEngineTimeoutMsFromEnv(env);
     const engine = createCommandRecognitionEngine({ command, timeoutMs });
-    let templateError: string | null = null;
-    try {
-      if (parseRecognitionCommandTemplate(command).length === 0) {
-        templateError = "识曲命令模板为空";
-      }
-    } catch (err) {
-      templateError =
-        err instanceof Error ? err.message : "识曲命令模板解析失败";
-    }
+    const templateError = commandTemplateError(command);
     return {
       engine,
       status: {
@@ -859,6 +1282,9 @@ export function resolveRecognitionEngine(
           (templateError
             ? `本地命令识曲引擎模板无效：${templateError}；任务将落 failed 带 errorCode，不会伪造结果`
             : `本地命令识曲引擎已启用（RECOGNITION_ENGINE_COMMAND，${engine.name}，超时 ${timeoutMs}ms）：片段写临时文件经 {file} 传入，stdout JSON 一步候选或 fpcalc 指纹形状（后者仅算指纹未查库、候选为空）；未做启动探测，命令不存在/执行失败/超时任务落 failed，不伪造候选`) +
+          (fpcalcCommand || acoustidUrl
+            ? "；未设 ACOUSTID_API_KEY，AcoustID 查库未启用，RECOGNITION_FPCALC_COMMAND/ACOUSTID_API_URL 当前已忽略"
+            : "") +
           (url
             ? "；RECOGNITION_ENGINE_URL 的 HTTP 适配器尚未实现、已忽略"
             : ""),
@@ -867,6 +1293,25 @@ export function resolveRecognitionEngine(
       },
     };
   }
+  // 部分配置明示缺什么（key 永不回显），不接线半成品引擎。
+  const unconfiguredMessage = acoustidKey
+    ? "识曲引擎未配置：ACOUSTID_API_KEY 已配置（不回显）但缺指纹命令，AcoustID 查库需要 Chromaprint 指纹；请设 RECOGNITION_FPCALC_COMMAND（如 fpcalc -json {file}）或 RECOGNITION_ENGINE_COMMAND，任务将落 unconfigured，不会伪造结果" +
+      (url
+        ? "；RECOGNITION_ENGINE_URL 的 HTTP 适配器尚未实现、未实际调用"
+        : "")
+    : fpcalcCommand
+      ? "识曲引擎未配置：RECOGNITION_FPCALC_COMMAND 已配置但缺 ACOUSTID_API_KEY（用户自备），AcoustID 查库未启用；任务将落 unconfigured，不会伪造结果（只算指纹可用 RECOGNITION_ENGINE_COMMAND）" +
+        (url
+          ? "；RECOGNITION_ENGINE_URL 的 HTTP 适配器尚未实现、未实际调用"
+          : "")
+      : url
+        ? "识曲引擎未配置：RECOGNITION_ENGINE_URL 为预留配置，HTTP 引擎适配器尚未实现、未实际调用；任务将落 unconfigured，不会伪造结果（本地命令引擎可用 RECOGNITION_ENGINE_COMMAND，如 fpcalc -json {file}；AcoustID 查库需 ACOUSTID_API_KEY + 指纹命令）" +
+          (acoustidUrl
+            ? "；单独 ACOUSTID_API_URL 不启用查库"
+            : "")
+        : acoustidUrl
+          ? "识曲引擎未配置：单独 ACOUSTID_API_URL 不启用查库，AcoustID 需要 ACOUSTID_API_KEY + 指纹命令（RECOGNITION_FPCALC_COMMAND 或 RECOGNITION_ENGINE_COMMAND）；任务将落 unconfigured，不会伪造结果"
+          : "识曲引擎未配置：任务将落 unconfigured 明示，不会伪造识别结果（本地命令引擎可设 RECOGNITION_ENGINE_COMMAND；AcoustID 查库需 ACOUSTID_API_KEY + RECOGNITION_FPCALC_COMMAND 指纹命令；验证链路可设 RECOGNITION_MOCK_ENGINE=1 开 mock 虚构引擎）";
   return {
     engine: null,
     status: {
@@ -874,9 +1319,7 @@ export function resolveRecognitionEngine(
       available: false,
       name: null,
       mock: false,
-      message: url
-        ? "识曲引擎未配置：RECOGNITION_ENGINE_URL 为预留配置，HTTP 引擎适配器尚未实现、未实际调用；任务将落 unconfigured，不会伪造结果（本地命令引擎可用 RECOGNITION_ENGINE_COMMAND，如 fpcalc -json {file}）"
-        : "识曲引擎未配置：任务将落 unconfigured 明示，不会伪造识别结果（本地命令引擎可设 RECOGNITION_ENGINE_COMMAND；验证链路可设 RECOGNITION_MOCK_ENGINE=1 开 mock 虚构引擎）",
+      message: unconfiguredMessage,
       maxBytes,
       formats,
     },

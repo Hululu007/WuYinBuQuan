@@ -2,8 +2,6 @@ package com.musicfusion.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.pow
 
 /**
@@ -35,8 +33,15 @@ data class StageGradient(
     val mid: Color,
     val end: Color,
     val glow: Color,
-    /** 歌词已唱色：主色过亮时压暗、过暗时提亮，保证可读。 */
+    /** 歌词已唱色：辅色提亮到可读区间（舞台页 LyricBlock 必须消费，
+     *  否则取色只换背景、歌词仍是令牌白，联动断链）。 */
     val lyricActive: Color,
+    /** 歌词未唱/上下行色：由已唱色向中段底色混合，保证弱化但可读
+     *  （令牌 lyricInactive 在亮色封面渐变上对比度仅约 2.4:1）。 */
+    val lyricInactive: Color,
+    /** 歌手/译文/次要控件色：主色向白混合（令牌 muted 在亮封面
+     *  渐变起始段对比度仅约 1.8:1）。 */
+    val muted: Color,
 )
 
 private fun Color.luminance(): Float {
@@ -76,13 +81,22 @@ fun Color.lightenTo(minLuminance: Float): Color {
  * lyricActive 提亮到可读区间。纯函数，可单测（CI 步补 JVM 测试）。
  */
 fun stageGradientFrom(palette: CoverPalette): StageGradient {
-    val start = palette.dominant.darkenTo(0.18f)
+    // 起始段亮度上限 0.10（原 0.18 时白字对比度仅 4.57:1，
+    // 再叠 0.28 光晕即跌破 4.5；0.10 时白字约 7:1，标题/顶栏安全）
+    val start = palette.dominant.darkenTo(0.10f)
     val mid = lerp(start, Color.Black, 0.45f)
     val end = lerp(start, Color.Black, 0.82f)
     val lyric = palette.accent
-        .lightenTo(0.35f)
+        .lightenTo(0.40f)
         .let { if (it.luminance() > 0.85f) it.darkenTo(0.85f) else it }
-    return StageGradient(start, mid, end, palette.accent, lyric)
+    // 未唱色：已唱色与中段底色各半——保留封面色相、明显弱于已唱，
+    // 对中段底色对比度约 3:1 以上（大字弱化行可读下限）
+    val inactive = lerp(mid, lyric, 0.55f).lightenTo(0.20f)
+    // 次要文字：起始段向白混合 78%，亮度保底 0.38
+    // （Node mock 8 组封面色验证：对起始段对比度均 >=4.5:1）
+    val muted = lerp(start, Color.White, 0.78f).lightenTo(0.38f)
+    return StageGradient(
+        start, mid, end, palette.accent, lyric, inactive, muted)
 }
 
 /** 内存缓存包装：同 recordingId 只取色一次，超上限淘汰最旧。 */
@@ -90,14 +104,21 @@ class CachingCoverPaletteExtractor(
     private val delegate: CoverPaletteExtractor,
     private val maxEntries: Int = 64,
 ) : CoverPaletteExtractor {
-    private val cache = LinkedHashMap<String, CoverPalette?>()
+    // accessOrder=true 才是真 LRU（原实现只按插入序淘汰=FIFO，
+    // 常播曲目仍会被挤掉）；LinkedHashMap 非线程安全，读写加锁，
+    // delegate 的挂起取色在锁外执行不阻塞其他曲目。
+    private val cache = LinkedHashMap<String, CoverPalette>(16, 0.75f, true)
 
     override suspend fun extract(key: String, source: CoverSource): CoverPalette? {
-        if (cache.containsKey(key)) return cache[key]
+        synchronized(cache) { cache[key]?.let { return it } }
         val result = delegate.extract(key, source)
-        cache[key] = result
-        while (cache.size > maxEntries) {
-            cache.remove(cache.keys.first())
+        // 失败（null）不缓存：断网/未连服务端/token 过期都是暂时态，
+        // 缓存 null 会让该曲整个会话再也取不到色、舞台永远回落令牌渐变
+        if (result != null) synchronized(cache) {
+            cache[key] = result
+            while (cache.size > maxEntries) {
+                cache.remove(cache.keys.first())
+            }
         }
         return result
     }

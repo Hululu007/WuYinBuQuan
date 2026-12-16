@@ -18,6 +18,25 @@ android {
         versionName = "0.1.0"
     }
 
+    // 固定 debug 签名（2026-12-16 真机反馈修复）：CI 每轮随机生成
+    // debug keystore 导致签名不一致、无法覆盖升级、卸载丢插件数据。
+    // debug-signing.p12 为 debug 专用固定签名，密码 android 公开写明，
+    // 仅用于调试包；release 签名另行管理，绝不复用此文件。
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug-signing.p12")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+            storeType = "PKCS12"
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     buildFeatures {
         compose = true
     }
@@ -103,6 +122,24 @@ dependencies {
     implementation("io.coil-kt:coil-base:2.7.0")
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("androidx.palette:palette:1.0.0")
+
+    // 手机无线麦 WebRTC host 本体（karaoke/WebRtcMicHost.kt）。
+    // 坐标核实（2026-12-16 实测 Maven Central）：org.webrtc:
+    // google-webrtc 在 Maven Central 无此工件（metadata 与 AAR
+    // 均 404），改用社区维护的 io.github.webrtc-sdk:android
+    // （webrtc-sdk/android，BSD-3，pom 无传递依赖）。
+    // 版本选 125.6422.07 而非最新线（metadata latest
+    // 150.7871.10）：125 线与本工程工具链同期
+    // （compileSdk 35 / AGP 8.7.3 / Kotlin 2.0.21），
+    // 且实测其 AAR：无 aar-metadata.properties（不触发
+    // checkAarMetadata 的 minCompileSdk 门槛）、manifest
+    // minSdk 21、classes.jar 字节码 major 61（Java 17）、
+    // jni 含 arm64-v8a/armeabi-v7a/x86/x86_64 四 ABI
+    // （老盒子 armeabi-v7a 可用）；137/144/150 线晚于现
+    // 工具链、未经核实不冒进，升级须整套工具链一起升。
+    // 注意 AAR 约 43.7MB（四 ABI native 库），APK 体积
+    // 显著增大，CI/发布步评估 abiFilters 或 ABI splits。
+    implementation("io.github.webrtc-sdk:android:125.6422.07")
 
     // 扫码点歌二维码生成（ui/QrCodeImage.kt MultiFormatWriter）。
     // 版本占位，未编译验证，CI 首跑校准。

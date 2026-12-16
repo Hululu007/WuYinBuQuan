@@ -6,7 +6,9 @@
 > 因零依赖约束，`tools/karaoke-signaling-verify.mjs` 28 项实跑），
 > 手机无线麦 WebRTC 页骨架已落地（`GET /karaoke/mic`，
 > `server/src/karaoke-mic-page.ts`，见第八节；Android host 侧
-> WebRTC 本体未接、真浏览器/真机延迟未测），
+> WebRTC 本体已接静态代码 `karaoke/WebRtcMicHost.kt`
+> （依赖 io.github.webrtc-sdk:android:125.6422.07，未编译、
+> 真浏览器/真机延迟未测），
 > Android 音高检测 Kotlin 镜像已落静态代码
 > （`karaoke/PitchDetector.kt`，未编译、真人声调参待真机）。
 > 已定决策：手机无线麦为主、USB 麦兼容，两者共用混音/混响/打分链路；
@@ -161,7 +163,7 @@ URL 加 `?ice=stun:<host>:<port>[,turn:...]` 临时覆盖；TURN
 注意自签证书未被手机信任时同样不算安全上下文，扫码会先撞
 证书警告页，客人场景应优先受信任证书或已装 CA。
 
-### 与 Android host 的对接契约（host 待接，以页面实现为准）
+### 与 Android host 的对接契约（host 已接静态代码，以页面实现为准）
 
 信令走既有接口：`POST /api/karaoke/rooms/:id/signals`
 （`{memberToken, to, type, payload}`）与
@@ -174,7 +176,7 @@ URL 加 `?ice=stun:<host>:<port>[,turn:...]` 临时覆盖；TURN
 | `ice` | 双向 | 对端（mic 发 `"host"`，host 发 mic memberId） | RTCIceCandidateInit 扁平形状 `{candidate, sdpMid, sdpMLineIndex, usernameFragment}`（`candidate.toJSON()` 原样）；`candidate:null`（`{candidate:null, sdpMid:null, sdpMLineIndex:null}`）表示候选收集结束 |
 | `bye` | 双向 | 对端 | `{reason:"hangup"\|"pagehide"\|"host-ended"}`，仅通知关 PC/停混音，成员靠心跳超时清理 |
 
-host 侧接线要点（Android `onRtcSignal` 待实现）：
+host 侧接线要点（Android `onRtcSignal` 已转交 `WebRtcMicHost.handleSignal` 实现，未编译验证）：
 
 - 按信令 `from`（memberId）维护每路 mic 的 PeerConnection；
   收到 offer → `setRemoteDescription` → `createAnswer` →
@@ -196,5 +198,12 @@ host 侧接线要点（Android `onRtcSignal` 待实现）：
 
 验证：`node tools/karaoke-mic-verify.mjs`（页面标记/CSP/HEAD/
 脚本可编译 + 上表 payload 形状的信令闭环 mock + 隔离断言）。
+Android host 实现要点（`WebRtcMicHost.kt`）：每 member 一 PC、
+同 member 新 offer 关旧重建、ice 双向缓冲、bye 关路、关房向
+各 mic 发 bye{reason:"host-ended"}；远端轨 AudioTrackSink
+旁路 tap 转单声道 float PCM（4096 窗/2048 hop 同 MicCapture
+口径）喂 PitchDetector 打分（多路仅最早接入的主唱路产音高
+点）与 KaraokeRecorder 录音混音；实时出声靠 WebRTC ADM
+默认播放通路，自研实时混音/混响/啸叫抑制未做。
 未验证：真浏览器 getUserMedia/RTCPeerConnection 行为、Android
 host 应答后的真实音频通路与端到端延迟（第六节真机原型步）。

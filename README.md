@@ -62,7 +62,8 @@ docker compose -f server/docker-compose.yml up -d --build
 - 插件层：MusicFree/LX 双格式适配（LX 无 search，只作换源取链通道）、JS 垫片（axios/qs/he + require 白名单）、QuickJS 引擎静态实现。
 - `server/` 最小可跑版：扫描去重、Range 流式播放、Subsonic 子集、下载入库任务、连接同步（LWW/歌单并集/墓碑）、转码（缓存+并发上限+LRU 容量清理）、歌词接口、封面接口 `/api/cover/:recordingId`、Web 管理后台。
 - `android/` 静态代码：六入口导航（发现/曲库/MV/K歌/电台/我的；MV 频道页候选选择与下载入库、K 歌点歌队列/双轨播放/麦克风打分/录音混响/host 信令扫码点歌）、双界面主题（经典 MusicFree 风 / 歌词舞台 Folia 风，播放页可独立选）、Room 本地库、本地扫描、本机下载、封面 Coil 加载 + Palette 取色、转码档位接播放队列选源、电台录制 UI、可视化真实数据接线（播放器音频会话 + RECORD_AUDIO 权限，舞台频谱条与独立全屏窗口共用数据源）、桌面悬浮歌词骨架（迷你条开关、悬浮窗权限引导、拖动移位）。**未编译验证**（本机无 SDK，建仓后 CI 首跑校准依赖版本与 API）。
-- 三期 K 歌推进中：点歌队列/伴奏候选合并/双轨播放/麦克风打分管线/录音混响/无线麦信令+扫码点歌手机页/标准音高参考行生成与参考轨离线分析（人声 PCM 批量基频估计）已落地（protocol/服务端 Node 实跑、Android 静态）；Android host 信令客户端（建房、zxing 二维码、轮询收 queue 信令执行点歌回 ack/state 广播）静态接线完成，WebRTC 本体与真机扫码联调待 CI/真机。电台定时录制（服务端接口实跑 + 客户端 UI 静态接线）、听歌识曲骨架（引擎可插拔、未配置明示不伪造）、可视化引擎纯逻辑已落地；Web 迷你播放页 + 桌面歌词模式（GET /mini，逐字高亮/快捷键/MediaSession）已实跑验证。
+- 三期 K 歌推进中：点歌队列/伴奏候选合并/双轨播放/麦克风打分管线/录音混响/无线麦信令+扫码点歌手机页/标准音高参考行生成与参考轨离线分析（人声 PCM 批量基频估计）已落地（protocol/服务端 Node 实跑、Android 静态）；Android host 信令客户端（建房、zxing 二维码、轮询收 queue 信令执行点歌回 ack/state 广播）静态接线完成，WebRTC host 本体（WebRtcMicHost）静态接线完成、真机扫码联调待 CI/真机。电台定时录制（服务端接口实跑 + 客户端 UI 静态接线）、听歌识曲骨架（引擎可插拔、未配置明示不伪造）、可视化引擎纯逻辑已落地；Web 迷你播放页 + 桌面歌词模式（GET /mini，逐字高亮/快捷键/MediaSession）已实跑验证。
+- 插件备份导出/导入（2026-12-16）：「我的」页一键导出单个 JSON 备份（全部插件脚本全文 + 元数据 + 启停状态，SAF 选保存位置，文件名带日期）、重装/换机后一键导入恢复（逐个隔离试运行，新增/覆盖/失败明细回显）；备份绝不含 plugin_kv 的 Cookie/账号配置，恢复后需登录的插件重新配置；无插件时导出明示不写空文件。Node 镜像验证 `tools/plugin-backup-verify.mjs` 通过，Android 侧静态接线待 CI 编译。
 - CI 预备：`.github/workflows/android.yml`（Gradle 构建 + lint 占位；暂无 Gradle Wrapper，CI 用 setup-gradle 8.9，首跑后生成并提交 wrapper）、`server.yml`（protocol 类型校验 + 全部验证脚本）。
 - GitHub 仓库未建（账号与许可证待定）。打包盘点（149 文件/约 1.8 MB/无敏感项/无需 LFS）、.gitignore 核对与推送步骤见 `docs/publish-guide.md`；一期逐项状态与建仓 CI 校准清单见 `docs/phase1-checklist.md`。
 
@@ -71,6 +72,7 @@ docker compose -f server/docker-compose.yml up -d --build
 | 脚本 | 覆盖 |
 |---|---|
 | `plugin-verify.mjs` | 双格式 mock 插件 search/play/lyric 调用链 |
+| `plugin-backup-verify.mjs` | 插件备份 JSON 组装/解析/校验（往返一致、坏 JSON/错标识/版本不支持/缺脚本明确报错、停用状态保留、plugin_kv/Cookie 不进备份、恢复新增/覆盖/失败不中断） |
 | `shims-verify.mjs` | axios/qs/he 垫片 + require 白名单 |
 | `quickjs-bridge-verify.mjs` | 宿主桥接 JS 与 LX 引导 |
 | `merge-verify.mjs` | 聚合搜索归并、换源排序 |

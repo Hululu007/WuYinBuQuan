@@ -27,6 +27,7 @@ import com.musicfusion.app.player.KaraokePlayer
 import com.musicfusion.app.karaoke.KaraokeHostClient
 import com.musicfusion.app.karaoke.KaraokeRecorder
 import com.musicfusion.app.karaoke.MicCapture
+import com.musicfusion.app.karaoke.WebRtcMicHost
 import com.musicfusion.app.plugin.HostNetwork
 import com.musicfusion.app.plugin.HostResponse
 import com.musicfusion.app.plugin.PluginEngine
@@ -149,6 +150,24 @@ class AppContainer(context: Context) {
         onError = { message -> karaokeViewModel.onMicError(message) },
     )
 
+    /**
+     * 三期 K 歌手机无线麦 host：offer/ice/bye 经扫码信令转入
+     * 建连，音高点喂打分、PCM 旁路录音（与 MicCapture 同入口），
+     * answer/ice/bye 定向回、状态明示到 K 歌页。
+     */
+    val webRtcMicHost = WebRtcMicHost(
+        context = context,
+        songPositionMs = { karaokePlayer.positionMs },
+        onPitchPoint = { point -> karaokeViewModel.onSungPitchPoint(point) },
+        onPcmFrame = { samples, positionMs ->
+            karaokeRecorder.onVocalPcm(samples, positionMs)
+        },
+        onSendSignal = { memberId, type, payload ->
+            karaokeViewModel.sendRtcSignalFromHost(memberId, type, payload)
+        },
+        onStatus = { status -> karaokeViewModel.onWebRtcMicStatus(status) },
+    )
+
     // 队列回调转发到 PlayerViewModel（lateinit 互引，装配顺序固定）
     lateinit var playerViewModel: PlayerViewModel
     private val networkMonitor = NetworkMonitor(context)
@@ -162,6 +181,10 @@ class AppContainer(context: Context) {
         onTrackChanged = { track, badge ->
             if (::playerViewModel.isInitialized)
                 playerViewModel.onTrackChanged(track, badge)
+        },
+        onAllSourcesFailed = { track, message ->
+            if (::playerViewModel.isInitialized)
+                playerViewModel.onPlaybackFailed(track, message)
         },
         serverBaseUrl = { serverConfigStore.current?.serverUrl },
         authToken = { serverConfigStore.current?.token },
@@ -193,6 +216,7 @@ class AppContainer(context: Context) {
         karaokeViewModel.karaokePlayer = karaokePlayer
         karaokeViewModel.micCapture = micCapture
         karaokeViewModel.karaokeRecorder = karaokeRecorder
+        karaokeViewModel.webRtcMicHost = webRtcMicHost
         karaokeViewModel.recordingClientProvider = { syncManager.client() }
         // 扫码点歌 host：复用服务端客户端与 appScope（回调在
         // 主线程落队列状态机）；未连接服务端工厂返回 null。

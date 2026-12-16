@@ -153,6 +153,13 @@ data class KaraokeUiState(
     val isHostRoomActive: Boolean = false,
     val hostJoinUrl: String? = null,
     val hostMembers: List<KaraokeHostMemberUi> = emptyList(),
+    /**
+     * 手机无线麦状态行（WebRtcMicHost 状态回调明示：
+     * 连接中/已连接路数/失败原因），无无线麦会话为 null。
+     */
+    val wirelessMicLabel: String? = null,
+    /** 已连接无线麦路数（录音门控与状态行口径）。 */
+    val wirelessMicConnectedCount: Int = 0,
 )
 
 @Composable
@@ -388,7 +395,8 @@ fun KaraokeScreen(
             // 扫码点歌 host 房间：未开房显示开房按钮（未连接
             // 服务端提示先连接）；开房后二维码 + joinUrl +
             // 成员昵称 + 关房。客人扫码进手机页点歌，队列
-            // 经信令同步（KaraokeHostClient，WebRTC 麦未接）。
+            // 经信令同步（KaraokeHostClient）；手机无线麦
+            // 经 WebRtcMicHost 建连，状态行明示路数。
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
@@ -446,7 +454,7 @@ fun KaraokeScreen(
                                     .spacedBy(tokens.itemSpacing),
                             ) {
                                 Text(
-                                    "手机扫码点歌（成员 " +
+                                    "手机扫码点歌/无线麦（成员 " +
                                         "${state.hostMembers.size} 人）",
                                     fontSize = tokens.bodySize,
                                     color = tokens.onSurface,
@@ -467,6 +475,13 @@ fun KaraokeScreen(
                                         color = tokens.onSurfaceMuted,
                                     )
                                 }
+                                state.wirelessMicLabel?.let { label ->
+                                    Text(
+                                        label,
+                                        fontSize = tokens.bodySize,
+                                        color = tokens.primary,
+                                    )
+                                }
                             }
                         }
                     } else if (!state.isServerConnected) {
@@ -478,7 +493,8 @@ fun KaraokeScreen(
                         )
                     } else {
                         Text(
-                            "开房后客人扫码即可用手机点歌、顶歌、切歌",
+                            "开房后客人扫码即可用手机点歌、顶歌、切歌，" +
+                                "点歌页内可打开无线麦页用手机当麦克风",
                             fontSize = tokens.captionSize,
                             color = tokens.onSurfaceMuted,
                         )

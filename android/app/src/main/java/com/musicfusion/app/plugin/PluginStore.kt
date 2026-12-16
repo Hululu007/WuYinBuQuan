@@ -1,5 +1,7 @@
 package com.musicfusion.app.plugin
 
+import kotlinx.coroutines.CancellationException
+
 /**
  * 插件导入与启停管理（静态骨架，未编译验证）。
  *
@@ -94,6 +96,90 @@ class PluginManager(
         if (resp.status !in 200..299)
             throw PluginImportException("下载插件失败：HTTP ${resp.status}")
         return importFromText(resp.body, sourceUrl = url)
+    }
+
+    /**
+     * 导出插件备份：全部已装插件的元数据 + 脚本全文组装成单个
+     * JSON（格式见 PluginBackup.kt）。绝不包含 plugin_kv 内容
+     * （可能含 Cookie/账号配置）——此处只读 installed_plugins
+     * 记录与脚本文件，压根不碰 plugin_kv 表。
+     * 某插件脚本文件缺失/为空时抛错点名，拒绝导出残缺备份
+     * 让用户误以为已备份齐全。无插件时 pluginCount=0，
+     * 由 UI 提示而不是写空文件。
+     */
+    suspend fun exportBackup(): PluginBackupExport {
+        val entries = storage.list().map { record ->
+            val script = storage.readScript(record.id)
+                ?.takeIf { it.isNotBlank() }
+                ?: throw PluginBackupException(
+                    "插件「${record.name}」的脚本文件缺失，无法导出完整备份" +
+                        "（请先移除或重新导入该插件再导出）",
+                )
+            PluginBackupEntry(
+                id = record.id,
+                name = record.name,
+                version = record.version,
+                format = record.format,
+                author = record.author,
+                sourceUrl = record.sourceUrl,
+                enabled = record.enabled,
+                script = script,
+            )
+        }
+        return PluginBackupExport(
+            json = PluginBackupCodec.encode(entries, clock()),
+            pluginCount = entries.size,
+        )
+    }
+
+    /**
+     * 导入插件备份：文件级校验失败（JSON 损坏/格式标识不对/
+     * 版本不支持）抛 [PluginBackupException] 整份拒绝；通过后
+     * 逐个走 [importFromText] 隔离试运行恢复，单个失败不中断
+     * 其余，失败明细进结果汇总。同 id 已存在时覆盖更新脚本
+     * （与现有 upsert 语义一致，试运行失败保留旧版），汇总
+     * 区分新增/覆盖。恢复后按备份的 enabled 状态启停：导入
+     * 默认启用，备份里停用的在此停用（卸载出引擎，脚本保留）。
+     * 备份不含 plugin_kv，恢复不会带回 Cookie/账号配置。
+     */
+    suspend fun importBackup(json: String): PluginBackupImportResult {
+        val parsed = PluginBackupCodec.parse(json)
+        val existingIds = storage.list().map { it.id }.toMutableSet()
+        val added = mutableListOf<InstalledPlugin>()
+        val overwritten = mutableListOf<InstalledPlugin>()
+        val failures = parsed.failures.toMutableList()
+        for (entry in parsed.entries) {
+            try {
+                val plugin = importFromText(entry.script, sourceUrl = entry.sourceUrl)
+                // 新增/覆盖以脚本 manifest 的实际 id 判定
+                // （备份 id 仅作元数据，脚本才是恢复的真相）
+                val wasExisting = plugin.id in existingIds
+                existingIds += plugin.id
+                if (!entry.enabled) {
+                    try {
+                        setEnabled(plugin.id, false)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failures += PluginBackupFailure(
+                            id = entry.id, name = entry.name,
+                            reason = "已导入，但按备份停用失败：" +
+                                (e.message ?: "未知错误"),
+                        )
+                    }
+                }
+                val restored = plugin.copy(enabled = entry.enabled)
+                if (wasExisting) overwritten += restored else added += restored
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures += PluginBackupFailure(
+                    id = entry.id, name = entry.name,
+                    reason = e.message ?: "导入失败（未知错误）",
+                )
+            }
+        }
+        return PluginBackupImportResult(added, overwritten, failures)
     }
 
     /** 启停：停用即从引擎卸载并销毁其 QuickJS 上下文，脚本与配置保留。 */

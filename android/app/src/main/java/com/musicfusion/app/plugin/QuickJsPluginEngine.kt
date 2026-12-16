@@ -12,6 +12,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
@@ -282,6 +284,10 @@ class QuickJsRuntime(
     // evalJson 结果回调表：id -> 等待结果的 deferred（见 evalJson 注释）
     private val evalResults =
         ConcurrentHashMap<Long, CompletableDeferred<Result<String>>>()
+    // 同一 QuickJS 上下文串行求值：搜索/歌词/取链并发 evaluate
+    // 会在同一 native 上下文交错（真机取链偶发失败嫌疑面），
+    // 以 Mutex 串行化，单次求值内部的异步绑定不受影响。
+    private val evalMutex = Mutex()
     private val evalSeq = AtomicLong(0)
 
     init {
@@ -477,8 +483,10 @@ class QuickJsRuntime(
         """.trimIndent()
         return try {
             withTimeout(timeoutMs + 2_000) {
-                quickJs.evaluate<String>(wrapped)
-                deferred.await().getOrThrow()
+                evalMutex.withLock {
+                    quickJs.evaluate<String>(wrapped)
+                    deferred.await().getOrThrow()
+                }
             }
         } catch (e: TimeoutCancellationException) {
             // alpha13 无 interruptEvaluation：native 求值可能仍在后台跑，

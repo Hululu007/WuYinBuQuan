@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,7 +66,7 @@ fun DiscoverScreen(
     onKeywordChange: (String) -> Unit,
     onSearch: () -> Unit,
     onToggleSource: (String) -> Unit,
-    onPlay: (MergedTrackUi) -> Unit,
+    onPlay: (MergedTrackUi, Int) -> Unit,
     onDownload: (MergedTrackUi, DownloadTarget) -> Unit,
     /** 无可搜索插件时引导去「我的」导入 MusicFree 插件。 */
     onGoMine: () -> Unit = {},
@@ -155,10 +156,10 @@ fun DiscoverScreen(
         )
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
-            items(state.results) { track ->
+            itemsIndexed(state.results) { index, track ->
                 Card(
                     modifier = Modifier.fillMaxWidth().combinedClickable(
-                        onClick = { onPlay(track) },
+                        onClick = { onPlay(track, index) },
                         onLongClick = { downloadFor = track },
                     ),
                     shape = RoundedCornerShape(tokens.cardRadius),

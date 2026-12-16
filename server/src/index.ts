@@ -64,8 +64,15 @@
  *           RECOGNITION_ENGINE_COMMAND（本地命令识曲引擎模板，
  *           argv 无 shell 执行，{file} 占位临时片段文件，stdout
  *           JSON 一步候选或 fpcalc 指纹形状；优先级
- *           mock > command > URL）、
- *           RECOGNITION_ENGINE_TIMEOUT_MS（命令引擎超时，默认
+ *           mock > AcoustID > command > URL）、
+ *           RECOGNITION_FPCALC_COMMAND（AcoustID 专用指纹命令
+ *           模板，优先于 ENGINE_COMMAND，缺省复用后者）、
+ *           ACOUSTID_API_KEY（用户自备 AcoustID key，永不回显；
+ *           与指纹命令同设启用 /v2/lookup 查库，单独设缺指纹
+ *           命令落 unconfigured 明示）、
+ *           ACOUSTID_API_URL（AcoustID 端点覆盖，测试/mock 用，
+ *           缺省 https://api.acoustid.org/v2/lookup）、
+ *           RECOGNITION_ENGINE_TIMEOUT_MS（命令/查库超时，默认
  *           30000，100..600000 外回落默认）、
  *           RECOGNITION_ENGINE_URL（HTTP 识曲引擎预留配置，
  *           适配器未实现前不实际调用、引擎状态明示未生效，

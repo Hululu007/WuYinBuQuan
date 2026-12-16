@@ -20,12 +20,22 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +104,10 @@ data class PlayerUiState(
     val hasMv: Boolean = false,
     /** 二期 MV 同频状态（protocol mv.ts 状态机镜像）。 */
     val mvState: MvState = MvState(),
+    /** 取链在途（点击后乐观切歌、尚未出声）。 */
+    val isLoading: Boolean = false,
+    /** 播放失败原因（全部来源失败时显示，不再静默保留上一首）。 */
+    val playbackError: String? = null,
 )
 
 enum class PlayMode(val label: String) {
@@ -242,22 +256,26 @@ private fun StagePlayer(
     onOpenVisualizer: () -> Unit = {},
 ) {
     val gradient = coverPalette?.let { stageGradientFrom(it) }
+    // 切歌取色到达后渐变平滑过渡（原直接换色跳变；取色未到时保留
+    // 上一首氛围再 crossfade 到新色，比先闪令牌紫再跳封面色自然）
+    val gradStart by animateColorAsState(
+        gradient?.start ?: tokens.stageGradientStart, tween(600), label = "gradStart")
+    val gradMid by animateColorAsState(
+        gradient?.mid ?: tokens.stageGradientMid, tween(600), label = "gradMid")
+    val gradEnd by animateColorAsState(
+        gradient?.end ?: tokens.stageGradientEnd, tween(600), label = "gradEnd")
+    val glow by animateColorAsState(
+        gradient?.glow ?: tokens.primary, tween(600), label = "glow")
     Box(
         modifier = Modifier.fillMaxSize().background(
-            Brush.verticalGradient(
-                listOf(
-                    gradient?.start ?: tokens.stageGradientStart,
-                    gradient?.mid ?: tokens.stageGradientMid,
-                    gradient?.end ?: tokens.stageGradientEnd,
-                ),
-            ),
+            Brush.verticalGradient(listOf(gradStart, gradMid, gradEnd)),
         ),
     ) {
         // 氛围光晕：有封面取色用辅色，否则令牌 primary
         Box(
             modifier = Modifier.fillMaxSize().background(
                 Brush.radialGradient(
-                    listOf((gradient?.glow ?: tokens.primary).copy(alpha = 0.28f), Color.Transparent),
+                    listOf(glow.copy(alpha = 0.28f), Color.Transparent),
                 ),
             ),
         )
@@ -275,7 +293,8 @@ private fun StagePlayer(
             Text(
                 "${state.artistText} · ${state.sourceLabel}",
                 fontSize = tokens.bodySize,
-                color = tokens.onSurfaceMuted,
+                // 亮封面渐变上令牌 muted 对比度约 1.8:1，用取色派生色
+                color = gradient?.muted ?: tokens.onSurfaceMuted,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -297,11 +316,18 @@ private fun StagePlayer(
                 )
             }
             Spacer(Modifier.weight(1f))
-            LyricBlock(state, tokens, centered = true)
+            LyricBlock(
+                state, tokens, centered = true,
+                lyricActive = gradient?.lyricActive,
+                lyricInactive = gradient?.lyricInactive,
+                muted = gradient?.muted,
+            )
             Spacer(Modifier.weight(1f))
             PlayerControls(
                 state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
                 onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
+                accent = gradient?.lyricActive,
+                muted = gradient?.muted,
             )
         }
     }
@@ -363,6 +389,25 @@ private fun PlayerTopBar(
     }
 }
 
+/** 轮询锚点外推：elapsed 为帧时钟差，clamp 到 [0, duration]（duration 未知不设上限）。 */
+internal fun interpolatedPositionMs(
+    anchorPosMs: Long, elapsedMs: Long, durationMs: Long,
+): Long {
+    val pos = anchorPosMs + elapsedMs.coerceAtLeast(0)
+    return if (durationMs > 0) pos.coerceIn(0, durationMs)
+    else pos.coerceAtLeast(0)
+}
+
+/** 单字扫光进度 0..1：未到 start=0、过 end=1、字内线性（end<=start 时到点即 1）。 */
+internal fun lyricWordSweepFraction(word: LyricWordUi, posMs: Long): Float =
+    when {
+        posMs < word.startMs -> 0f
+        word.endMs <= word.startMs -> 1f
+        posMs >= word.endMs -> 1f
+        else -> (posMs - word.startMs).toFloat() /
+            (word.endMs - word.startMs).toFloat()
+    }
+
 /**
  * 歌词块：上一行弱化、当前行逐字高亮（已唱 lyricActive 加粗、
  * 未唱 lyricInactive）、译文小字、后续两行弱化。
@@ -374,7 +419,33 @@ private fun LyricBlock(
     state: PlayerUiState,
     tokens: MusicFusionTokens,
     centered: Boolean,
+    /** 舞台取色派生色（经典页传 null 走令牌）；原舞台只换渐变、
+     *  歌词色从不消费 gradient.lyricActive，封面联动在此断链。 */
+    lyricActive: Color? = null,
+    lyricInactive: Color? = null,
+    muted: Color? = null,
 ) {
+    val activeColor = lyricActive ?: tokens.lyricActive
+    val inactiveColor = lyricInactive ?: tokens.lyricInactive
+    val mutedColor = muted ?: tokens.onSurfaceMuted
+    // 帧级插值进度：ViewModel 250ms 轮询一次，伪逐字常 200ms/字，
+    // 直用 positionMs 扫光一跳一格；播放中以轮询值为锚按帧外推，
+    // 下一轮轮询到达自动校正（seek/暂停时锚点重置不外推）。
+    var framePosMs by remember { mutableLongStateOf(state.positionMs) }
+    LaunchedEffect(state.positionMs, state.isPlaying) {
+        framePosMs = state.positionMs
+        if (!state.isPlaying) return@LaunchedEffect
+        val anchorPos = state.positionMs
+        var anchorFrame = -1L
+        while (true) {
+            withFrameMillis { frame ->
+                if (anchorFrame < 0) anchorFrame = frame
+                framePosMs = interpolatedPositionMs(
+                    anchorPos, frame - anchorFrame, state.durationMs)
+            }
+        }
+    }
+    val posMs = if (state.isPlaying) framePosMs else state.positionMs
     val align = if (centered) TextAlign.Center else TextAlign.Start
     val lineModifier = Modifier.fillMaxWidth()
     Column(
@@ -391,19 +462,19 @@ private fun LyricBlock(
                     LyricStatus.LOADED -> ""
                 },
                 fontSize = tokens.lyricNextSize,
-                color = tokens.lyricInactive,
+                color = inactiveColor,
                 textAlign = align,
                 modifier = lineModifier,
             )
             return@Column
         }
         val currentIndex = state.lyricLines
-            .indexOfLast { it.startMs <= state.positionMs }
+            .indexOfLast { it.startMs <= posMs }
         if (currentIndex > 0) {
             Text(
                 state.lyricLines[currentIndex - 1].text,
                 fontSize = tokens.lyricNextSize,
-                color = tokens.lyricInactive,
+                color = inactiveColor,
                 textAlign = align,
                 modifier = lineModifier,
             )
@@ -415,7 +486,7 @@ private fun LyricBlock(
                     current.text,
                     fontSize = tokens.lyricCurrentSize,
                     fontWeight = FontWeight.Bold,
-                    color = tokens.lyricActive,
+                    color = activeColor,
                     textAlign = align,
                     modifier = lineModifier,
                 )
@@ -423,13 +494,16 @@ private fun LyricBlock(
                 Text(
                     buildAnnotatedString {
                         current.words.forEach { word ->
-                            val sung = state.positionMs >= word.startMs
+                            // 字内部分扫光：按该字时间窗进度在未唱/已唱
+                            // 色间插值（长词/拖长音不再整字瞬间跳色）；
+                            // 全行统一 Bold，避免逐字加粗引起行宽变化、
+                            // 居中舞台逐字抖动
+                            val fraction = lyricWordSweepFraction(word, posMs)
                             withStyle(
                                 SpanStyle(
-                                    color = if (sung) tokens.lyricActive
-                                    else tokens.lyricInactive,
-                                    fontWeight = if (sung) FontWeight.Bold
-                                    else FontWeight.Normal,
+                                    color = lerp(
+                                        inactiveColor, activeColor, fraction),
+                                    fontWeight = FontWeight.Bold,
                                 ),
                             ) { append(word.text) }
                         }
@@ -439,11 +513,13 @@ private fun LyricBlock(
                     modifier = lineModifier,
                 )
             }
-            current.translation?.let {
+            current.translation
+                ?.takeIf { it.isNotBlank() && it.trim() != current.text.trim() }
+                ?.let {
                 Text(
                     it,
                     fontSize = tokens.lyricTranslationSize,
-                    color = tokens.onSurfaceMuted,
+                    color = mutedColor,
                     textAlign = align,
                     modifier = lineModifier,
                 )
@@ -456,7 +532,7 @@ private fun LyricBlock(
                 Text(
                     line.text,
                     fontSize = tokens.lyricNextSize,
-                    color = tokens.lyricInactive,
+                    color = inactiveColor,
                     textAlign = align,
                     modifier = lineModifier,
                 )
@@ -478,20 +554,43 @@ private fun PlayerControls(
     onSwitchSource: () -> Unit,
     onDownload: () -> Unit,
     onOpenQueue: () -> Unit,
+    /** 舞台取色强调色（进度/播放键）；经典页 null 走令牌 primary。 */
+    accent: Color? = null,
+    muted: Color? = null,
 ) {
     val content = tokens.onBackground.copy(alpha = tokens.controlAlpha)
+    val accentColor = accent ?: tokens.primary
+    val mutedColor = muted ?: tokens.onSurfaceMuted
+    // 拖动中本地值：原 onValueChange 每事件 seek 一次（拖动刷 seek、
+    // 250ms 轮询回写与手指打架跳动）；改为松手才 seek 一次，
+    // 拖动期间时间标签跟随本地值
+    var dragMs by remember { mutableStateOf<Float?>(null) }
     Column {
+        when {
+            state.playbackError != null -> Text(
+                state.playbackError,
+                fontSize = tokens.bodySize, color = tokens.secondary,
+            )
+            state.isLoading -> Text(
+                "正在取链播放…",
+                fontSize = tokens.bodySize, color = mutedColor,
+            )
+        }
         if (state.durationMs > 0) {
             // 自定义圆形滑块+细轨道：M3 默认竖条 thumb 真机观感像渲染异常
             Slider(
-                value = state.positionMs.toFloat()
+                value = (dragMs ?: state.positionMs.toFloat())
                     .coerceIn(0f, state.durationMs.toFloat()),
-                onValueChange = { onSeek(it.toLong()) },
+                onValueChange = { dragMs = it },
+                onValueChangeFinished = {
+                    dragMs?.let { onSeek(it.toLong()) }
+                    dragMs = null
+                },
                 valueRange = 0f..state.durationMs.toFloat(),
                 thumb = {
                     Box(
                         Modifier.size(16.dp)
-                            .background(tokens.primary, CircleShape),
+                            .background(accentColor, CircleShape),
                     )
                 },
                 track = { sliderState ->
@@ -508,7 +607,7 @@ private fun PlayerControls(
                     ) {
                         Box(
                             Modifier.fillMaxWidth(fraction).height(4.dp)
-                                .background(tokens.primary, RoundedCornerShape(2.dp)),
+                                .background(accentColor, RoundedCornerShape(2.dp)),
                         )
                     }
                 },
@@ -517,7 +616,7 @@ private fun PlayerControls(
         } else {
             LinearProgressIndicator(
                 progress = { 0f },
-                color = tokens.primary,
+                color = accentColor,
                 trackColor = tokens.outline,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -527,12 +626,12 @@ private fun PlayerControls(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                formatMs(state.positionMs),
-                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+                formatMs(dragMs?.toLong() ?: state.positionMs),
+                fontSize = tokens.captionSize, color = mutedColor,
             )
             Text(
                 formatMs(state.durationMs),
-                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+                fontSize = tokens.captionSize, color = mutedColor,
             )
         }
         Row(
@@ -548,7 +647,7 @@ private fun PlayerControls(
                     if (state.isPlaying) "暂停" else "播放",
                     fontSize = tokens.sectionTitleSize,
                     fontWeight = FontWeight.Bold,
-                    color = tokens.primary.copy(alpha = tokens.controlAlpha),
+                    color = accentColor.copy(alpha = tokens.controlAlpha),
                 )
             }
             TextButton(onClick = onNext) {
@@ -563,7 +662,7 @@ private fun PlayerControls(
                 Text(
                     if (state.favorite) "已收藏" else "收藏",
                     fontSize = tokens.bodySize,
-                    color = if (state.favorite) tokens.primary else content,
+                    color = if (state.favorite) accentColor else content,
                 )
             }
             TextButton(onClick = onSwitchSource) {

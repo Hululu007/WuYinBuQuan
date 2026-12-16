@@ -24,6 +24,8 @@ server/music/
 *.keystore
 *.jks
 keystore.properties
+# 例外：debug 专用固定签名（密码公开、仅调试，release 签名绝不入库）
+!android/app/debug-signing.p12
 
 # Android / Gradle
 local.properties

@@ -433,7 +433,7 @@ internal fun musicFreeLyricToLinesJson(raw: JSONObject): String? {
                             .put("endMs", w.optLong("end")),
                     )
                 }
-                o.put("words", ws)
+                if (ws.length() > 0) o.put("words", ws)
             }
             out.put(o)
         }
@@ -443,30 +443,79 @@ internal fun musicFreeLyricToLinesJson(raw: JSONObject): String? {
     return parseLrcToLinesJson(rawLrc, raw.optStringOrNull("translation"))
 }
 
-/** 行级 LRC -> LyricLine[] JSON（endMs 取下一行 start，末行 +5s；translation 按时间对齐）。 */
+/**
+ * 行级 LRC -> LyricLine[] JSON（endMs 取下一行 start，末行 +5s）。
+ * 兼容真实 LRC 变体：[offset:±ms] 全局偏移、一行多时间戳
+ * （副歌复用 [00:10][01:10]text 展开为两行）、增强 LRC 字级标签
+ * <mm:ss.xx> 剥离；translation 按最近时间戳对齐（±600ms 内，
+ * 原精确毫秒匹配时 tlyric 差几十毫秒译文整首丢失），且同一译文行
+ * 只用一次防错配到相邻行。
+ */
 internal fun parseLrcToLinesJson(raw: String, translationRaw: String? = null): String {
     fun parse(text: String): List<Pair<Long, String>> {
-        val re = Regex("""\[(\d+):(\d+)(?:\.(\d+))?](.*)""")
-        return text.lineSequence().mapNotNull { line ->
-            val m = re.find(line) ?: return@mapNotNull null
-            val ms = m.groupValues[1].toLong() * 60_000 +
-                m.groupValues[2].toLong() * 1000 +
-                m.groupValues[3].padEnd(3, '0').take(3).toLongOrNull().let { it ?: 0 }
-            ms to m.groupValues[4]
-        }.sortedBy { it.first }.toList()
+        val offsetMs = Regex("""\[offset:([+-]?\d+)]""")
+            .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val tagRe = Regex("""\[(\d+):(\d+)(?:\.(\d+))?]""")
+        val wordTagRe = Regex("""<\d+:\d+(?:\.\d+)?>""")
+        val out = mutableListOf<Pair<Long, String>>()
+        for (line in text.lineSequence()) {
+            val tags = tagRe.findAll(line).toList()
+            if (tags.isEmpty()) continue
+            // 正文 = 最后一个时间戳之后（多戳行正文不含其余时间戳）
+            val body = line.substring(tags.last().range.last + 1)
+                .replace(wordTagRe, "")
+            for (tag in tags) {
+                val ms = tag.groupValues[1].toLong() * 60_000 +
+                    tag.groupValues[2].toLong() * 1000 +
+                    (tag.groupValues[3].padEnd(3, '0').take(3)
+                        .toLongOrNull() ?: 0) + offsetMs
+                out += ms.coerceAtLeast(0) to body
+            }
+        }
+        return out.sortedBy { it.first }
     }
     val main = parse(raw)
-    val trans = translationRaw?.let { parse(it).toMap() }
+    val transPool = translationRaw?.let { parse(it).toMutableList() }
     val out = JSONArray()
     main.forEachIndexed { i, (start, text) ->
         val o = JSONObject()
             .put("startMs", start)
             .put("endMs", main.getOrNull(i + 1)?.first ?: start + 5000)
             .put("text", text)
-        trans?.get(start)?.let { o.put("translation", it) }
+        if (transPool != null) {
+            val best = transPool.minByOrNull { kotlin.math.abs(it.first - start) }
+            if (best != null && kotlin.math.abs(best.first - start) <= 600 &&
+                best.second.isNotBlank()) {
+                o.put("translation", best.second)
+                transPool.remove(best)
+            }
+        }
         out.put(o)
     }
     return out.toString()
+}
+
+/** 译文 LRC 按最近时间戳（±600ms）挂到已生成的逐字行 JSON 上。 */
+internal fun attachTranslation(lines: JSONArray, translationRaw: String?) {
+    if (translationRaw.isNullOrBlank() || lines.length() == 0) return
+    // 复用 parseLrcToLinesJson 解析译文行（只取 start/text）
+    val transArr = JSONArray(parseLrcToLinesJson(translationRaw))
+    val pool = (0 until transArr.length()).map {
+        val o = transArr.getJSONObject(it)
+        o.optLong("startMs") to o.optString("text")
+    }.toMutableList()
+    for (i in 0 until lines.length()) {
+        val line = lines.getJSONObject(i)
+        if (line.has("translation")) continue
+        val start = line.optLong("startMs")
+        val best = pool.minByOrNull { kotlin.math.abs(it.first - start) }
+            ?: continue
+        if (kotlin.math.abs(best.first - start) <= 600 &&
+            best.second.isNotBlank()) {
+            line.put("translation", best.second)
+            pool.remove(best)
+        }
+    }
 }
 
 /**
@@ -563,7 +612,11 @@ internal fun lxLyricToLinesJson(raw: JSONObject): String? {
                     .put("text", text.toString()).put("words", words),
             )
         }
-        if (out.length() > 0) return out.toString()
+        if (out.length() > 0) {
+            // 逐字优先时译文 tlyric 原被整段丢弃，舞台译文行永不出现
+            attachTranslation(out, raw.optStringOrNull("tlyric"))
+            return out.toString()
+        }
     }
     val lyric = raw.optStringOrNull("lyric") ?: return null
     return parseLrcToLinesJson(lyric, raw.optStringOrNull("tlyric"))

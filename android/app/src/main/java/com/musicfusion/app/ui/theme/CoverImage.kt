@@ -4,16 +4,23 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
@@ -59,13 +66,21 @@ fun resolveCover(
     val auth = token?.takeIf { it.isNotBlank() }
         ?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
     val coverUrl = track.coverUrl?.trim()?.takeIf { it.isNotBlank() }?.let {
+        // scheme 大小写不敏感（插件返回 HTTP:// 时原逻辑当相对路径
+        // 拼到服务端地址后，封面与取色双双失效）
         when {
             it.startsWith("//") -> "https:$it"
-            it.startsWith("http://") -> "https://" + it.removePrefix("http://")
+            it.startsWith("http://", ignoreCase = true) ->
+                "https://" + it.substring("http://".length)
             else -> it
         }
     }
-    if (coverUrl != null && coverUrl.startsWith("http")) return CoverSource(coverUrl)
+    // data:/content:/file: 是自带数据的完整来源，Coil 可直载，
+    // 不能当相对路径拼服务端（拼完必 404 且取色同步失效）
+    if (coverUrl != null && (coverUrl.startsWith("http", ignoreCase = true) ||
+            coverUrl.startsWith("data:") || coverUrl.startsWith("content:") ||
+            coverUrl.startsWith("file:"))
+    ) return CoverSource(coverUrl)
     val base = serverUrl?.trimEnd('/')
     if (coverUrl != null && base != null) {
         return CoverSource("$base/${coverUrl.trimStart('/')}", auth)
@@ -99,21 +114,46 @@ fun CoverImage(
             .background(tokens.card),
         contentAlignment = Alignment.Center,
     ) {
-        if (source.model == null || source.isLocalAudioFile) {
-            // 本地内嵌封面一期展示层先占位（取色已走内嵌图），
-            // Coil 自定义 fetcher 接入后此处改 AsyncImage 同 model。
-            Text(title.take(1).ifEmpty { "♪" }, color = tokens.onSurfaceMuted)
-        } else {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(source.model)
-                    .apply { source.headers.forEach { (k, v) -> setHeader(k, v) } }
-                    .crossfade(true)
-                    .build(),
-                contentDescription = "封面：$title",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-            )
+        // 占位首字垫底：加载中透出、加载失败（https 升级后源站不支持、
+        // NAS 404、断网）时不再是空白块——原实现无 placeholder/error，
+        // 失败只剩卡片底色，与取色回落令牌渐变叠加成"整页没封面"观感
+        Text(title.take(1).ifEmpty { "♪" }, color = tokens.onSurfaceMuted)
+        if (source.isLocalAudioFile) {
+            // 本地内嵌封面展示与取色同源解码（原展示层只占位，
+            // 出现"舞台已按封面取色、封面框却是首字"的断链观感）
+            var embedded by remember(source.model) {
+                mutableStateOf<Bitmap?>(null)
+            }
+            LaunchedEffect(source.model) {
+                embedded = (source.model as? File)?.let { loadEmbeddedBitmap(it) }
+            }
+            embedded?.let { bmp ->
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "封面：$title",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+        } else if (source.model != null) {
+            var failed by remember(source.model, source.headers) {
+                mutableStateOf(false)
+            }
+            if (!failed) {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(source.model)
+                        .apply {
+                            source.headers.forEach { (k, v) -> setHeader(k, v) }
+                        }
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = "封面：$title",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                    onError = { failed = true },
+                )
+            }
         }
     }
 }
@@ -123,6 +163,22 @@ fun CoverImage(
  * dominant/vibrant；本地音频文件读内嵌封面字节解码。
  * 失败一律返回 null（舞台页回落令牌渐变），不抛错阻断播放。
  */
+/** 本地音频内嵌封面解码（展示层与取色共用同一来源，避免两处口径漂移）。 */
+internal suspend fun loadEmbeddedBitmap(file: File): Bitmap? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(file.absolutePath)
+                val bytes = retriever.embeddedPicture
+                    ?: return@runCatching null
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            } finally {
+                retriever.release()
+            }
+        }.getOrNull()
+    }
+
 class CoilCoverPaletteExtractor(private val context: Context) : CoverPaletteExtractor {
     private val loader = ImageLoader(context)
 
@@ -131,10 +187,19 @@ class CoilCoverPaletteExtractor(private val context: Context) : CoverPaletteExtr
         return withContext(Dispatchers.Default) {
             runCatching {
                 val palette = Palette.from(bitmap).maximumColorCount(16).generate()
-                val dominant = palette.dominantSwatch?.rgb
-                    ?: palette.vibrantSwatch?.rgb ?: return@runCatching null
-                val accent = palette.vibrantSwatch?.rgb
-                    ?: palette.lightVibrantSwatch?.rgb ?: dominant
+                val vibrant = palette.vibrantSwatch?.rgb
+                    ?: palette.lightVibrantSwatch?.rgb
+                    ?: palette.darkVibrantSwatch?.rgb
+                // 白底/黑底封面 dominant 是背景色，舞台渐变会变灰/纯黑
+                // 且与歌曲氛围无关；此时优先 vibrant 作主色
+                val dom = palette.dominantSwatch?.rgb
+                val dominant = when {
+                    dom == null -> vibrant
+                    vibrant != null && isNearMono(dom) && !isNearMono(vibrant) ->
+                        vibrant
+                    else -> dom
+                } ?: return@runCatching null
+                val accent = vibrant ?: dominant
                 CoverPalette(Color(dominant), Color(accent))
             }.getOrNull()
         }
@@ -145,14 +210,7 @@ class CoilCoverPaletteExtractor(private val context: Context) : CoverPaletteExtr
             runCatching {
                 if (source.isLocalAudioFile) {
                     val file = source.model as? File ?: return@runCatching null
-                    val retriever = MediaMetadataRetriever()
-                    try {
-                        retriever.setDataSource(file.absolutePath)
-                        val bytes = retriever.embeddedPicture ?: return@runCatching null
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    } finally {
-                        retriever.release()
-                    }
+                    loadEmbeddedBitmap(file)
                 } else {
                     val model = source.model ?: return@runCatching null
                     val request = ImageRequest.Builder(context)
@@ -162,8 +220,38 @@ class CoilCoverPaletteExtractor(private val context: Context) : CoverPaletteExtr
                         .apply { source.headers.forEach { (k, v) -> setHeader(k, v) } }
                         .build()
                     (loader.execute(request) as? SuccessResult)
-                        ?.drawable?.let { (it as? android.graphics.drawable.BitmapDrawable)?.bitmap }
+                        ?.drawable?.let { drawableToBitmap(it) }
                 }
             }.getOrNull()
         }
+}
+
+/** 近白/近黑/低饱和灰：dominant 落在此区时多半是封面背景而非氛围色。 */
+private fun isNearMono(rgb: Int): Boolean {
+    val r = (rgb shr 16) and 0xFF
+    val g = (rgb shr 8) and 0xFF
+    val b = rgb and 0xFF
+    val maxC = maxOf(r, g, b)
+    val minC = minOf(r, g, b)
+    return maxC > 235 || maxC < 24 || (maxC - minC) < 14
+}
+
+/**
+ * Drawable -> Bitmap：Coil 对部分格式（动图首帧/矢量/带变换的图）
+ * 返回非 BitmapDrawable，原强转失败即取色 null；统一经 Canvas 栅格化。
+ */
+private fun drawableToBitmap(
+    drawable: android.graphics.drawable.Drawable,
+): Bitmap? {
+    (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        ?.let { return it }
+    val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 128
+    val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 128
+    return runCatching {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        drawable.draw(canvas)
+        bmp
+    }.getOrNull()
 }

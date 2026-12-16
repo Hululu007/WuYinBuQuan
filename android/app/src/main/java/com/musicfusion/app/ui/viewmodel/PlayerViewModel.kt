@@ -159,14 +159,16 @@ class PlayerViewModel(
                 hasMv = track.hasMv ||
                     track.sources.any { it.kind == BadgeKind.MV } ||
                     pluginManager.mvPlugins().isNotEmpty(),
-                lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADING)
+                lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADING,
+                isLoading = false, playbackError = null)
         }
         startProgressPolling()
         viewModelScope.launch {
             runCatching { historyRecorder(track) } // 历史失败不影响播放
             // suspend 调用不能放进 update 的 transform（CAS 竞争时可能重复执行）
             val favorite = favoriteStore.isFavorite(track)
-            _state.update { it.copy(favorite = favorite) }
+            // 慢查询期间已切歌则丢弃，避免上一首收藏态盖到新曲
+            if (current === track) _state.update { it.copy(favorite = favorite) }
             loadLyric(track, badge)
         }
     }
@@ -524,8 +526,43 @@ class PlayerViewModel(
         applyMvEvent(MvEvent.MvError(message))
     }
 
-    fun playQueue(tracks: List<MergedTrackUi>, startIndex: Int) =
+    fun playQueue(tracks: List<MergedTrackUi>, startIndex: Int) {
+        // 乐观更新：点击即切到目标曲（取链在途显示加载中），
+        // 不再等取链成功才换标题——取链失败时旧曲残留会让用户
+        // 以为点错歌（真机回归：点七里香仍显示上一首）。
+        val track = tracks.getOrNull(startIndex)
+        if (track != null) {
+            current = track
+            currentBadge = track.sources.firstOrNull()
+            closeMvPicker()
+            _state.update {
+                it.copy(
+                    title = track.title, artistText = track.artistText,
+                    sourceLabel = track.sources.firstOrNull()?.label ?: "",
+                    isPlaying = false, positionMs = 0,
+                    durationMs = track.durationMs ?: 0,
+                    lyricLines = emptyList(),
+                    lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADING,
+                    coverSource = track.sources.firstOrNull()
+                        ?.let { badge -> coverResolver(track, badge) }
+                        ?: it.coverSource,
+                    hasMv = track.hasMv ||
+                        track.sources.any { s -> s.kind == BadgeKind.MV },
+                    isLoading = true, playbackError = null,
+                )
+            }
+        }
         queue.setQueue(tracks, startIndex)
+    }
+
+    /** 队列全部来源失败回调：把原因显示到播放页，不再静默。 */
+    fun onPlaybackFailed(track: MergedTrackUi, message: String) {
+        if (current !== track && current?.title != track.title) return
+        _state.update {
+            it.copy(isPlaying = false, isLoading = false,
+                playbackError = message)
+        }
+    }
 
     fun pause() {
         queue.pause()
@@ -622,17 +659,32 @@ class PlayerViewModel(
         lines: List<LyricLineUi>,
     ): List<LyricLineUi> = lines.mapIndexed { index, line ->
         if (line.words.isNotEmpty() || line.text.isEmpty()) return@mapIndexed line
-        val end = when {
+        val rawEnd = when {
             line.endMs > line.startMs -> line.endMs
             index + 1 < lines.size && lines[index + 1].startMs > line.startMs ->
                 lines[index + 1].startMs
             else -> line.startMs + 5_000
         }
-        val chars = line.text.toList()
-        val step = (end - line.startMs).toDouble() / chars.size
+        // 按码点切分（toList 按 UTF-16 单元会把 emoji/生僻字拆成
+        // 代理对半截，扫光时显示乱码字形）
+        val chars = mutableListOf<String>()
+        var offset = 0
+        while (offset < line.text.length) {
+            val cp = Character.codePointAt(line.text, offset)
+            val count = Character.charCount(cp)
+            chars += line.text.substring(offset, offset + count)
+            offset += count
+        }
+        // 行尾常是下一行 start：间奏长时把整行摊到几十秒扫光明显失真，
+        // 按每字约 400ms 封顶（下限 1.2s 防短行闪完、上限 8s）
+        val cappedEnd = minOf(
+            rawEnd,
+            line.startMs + (chars.size * 400L).coerceIn(1_200L, 8_000L),
+        ).coerceAtLeast(line.startMs + 1)
+        val step = (cappedEnd - line.startMs).toDouble() / chars.size
         line.copy(words = chars.mapIndexed { i, ch ->
             com.musicfusion.app.ui.LyricWordUi(
-                text = ch.toString(),
+                text = ch,
                 startMs = line.startMs + (step * i).toLong(),
                 endMs = line.startMs + (step * (i + 1)).toLong(),
             )
@@ -641,21 +693,36 @@ class PlayerViewModel(
 
     private fun parseLyricJson(json: String): List<LyricLineUi> {
         val arr = JSONArray(json)
-        return (0 until arr.length()).map { i ->
+        // 归一化：插件/缓存行序不保证升序，而当前行定位
+        // （indexOfLast start<=pos）与伪逐字取下一行 start 都假设升序，
+        // 乱序时当前行/下一行/桌面歌词全错位——此处统一排序修复
+        val parsed = (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             val wordsArr = o.optJSONArray("words")
             LyricLineUi(
-                startMs = o.optLong("startMs"),
+                startMs = o.optLong("startMs").coerceAtLeast(0),
                 endMs = o.optLong("endMs"),
                 text = o.optString("text"),
                 words = if (wordsArr == null) emptyList() else
                     (0 until wordsArr.length()).map { j ->
                         val w = wordsArr.getJSONObject(j)
+                        val wStart = w.optLong("startMs").coerceAtLeast(0)
                         com.musicfusion.app.ui.LyricWordUi(
-                            w.optString("text"), w.optLong("startMs"), w.optLong("endMs"))
-                    },
-                translation = o.optString("translation").ifEmpty { null },
+                            w.optString("text"), wStart,
+                            w.optLong("endMs").coerceAtLeast(wStart))
+                    }.filter { it.text.isNotEmpty() }
+                        .sortedBy { it.startMs },
+                translation = o.optString("translation")
+                    .takeIf { it.isNotBlank() },
             )
+        }.sortedBy { it.startMs }
+        // endMs 缺失/倒挂时以下一行 start 修复（末行 +5s），
+        // 供伪逐字行尾与扫光时间窗使用
+        return parsed.mapIndexed { i, line ->
+            if (line.endMs > line.startMs) line
+            else line.copy(
+                endMs = parsed.getOrNull(i + 1)?.startMs
+                    ?.takeIf { it > line.startMs } ?: line.startMs + 5_000)
         }
     }
 

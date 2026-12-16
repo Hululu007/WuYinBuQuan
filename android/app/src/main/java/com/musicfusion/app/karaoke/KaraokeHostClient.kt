@@ -24,8 +24,8 @@ import org.json.JSONObject
  *
  * 职责边界：本类只管信令会话与投递，不持有队列状态——queue
  * 信令原样（payload JSONObject + 发送者）回调给 ViewModel
- * 处理并回 ack/state；offer/answer/ice/bye 只回调通知，
- * WebRTC 本体（PeerConnection/音频轨）未接入，不冒充无线麦已通。
+ * 处理并回 ack/state；offer/ice/bye 回调给 ViewModel 转交
+ * WebRtcMicHost 建连（answer/ice/bye 经 sendRtcSignal 定向回）。
  * 协程 scope 由外部传入（AppContainer 传 appScope，回调在
  * 主线程更新 StateFlow）；关房请求走内部 IO scope 发出，
  * 保证 ViewModel.onCleared（viewModelScope 已取消）时也能关房。
@@ -60,8 +60,10 @@ class KaraokeHostClient(
         )
 
         /**
-         * offer/answer/ice/bye 信令通知。WebRTC 本体未接入，
-         * 当前仅通知（ViewModel 提示无线麦待接入），不建连。
+         * offer/ice/bye 信令通知（answer 为 host 发出方向，
+         * 收到亦回调由接收方忽略）。ViewModel 转交
+         * WebRtcMicHost.handleSignal 建连/缓冲/关路，
+         * 契约见 docs/wireless-mic.md 第八节。
          */
         fun onRtcSignal(
             type: String,
@@ -241,14 +243,32 @@ class KaraokeHostClient(
         return postQueueSignal(to, payload)
     }
 
+    /**
+     * 定向回 WebRTC 信令（answer/ice/bye，payload 契约见
+     * docs/wireless-mic.md 第八节）：to 为 mic 的 memberId。
+     * 发送失败返回 false 不抛错（客人已离开等），
+     * 调用方串行化发送保证 answer/ice 顺序。
+     */
+    suspend fun sendRtcSignal(
+        toMemberId: String,
+        type: String,
+        payload: JSONObject,
+    ): Boolean = postSignal(toMemberId, type, payload)
+
     private suspend fun postQueueSignal(
         to: String,
+        payload: JSONObject,
+    ): Boolean = postSignal(to, "queue", payload)
+
+    private suspend fun postSignal(
+        to: String,
+        type: String,
         payload: JSONObject,
     ): Boolean {
         val id = roomId ?: return false
         val token = memberToken ?: return false
         return try {
-            client.postKaraokeSignal(id, token, to, "queue", payload)
+            client.postKaraokeSignal(id, token, to, type, payload)
             true
         } catch (e: CancellationException) {
             throw e

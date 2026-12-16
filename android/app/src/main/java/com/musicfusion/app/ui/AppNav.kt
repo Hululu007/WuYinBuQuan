@@ -28,6 +28,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.musicfusion.app.AppContainer
 import com.musicfusion.app.data.DownloadTarget
 import com.musicfusion.app.download.DownloadRequest
+import com.musicfusion.app.plugin.PluginBackupExport
+import com.musicfusion.app.plugin.PluginBackupImportResult
 import com.musicfusion.app.plugin.QualityTier
 import com.musicfusion.app.sync.SyncResult
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
@@ -40,13 +42,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
  * 导航（三期六入口）：发现 / 曲库 / MV / K歌 / 电台 / 我的。
  * ViewModel 与 Room Flow 在此接线（静态代码，未编译验证）；
- * Mine 页接服务端连接/同步（sync/ 包）与插件文件/URL 导入回显，
+ * Mine 页接服务端连接/同步（sync/ 包）、插件文件/URL 导入与
+ * 插件备份 SAF 导出/导入回显（备份不含 plugin_kv 配置/Cookie），
  * NAS 下载经 SyncManager 提交服务端任务；
  * K 歌页接 KaraokeViewModel（点歌队列/伴奏候选），播放页
  * K歌模式把当前曲点入队列并切到 K歌 tab（退出播放页）。
@@ -108,6 +112,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         mutableStateOf<com.musicfusion.app.download.StorageStats?>(null)
     }
     var mineMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    /** 待写入 SAF 所选位置的插件备份（导出先组装、选完位置再落盘）。 */
+    var pendingBackupExport by remember {
+        mutableStateOf<PluginBackupExport?>(null)
+    }
     var pluginSyncHints by remember { mutableStateOf<List<String>>(emptyList()) }
     val scope = container.appScope
     val context = LocalContext.current
@@ -146,6 +154,61 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 container.discoverViewModel.refreshSources()
                 "已导入插件：${plugin.name} ${plugin.version}"
             }.getOrElse { "插件导入失败：${it.message ?: "未知错误"}" }
+        }
+    }
+
+    // 插件备份导出：CreateDocument 选保存位置后写入已组装的
+    // 备份 JSON（不含 plugin_kv 的 Cookie/账号配置）。
+    // 用户取消选择时清掉待写备份并明示，不静默无事发生。
+    val pluginBackupExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
+        val pending = pendingBackupExport
+        pendingBackupExport = null
+        if (uri == null || pending == null) {
+            mineMessage = when {
+                pending != null -> "已取消导出插件备份"
+                // 选位置期间页面重建丢了待写备份：明示重试，不静默
+                uri != null -> "备份导出已中断，请重新点「导出备份」"
+                else -> mineMessage
+            }
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            mineMessage = runCatching {
+                withContext(Dispatchers.IO) {
+                    writeBackupText(context, uri, pending.json)
+                }
+                "已导出 ${pending.pluginCount} 个插件备份" +
+                    "（只含脚本与元数据，不含插件配置/Cookie）"
+            }.getOrElse { "备份导出失败：${it.message ?: "未知错误"}" }
+        }
+    }
+
+    // 插件备份导入：OpenDocument 选备份 JSON，逐个隔离试运行
+    // 恢复（单个失败不中断其余），结果汇总回显新增/覆盖/失败；
+    // 文件级校验错误（格式不对/版本不支持/JSON 损坏）整份拒绝。
+    val pluginBackupImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            mineMessage = "正在导入插件备份…"
+            mineMessage = runCatching {
+                val text = withContext(Dispatchers.IO) {
+                    readBackupText(context, uri)
+                }
+                val result = container.pluginManager.importBackup(text)
+                // 恢复的插件登记服务端清单（未连接静默跳过），
+                // 启停状态一并上行，与单插件导入/启停口径一致
+                for (plugin in result.added + result.overwritten) {
+                    container.pluginManifestSync.pushManifest(plugin)
+                    container.pluginManifestSync
+                        .pushEnabled(plugin.id, plugin.enabled)
+                }
+                container.discoverViewModel.refreshSources()
+                pluginBackupImportMessage(result)
+            }.getOrElse { "备份导入失败：${it.message ?: "未知错误"}" }
         }
     }
 
@@ -210,11 +273,20 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     var coverPalette by remember {
         mutableStateOf<com.musicfusion.app.ui.theme.CoverPalette?>(null)
     }
-    LaunchedEffect(playerState.title, playerState.coverSource) {
-        coverPalette = container.coverPaletteExtractor.extract(
-            key = playerState.title + "|" + playerState.coverSource.model,
+    LaunchedEffect(playerState.title, playerState.artistText,
+        playerState.coverSource) {
+        val palette = container.coverPaletteExtractor.extract(
+            // key 含歌手+来源形态：同名歌不同封面、连上服务端后
+            // 同 URL 带上鉴权头，都不能命中旧缓存（token 本身不入 key）
+            key = playerState.title + "|" + playerState.artistText + "|" +
+                playerState.coverSource.model + "|" +
+                playerState.coverSource.isLocalAudioFile + "|" +
+                playerState.coverSource.headers.isNotEmpty(),
             source = playerState.coverSource,
         )
+        // 取色内部 runCatching 可能吞掉取消，旧曲结果迟到时
+        // 不能覆盖新曲调色（isActive 守卫）
+        if (isActive) coverPalette = palette
     }
 
     val isTv = rememberIsTvDevice()
@@ -355,7 +427,11 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     contentDescription = tab.label,
                                 )
                             },
-                            label = { Text(tab.label) },
+                            // 仅选中项显示功能文字，未选中只显示图标
+                            label = if (current == tab) {
+                                { Text(tab.label) }
+                            } else null,
+                            alwaysShowLabel = false,
                         )
                     }
                 }
@@ -387,10 +463,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     onKeywordChange = container.discoverViewModel::onKeywordChange,
                     onSearch = container.discoverViewModel::onSearch,
                     onToggleSource = container.discoverViewModel::onToggleSource,
-                    onPlay = { track ->
-                        val results = discoverState.results
+                    onPlay = { _, index ->
+                        // 用列表下标定位，不用 indexOf(track) 等值查找：
+                        // 同名同歌手条目等值时 indexOf 会定位到第一条，
+                        // 点第二条却播第一条/定位错位。
                         container.playerViewModel.playQueue(
-                            results, results.indexOf(track).coerceAtLeast(0))
+                            discoverState.results, index)
                         playerExpanded = true
                     },
                     onDownload = { track, target ->
@@ -684,6 +762,39 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                         mineMessage = "清单同步失败：${r.reason}"
                                 }
                             }
+                        },
+                        onExportPluginBackup = {
+                            scope.launch {
+                                mineMessage = runCatching {
+                                    val export = container.pluginManager
+                                        .exportBackup()
+                                    if (export.pluginCount == 0) {
+                                        // 无插件不写空文件，明示原因
+                                        "暂无插件可备份：导入插件后再导出备份"
+                                    } else {
+                                        pendingBackupExport = export
+                                        val date = java.time.LocalDate.now()
+                                            .format(
+                                                java.time.format
+                                                    .DateTimeFormatter
+                                                    .ofPattern("yyyyMMdd"),
+                                            )
+                                        pluginBackupExportLauncher.launch(
+                                            "wuyinbuquan-plugins-$date.json",
+                                        )
+                                        "请选择备份文件保存位置…"
+                                    }
+                                }.getOrElse {
+                                    "备份导出失败：${it.message ?: "未知错误"}"
+                                }
+                            }
+                        },
+                        onImportPluginBackup = {
+                            pluginBackupImportLauncher.launch(
+                                arrayOf(
+                                    "application/json", "text/plain", "*/*",
+                                ),
+                            )
                         },
                         onRemovePlugin = { plugin ->
                             scope.launch {
@@ -1058,9 +1169,40 @@ private fun syncResultMessage(result: SyncResult): String = when (result) {
     is SyncResult.Failed -> "同步失败：${result.reason}"
 }
 
+/** 插件备份导入结果回显：新增/覆盖/失败数 + 失败明细逐条点名。 */
+private fun pluginBackupImportMessage(result: PluginBackupImportResult): String {
+    if (result.successCount == 0 && result.failures.isEmpty()) {
+        return "备份中没有插件（0 个），未做任何更改"
+    }
+    val base = "备份导入完成：新增 ${result.added.size} 个，" +
+        "覆盖 ${result.overwritten.size} 个"
+    val failed = if (result.failures.isEmpty()) "" else
+        "，失败 ${result.failures.size} 个：" +
+            result.failures.joinToString("；") {
+                "${it.displayName()}（${it.reason}）"
+            }
+    val note = if (result.successCount > 0)
+        "。备份不含插件配置/Cookie，需登录的插件请重新配置" else ""
+    return base + failed + note
+}
+
 /** 读插件文件文本（ContentResolver），上限 5MB，超限抛错由 UI 回显。 */
-private fun readPluginText(context: android.content.Context, uri: Uri): String {
-    val maxBytes = 5 * 1024 * 1024
+private fun readPluginText(context: android.content.Context, uri: Uri): String =
+    readTextLimited(context, uri, 5 * 1024 * 1024, "插件文件")
+
+/**
+ * 读插件备份文件文本：备份含全部插件脚本全文，上限放宽到
+ * 64MB（单插件导入的 5MB 上限装不下多插件备份）。
+ */
+private fun readBackupText(context: android.content.Context, uri: Uri): String =
+    readTextLimited(context, uri, 64 * 1024 * 1024, "备份文件")
+
+private fun readTextLimited(
+    context: android.content.Context,
+    uri: Uri,
+    maxBytes: Int,
+    label: String,
+): String {
     val input = context.contentResolver.openInputStream(uri)
         ?: throw IllegalStateException("无法打开所选文件")
     input.use { stream ->
@@ -1071,10 +1213,23 @@ private fun readPluginText(context: android.content.Context, uri: Uri): String {
             if (read < 0) break
             out.write(buffer, 0, read)
             if (out.size() > maxBytes)
-                throw IllegalStateException("插件文件超过 5MB 上限")
+                throw IllegalStateException(
+                    "$label 超过 ${maxBytes / 1024 / 1024}MB 上限",
+                )
         }
         return out.toString(Charsets.UTF_8.name())
     }
+}
+
+/** 写插件备份 JSON 到 SAF 所选位置（"wt" 截断重写同名文件）。 */
+private fun writeBackupText(
+    context: android.content.Context,
+    uri: Uri,
+    text: String,
+) {
+    val output = context.contentResolver.openOutputStream(uri, "wt")
+        ?: throw IllegalStateException("无法打开所选保存位置")
+    output.use { it.write(text.toByteArray(Charsets.UTF_8)) }
 }
 
 /**

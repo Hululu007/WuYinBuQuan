@@ -44,7 +44,7 @@ class PlaybackQueue(
     /** locator → 原始 PluginTrack（rawJson 透传），本地/NAS 来源返回 null。 */
     private val trackOf: (SourceBadgeUi) -> PluginTrack?,
     private val onTrackChanged: (MergedTrackUi, SourceBadgeUi) -> Unit = { _, _ -> },
-    private val onAllSourcesFailed: (MergedTrackUi) -> Unit = {},
+    private val onAllSourcesFailed: (MergedTrackUi, String) -> Unit = { _, _ -> },
     /** 服务端地址/token（NAS 来源拼 stream/transcode URL；独立模式为 null）。 */
     private val serverBaseUrl: () -> String? = { null },
     private val authToken: () -> String? = { null },
@@ -72,6 +72,10 @@ class PlaybackQueue(
     private var queue: List<MergedTrackUi> = emptyList()
     private var index: Int = -1
     private var sourceIndex: Int = 0
+    // 播放代次：每次 setQueue/next/previous/switchSource 自增，
+    // 在途取链回来时若代次已变直接丢弃，防止旧曲取链迟到覆盖新点击
+    // （真机回归：点新歌却仍显示/播放上一首）。
+    private var generation: Int = 0
     private var preferredQuality: QualityTier = QualityTier.STANDARD
 
     init {
@@ -91,7 +95,8 @@ class PlaybackQueue(
         queue = tracks
         index = startIndex.coerceIn(0, maxOf(0, tracks.lastIndex))
         sourceIndex = 0
-        scope.launch { playCurrent() }
+        val gen = ++generation
+        scope.launch { playCurrent(gen) }
     }
 
     fun pause() { player.pause() }
@@ -102,13 +107,13 @@ class PlaybackQueue(
 
     suspend fun next() {
         if (index < queue.lastIndex) {
-            index++; sourceIndex = 0; playCurrent()
+            index++; sourceIndex = 0; playCurrent(++generation)
         }
     }
 
     suspend fun previous() {
         if (index > 0) {
-            index--; sourceIndex = 0; playCurrent()
+            index--; sourceIndex = 0; playCurrent(++generation)
         }
     }
 
@@ -124,26 +129,36 @@ class PlaybackQueue(
         if (pos < 0) return
         sourceIndex = pos
         val resumeMs = positionMs
-        scope.launch { playCurrent(resumeMs) }
+        val gen = ++generation
+        scope.launch { playCurrent(gen, resumeMs) }
     }
 
     private suspend fun tryNextSourceOrTrack() {
         val track = queue.getOrNull(index) ?: return
         if (sourceIndex < track.sources.lastIndex) {
             sourceIndex++
-            playCurrent()
+            playCurrent(generation)
         } else {
-            onAllSourcesFailed(track)
-            next()
+            // 来源耗尽只上报不自动跳下一首：静默跳歌会让播放页
+            // 与用户点击的歌曲不一致且无任何提示（真机回归）。
+            onAllSourcesFailed(track, "播放失败：所有来源均不可用")
         }
     }
 
-    private suspend fun playCurrent(resumeMs: Long = 0) {
+    private suspend fun playCurrent(gen: Int, resumeMs: Long = 0) {
         val track = queue.getOrNull(index) ?: return
+        var lastError: String? = null
         // 逐个来源尝试：取链成功才交给 ExoPlayer，失败直接下一来源
         while (sourceIndex <= track.sources.lastIndex) {
+            if (gen != generation) return // 已有更新的点击，旧取链作废
             val badge = track.sources[sourceIndex]
-            val resolved = runCatching { resolveUrl(track, badge) }.getOrNull()
+            val attempt = runCatching { resolveUrl(track, badge) }
+            if (gen != generation) return
+            val resolved = attempt.getOrNull()
+            if (resolved == null) {
+                lastError = attempt.exceptionOrNull()?.message
+                    ?: "${badge.label} 取链失败"
+            }
             if (resolved != null) {
                 val (url, headers) = resolved
                 httpFactory.setDefaultRequestProperties(headers)
@@ -157,8 +172,12 @@ class PlaybackQueue(
             }
             sourceIndex++
         }
-        onAllSourcesFailed(track)
-        next()
+        if (gen == generation) {
+            onAllSourcesFailed(
+                track,
+                "播放失败：${lastError ?: "所有来源均不可用"}",
+            )
+        }
     }
 
     /**
@@ -176,8 +195,10 @@ class PlaybackQueue(
         BadgeKind.LOCAL_FILE -> badge.locator to emptyMap()
         BadgeKind.NAS_FILE -> resolveNasUrl(track, badge)
         BadgeKind.ONLINE -> {
-            val plugin = badge.pluginId?.let(pluginById) ?: return null
-            val pluginTrack = trackOf(badge) ?: return null
+            val plugin = badge.pluginId?.let(pluginById)
+                ?: throw IllegalStateException("${badge.label} 插件未加载/未启用")
+            val pluginTrack = trackOf(badge)
+                ?: throw IllegalStateException("缺少原始歌曲信息，请重新搜索后播放")
             val result = plugin.playUrl(pluginTrack, preferredQuality)
             result.url to result.headers
         }

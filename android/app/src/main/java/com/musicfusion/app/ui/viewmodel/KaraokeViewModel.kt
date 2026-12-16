@@ -45,6 +45,9 @@ import com.musicfusion.app.karaoke.setKaraokeKeyShift
 import com.musicfusion.app.karaoke.setKaraokeVocalMode
 import com.musicfusion.app.karaoke.skipCurrentKaraokeItem
 import com.musicfusion.app.karaoke.KaraokeHostClient
+import com.musicfusion.app.karaoke.WebRtcMicHost
+import com.musicfusion.app.karaoke.WebRtcMicPhase
+import com.musicfusion.app.karaoke.WebRtcMicStatus
 import com.musicfusion.app.player.KaraokePlayer
 import com.musicfusion.app.plugin.AccompanimentCandidate
 import com.musicfusion.app.plugin.AccompanimentTier
@@ -95,7 +98,8 @@ import kotlin.math.roundToInt
  *   成员变化），queue 信令在此落队列状态机：客人点歌回 ack、
  *   顶/删只限自己点的歌（itemId->memberId 归属表）、切歌
  *   放行；队列任何变化（含本地操作）广播 state，新成员
- *   加入重播。offer/answer/ice/bye 仅提示，WebRTC 未接。
+ *   加入重播。offer/ice/bye 转交 WebRtcMicHost 建连
+ *   （手机无线麦，answer/ice 定向回，状态明示到 UI）。
  * 播放器与麦克风由 AppContainer 装配后注入（回调互引，避免构造环）。
  */
 class KaraokeViewModel(
@@ -111,6 +115,8 @@ class KaraokeViewModel(
     var karaokePlayer: KaraokePlayer? = null
     var micCapture: MicCapture? = null
     var karaokeRecorder: KaraokeRecorder? = null
+    /** 手机无线麦 host 本体（AppContainer 装配注入）。 */
+    var webRtcMicHost: WebRtcMicHost? = null
     /** 服务端客户端提供者（上传录音用，未连接返回 null）。 */
     var recordingClientProvider:
         (() -> com.musicfusion.app.sync.ServerClient?)? = null
@@ -662,8 +668,12 @@ class KaraokeViewModel(
             return
         }
         if (!recorder.isRecording) {
-            if (!_state.value.isMicOn) {
-                _state.update { it.copy(message = "先开麦再录音") }
+            if (!_state.value.isMicOn &&
+                _state.value.wirelessMicConnectedCount == 0
+            ) {
+                _state.update {
+                    it.copy(message = "先开麦或连接手机无线麦再录音")
+                }
                 return
             }
             recorder.start()
@@ -955,18 +965,36 @@ class KaraokeViewModel(
         client.start()
     }
 
-    /** 关房：停轮询 + DELETE 房间，队列本身保留（本地继续唱）。 */
+    /**
+     * 关房：先向各无线麦定向发 bye{reason:"host-ended"}
+     * （手机页停轨回加入区），再停轮询 + DELETE 房间；
+     * 队列本身保留（本地继续唱）。bye 发送与关房在协程里
+     * 串行，避免 hostClient 先关导致 bye 发不出。
+     */
     fun stopHostRoom() {
         hostGeneration++
-        hostClient?.close()
+        val client = hostClient
         hostClient = null
+        val byes = webRtcMicHost?.closeAllSessions("host-ended")
+            .orEmpty()
         queueItemOwners.clear()
         resetHostUiState(message = "扫码房间已关闭")
+        if (client == null) return
+        viewModelScope.launch {
+            hostSendMutex.withLock {
+                byes.forEach { (memberId, payload) ->
+                    client.sendRtcSignal(memberId, "bye", payload)
+                }
+            }
+            client.close()
+        }
     }
 
     override fun onCleared() {
         // KaraokeHostClient.close 的 DELETE 走内部 IO scope，
-        // viewModelScope 已取消也能发出。
+        // viewModelScope 已取消也能发出；无线麦 bye 此时来不及
+        // 发（协程已取消），直接关 PC，成员靠关房/TTL 清理。
+        webRtcMicHost?.dispose()
         hostClient?.close()
         hostClient = null
         super.onCleared()
@@ -979,8 +1007,57 @@ class KaraokeViewModel(
                 isHostRoomActive = false,
                 hostJoinUrl = null,
                 hostMembers = emptyList(),
+                wirelessMicLabel = null,
+                wirelessMicConnectedCount = 0,
                 message = message,
             )
+        }
+    }
+
+    /**
+     * 无线麦状态明示（WebRtcMicHost 任意线程回调，StateFlow
+     * update 线程安全）：常驻行显示路数与最近状态，
+     * 连接/失败/拒绝等大事同时进 message 提示行。
+     */
+    fun onWebRtcMicStatus(status: WebRtcMicStatus) {
+        _state.update { state ->
+            val major = status.phase == WebRtcMicPhase.CONNECTED ||
+                status.phase == WebRtcMicPhase.FAILED ||
+                status.phase == WebRtcMicPhase.REJECTED
+            state.copy(
+                wirelessMicLabel = if (status.activeCount > 0) {
+                    "无线麦：${status.label}" +
+                        "（已连接 ${status.connectedCount}/" +
+                        "${status.activeCount} 路）"
+                } else null,
+                wirelessMicConnectedCount = status.connectedCount,
+                message = when {
+                    !major -> state.message
+                    status.phase == WebRtcMicPhase.CONNECTED &&
+                        state.isMicOn ->
+                        "${status.label}；本地麦同时开启，" +
+                            "打分两路互扰，建议关本地麦"
+                    else -> status.label
+                },
+            )
+        }
+    }
+
+    /**
+     * WebRtcMicHost 定向信令发送（answer/ice/bye，任意线程
+     * 回调）：与 queue ack/state 共用串行锁保序；
+     * host 未活跃时丢弃（关房后残余 ICE 等）。
+     */
+    fun sendRtcSignalFromHost(
+        toMemberId: String,
+        type: String,
+        payload: JSONObject,
+    ) {
+        val client = hostClient ?: return
+        viewModelScope.launch {
+            hostSendMutex.withLock {
+                client.sendRtcSignal(toMemberId, type, payload)
+            }
         }
     }
 
@@ -1048,19 +1125,19 @@ class KaraokeViewModel(
             fromRole: String,
         ) {
             if (gen != hostGeneration) return
-            // WebRTC 本体未接入：只提示不建连；ice/answer 量大
-            // 静默，避免提示行刷屏。
-            val who = fromNickname.ifBlank { "客人" }
-            when (type) {
-                "offer" -> _state.update {
-                    it.copy(message = "收到 $who 的无线麦连接请求，" +
-                        "WebRTC 本体待接入（暂不能通话）")
+            // 转交 WebRTC host 本体建连/缓冲/关路，
+            // 状态经 onWebRtcMicStatus 明示到 UI。
+            val micHost = webRtcMicHost
+            if (micHost == null) {
+                if (type == "offer") {
+                    _state.update {
+                        it.copy(message = "无线麦未装配，无法接听")
+                    }
                 }
-                "bye" -> _state.update {
-                    it.copy(message = "$who 发来离开通知")
-                }
-                else -> Unit
+                return
             }
+            micHost.handleSignal(
+                type, payload, fromMemberId, fromNickname, fromRole)
         }
 
         override fun onSignalsTruncated() {
@@ -1073,6 +1150,8 @@ class KaraokeViewModel(
 
         override fun onRoomInvalid(message: String) {
             if (gen != hostGeneration) return
+            // 房间已失效 bye 发不出，只关各路 PC。
+            webRtcMicHost?.closeAllSessions(reason = null)
             hostClient = null
             queueItemOwners.clear()
             resetHostUiState(message = message)
@@ -1081,6 +1160,7 @@ class KaraokeViewModel(
         override fun onHostError(message: String, fatal: Boolean) {
             if (gen != hostGeneration) return
             if (fatal) {
+                webRtcMicHost?.closeAllSessions(reason = null)
                 hostClient = null
                 resetHostUiState(message = message)
             } else {
