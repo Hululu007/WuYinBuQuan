@@ -20,13 +20,19 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * QuickJS 插件引擎实现（静态代码，未编译验证）。
  *
- * API 已按 dokar3/quickjs-kt v1.1.3 源码核对（2026-12-16，CI 首跑后）：
+ * API 已按 dokar3/quickjs-kt 1.0.0-alpha13 工件核对（2026-12-16，CI 首跑后；
+ * 版本锁定理由见 app/build.gradle.kts：1.1.3 要求 compileSdk 37 + Kotlin 2.4，
+ * 与现工具链不兼容，alpha13 是唯一兼容版）：
  * QuickJs.create(jobDispatcher) 长活实例、成员 suspend evaluate<T>(code)
- * （无顶层 evaluate 扩展，勿 import com.dokar.quickjs.evaluate）、
- * binding 包 define(name){ function/asyncFunction } 扩展、typed 单参
- * function<T,R>/asyncFunction<T,R>、evaluationTimeoutMillis（Long，
- * 仅计 JS 执行时间）、interruptEvaluation()、memoryLimit（Long 字节，
- * -1 不限）、close()、协程取消中断求值，均真实存在。
+ * （勿 import com.dokar.quickjs.evaluate）、binding 包
+ * define(name){ function/asyncFunction } 扩展、typed 单参
+ * function<T,R>/asyncFunction<T,R>、memoryLimit（Long 字节，-1 不限）、
+ * close()，均真实存在。
+ * alpha13 没有 evaluationTimeoutMillis / interruptEvaluation（1.0.7 才引入）：
+ * 超时只靠 evalJson 的协程 withTimeout 约束等待（含 await 宿主异步绑定），
+ * 打不断忙循环 JS（如 while(true){}），close() 也会等 native 锁——
+ * 不可信插件的 CPU DoS 面已知，靠 memoryLimit 限内存 + 工具链整体升级后
+ * 换新版 quickjs-kt 恢复中断能力，勿单独升版本号。
  * 仍待真机/CI 验证：evaluate 返回 String 的类型映射与 top-level await、
  * 绑定异常跨界语义。
  *
@@ -267,9 +273,9 @@ class QuickJsRuntime(
     @Volatile private var closed = false
 
     init {
-        // 单插件内存上限 64MB（v1.1.3 memoryLimit，字节；-1 为不限）
+        // 单插件内存上限 64MB（alpha13 memoryLimit，字节；-1 为不限）
         quickJs.memoryLimit = 64L * 1024 * 1024
-        // 宿主桥接注入（define/asyncFunction 签名已按 v1.1.3 源码核对）
+        // 宿主桥接注入（define/asyncFunction 签名已按 alpha13 工件核对）
         quickJs.define("__mfHostNative") {
             asyncFunction<String, String>("network") { requestJson ->
                 val req = JSONObject(requestJson)
@@ -399,8 +405,8 @@ class QuickJsRuntime(
 
     override suspend fun evalJson(script: String, timeoutMs: Long): String {
         check(!closed) { "plugin runtime closed" }
-        // evaluationTimeoutMillis 已按 v1.1.3 源码核对（Long，仅计 JS 执行）
-        quickJs.evaluationTimeoutMillis = timeoutMs
+        // alpha13 无 evaluationTimeoutMillis/interruptEvaluation：
+        // 超时只靠下方 withTimeout 约束等待，打不断忙循环 JS（见类注释）。
         val wrapped = """
             (async () => {
               const __r = await (async () => {
@@ -414,10 +420,12 @@ class QuickJsRuntime(
                 quickJs.evaluate<String>(wrapped)
             }
         } catch (e: TimeoutCancellationException) {
-            quickJs.interruptEvaluation()
+            // alpha13 无 interruptEvaluation：native 求值可能仍在后台跑，
+            // 库内互斥会串行化后续 evaluate，残留求值结束（或忙循环永不
+            // 结束，见类注释 DoS 面）前后续调用各自再超时。不标记 closed，
+            // 慢网络型超时在残留求值完成后仍可恢复使用本上下文。
             throw PluginTimeoutException("plugin eval timeout ${timeoutMs}ms")
         } catch (e: CancellationException) {
-            quickJs.interruptEvaluation()
             throw e
         }
     }
@@ -425,7 +433,8 @@ class QuickJsRuntime(
     override fun close() {
         if (closed) return
         closed = true
-        runCatching { quickJs.interruptEvaluation() }
+        // alpha13 close() 会等 native 锁：忙循环插件下可能阻塞调用线程，
+        // 调用方勿在主线程 close 不可信插件（已知限制，见类注释）。
         runCatching { quickJs.close() }
     }
 

@@ -286,5 +286,6 @@ interface PlayHistoryDao {
         "SELECT r.* FROM recordings r JOIN play_history h ON h.recording_id = r.id " +
             "GROUP BY r.id ORDER BY MAX(h.played_at) DESC LIMIT :limit"
     )
-    fun observeRecent(limit: Int = 50): Flow<List<RecordingRow>>
+    // 不用 Kotlin 默认参数：Room 2.6.1 对 DAO 默认值支持不明确，调用方显式传 limit
+    fun observeRecent(limit: Int): Flow<List<RecordingRow>>
 }
