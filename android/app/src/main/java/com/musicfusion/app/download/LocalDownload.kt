@@ -13,7 +13,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.invokeOnCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -305,7 +304,9 @@ class LocalDownloader(
         // 取消时断连打断阻塞 read，否则 remove 的 cancelAndJoin
         // 要等 readTimeout（30s）才返回
         val cancelHook = currentCoroutineContext()[Job]
-            ?.invokeOnCancellation { conn.disconnect() }
+            ?.invokeOnCompletion { cause ->
+                if (cause is CancellationException) conn.disconnect()
+            }
         try {
             check(conn.responseCode in 200..299) { "HTTP ${conn.responseCode}" }
             val total = conn.contentLengthLong
