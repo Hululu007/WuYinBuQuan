@@ -65,13 +65,15 @@ import kotlinx.coroutines.withContext
  * （与 K 歌麦克风共用）经 ui/VisualizerHost.kt 建数据源，
  * 舞台页频谱条与独立全屏窗口共用同一实例；未授权静默占位。
  */
-enum class Tab(val label: String) {
-    DISCOVER("发现"),
-    LIBRARY("曲库"),
-    MV("MV"),
-    KARAOKE("K歌"),
-    RADIO("电台"),
-    MINE("我的"),
+enum class Tab(val label: String, val iconRes: Int) {
+    // 矢量图标资源（res/drawable/ic_tab_*.xml，描边风格），
+    // 替代早期单字占位（发/曲/M/K/电/我）；TV 左栏共用同一套
+    DISCOVER("发现", com.musicfusion.app.R.drawable.ic_tab_discover),
+    LIBRARY("曲库", com.musicfusion.app.R.drawable.ic_tab_library),
+    MV("MV", com.musicfusion.app.R.drawable.ic_tab_mv),
+    KARAOKE("K歌", com.musicfusion.app.R.drawable.ic_tab_karaoke),
+    RADIO("电台", com.musicfusion.app.R.drawable.ic_tab_radio),
+    MINE("我的", com.musicfusion.app.R.drawable.ic_tab_mine),
 }
 
 @Composable
@@ -113,6 +115,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
 
     // 进入「我的」页时刷新存储统计（清理后回调内亦刷新）
     LaunchedEffect(current) {
+        if (current == Tab.DISCOVER) {
+            container.discoverViewModel.refreshSources()
+        }
         if (current == Tab.MINE) {
             storageStats = runCatching { container.storageManager.stats() }
                 .getOrNull()
@@ -343,7 +348,13 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     openPlaylistId = null
                                 current = tab
                             },
-                            icon = { Text(tab.label.take(1)) },
+                            icon = {
+                                androidx.compose.material3.Icon(
+                                    painter = androidx.compose.ui.res
+                                        .painterResource(tab.iconRes),
+                                    contentDescription = tab.label,
+                                )
+                            },
                             label = { Text(tab.label) },
                         )
                     }
@@ -386,6 +397,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         container.discoverViewModel.rememberDownloadTarget(target)
                         downloadTrack(container, track, target) { mineMessage = it }
                     },
+                    onGoMine = { current = Tab.MINE },
                 )
                 Tab.LIBRARY -> {
                     val playlistId = openPlaylistId
@@ -615,6 +627,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                         com.musicfusion.app.plugin.PluginFormat.LX
                                     else com.musicfusion.app.plugin.PluginFormat.MUSICFREE,
                                     author = row.author,
+                                    capabilities = parseCapabilities(row),
                                     scriptPath = row.scriptPath,
                                     sourceUrl = row.sourceUrl,
                                     enabled = row.enabled,
@@ -1062,4 +1075,27 @@ private fun readPluginText(context: android.content.Context, uri: Uri): String {
         }
         return out.toString(Charsets.UTF_8.name())
     }
+}
+
+/**
+ * 解析 installed_plugins.capabilities_json 为能力集合（插件列表
+ * 「可搜索/仅取链」标注用）。解析失败/为空时按格式兜底：
+ * LX 恒无 search（仅取链），MusicFree 未知能力不冒充可搜索。
+ */
+private fun parseCapabilities(
+    row: com.musicfusion.app.data.db.InstalledPluginRow,
+): Set<com.musicfusion.app.plugin.PluginCapability> {
+    val parsed = runCatching {
+        val arr = org.json.JSONArray(row.capabilitiesJson)
+        (0 until arr.length()).mapNotNull { i ->
+            runCatching {
+                com.musicfusion.app.plugin.PluginCapability.valueOf(arr.getString(i))
+            }.getOrNull()
+        }.toSet()
+    }.getOrDefault(emptySet())
+    if (parsed.isNotEmpty()) return parsed
+    return if (row.format == "lx") setOf(
+        com.musicfusion.app.plugin.PluginCapability.PLAY,
+        com.musicfusion.app.plugin.PluginCapability.LYRIC,
+    ) else emptySet()
 }

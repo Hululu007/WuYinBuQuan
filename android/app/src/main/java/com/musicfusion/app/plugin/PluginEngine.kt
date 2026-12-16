@@ -41,6 +41,8 @@ data class PluginTrack(
     val album: String? = null,
     val durationMs: Long? = null,
     val coverUrl: String? = null,
+    /** 插件歌曲对象自带 MV 标识（mvId/mvid/videoId 等别名归一），无则 null。 */
+    val mvId: String? = null,
     val qualities: List<String> = emptyList(),
     /** 原始插件歌曲对象 JSON，取链/取词时原样回传（MusicFree 扩展字段不可丢）。 */
     val rawJson: String = "{}",

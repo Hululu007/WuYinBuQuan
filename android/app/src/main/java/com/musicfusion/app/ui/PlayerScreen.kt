@@ -11,11 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -332,8 +333,10 @@ private fun PlayerTopBar(
             PlayMode.entries.forEach { mode ->
                 val enabled = when (mode) {
                     PlayMode.MUSIC -> true
-                    PlayMode.MV -> state.hasMv ||
-                        state.mvState.mode != MvMode.AUDIO
+                    // MV 始终可点（有当前曲即可）：无 MV 插件/NAS 时
+                    // enterMv 打开候选弹层给出明确提示并尝试扩展，
+                    // 不再灰色无反馈（真机反馈：MV 版歌曲按钮灰色）。
+                    PlayMode.MV -> state.title.isNotBlank()
                     PlayMode.KARAOKE -> state.title.isNotBlank()
                 }
                 TextButton(
@@ -462,6 +465,7 @@ private fun LyricBlock(
 }
 
 /** 进度（可拖动 seek）+ 时间 + 播放控件 + 操作行；舞台以 controlAlpha 弱化。 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayerControls(
     state: PlayerUiState,
@@ -478,16 +482,31 @@ private fun PlayerControls(
     val content = tokens.onBackground.copy(alpha = tokens.controlAlpha)
     Column {
         if (state.durationMs > 0) {
+            // 自定义圆形滑块+细轨道：M3 默认竖条 thumb 真机观感像渲染异常
             Slider(
                 value = state.positionMs.toFloat()
                     .coerceIn(0f, state.durationMs.toFloat()),
                 onValueChange = { onSeek(it.toLong()) },
                 valueRange = 0f..state.durationMs.toFloat(),
-                colors = SliderDefaults.colors(
-                    thumbColor = tokens.primary,
-                    activeTrackColor = tokens.primary,
-                    inactiveTrackColor = tokens.outline,
-                ),
+                thumb = {
+                    Box(
+                        Modifier.size(16.dp)
+                            .background(tokens.primary, CircleShape),
+                    )
+                },
+                track = { positions ->
+                    val fraction = positions.activeRange.endInclusive
+                        .coerceIn(0f, 1f)
+                    Box(
+                        Modifier.fillMaxWidth().height(4.dp)
+                            .background(tokens.outline, RoundedCornerShape(2.dp)),
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth(fraction).height(4.dp)
+                                .background(tokens.primary, RoundedCornerShape(2.dp)),
+                        )
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {

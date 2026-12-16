@@ -126,14 +126,7 @@ fun TvFocusableCard(
     }
 }
 
-private val TAB_ICONS = mapOf(
-    Tab.DISCOVER to "◎",
-    Tab.LIBRARY to "▤",
-    Tab.MV to "▶",
-    Tab.KARAOKE to "♪",
-    Tab.RADIO to "◉",
-    Tab.MINE to "☰",
-)
+// 图标与手机底部导航共用 Tab.iconRes 矢量资源（res/drawable/ic_tab_*）
 
 /**
  * TV 首页左侧大图标栏：纵向入口（三期六入口） + 品牌字。
@@ -179,10 +172,12 @@ fun TvNavRail(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(
-                        text = TAB_ICONS[tab] ?: "•",
-                        fontSize = 30.sp,
-                        color = when {
+                    androidx.compose.material3.Icon(
+                        painter = androidx.compose.ui.res
+                            .painterResource(tab.iconRes),
+                        contentDescription = tab.label,
+                        modifier = Modifier.size(34.dp),
+                        tint = when {
                             focused -> tokens.onPrimary
                             selected -> tokens.primary
                             else -> tokens.onSurfaceMuted

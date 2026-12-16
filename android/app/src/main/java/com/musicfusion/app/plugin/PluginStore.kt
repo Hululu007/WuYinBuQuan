@@ -129,6 +129,17 @@ class PluginManager(
     fun searchPlugins(): List<LoadedPlugin> =
         engine.loadedPlugins().filter { PluginCapability.SEARCH in it.manifest.capabilities }
 
+    /**
+     * 仅取链插件：声明 play 但无 search（LX 自定义源协议无搜索，
+     * 只作换源取链通道）。发现页据此提示「已装 LX 只能取链、
+     * 搜索需 MusicFree 插件」，避免用户点搜索无反应误判故障。
+     */
+    fun linkOnlyPlugins(): List<LoadedPlugin> =
+        engine.loadedPlugins().filter {
+            PluginCapability.PLAY in it.manifest.capabilities &&
+                PluginCapability.SEARCH !in it.manifest.capabilities
+        }
+
     /** 换源通道：声明 play 的已启用插件（含 LX 取链补充源）。 */
     fun playPlugins(): List<LoadedPlugin> =
         engine.loadedPlugins().filter { PluginCapability.PLAY in it.manifest.capabilities }

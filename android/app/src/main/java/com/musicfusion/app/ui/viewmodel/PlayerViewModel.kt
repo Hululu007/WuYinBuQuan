@@ -263,7 +263,13 @@ class PlayerViewModel(
         val generation = ++mvPickerGeneration
         mvSearchJob?.cancel()
         val nasCandidates = nasMvCandidates(track)
-        val plugins = pluginManager.mvPlugins()
+        // MV 插件 + 当前来源插件（未声明 MV 也尝试扩展/mvId 合成，
+        // 真机主流插件多未声明，灰色无反馈即由此来）
+        val currentPlugin = currentBadge?.pluginId?.let { id ->
+            pluginManager.playPlugins().firstOrNull { it.manifest.id == id }
+        }
+        val plugins = (pluginManager.mvPlugins() + listOfNotNull(currentPlugin))
+            .distinctBy { it.manifest.id }
         _mvPicker.update {
             it.copy(
                 searching = plugins.isNotEmpty(),
@@ -276,8 +282,8 @@ class PlayerViewModel(
             _mvPicker.update {
                 it.copy(
                     error = if (nasCandidates.isEmpty())
-                        "没有声明 MV 能力的插件，也无 NAS MV 来源" +
-                            "（在「我的」导入 MV 插件后重试）"
+                        "当前插件未提供 MV（无 MV 扩展/歌曲无 MV 标识），" +
+                            "也无 NAS MV 来源；可导入带 MV 的插件或连接 NAS MV 库"
                     else null,
                     message = if (nasCandidates.isNotEmpty())
                         "没有声明 MV 能力的插件，仅显示 NAS MV 来源"

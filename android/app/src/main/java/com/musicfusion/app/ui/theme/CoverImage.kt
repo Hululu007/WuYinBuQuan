@@ -58,7 +58,13 @@ fun resolveCover(
     if (track == null) return CoverSource(null)
     val auth = token?.takeIf { it.isNotBlank() }
         ?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
-    val coverUrl = track.coverUrl?.takeIf { it.isNotBlank() }
+    val coverUrl = track.coverUrl?.trim()?.takeIf { it.isNotBlank() }?.let {
+        when {
+            it.startsWith("//") -> "https:$it"
+            it.startsWith("http://") -> "https://" + it.removePrefix("http://")
+            else -> it
+        }
+    }
     if (coverUrl != null && coverUrl.startsWith("http")) return CoverSource(coverUrl)
     val base = serverUrl?.trimEnd('/')
     if (coverUrl != null && base != null) {

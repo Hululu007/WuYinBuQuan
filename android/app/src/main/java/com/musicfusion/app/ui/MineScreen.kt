@@ -177,15 +177,30 @@ fun MineScreen(
                             onCheckedChange = { onTogglePlugin(plugin, it) },
                         )
                     }
+                    // 能力标注：可搜索 / 仅取链一目了然（LX 无 search，
+                    // 只取链播放；真机反馈用户误以为装了 LX 就能搜索）
+                    val canSearch = com.musicfusion.app.plugin.PluginCapability.SEARCH in
+                        plugin.capabilities
                     Text(
                         listOf(
                             if (plugin.format.name == "LX") "LX 自定义源" else "MusicFree",
-                            plugin.capabilities.joinToString("/") { it.name.lowercase() },
+                            if (canSearch) "可搜索" else "仅取链（不能搜索）",
                             "可靠性 ${(plugin.reliability * 100).toInt()}%",
                         ).joinToString(" · "),
                         fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
+                        color = if (canSearch) tokens.primary
+                            else tokens.onSurfaceMuted,
+                        fontWeight = FontWeight.Medium,
                     )
+                    if (plugin.capabilities.isNotEmpty()) {
+                        Text(
+                            "能力：" + plugin.capabilities
+                                .sortedBy { it.ordinal }
+                                .joinToString("、") { capabilityLabel(it) },
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
                     TextButton(onClick = { pendingRemove = plugin }) { Text("移除") }
                 }
             }
@@ -193,7 +208,8 @@ fun MineScreen(
         if (state.plugins.isEmpty()) {
             item {
                 Text(
-                    "暂无插件：导入 MusicFree 或 LX 音源插件后即可在线搜索播放（独立模式，无需服务端）",
+                    "暂无插件：搜索歌曲请导入 MusicFree 插件；" +
+                        "LX 音源只能取链播放、不能搜索（独立模式，无需服务端）",
                     fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
                 )
             }
@@ -595,4 +611,17 @@ private fun formatBytes(bytes: Long): String = when {
     bytes < 1024L * 1024 * 1024 ->
         String.format("%.1f MB", bytes / (1024.0 * 1024))
     else -> String.format("%.2f GB", bytes / (1024.0 * 1024 * 1024))
+}
+
+/** 插件能力中文标注（插件列表用）。 */
+private fun capabilityLabel(
+    capability: com.musicfusion.app.plugin.PluginCapability,
+): String = when (capability) {
+    com.musicfusion.app.plugin.PluginCapability.SEARCH -> "搜索"
+    com.musicfusion.app.plugin.PluginCapability.PLAY -> "取链播放"
+    com.musicfusion.app.plugin.PluginCapability.LYRIC -> "歌词"
+    com.musicfusion.app.plugin.PluginCapability.DOWNLOAD -> "下载"
+    com.musicfusion.app.plugin.PluginCapability.MV -> "MV"
+    com.musicfusion.app.plugin.PluginCapability.ACCOMPANIMENT -> "伴奏"
+    com.musicfusion.app.plugin.PluginCapability.RADIO -> "电台"
 }

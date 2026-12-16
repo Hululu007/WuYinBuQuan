@@ -36,6 +36,46 @@ object QualityMapping {
 private fun JSONObject.optStringOrNull(key: String): String? =
     if (has(key) && !isNull(key)) optString(key).ifBlank { null } else null
 
+/** 封面字段别名归一：artwork 为 MusicFree 标准，其余为常见插件变体。 */
+internal fun JSONObject.coverUrlOrNull(): String? {
+    val raw = listOf("artwork", "pic", "picUrl", "cover", "coverUrl",
+        "img", "image", "albumPic", "thumb")
+        .firstNotNullOfOrNull { optStringOrNull(it) }
+        ?: optJSONObject("album")?.let { alb ->
+            listOf("picUrl", "pic", "cover", "artwork")
+                .firstNotNullOfOrNull { alb.optStringOrNull(it) }
+        }
+        ?: optJSONObject("al")?.optStringOrNull("picUrl")
+    return normalizeCoverUrl(raw)
+}
+
+/** 协议相对 // 与 http 封面统一 https（无 cleartext 权限时 http 会被系统拦截）。 */
+internal fun normalizeCoverUrl(raw: String?): String? {
+    val url = raw?.trim()?.ifBlank { null } ?: return null
+    return when {
+        url.startsWith("//") -> "https:$url"
+        url.startsWith("http://") -> "https://" + url.removePrefix("http://")
+        else -> url
+    }
+}
+
+/** MV 标识别名归一：mvId/mvid/mv_id/videoId，及嵌套 mv.id；0/空视为无。 */
+internal fun JSONObject.mvIdOrNull(): String? {
+    val direct = listOf("mvId", "mvid", "mv_id", "videoId", "video_id")
+        .firstNotNullOfOrNull { key ->
+            if (has(key) && !isNull(key))
+                opt(key)?.toString()?.trim()?.takeIf { it.isNotBlank() && it != "0" }
+            else null
+        }
+    if (direct != null) return direct
+    val mv = optJSONObject("mv") ?: return null
+    return listOf("id", "mvId", "mvid").firstNotNullOfOrNull { key ->
+        if (mv.has(key) && !mv.isNull(key))
+            mv.opt(key)?.toString()?.trim()?.takeIf { it.isNotBlank() && it != "0" }
+        else null
+    }
+}
+
 private fun parseHeaders(obj: JSONObject?): Map<String, String> {
     if (obj == null) return emptyMap()
     val out = mutableMapOf<String, String>()
@@ -57,7 +97,8 @@ internal fun musicFreeItemToTrack(item: JSONObject): PluginTrack {
         album = item.optStringOrNull("album"),
         durationMs = if (item.has("duration") && !item.isNull("duration"))
             (item.optDouble("duration") * 1000).toLong() else null,
-        coverUrl = item.optStringOrNull("artwork"),
+        coverUrl = item.coverUrlOrNull(),
+        mvId = item.mvIdOrNull(),
         qualities = qualities,
         rawJson = item.toString(),
     )
@@ -134,15 +175,38 @@ class MusicFreeAdapter(
      * 宿主回落纯听歌。主流插件实测时按其实际 MV 方法名补别名。）
      */
     override suspend fun mvSearch(track: PluginTrack, keyword: String?): List<MvCandidate> {
-        if (PluginCapability.MV !in manifest.capabilities) return emptyList()
+        // 不以能力声明为门：真机上主流插件多未实现 MV 扩展、能力探测
+        // 为空，但歌曲对象可能自带 mvId，或 search 支持 video/mv 类型，
+        // 逐级尝试（扩展方法 -> search video/mv -> mvId 合成候选）。
         val kw = JSONObject.quote(keyword ?: "${track.title} ${track.artists.joinToString(" ")} MV")
+        val mvIdJson = JSONObject.quote(track.mvId ?: "")
         val json = runtime.evalJson(
             """
             const p = globalThis.__mfPlugin;
+            const item = ${track.rawJson};
             const fn = p.mvSearch || p.searchMv || p.getMv;
-            if (typeof fn !== "function") return [];
-            const r = await fn.call(p, ${track.rawJson}, $kw);
-            return Array.isArray(r) ? r : (r && r.data) || [];
+            if (typeof fn === "function") {
+              const r = await fn.call(p, item, $kw);
+              const list = Array.isArray(r) ? r : (r && r.data) || [];
+              if (list.length) return list;
+            }
+            if (typeof p.search === "function") {
+              for (const type of ["video", "mv"]) {
+                try {
+                  const r = await p.search($kw, 1, type);
+                  const list = Array.isArray(r) ? r : (r && r.data) || [];
+                  if (list.length) return list;
+                } catch (e) { /* 类型不支持则试下一种 */ }
+              }
+            }
+            const mvId = $mvIdJson || item.mvId || item.mvid || item.mv_id ||
+              item.videoId || (item.mv && item.mv.id);
+            if (mvId && String(mvId) !== "0") {
+              return [{ id: String(mvId), title: item.title || "",
+                artist: item.artist || "", artwork: item.artwork || item.picUrl || "",
+                duration: item.duration || 0, __fromMvId: true }];
+            }
+            return [];
             """.trimIndent(),
             timeoutMs = 15_000,
         )
@@ -150,13 +214,14 @@ class MusicFreeAdapter(
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             MvCandidate(
-                platformMvId = o.optString("id", o.optString("platformMvId")),
+                platformMvId = o.optString("id", o.optString("platformMvId"))
+                    .ifBlank { o.mvIdOrNull().orEmpty() },
                 title = o.optString("title", o.optString("name")),
                 artists = o.optString("artist").takeIf { it.isNotBlank() }
                     ?.let { listOf(it) } ?: emptyList(),
                 durationMs = o.optLong("durationMs").takeIf { it > 0 }
                     ?: o.optLong("duration").takeIf { it > 0 }?.times(1000),
-                coverUrl = o.optStringOrNull("artwork") ?: o.optStringOrNull("coverUrl"),
+                coverUrl = o.coverUrlOrNull(),
                 hasAudioTrack = if (o.has("hasAudioTrack")) o.optBoolean("hasAudioTrack") else null,
                 offsetMs = if (o.has("offsetMs")) o.optLong("offsetMs") else null,
                 alignConfidence = if (o.has("alignConfidence"))
@@ -167,14 +232,31 @@ class MusicFreeAdapter(
     }
 
     override suspend fun mvUrl(candidate: MvCandidate, quality: String?): MvUrlResult? {
-        if (PluginCapability.MV !in manifest.capabilities) return null
         val q = JSONObject.quote(quality ?: "720p")
         val json = runtime.evalJson(
             """
             const p = globalThis.__mfPlugin;
-            const fn = p.mvUrl || p.getMvUrl || p.getMvSource;
-            if (typeof fn !== "function") return null;
-            return await fn.call(p, ${candidate.rawJson}, $q);
+            const cand = ${candidate.rawJson};
+            const fn = p.mvUrl || p.getMvUrl || p.getMvSource ||
+              p.getVideoSource || p.getVideoUrl;
+            if (typeof fn === "function") {
+              const r = await fn.call(p, cand, $q);
+              if (r && r.url) return r;
+              if (typeof r === "string" && r) return { url: r };
+            }
+            if (cand.url) return { url: cand.url, headers: cand.headers };
+            // 兜底：部分插件 getMediaSource 接受 mv/video 质量档，
+            // 仅当返回确为视频流（mp4/m3u8）才采信，避免把音频当 MV。
+            if (typeof p.getMediaSource === "function") {
+              for (const tier of ["mv", "video"]) {
+                try {
+                  const r = await p.getMediaSource(cand, tier);
+                  const u = r && r.url;
+                  if (u && /\.(mp4|m3u8|webm)(\?|$)/i.test(u)) return r;
+                } catch (e) { /* 不支持则继续 */ }
+              }
+            }
+            return null;
             """.trimIndent(),
             timeoutMs = 10_000,
         )

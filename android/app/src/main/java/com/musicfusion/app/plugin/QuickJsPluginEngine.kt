@@ -122,7 +122,8 @@ class QuickJsPluginEngine(
               hasSearch: typeof p.search === "function",
               hasPlay: typeof p.getMediaSource === "function",
               hasLyric: typeof p.getLyric === "function",
-              hasMv: typeof (p.mvSearch || p.searchMv || p.getMv) === "function",
+              hasMv: typeof (p.mvSearch || p.searchMv || p.getMv || p.mvUrl ||
+                p.getMvUrl || p.getMvSource || p.getVideoSource) === "function",
               hasAccompaniment: typeof (p.accompaniment ||
                 p.searchAccompaniment || p.getAccompaniment ||
                 p.accompanimentUrl || p.getAccompanimentUrl ||

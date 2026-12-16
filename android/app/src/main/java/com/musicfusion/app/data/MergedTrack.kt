@@ -29,6 +29,8 @@ data class MergedTrackUi(
     val durationMs: Long? = null,
     val coverUrl: String? = null,
     val hasMv: Boolean = false,
+    /** 任一在线来源自带的 MV 标识，播放页据此构造 MV 候选。 */
+    val mvId: String? = null,
     val hasAccompaniment: Boolean = false,
     /** 已按换源策略排序，[0] 为默认播放来源。 */
     val sources: List<SourceBadgeUi>,

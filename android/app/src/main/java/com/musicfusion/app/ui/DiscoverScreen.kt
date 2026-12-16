@@ -42,10 +42,18 @@ import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
  */
 data class DiscoverUiState(
     val keyword: String = "",
+    /** 可搜索来源（声明 search 的已启用插件名，LX 不在此列）。 */
     val sourceNames: List<String> = emptyList(),
     val selectedSources: Set<String> = emptySet(),
+    /** 上次刷新见过的来源名（区分新来源与用户主动取消勾选）。 */
+    val knownSources: Set<String> = emptySet(),
+    /** 仅取链插件名（LX：能播放取链、不能搜索），无可搜索插件时提示用。 */
+    val linkOnlySourceNames: List<String> = emptyList(),
     val results: List<MergedTrackUi> = emptyList(),
     val searching: Boolean = false,
+    /** 搜索反馈文案（无插件/无结果/失败等），null = 无提示。 */
+    val searchMessage: String? = null,
+    val hasSearched: Boolean = false,
     val serverConnected: Boolean = false,
     val lastDownloadTarget: DownloadTarget = DownloadTarget.DEVICE,
 )
@@ -59,6 +67,8 @@ fun DiscoverScreen(
     onToggleSource: (String) -> Unit,
     onPlay: (MergedTrackUi) -> Unit,
     onDownload: (MergedTrackUi, DownloadTarget) -> Unit,
+    /** 无可搜索插件时引导去「我的」导入 MusicFree 插件。 */
+    onGoMine: () -> Unit = {},
 ) {
     var downloadFor by remember { mutableStateOf<MergedTrackUi?>(null) }
     val tokens = LocalMusicFusionTokens.current
@@ -70,8 +80,59 @@ fun DiscoverScreen(
             label = { Text("搜索歌曲、歌手、专辑") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+            ),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                onSearch = { onSearch() },
+            ),
             trailingIcon = { TextButton(onClick = onSearch) { Text("搜索") } },
         )
+
+        // 无可搜索插件常驻提示：只装 LX 时搜索必然无结果，
+        // 先说清 LX 只能取链、搜索需 MusicFree，并给直达入口
+        if (state.sourceNames.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(top = tokens.itemSpacing),
+                shape = RoundedCornerShape(tokens.cardRadius),
+                colors = CardDefaults.cardColors(
+                    containerColor = tokens.card,
+                    contentColor = tokens.onSurface,
+                ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+                ) {
+                    Text(
+                        if (state.linkOnlySourceNames.isNotEmpty())
+                            "已装 ${state.linkOnlySourceNames.joinToString("、")}" +
+                                "（LX 音源）：只能取链播放，不能搜索"
+                        else "还没有可搜索的插件",
+                        fontSize = tokens.itemTitleSize,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        "LX 自定义源协议没有搜索功能，只负责给歌曲取播放链接；" +
+                            "搜索歌曲需要导入 MusicFree 插件。",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    TextButton(onClick = onGoMine) {
+                        Text("去「我的」导入 MusicFree 插件")
+                    }
+                }
+            }
+        }
+
+        state.searchMessage?.let { message ->
+            Text(
+                message, fontSize = tokens.bodySize,
+                color = tokens.secondary,
+                modifier = Modifier.padding(top = tokens.itemSpacing),
+            )
+        }
 
         if (state.sourceNames.isNotEmpty()) {
             LazyRow(

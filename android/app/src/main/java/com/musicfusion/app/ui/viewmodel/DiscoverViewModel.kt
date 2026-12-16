@@ -42,9 +42,17 @@ class DiscoverViewModel(
 
     fun refreshSources() {
         val names = pluginManager.searchPlugins().map { it.manifest.name }
+        val linkOnly = pluginManager.linkOnlyPlugins().map { it.manifest.name }
         _state.update {
-            it.copy(sourceNames = names, selectedSources = names.toSet(),
-                serverConnected = serverConnected())
+            it.copy(
+                sourceNames = names,
+                // 保留用户已取消勾选的来源，仅新出现的来源默认勾选
+                selectedSources = (it.selectedSources intersect names.toSet()) +
+                    (names.toSet() - it.knownSources),
+                knownSources = names.toSet(),
+                linkOnlySourceNames = linkOnly,
+                serverConnected = serverConnected(),
+            )
         }
     }
 
@@ -58,21 +66,69 @@ class DiscoverViewModel(
     }
 
     fun onSearch() {
+        // 每次点击都必须有反馈：无关键词/无可搜索插件/来源全取消/
+        // 无结果/插件失败都写 searchMessage，不再静默无反应。
+        // 真机反馈：只装 LX 音源时点搜索毫无反应——LX 协议无
+        // search 能力（只取链），此处明确告知并引导装 MusicFree。
         val keyword = _state.value.keyword.trim()
-        if (keyword.isEmpty()) return
-        val plugins = pluginManager.searchPlugins()
+        if (keyword.isEmpty()) {
+            _state.update { it.copy(searchMessage = "请输入歌名、歌手或专辑再搜索") }
+            return
+        }
+        refreshSources()
+        val searchable = pluginManager.searchPlugins()
+        if (searchable.isEmpty()) {
+            val linkOnly = _state.value.linkOnlySourceNames
+            _state.update {
+                it.copy(
+                    searching = false, results = emptyList(), hasSearched = true,
+                    searchMessage = if (linkOnly.isNotEmpty())
+                        "已装的 ${linkOnly.joinToString("、")} 是 LX 音源，" +
+                            "只能取链播放、不能搜索。搜索请到「我的」" +
+                            "导入 MusicFree 插件。"
+                    else
+                        "还没有可搜索的插件。LX 音源只能取链播放，" +
+                            "搜索请到「我的」导入 MusicFree 插件。",
+                )
+            }
+            return
+        }
+        val plugins = searchable
             .filter { it.manifest.name in _state.value.selectedSources }
-        _state.update { it.copy(searching = true) }
+        if (plugins.isEmpty()) {
+            _state.update {
+                it.copy(searchMessage = "搜索来源都被取消勾选了，请至少勾选一个来源")
+            }
+            return
+        }
+        _state.update {
+            it.copy(searching = true, searchMessage = null, hasSearched = true)
+        }
         viewModelScope.launch {
+            var failed = 0
             val perPlugin = plugins.map { plugin ->
                 async {
-                    withTimeoutOrNull(15_000) {
+                    val page = withTimeoutOrNull(15_000) {
                         runCatching { plugin.search(keyword) }.getOrNull()
-                    }?.tracks.orEmpty().map { plugin to it }
+                    }
+                    if (page == null) failed++
+                    page?.tracks.orEmpty().map { plugin to it }
                 }
             }.awaitAll().flatten()
+            val results = merge(perPlugin)
             _state.update {
-                it.copy(searching = false, results = merge(perPlugin))
+                it.copy(
+                    searching = false, results = results,
+                    searchMessage = when {
+                        results.isNotEmpty() && failed > 0 ->
+                            "有 $failed 个来源搜索失败/超时，结果可能不全"
+                        results.isEmpty() && failed == plugins.size ->
+                            "全部来源搜索失败/超时，请检查网络或插件是否可用"
+                        results.isEmpty() ->
+                            "未搜到「$keyword」，换个关键词试试"
+                        else -> null
+                    },
+                )
             }
         }
     }
@@ -105,7 +161,12 @@ class DiscoverViewModel(
             }.sortedByDescending { qualityRank(it.bestQuality) }
             MergedTrackUi(
                 title = head.title, artists = head.artists, album = head.album,
-                durationMs = head.durationMs, coverUrl = head.coverUrl,
+                durationMs = head.durationMs,
+                // 封面取组内任一来源（head 按音质选，可能恰无封面）
+                coverUrl = head.coverUrl
+                    ?: group.firstNotNullOfOrNull { it.second.coverUrl },
+                mvId = group.firstNotNullOfOrNull { it.second.mvId },
+                hasMv = group.any { it.second.mvId != null },
                 sources = sources,
             )
         }
