@@ -26,6 +26,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.musicfusion.app.download.StorageStats
 import com.musicfusion.app.player.DataSaverMode
 import com.musicfusion.app.plugin.InstalledPlugin
@@ -196,6 +198,11 @@ fun MineScreen(
                             "${plugin.name} ${plugin.version}",
                             fontSize = tokens.itemTitleSize,
                             fontWeight = FontWeight.Medium,
+                            // 长名最多两行省略，weight 让出开关固定宽度，
+                            // 不再与 Switch 重叠（真机反馈）
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
                         )
                         Switch(
                             checked = plugin.enabled,

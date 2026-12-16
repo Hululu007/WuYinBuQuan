@@ -32,7 +32,7 @@
 ### 插件协议（规格 §四）
 - ✅ 能力声明七项、一期 search/play/lyric/download；mv/accompaniment/radio 只声明
 - 🟡 QuickJS 沙箱（独立上下文/网络代理/超时）、Cookie 只存客户端
-- ✅ 垫片 axios/qs/he/cheerio 子集 + require 白名单（Node 实跑）；crypto-js/dayjs 打包接口就绪、原库未打包
+- ✅ 垫片 axios/qs/he/cheerio 子集 + require 白名单（Node 实跑）；crypto-js 4.2.0/dayjs 1.11.13/big-integer 1.6.52 原库已 vendor 并登记接入（Node 向量实跑，待 CI 编译+真机）
 - ✅ 插件管理：文件/URL 导入隔离试运行、启停、能力展示；清单同步（拉取比对/更新提示/启停双向，客户端静态、服务端接口实跑）
 
 ### 服务端接口（规格 §五）

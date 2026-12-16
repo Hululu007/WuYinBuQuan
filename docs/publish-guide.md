@@ -5,7 +5,7 @@
 > **AGPL-3.0**（根目录 `LICENSE`），server/android 双 CI 已绿，
 > 首个 debug APK 在 android CI 的 `android-debug` artifact，
 > 真机冒烟进行中。下文盘点与步骤为建仓前实测记录，数字已过期
-> （现 tools/ 验证脚本 40 个、Android 60 个 .kt、含固定 debug
+> （现 tools/ 验证脚本 42 个、Android 60 个 .kt、含固定 debug
 > 签名 `android/app/debug-signing.p12`），仅作历史参考；
 > 日常推送直接 commit/push 即可，发布走 docs/release-signing.md。
 
@@ -89,7 +89,7 @@ Android/Gradle 产物、IDE/系统文件。推送前仍建议
 - [x] 账号与仓库名拍板（shanmuxin86/WuYinBuQuan），许可证选定 AGPL-3.0 并放 LICENSE
 - [ ] 每次推送前 `git status` 清单无 `.env`/数据库/曲库/密钥（release keystore 永不入库）
 - [x] README 状态段与实际进度一致（2026-12-16 文档总同步）
-- [ ] 40 个验证脚本全过（server CI 已全跑并绿）：
+- [ ] 42 个验证脚本全过（server CI 已全跑并绿）：
       `for f in tools/*-verify.mjs; do node "$f"; done`
       （转码类需 ffmpeg；merge-verify 需先编译 protocol）
 - [x] 首推后 server/android 双 CI 已绿；后续推送保持双绿，真机冒烟清单见 docs/phase1-checklist.md

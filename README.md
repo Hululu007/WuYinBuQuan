@@ -55,7 +55,7 @@ docker compose -f server/docker-compose.yml up -d --build
 |---|---|---|
 | protocol 共享协议（统一歌曲身份、插件能力、同步合并、转码档位、MV/K歌/识曲/可视化类型） | 已实现实跑 | `tsc --noEmit` 严格模式通过，server CI 含此步 |
 | 插件双格式适配（MusicFree 全功能 / LX 只作换源取链，无 search） | 已实现实跑（逻辑）/ 静态待真机（Android QuickJS 引擎） | Node mock 插件验证调用链；真实主流插件未测（不内置，用户自备）。quickjs-kt 锁定 1.0.0-alpha13（唯一兼容现工具链版，无忙循环中断，见 docs/plugin-formats.md） |
-| JS 垫片 axios/qs/he/cheerio 子集 + require 白名单 | 已实现实跑（Node）/ 静态待真机 | cheerio 纯 JS 子集 + Jsoup 桥接兜底；crypto-js/dayjs/big-integer 只有打包接入层，原库未打包进构建，require 时明确报缺失 |
+| JS 垫片 axios/qs/he/cheerio 子集 + require 白名单 | 已实现实跑（Node）/ 静态待真机 | cheerio 纯 JS 子集 + Jsoup 桥接兜底；crypto-js 4.2.0/dayjs 1.11.13/big-integer 1.6.52 原库已 vendor 进 `assets/shims/bundled/` 并登记接入（懒求值，见 docs/builtin-shims.md），Node 向量实跑通过，待 CI 编译+真机 |
 | 服务端：扫描去重、Range 流、Subsonic 子集、多用户、下载入库（本机/NAS 双路的 NAS 路）、同步合并（LWW/歌单并集/墓碑/低置信入匹配队列）、转码（缓存+并发上限+LRU）、歌词/封面接口、Web 管理后台 | 已实现实跑 | 零运行时依赖，Node 直跑源码；Docker 镜像未实际 build 验证、无预构建镜像 |
 | Web 内嵌页：管理后台 `/`、播放 `/player`（含 MV 子集）、迷你/桌面歌词 `/mini`、扫码点歌 `/karaoke/join`、无线麦 `/karaoke/mic` | 已实现实跑 | 独立 Web SPA（`web/`）未做，内嵌页为现行交付 |
 | Android 六入口（发现/曲库/MV/K歌/电台/我的）+ 双主题（经典 MusicFree 风 / 歌词舞台 Folia 风，播放页可独立选）+ TV 左栏焦点布局 | 静态待真机 | CI 编译通过；TV 焦点、双主题观感待真机/电视走查 |
@@ -73,17 +73,18 @@ docker compose -f server/docker-compose.yml up -d --build
 | 插件备份导出/导入（单 JSON、含脚本与启停、不含 Cookie/plugin_kv） | Node 镜像已实现实跑 / Android 静态待真机 | 恢复后需登录的插件重新配置 |
 | 固定 debug 签名（`android/app/debug-signing.p12`，密码公开、仅调试） | 已实现实跑 | CI 每轮同签名，debug 包可覆盖升级不丢插件数据；绝不用于正式分发 |
 | release 签名流程（版本策略、ABI 三档、Secrets 注入、验签拒绝 unsigned/debug 包） | 流程已落地、未实跑 | 尚未生成真实 release keystore、未配 Secrets、未出过正式包；步骤见 docs/release-signing.md |
-| CI | 已实现实跑（双绿） | `server.yml`：protocol 类型校验 + 全部 40 个验证脚本；`android.yml`：Gradle 8.9 assembleDebug（暂无 Gradle Wrapper，lint 非阻断占位）；`release.yml`：手动触发，未实跑 |
+| CI | 已实现实跑（双绿） | `server.yml`：protocol 类型校验 + 全部 42 个验证脚本；`android.yml`：Gradle 8.9 assembleDebug（暂无 Gradle Wrapper，lint 非阻断占位）；`release.yml`：手动触发，未实跑 |
 
-未做清单（汇总）：独立 Web SPA、crypto-js/dayjs/big-integer 原库打包、webdav 垫片、降人声处理、自研实时混音/啸叫抑制、HLS 电台录制、HTTP 识曲引擎、Android 识曲 UI、音频指纹实际计算、protocol 模型代码生成（手写同构）、车机布局、Gradle Wrapper、lint 基线、Docker 实 build、真实 Subsonic 客户端联调、正式 release 首发。逐项细节见 `docs/phase1-checklist.md`。
+未做清单（汇总）：独立 Web SPA、webdav 垫片、降人声处理、自研实时混音/啸叫抑制、HLS 电台录制、HTTP 识曲引擎、Android 识曲 UI、音频指纹实际计算、protocol 模型代码生成（手写同构）、车机布局、Gradle Wrapper、lint 基线、Docker 实 build、真实 Subsonic 客户端联调、正式 release 首发。逐项细节见 `docs/phase1-checklist.md`。
 
-## 验证脚本（tools/，共 40 个，Node 直跑）
+## 验证脚本（tools/，共 42 个，Node 直跑）
 
 | 脚本 | 覆盖 |
 |---|---|
 | `plugin-verify.mjs` | 双格式 mock 插件 search/play/lyric 调用链 |
 | `plugin-backup-verify.mjs` | 插件备份 JSON 组装/解析/校验（往返一致、坏 JSON/错标识/版本不支持/缺脚本明确报错、停用状态保留、plugin_kv/Cookie 不进备份、恢复新增/覆盖/失败不中断） |
-| `shims-verify.mjs` | axios/qs/he 垫片 + require 白名单 |
+| `shims-verify.mjs` | axios/qs/he/cheerio 垫片 + require 白名单 + 打包原库登记接口 |
+| `bundled-libs-verify.mjs` | vendor 原库 crypto-js/dayjs/big-integer 宿主同序预加载 + 已知向量（MD5/SHA256/Hmac/AES、dayjs format/add、bigInt 大数）+ sha256 与 THIRD_PARTY_NOTICES 一致性 |
 | `quickjs-bridge-verify.mjs` | 宿主桥接 JS 与 LX 引导 |
 | `merge-verify.mjs` | 聚合搜索归并、换源排序 |
 | `server-verify.mjs` | 扫描、Range 流、Subsonic、认证 |

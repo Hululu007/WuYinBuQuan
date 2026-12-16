@@ -1,8 +1,8 @@
 /**
  * require 白名单分发器：沙箱注入 require(name)，只认白名单模块。
  * 预加载顺序（宿主创建插件上下文时）：qs.js -> he.js -> cheerio.js ->
- * axios.js -> bundled-libs.js（+ 构建期打包的原库源码登记）-> require.js
- * -> 插件脚本。
+ * axios.js -> bundled-libs.js（+ vendor 原库源码登记，见
+ * bundled/THIRD_PARTY_NOTICES）-> require.js -> 插件脚本。
  * 白名单外抛错：插件应自带打包（MusicFree 协议约定），
  * 宿主在导入时记录 require 清单，缺垫片在插件管理页明示。
  */

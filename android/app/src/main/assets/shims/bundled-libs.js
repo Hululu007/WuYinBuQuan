@@ -1,17 +1,23 @@
 /**
  * 打包原库接入层：crypto-js / dayjs / big-integer（P0/P1，纯 JS 原库）。
  *
- * 策略（docs/builtin-shims.md）：不自写、不 vendor 进本仓库大文件；
- * 构建期由 Gradle 任务从 npm 固定版本下载浏览器构建，放入
- * assets/shims/bundled/<name>.js 并记录版本与许可证，随 App 发布：
- *   crypto-js   4.2.0   MIT   crypto-js/crypto-js.js（UMD 构建）
- *   dayjs       1.11.x  MIT   dayjs/dayjs.min.js（核心构建；utc 等扩展实测再补）
- *   big-integer 1.6.x   MIT   big-integer/BigInteger.min.js（P1）
- * 宿主创建插件上下文时按序预加载：qs/he/cheerio/axios 门面 -> bundled 原库源码
- * （以 registerBundledSource 登记）-> require 分发器 -> 插件脚本。
- * 原库为 UMD/CommonJS 构建时以 module/exports 垫片求值后取 exports；
- * 全局构建（如 dayjs）取其全局名。未打包时 require 该模块抛明确错误，
- * 插件管理页据 require 清单明示「缺失模块」，不静默失败。
+ * 策略（docs/builtin-shims.md）：不自写，原库未修改 vendor 进仓库
+ * assets/shims/bundled/ 随 App 发布（原计划构建期 Gradle 从 npm 下载，
+ * 已改为 vendor 固定版本：构建期联网多一个失败点，CI 已有 Maven
+ * Central 429 前例，vendor 更可复现）：
+ *   crypto-js   4.2.0    MIT        bundled/crypto-js.js（UMD 构建）
+ *   dayjs       1.11.13  MIT        bundled/dayjs.min.js（核心构建；utc 等扩展实测再补）
+ *   big-integer 1.6.52   Unlicense  bundled/BigInteger.min.js（P1）
+ * 版本/来源/integrity/许可证全文见 bundled/THIRD_PARTY_NOTICES，
+ * 原库代码不改，包装逻辑只在本文件与宿主侧。
+ * 宿主创建插件上下文时按序预加载：qs/he/cheerio/axios 门面 ->
+ * 本接入层 -> 三库源码以 registerBundledSource 登记（只登记字符串，
+ * 不求值）-> require 分发器 -> 插件脚本。插件首次 require 某库时
+ * loadBundled 才以 module/exports 垫片经 new Function 求值取
+ * exports（三库均走 CommonJS 分支），结果按上下文缓存、源码随即
+ * 释放；全局构建兜底取 GLOBAL_NAMES。未登记者 require 时抛
+ * MF_BUNDLED_MISSING 明确错误，不静默失败（正常构建三库均已登记）。
+ * Node 回归：tools/bundled-libs-verify.mjs。
  */
 (function (global) {
   "use strict";
@@ -55,6 +61,9 @@
       }
     }
     cache[name] = mod;
+    // 加载成功后释放源码字符串（crypto-js 约 219KB），只留缓存模块；
+    // 重新登记会整体替换 entry，不受影响。求值抛错时保留源码可重试。
+    if ("source" in entry) delete entry.source;
     return mod;
   }
 

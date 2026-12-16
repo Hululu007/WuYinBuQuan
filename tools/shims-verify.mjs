@@ -2,10 +2,12 @@
 /**
  * JS 垫片层 Node 回归验证（虚构 mock 插件 + mock 宿主网络）。
  * 加载顺序与 Android 宿主预加载一致：
- * qs -> he -> cheerio -> axios -> bundled-libs -> require。
+ * qs -> he -> cheerio -> axios -> bundled-libs -> 三库源码登记 -> require
+ * （三库 vendor 原库的向量断言在 tools/bundled-libs-verify.mjs，
+ * 本脚本只验登记/加载接口与未登记者的明确报错）。
  * 验证：插件 require('axios'/'qs'/'he') 后 search/play 链路、params 序列化、
  * 表单编码、JSON 解析、实体解码、拦截器、错误状态、白名单拒绝、
- * crypto-js/dayjs 未打包时明确报错、登记源码后可加载；
+ * crypto-js/dayjs/big-integer 登记真实原库后可加载、未登记时明确报错；
  * cheerio 子集：虚构插件解析虚构 HTML 列表页提取歌名/歌手/链接
  * （tag/class/id/attr/后代/子代/分组/each/map/attr/text/find/eq 等）、
  * 不支持选择器明确抛错、宿主 htmlSelect 桥接转调（mock）。
@@ -110,18 +112,39 @@ assert.equal(he.encode('<a href="x">&'), "&lt;a href=&quot;x&quot;&gt;&amp;");
 assert.equal(he.decode("&#x4E2D;&#25991;"), "中文");
 console.log("qs/he 单元面 OK");
 
-/* 白名单与打包库占位 */
+/* 白名单与打包原库：三库已 vendor 进 assets/shims/bundled/，
+   宿主预加载时登记源码；本沙箱同样登记真实原库后 require 应可用 */
 assert.throws(() => sandbox.require("fs"), /not in the host whitelist/);
 assert.equal(typeof sandbox.require("cheerio").load, "function",
   "cheerio 子集可用（不再推迟）");
 assert.throws(() => sandbox.require("webdav"),
   (e) => e.code === "MF_MODULE_DEFERRED", "webdav 仍推迟");
-assert.throws(() => sandbox.require("crypto-js"),
-  (e) => e.code === "MF_BUNDLED_MISSING", "未打包 crypto-js 明确报错");
-sandbox.__mfBundled.registerBundledSource("dayjs",
-  "module.exports = function dayjsStub() { return { format: () => 'stub' }; };");
-assert.equal(sandbox.require("dayjs")().format(), "stub", "登记源码后可加载");
-console.log("require 白名单 + 打包库加载接口 OK");
+for (const [name, file] of [["crypto-js", "crypto-js.js"],
+                            ["dayjs", "dayjs.min.js"],
+                            ["big-integer", "BigInteger.min.js"]]) {
+  sandbox.__mfBundled.registerBundledSource(name,
+    fs.readFileSync(path.join(shimsDir, "bundled", file), "utf8"));
+}
+assert.equal(sandbox.require("crypto-js").MD5("abc").toString(),
+  "900150983cd24fb0d6963f7d28e17f72", "crypto-js 真实原库可加载");
+assert.equal(sandbox.require("dayjs")("2026-12-16").format("YYYY-MM-DD"),
+  "2026-12-16", "dayjs 真实原库可加载");
+assert.equal(sandbox.require("big-integer")(2).pow(10).toString(), "1024",
+  "big-integer 真实原库可加载");
+/* loader 本身缺失报错覆盖：独立沙箱只装接入层+分发器、不登记，
+   require 打包库名仍须明确抛 MF_BUNDLED_MISSING，不静默失败 */
+{
+  const bare = { console };
+  bare.globalThis = bare;
+  vm.createContext(bare);
+  for (const f of ["bundled-libs.js", "require.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(shimsDir, f), "utf8"), bare,
+      { filename: f });
+  }
+  assert.throws(() => bare.require("crypto-js"),
+    (e) => e.code === "MF_BUNDLED_MISSING", "未登记者明确报错");
+}
+console.log("require 白名单 + 打包原库加载接口 OK");
 
 /* cheerio 子集：虚构插件解析虚构 HTML 列表页（无桥接时纯 JS 路径） */
 const plain = (v) => JSON.parse(JSON.stringify(v));

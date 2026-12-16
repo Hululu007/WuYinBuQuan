@@ -139,7 +139,7 @@ class MusicFreeAdapter(
             if (item.url) return { url: item.url };
             return null;
             """.trimIndent(),
-            timeoutMs = 10_000,
+            timeoutMs = 20_000,
         )
         if (json == "null") throw PluginCallException("${manifest.name} 取链返回空")
         val root = JSONObject(json)

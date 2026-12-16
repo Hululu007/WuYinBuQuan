@@ -12,12 +12,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -46,6 +48,7 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * 每插件独立 QuickJs 上下文。预加载顺序（assets/shims，见 require.js 注释）：
  * 宿主桥接 -> qs.js -> he.js -> cheerio.js -> axios.js -> bundled-libs.js
+ * -> 打包原库源码登记（assets/shims/bundled/，见 preloadShims）
  * -> require.js -> 格式引导（MusicFree: module/exports/env；
  * LX: globalThis.lx）-> 插件脚本。
  * 网络只走 __musicFusionHost.network（转 HostNetwork），插件无文件系统。
@@ -279,6 +282,8 @@ class QuickJsRuntime(
 
     private val appContext = context.applicationContext
     private val quickJs: QuickJs = QuickJs.create(Dispatchers.Default)
+    // crypto.getRandomValues 垫片的随机源（见 randomHex 绑定）
+    private val secureRandom = SecureRandom()
     @Volatile private var closed = false
 
     // evalJson 结果回调表：id -> 等待结果的 deferred（见 evalJson 注释）
@@ -325,6 +330,17 @@ class QuickJsRuntime(
                 MessageDigest.getInstance(algo)
                     .digest(text.toByteArray(Charsets.UTF_8))
                     .joinToString("") { "%02x".format(it) }
+            }
+            // 安全随机字节（hex 回传，入参为字节数）：QuickJS 无
+            // WebCrypto，而 crypto-js 4.x 无原生随机源时 AES 口令
+            // 模式（随机盐）/WordArray.random 直接抛错（4.x 已移除
+            // Math.random 回落）。JS 侧以此组装
+            // globalThis.crypto.getRandomValues 子集（HOST_BRIDGE_JS）。
+            function<String, String>("randomHex") { spec ->
+                val count = spec.toIntOrNull()?.coerceIn(1, 1024) ?: 32
+                val bytes = ByteArray(count)
+                secureRandom.nextBytes(bytes)
+                bytes.joinToString("") { "%02x".format(it) }
             }
             function<String, String>("bufferFrom") { spec ->
                 val sep = spec.indexOf('\n')
@@ -438,10 +454,53 @@ class QuickJsRuntime(
     /** 垫片预加载：顺序固定，桥接对象先于 axios（axios 运行时才取 host）。 */
     suspend fun preloadShims() {
         evalJson(HOST_BRIDGE_JS, timeoutMs = 5_000)
-        for (name in listOf("qs", "he", "cheerio", "axios", "bundled-libs", "require")) {
-            val code = appContext.assets.open("shims/$name.js")
-                .bufferedReader(Charsets.UTF_8).use { it.readText() }
-            evalJson("$code\nreturn null;", timeoutMs = 5_000)
+        for (name in listOf("qs", "he", "cheerio", "axios", "bundled-libs")) {
+            evalJson("${readShimAsset("$name.js")}\nreturn null;", timeoutMs = 5_000)
+        }
+        registerBundledLibs()
+        evalJson("${readShimAsset("require.js")}\nreturn null;", timeoutMs = 5_000)
+    }
+
+    private fun readShimAsset(path: String): String =
+        appContext.assets.open("shims/$path")
+            .bufferedReader(Charsets.UTF_8).use { it.readText() }
+
+    /**
+     * 打包原库登记：crypto-js / dayjs / big-integer 的未修改 vendor 副本
+     * 在 assets/shims/bundled/（版本/许可证/integrity 见该目录
+     * THIRD_PARTY_NOTICES 与 docs/builtin-shims.md）。
+     *
+     * 登记方式选 registerBundledSource(源码字符串)，不用直接求值：
+     * 三库都是 UMD 构建，求值时探测 module/exports/define/global——
+     * 直接在 evalJson 的 async IIFE 里求值，this/module/exports 形态
+     * 不可控（MusicFree 引导还会往 globalThis 写 module/exports），
+     * 而 bundled-libs.js 的 loadBundled 以受控的 module/exports 垫片
+     * 经 new Function 求值，三库都走 CommonJS 分支取 module.exports，
+     * 不污染全局。源码以 JSONObject.quote 转义成 JS 字符串字面量传入，
+     * evalJson 包装（async IIFE + 回调回传）不受影响。
+     *
+     * 成本：每插件上下文预加载只读 assets 并把三库源码（合计约
+     * 258KB）作为字符串字面量过一遍 QuickJS 解析（解析的是字符串，
+     * 不是库代码）；库代码的真正解析/执行推迟到插件首次 require
+     * 该模块时（loadBundled 内 new Function），结果按上下文缓存，
+     * 加载后源码字符串即释放。不 require 这三库的插件只付登记成本。
+     * QuickJS 真机解析耗时待真机实测（Node 侧见
+     * tools/bundled-libs-verify.mjs）。
+     */
+    private suspend fun registerBundledLibs() {
+        val bundledLibs: List<Pair<String, String>> = listOf(
+            "crypto-js" to "bundled/crypto-js.js",
+            "dayjs" to "bundled/dayjs.min.js",
+            "big-integer" to "bundled/BigInteger.min.js",
+        )
+        for ((moduleName, assetPath) in bundledLibs) {
+            val source: String = readShimAsset(assetPath)
+            evalJson(
+                "globalThis.__mfBundled.registerBundledSource(" +
+                    "${JSONObject.quote(moduleName)}, " +
+                    "${JSONObject.quote(source)});\nreturn null;",
+                timeoutMs = 10_000,
+            )
         }
     }
 
@@ -481,29 +540,46 @@ class QuickJsRuntime(
             })();
             "pending";
         """.trimIndent()
+        // 排队等待不计入执行超时：歌词/搜索先占上下文时，取链若把
+        // 等锁时间算进 10s 会未执行先超时（真机 plugin eval timeout）。
+        // 先等锁（上限执行超时+20s），拿到锁后再计执行超时。
+        try {
+            withTimeout(timeoutMs + 20_000) { evalMutex.lock() }
+        } catch (e: TimeoutCancellationException) {
+            evalResults.remove(id)
+            throw PluginTimeoutException("plugin eval queue timeout")
+        }
+        var handedOff = false
         return try {
             withTimeout(timeoutMs + 2_000) {
-                evalMutex.withLock {
-                    quickJs.evaluate<String>(wrapped)
-                    deferred.await().getOrThrow()
-                }
+                quickJs.evaluate<String>(wrapped)
+                deferred.await().getOrThrow()
             }
         } catch (e: TimeoutCancellationException) {
-            // alpha13 无 interruptEvaluation：native 求值可能仍在后台跑，
-            // 库内互斥会串行化后续 evaluate，残留求值结束（或忙循环永不
-            // 结束，见类注释 DoS 面）前后续调用各自再超时。不标记 closed，
-            // 慢网络型超时在残留求值完成后仍可恢复使用本上下文。
-            // 残留求值日后回调时 id 已不在表中，evalResult 直接忽略。
-            evalResults.remove(id)
+            // 超时后 JS 可能仍在跑（网络 await）：绝不能立刻放锁，
+            // 否则下一 evaluate 与残留求值同上下文交错、连环超时。
+            // 锁移交后台：残留回调到达后才清理登记并放锁；
+            // 调用方先收到超时。忙循环永不回调则锁永占（已知 DoS 面）。
+            handedOff = true
+            CoroutineScope(Dispatchers.Default).launch {
+                runCatching { deferred.await() }
+                evalResults.remove(id)
+                evalMutex.unlock()
+            }
             throw PluginTimeoutException("plugin eval timeout ${timeoutMs}ms")
         } catch (e: CancellationException) {
-            evalResults.remove(id)
+            handedOff = true
+            CoroutineScope(Dispatchers.Default).launch {
+                runCatching { deferred.await() }
+                evalResults.remove(id)
+                evalMutex.unlock()
+            }
             throw e
         } catch (e: Exception) {
-            // evaluate 同步抛错（语法错误等）或回调回传的
-            // PluginCallException：清理登记后原样上抛
             evalResults.remove(id)
             throw e
+        } finally {
+            if (!handedOff) evalMutex.unlock()
         }
     }
 
@@ -554,6 +630,24 @@ class QuickJsRuntime(
               warn: function () { __musicFusionHost.log("[warn] " + [].join.call(arguments, " ")); },
               error: function () { __musicFusionHost.log("[error] " + [].join.call(arguments, " ")); },
             };
+            // QuickJS 无 WebCrypto：补 globalThis.crypto.getRandomValues
+            // 子集（仅此一法），随机字节走宿主 SecureRandom 同步绑定
+            // randomHex。crypto-js 4.x 探测 globalThis.crypto，
+            // 无此垫片其 AES 口令模式（随机盐）会抛错。
+            if (!globalThis.crypto ||
+                typeof globalThis.crypto.getRandomValues !== "function") {
+              globalThis.crypto = {
+                getRandomValues: function (array) {
+                  var bytes = new Uint8Array(
+                    array.buffer, array.byteOffset, array.byteLength);
+                  var hex = __mfHostNative.randomHex(String(bytes.length));
+                  for (var i = 0; i < bytes.length; i++) {
+                    bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+                  }
+                  return array;
+                },
+              };
+            }
             // QuickJS 无定时器：setTimeout 以宿主 delay 垫，clearTimeout 一期不取消已排队回调
             globalThis.setTimeout = function (fn, ms) {
               __musicFusionHost.delay(ms || 0).then(function () { try { fn(); } catch (e) {} });

@@ -11,7 +11,7 @@ import vm from "node:vm";
 import fs from "node:fs";
 import assert from "node:assert";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -54,6 +54,8 @@ function makeContext() {
       const i = spec.indexOf("\n");
       return Buffer.from(spec.slice(i + 1), "base64").toString(spec.slice(0, i) === "hex" ? "hex" : "utf8");
     },
+    // 安全随机字节 hex（同 Kotlin randomHex 绑定契约，SecureRandom）
+    randomHex: (spec) => randomBytes(Math.min(1024, Math.max(1, +spec || 32))).toString("hex"),
     log: () => "null",
     // evalJson 结果回调（同 Kotlin evalResult 绑定契约）
     evalResult: (specJson) => {
@@ -99,11 +101,25 @@ async function evalJson(ctx, script) {
 
 async function preload(ctx) {
   await evalJson(ctx, HOST_BRIDGE_JS);
-  for (const name of ["qs", "he", "cheerio", "axios", "bundled-libs", "require"]) {
+  for (const name of ["qs", "he", "cheerio", "axios", "bundled-libs"]) {
     const code = fs.readFileSync(path.join(root,
       `android/app/src/main/assets/shims/${name}.js`), "utf8");
     await evalJson(ctx, code + "\nreturn null;");
   }
+  // 打包原库登记（镜像 Kotlin registerBundledLibs：源码字符串转义传入，
+  // 此处 JSON.stringify 等价 JSONObject.quote；只登记不求值）
+  for (const [mod, file] of [["crypto-js", "crypto-js.js"],
+                             ["dayjs", "dayjs.min.js"],
+                             ["big-integer", "BigInteger.min.js"]]) {
+    const source = fs.readFileSync(path.join(root,
+      `android/app/src/main/assets/shims/bundled/${file}`), "utf8");
+    await evalJson(ctx,
+      `globalThis.__mfBundled.registerBundledSource(` +
+      `${JSON.stringify(mod)}, ${JSON.stringify(source)});\nreturn null;`);
+  }
+  const requireCode = fs.readFileSync(path.join(root,
+    "android/app/src/main/assets/shims/require.js"), "utf8");
+  await evalJson(ctx, requireCode + "\nreturn null;");
 }
 
 // MusicFree 链
@@ -158,6 +174,27 @@ async function preload(ctx) {
   check("cheerio 纯 JS 子集经预加载可用", cheerioResult.pure === "山海");
   check("cheerio 不支持选择器经 HOST_BRIDGE_JS 转调 htmlSelect",
     cheerioResult.bridgedText === "山海" && cheerioResult.bridgedId === "s1");
+  // 打包原库经预加载登记后 require 可用；AES 口令往返同时验证
+  // HOST_BRIDGE_JS 的 crypto.getRandomValues 垫片 + randomHex 绑定
+  // （crypto-js 4.x 无原生随机源时口令模式抛错）
+  const bundled = JSON.parse(await evalJson(ctx, `
+    const CryptoJS = require("crypto-js");
+    const dayjs = require("dayjs");
+    const bigInt = require("big-integer");
+    const enc = CryptoJS.AES.encrypt("hello", "虚构口令").toString();
+    return {
+      md5: CryptoJS.MD5("abc").toString(),
+      aesRoundtrip: CryptoJS.AES.decrypt(enc, "虚构口令")
+        .toString(CryptoJS.enc.Utf8),
+      date: dayjs("2026-12-16").add(1, "day").format("YYYY-MM-DD"),
+      pow: bigInt(2).pow(64).toString(),
+    };`));
+  check("打包原库 crypto-js/dayjs/big-integer 经登记 require 可用",
+    bundled.md5 === "900150983cd24fb0d6963f7d28e17f72" &&
+    bundled.date === "2026-12-17" &&
+    bundled.pow === "18446744073709551616");
+  check("crypto.getRandomValues 垫片支撑 AES 口令模式往返",
+    bundled.aesRoundtrip === "hello");
 }
 
 // LX 链
