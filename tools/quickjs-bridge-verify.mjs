@@ -3,7 +3,8 @@
  * QuickJsPluginEngine 桥接/引导 JS 逻辑 Node 验证（虚构插件）。
  * 直接从 QuickJsPluginEngine.kt 抽取 HOST_BRIDGE_JS 与 LX_BOOTSTRAP 原文，
  * 以 mock __mfHostNative（同 Kotlin 绑定契约）+ assets/shims 预加载顺序运行，
- * 模拟 evalJson 包装（async + JSON.stringify），验证 MusicFree 与 LX 两条链。
+ * 模拟 evalJson 包装（async + evalResult 回调回传，evaluate 不解包
+ * Promise 的真机行为），验证 MusicFree 与 LX 两条链。
  * 运行：node tools/quickjs-bridge-verify.mjs
  */
 import vm from "node:vm";
@@ -29,6 +30,7 @@ const check = (name, cond) => { assert(cond, name); passed++; console.log("ok - 
 
 function makeContext() {
   const requests = [];
+  const evalCallbacks = new Map();
   const sandbox = { console };
   sandbox.globalThis = sandbox;
   sandbox.__mfHostNative = {
@@ -53,6 +55,17 @@ function makeContext() {
       return Buffer.from(spec.slice(i + 1), "base64").toString(spec.slice(0, i) === "hex" ? "hex" : "utf8");
     },
     log: () => "null",
+    // evalJson 结果回调（同 Kotlin evalResult 绑定契约）
+    evalResult: (specJson) => {
+      const spec = JSON.parse(specJson);
+      const cb = evalCallbacks.get(spec.id);
+      if (cb) {
+        evalCallbacks.delete(spec.id);
+        if (spec.ok) cb.resolve(spec.value);
+        else cb.reject(new Error(spec.error));
+      }
+      return "null";
+    },
     // cheerio 桥接 mock：入参 JSON {html, selector}，返回 JSON 字符串数组
     htmlSelect: (specJson) => {
       const spec = JSON.parse(specJson);
@@ -63,14 +76,25 @@ function makeContext() {
     },
   };
   vm.createContext(sandbox);
-  return { sandbox, requests };
+  return { sandbox, requests, evalCallbacks };
 }
 
-// 与 Kotlin evalJson 相同包装
+// 与 Kotlin evalJson 相同包装：evaluate 不解包 Promise（真机实测
+// 返回字符串 "Promise"），结果经 __mfHostNative.evalResult 回调回传
+let evalSeq = 0;
 async function evalJson(ctx, script) {
-  const wrapped = `(async () => { const __r = await (async () => {\n${script}\n})();` +
-    ` return JSON.stringify(__r === undefined ? null : __r); })()`;
-  return vm.runInContext(wrapped, ctx.sandbox);
+  const id = ++evalSeq;
+  const result = new Promise((resolve, reject) =>
+    ctx.evalCallbacks.set(id, { resolve, reject }));
+  const wrapped = `(async () => { try {` +
+    ` const __r = await (async () => {\n${script}\n})();` +
+    ` __mfHostNative.evalResult(JSON.stringify({ id: ${id}, ok: true,` +
+    ` value: JSON.stringify(__r === undefined ? null : __r) }));` +
+    ` } catch (e) { __mfHostNative.evalResult(JSON.stringify(` +
+    `{ id: ${id}, ok: false, error: String((e && e.stack) || e) })); } })(); "pending";`;
+  const evalReturn = vm.runInContext(wrapped, ctx.sandbox);
+  assert(evalReturn === "pending", "evaluate 返回值应被忽略");
+  return result;
 }
 
 async function preload(ctx) {
@@ -170,6 +194,27 @@ async function preload(ctx) {
   const timer = JSON.parse(await evalJson(ctx, `
     return await new Promise((resolve) => setTimeout(() => resolve("fired"), 10));`));
   check("setTimeout 垫片", timer === "fired");
+}
+
+// evalJson 回调回传回归（真机导入失败根因）
+{
+  const ctx = makeContext();
+  await preload(ctx);
+  // 旧路径复现：evaluate 返回 "Promise" 字符串，JSONObject/JSON.parse 必挂
+  assert.throws(() => JSON.parse("Promise"));
+  check("旧路径 Promise 字符串不可解析（复现导入失败）", true);
+  const sync = JSON.parse(await evalJson(ctx, `return { platform: "同步源" };`));
+  check("evalJson 同步导出经回调回传", sync.platform === "同步源");
+  const asyncRes = JSON.parse(await evalJson(ctx,
+    `return await Promise.resolve({ platform: "异步源" });`));
+  check("evalJson 异步导出经回调回传", asyncRes.platform === "异步源");
+  let errMsg = "";
+  try {
+    await evalJson(ctx, `throw new Error("插件炸了");`);
+  } catch (e) { errMsg = e.message; }
+  check("evalJson JS 异常经回调传播", errMsg.includes("插件炸了"));
+  const undef = await evalJson(ctx, `return undefined;`);
+  check("evalJson undefined 回传 null", undef === "null");
 }
 
 console.log(`\n${passed} checks passed`);

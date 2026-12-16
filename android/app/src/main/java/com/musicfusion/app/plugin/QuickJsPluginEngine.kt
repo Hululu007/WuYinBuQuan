@@ -8,6 +8,7 @@ import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.define
 import com.dokar.quickjs.binding.function
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
@@ -16,6 +17,7 @@ import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * QuickJS 插件引擎实现（静态代码，未编译验证）。
@@ -33,8 +35,12 @@ import java.util.concurrent.ConcurrentHashMap
  * 打不断忙循环 JS（如 while(true){}），close() 也会等 native 锁——
  * 不可信插件的 CPU DoS 面已知，靠 memoryLimit 限内存 + 工具链整体升级后
  * 换新版 quickjs-kt 恢复中断能力，勿单独升版本号。
- * 仍待真机/CI 验证：evaluate 返回 String 的类型映射与 top-level await、
- * 绑定异常跨界语义。
+ * 真机实测（2026-12-16 首个 APK 冒烟）：evaluate<String> 不解包 JS
+ * Promise——async IIFE 的返回值被转成字符串 "Promise"，直接拿去
+ * JSONObject 解析即报 Value Promise ... cannot be converted。
+ * 故 evalJson 不用 evaluate 的返回值，改走同步宿主绑定 evalResult
+ * 回调回传 JSON（见 QuickJsRuntime.evalJson），JS 异步异常也经此传播。
+ * 仍待真机验证：绑定异常跨界语义。
  *
  * 每插件独立 QuickJs 上下文。预加载顺序（assets/shims，见 require.js 注释）：
  * 宿主桥接 -> qs.js -> he.js -> cheerio.js -> axios.js -> bundled-libs.js
@@ -272,6 +278,11 @@ class QuickJsRuntime(
     private val quickJs: QuickJs = QuickJs.create(Dispatchers.Default)
     @Volatile private var closed = false
 
+    // evalJson 结果回调表：id -> 等待结果的 deferred（见 evalJson 注释）
+    private val evalResults =
+        ConcurrentHashMap<Long, CompletableDeferred<Result<String>>>()
+    private val evalSeq = AtomicLong(0)
+
     init {
         // 单插件内存上限 64MB（alpha13 memoryLimit，字节；-1 为不限）
         quickJs.memoryLimit = 64L * 1024 * 1024
@@ -332,6 +343,30 @@ class QuickJsRuntime(
             }
             function<String, String>("log") { msg ->
                 Log.i("PluginJS", msg.take(2000))
+                "null"
+            }
+            // evalJson 结果回传（同步绑定）：JS 侧 async 包装完成后调用，
+            // 入参 JSON {id, ok, value|error}，value 为已 JSON.stringify
+            // 的结果字符串。evaluate 不解包 Promise（真机实测返回字符串
+            // "Promise"），结果只能经此回调拿。
+            function<String, String>("evalResult") { specJson ->
+                val spec = JSONObject(specJson)
+                val deferred = evalResults.remove(spec.optLong("id"))
+                if (deferred != null) {
+                    if (spec.optBoolean("ok")) {
+                        deferred.complete(
+                            Result.success(spec.optString("value", "null"))
+                        )
+                    } else {
+                        deferred.complete(
+                            Result.failure(
+                                PluginCallException(
+                                    spec.optString("error", "plugin eval error")
+                                )
+                            )
+                        )
+                    }
+                }
                 "null"
             }
             // cheerio 桥接（同步绑定，cheerio API 为同步）：纯 JS 选择器
@@ -407,25 +442,58 @@ class QuickJsRuntime(
         check(!closed) { "plugin runtime closed" }
         // alpha13 无 evaluationTimeoutMillis/interruptEvaluation：
         // 超时只靠下方 withTimeout 约束等待，打不断忙循环 JS（见类注释）。
+        //
+        // 结果回传不用 evaluate 的返回值：真机实测 evaluate<String>
+        // 不解包 JS Promise，async IIFE 返回值被转成字符串 "Promise"，
+        // 拿去 JSONObject 解析即报 Value Promise ... cannot be
+        // converted（首个 APK 导入插件失败即此因）。改由 JS 侧在
+        // async 包装完成后经同步绑定 __mfHostNative.evalResult 回调
+        // 送回 JSON 字符串，Kotlin 侧以 id 对应 deferred 等待；
+        // evaluate 只负责启动求值并等待异步绑定 job，其返回值忽略。
+        // JS 同步/异步异常统一经回调以 PluginCallException 传播
+        // （旧写法异步 reject 会被吞掉）。
+        val id = evalSeq.incrementAndGet()
+        val deferred = CompletableDeferred<Result<String>>()
+        evalResults[id] = deferred
         val wrapped = """
             (async () => {
-              const __r = await (async () => {
+              try {
+                const __r = await (async () => {
             $script
-              })();
-              return JSON.stringify(__r === undefined ? null : __r);
-            })()
+                })();
+                __mfHostNative.evalResult(JSON.stringify({
+                  id: $id, ok: true,
+                  value: JSON.stringify(__r === undefined ? null : __r),
+                }));
+              } catch (e) {
+                __mfHostNative.evalResult(JSON.stringify({
+                  id: $id, ok: false,
+                  error: String((e && e.stack) || e),
+                }));
+              }
+            })();
+            "pending";
         """.trimIndent()
         return try {
             withTimeout(timeoutMs + 2_000) {
                 quickJs.evaluate<String>(wrapped)
+                deferred.await().getOrThrow()
             }
         } catch (e: TimeoutCancellationException) {
             // alpha13 无 interruptEvaluation：native 求值可能仍在后台跑，
             // 库内互斥会串行化后续 evaluate，残留求值结束（或忙循环永不
             // 结束，见类注释 DoS 面）前后续调用各自再超时。不标记 closed，
             // 慢网络型超时在残留求值完成后仍可恢复使用本上下文。
+            // 残留求值日后回调时 id 已不在表中，evalResult 直接忽略。
+            evalResults.remove(id)
             throw PluginTimeoutException("plugin eval timeout ${timeoutMs}ms")
         } catch (e: CancellationException) {
+            evalResults.remove(id)
+            throw e
+        } catch (e: Exception) {
+            // evaluate 同步抛错（语法错误等）或回调回传的
+            // PluginCallException：清理登记后原样上抛
+            evalResults.remove(id)
             throw e
         }
     }
@@ -433,6 +501,13 @@ class QuickJsRuntime(
     override fun close() {
         if (closed) return
         closed = true
+        // 唤醒仍在等结果的 evalJson，避免关上下文后干等超时
+        evalResults.values.forEach {
+            it.complete(
+                Result.failure(PluginCallException("plugin runtime closed"))
+            )
+        }
+        evalResults.clear()
         // alpha13 close() 会等 native 锁：忙循环插件下可能阻塞调用线程，
         // 调用方勿在主线程 close 不可信插件（已知限制，见类注释）。
         runCatching { quickJs.close() }
