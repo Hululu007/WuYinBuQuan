@@ -494,9 +494,14 @@ private fun PlayerControls(
                             .background(tokens.primary, CircleShape),
                     )
                 },
-                track = { positions ->
-                    val fraction = positions.activeRange.endInclusive
-                        .coerceIn(0f, 1f)
+                track = { sliderState ->
+                    // material3 1.3.1 (BOM 2024.12.01): track lambda 参数为
+                    // SliderState，无 activeRange；由 value/valueRange 算比例
+                    val range = sliderState.valueRange
+                    val fraction = if (range.endInclusive > range.start) {
+                        ((sliderState.value - range.start) /
+                            (range.endInclusive - range.start)).coerceIn(0f, 1f)
+                    } else 0f
                     Box(
                         Modifier.fillMaxWidth().height(4.dp)
                             .background(tokens.outline, RoundedCornerShape(2.dp)),

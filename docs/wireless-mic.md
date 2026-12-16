@@ -4,6 +4,9 @@
 > 信令服务端接口已落地（`server/src/signaling.ts`：建房/扫码加入/
 > SDP·ICE·点歌信令普通轮询转发/心跳，内存态房间，普通轮询不用 WS
 > 因零依赖约束，`tools/karaoke-signaling-verify.mjs` 28 项实跑），
+> 手机无线麦 WebRTC 页骨架已落地（`GET /karaoke/mic`，
+> `server/src/karaoke-mic-page.ts`，见第八节；Android host 侧
+> WebRTC 本体未接、真浏览器/真机延迟未测），
 > Android 音高检测 Kotlin 镜像已落静态代码
 > （`karaoke/PitchDetector.kt`，未编译、真人声调参待真机）。
 > 已定决策：手机无线麦为主、USB 麦兼容，两者共用混音/混响/打分链路；
@@ -94,3 +97,104 @@
   本机局域网地址。
 - 手机端是独立小 App 还是主 App 内模式：倾向主 App 内
   “K 歌麦克风”模式，客人装主 App 即可，免维护第二个包。
+  （第八节的 Web 页是免装 App 的骨架/原型入口，不替代此决策。）
+
+## 八、手机无线麦页（GET /karaoke/mic，已落地骨架）
+
+`server/src/karaoke-mic-page.ts` 内嵌单页零依赖、无外部资源，
+路由与 CSP 在 `server/src/index.ts`（同扫码点歌页口径复用
+`sendHtmlPage`，GET/HEAD）。扫码点歌页 `/karaoke/join` 加入区有
+「打开无线麦页」链接，透传同一组 `room`/`token` 参数；点歌页里
+选 mic 角色仍只是占位加入，真正开麦走本页。
+
+### 流程
+
+1. URL 带 `room` + `token`（joinToken）→ 填昵称（与点歌页共用
+   localStorage 昵称）→ 点「加入并开麦」。
+2. 先查安全上下文（见下），不满足直接明示、不占 mic 席位；
+   满足则以 `role=mic` 调 `POST /api/karaoke/rooms/:id/join`
+   换 memberToken，存 sessionStorage
+   （`mf-karaoke-mic-member-<room>`，与点歌页成员 key 分开，
+   防 remote/mic 身份串用）。刷新后恢复成员身份、点按钮再开麦，
+   不自动采集；开麦前先排空信箱旧信令推进 `since` 游标，避免
+   上次会话的 answer/ice 误用到新连接，成员已被清理（401）则
+   自动重新加入。
+3. `getUserMedia({audio:{echoCancellation, noiseSuppression,
+   autoGainControl, channelCount:{ideal:1}}})` 采集，三项处理
+   各有开关（默认全开；唱歌觉得人声被压可关降噪/自动增益，
+   开麦后改开关走 `track.applyConstraints` 即时应用）。
+4. `RTCPeerConnection` + `addTrack` → `createOffer
+   ({offerToReceiveAudio:false})`（纯上行，手机不收音频）→
+   offer 经信令 `to=host` 发出；`onicecandidate` 逐条经信令
+   发出；500ms 轮询 `GET .../signals?since=` 收 answer/ice/bye
+   （轮询兼心跳保活）。ice 在 remoteDescription 就绪前先缓冲、
+   answer 到达后 flush。
+5. 页面展示连接状态（new/connecting/connected/disconnected/
+   failed/closed + ICE 状态）、电平表（AnalyserNode 时域 RMS，
+   100ms 刷新）、静音（`track.enabled` 切换）、重新连接（同一
+   成员新建 PC 再发一轮 offer）、挂断（发 bye + 停轨 + 关 PC；
+   成员身份保留，重新开麦复用同一 mic 席位）。页面隐藏/关闭
+   （pagehide）尽力补发 bye。开麦时尝试 WakeLock 防息屏
+   （不支持则忽略）。
+
+`iceServers` 默认空数组：同局域网靠 host candidate 直连，不
+依赖公网 STUN/TURN。跨网段时改页面内 `ICE_SERVERS` 常量，或
+URL 加 `?ice=stun:<host>:<port>[,turn:...]` 临时覆盖；TURN
+账号密码本页暂不支持（骨架阶段）。
+
+### HTTPS / 安全上下文要求（硬限制）
+
+`getUserMedia` 只在安全上下文（secure context）可用：HTTPS，
+或 localhost/127.0.0.1。局域网 `http://192.168.x.x:<port>`
+不是安全上下文，`navigator.mediaDevices` 为 undefined——点歌
+页能用、无线麦页开不了麦。页面检测到非安全上下文会显示警告
+区并禁用开麦按钮，明示原因。解决办法（任一）：
+
+- 给服务端套 HTTPS 反向代理：域名 + 受信任证书（如
+  Let's Encrypt），或自建 CA（mkcert 类）并在每台手机上安装
+  信任；电视拼二维码时改拼 https origin（joinPath 本身是相对
+  路径，origin 由电视决定）；
+- 开发调试：Chrome `insecure-origins-treated-as-secure` 标志
+  把局域网地址临时当安全上下文（仅调试，勿让客人长期用）；
+- 主 App 内原生麦克风模式（第七节未决项），原生采集不受此限。
+
+注意自签证书未被手机信任时同样不算安全上下文，扫码会先撞
+证书警告页，客人场景应优先受信任证书或已装 CA。
+
+### 与 Android host 的对接契约（host 待接，以页面实现为准）
+
+信令走既有接口：`POST /api/karaoke/rooms/:id/signals`
+（`{memberToken, to, type, payload}`）与
+`GET .../signals?memberToken=&since=` 轮询。payload 形状：
+
+| type | 方向 | to | payload |
+|---|---|---|---|
+| `offer` | mic → host | `"host"` | `{type:"offer", sdp:"..."}`（RTCSessionDescriptionInit 形状，可直接 `setRemoteDescription(payload)`） |
+| `answer` | host → mic | mic 的 memberId（offer 信令的 `from`） | `{type:"answer", sdp:"..."}` |
+| `ice` | 双向 | 对端（mic 发 `"host"`，host 发 mic memberId） | RTCIceCandidateInit 扁平形状 `{candidate, sdpMid, sdpMLineIndex, usernameFragment}`（`candidate.toJSON()` 原样）；`candidate:null`（`{candidate:null, sdpMid:null, sdpMLineIndex:null}`）表示候选收集结束 |
+| `bye` | 双向 | 对端 | `{reason:"hangup"\|"pagehide"\|"host-ended"}`，仅通知关 PC/停混音，成员靠心跳超时清理 |
+
+host 侧接线要点（Android `onRtcSignal` 待实现）：
+
+- 按信令 `from`（memberId）维护每路 mic 的 PeerConnection；
+  收到 offer → `setRemoteDescription` → `createAnswer` →
+  `setLocalDescription` → 以 `type=answer` 定向回该 memberId；
+  本地 ICE 候选逐条 `type=ice` 定向回，收集结束补发
+  `candidate:null` 一条。
+- host 收到 ice 时若该路 remoteDescription 未就绪应先缓冲
+  （页面侧对 host 的 ice 同样缓冲，双方对称）。
+- 同一 memberId 再次收到 offer = 手机点了重新连接：关旧 PC、
+  以新 offer 重建该路，不要当新成员。
+- 收到 bye → 关该路 PC、停该路混音/打分；host 结束 K 歌时
+  可向各 mic 定向发 `bye{reason:"host-ended"}`，页面会停轨
+  并回到加入区。
+- host 未加入时手机先发的 offer/ice 进待投信箱，host 加入后
+  合并交付（signaling.ts 既有语义），host 无需特殊处理，
+  但应尽快轮询处理，避免手机侧长时间 connecting。
+- 音频为单路上行 Opus（浏览器协商结果），手机不接收音频；
+  多路 mic（上限 8）逐路独立 PC，混音/打分在 host 侧。
+
+验证：`node tools/karaoke-mic-verify.mjs`（页面标记/CSP/HEAD/
+脚本可编译 + 上表 payload 形状的信令闭环 mock + 隔离断言）。
+未验证：真浏览器 getUserMedia/RTCPeerConnection 行为、Android
+host 应答后的真实音频通路与端到端延迟（第六节真机原型步）。

@@ -1,23 +1,93 @@
-# 家用 NAS 部署。把 /path/to/music 换成 NAS 曲库目录。
-# 构建上下文为仓库根目录，Dockerfile 只拷 server/src 并以 node src/index.ts 直跑（无 build 阶段）。
+# 五音不全服务端（可选增强层）家用 NAS 部署。
+# 详细步骤（群晖 / 威联通 / 通用、首次启动、常见问题）见 docs/deploy.md。
+#
+# 【只需改一处】把曲库路径写进同目录 .env 的 MUSIC_DIR_HOST（先 cp .env.example .env），
+# 例如群晖 MUSIC_DIR_HOST=/volume1/music、威联通 MUSIC_DIR_HOST=/share/Music；
+# 端口冲突时改 MUSIC_FUSION_PORT。不想用 .env 也可直接改下方 ${...:-默认值} 的默认值。
+# 注意：.env 必须与本文件同目录（server/.env），compose 从项目目录（本文件所在目录）读它，
+# 相对路径 ./data、./music 也相对该目录解析，与从哪个目录执行命令无关。
+#
+# 目前没有发布到任何镜像仓库的预构建镜像，必须本地 build：
+# 构建上下文为仓库根目录（context: ..），Dockerfile 只拷 server/src 并以
+# node src/index.ts 直跑（Node 24 type stripping，无 build 阶段）。
+# 因此 NAS 上要放的是整个仓库目录（至少 server/ 完整），不能只拷本文件单独用。
 services:
   music-fusion:
     build:
       context: ..
       dockerfile: server/Dockerfile
+    image: music-fusion-server:local # 本地构建的镜像名，非仓库拉取
     container_name: music-fusion
     restart: unless-stopped
+    # node 作 PID 1 且源码未装 SIGTERM handler，init（tini）负责转发停止信号、回收 ffmpeg 子进程，
+    # 否则 docker stop 要等超时强杀。
+    init: true
+    # 运行身份：默认 0:0（root，与旧版行为一致）。NAS 上建议在 .env 设 PUID/PGID
+    # 为曲库目录属主的 uid/gid（SSH 里 id -u / id -g 查），容器写出的下载/封面/缓存
+    # 文件属主才与 NAS 文件管理一致。改之前先看 docs/deploy.md 的权限一节：
+    # 该 uid 必须能写数据卷与曲库卷（至少 downloads/.covers/.transcode-cache 三个子目录），
+    # 之前以 root 跑过的话数据目录要先 chown 给它；不要对整个曲库递归 chown。
+    user: "${PUID:-0}:${PGID:-0}"
     ports:
-      - "8787:8787"
+      # 宿主机端口可调（.env 的 MUSIC_FUSION_PORT），容器内固定 8787 不用改。
+      - "${MUSIC_FUSION_PORT:-8787}:8787"
     environment:
+      # 容器内固定值：PORT/DATA_DIR/MUSIC_DIR 在 Docker 部署下不要改，
+      # 宿主机侧对应改 MUSIC_FUSION_PORT / DATA_DIR_HOST / MUSIC_DIR_HOST。
       PORT: "8787"
       DATA_DIR: /data
       MUSIC_DIR: /music
-      # 可选一期占位认证：设置密码后 Subsonic 校验 u/p 或 t/s，
-      # sync/download 端点要求 POST /api/auth/login 发的 Bearer token；未设置则放行。
-      # SUBSONIC_USER: alice
-      # SUBSONIC_PASSWORD: change-me
+      TZ: "${TZ:-Asia/Shanghai}"
+      # 管理员引导账号（可选，强烈建议设）：设置密码后启动确保该账号为 admin
+      # （哈希仅空时写入，API 改密后 env 不覆盖）。不设则为开放模式：
+      # 首个管理员可在管理后台自助创建、创建后鉴权自动开启，但创建前任何能
+      # 访问该端口的人都能建号当管理员——务必在首次启动后立刻建号设密码，
+      # 且不要把开放模式的端口暴露到公网。密码写在 server/.env，不要提交到 git。
+      SUBSONIC_USER: "${SUBSONIC_USER:-}"
+      SUBSONIC_PASSWORD: "${SUBSONIC_PASSWORD:-}"
+      # 以下为可选调优项，默认值与代码缺省一致，不设即用默认（见 .env.example 注释）。
+      # 注意转码三项不能传空字符串（代码会把空值读成 0），故这里必须带默认值。
+      TRANSCODE_CACHE_DIR: "${TRANSCODE_CACHE_DIR:-/music/.transcode-cache}"
+      TRANSCODE_MAX_CONCURRENT: "${TRANSCODE_MAX_CONCURRENT:-2}"
+      TRANSCODE_MAX_QUEUE: "${TRANSCODE_MAX_QUEUE:-4}"
+      TRANSCODE_CACHE_MAX_MB: "${TRANSCODE_CACHE_MAX_MB:-1024}"
+      FFMPEG_PATH: "${FFMPEG_PATH:-ffmpeg}"
+      FFPROBE_PATH: "${FFPROBE_PATH:-ffprobe}"
+      KARAOKE_ROOM_TTL_MS: "${KARAOKE_ROOM_TTL_MS:-7200000}"
+      KARAOKE_RECORDING_MAX_BYTES: "${KARAOKE_RECORDING_MAX_BYTES:-67108864}"
+      RADIO_RECORDING_MAX_DURATION_SEC: "${RADIO_RECORDING_MAX_DURATION_SEC:-21600}"
+      RADIO_RECORDING_MAX_BYTES: "${RADIO_RECORDING_MAX_BYTES:-536870912}"
+      RADIO_RECORDING_MAX_CONCURRENT: "${RADIO_RECORDING_MAX_CONCURRENT:-4}"
+      RECOGNITION_MAX_BYTES: "${RECOGNITION_MAX_BYTES:-16777216}"
+      # 识曲默认无引擎（任务落 unconfigured 明示，不伪造结果）；
+      # RECOGNITION_MOCK_ENGINE=1 只是虚构结果的链路验证开关，正式部署不要开。
+      RECOGNITION_MOCK_ENGINE: "${RECOGNITION_MOCK_ENGINE:-0}"
+      RECOGNITION_ENGINE_COMMAND: "${RECOGNITION_ENGINE_COMMAND:-}"
+      RECOGNITION_ENGINE_TIMEOUT_MS: "${RECOGNITION_ENGINE_TIMEOUT_MS:-30000}"
+      RECOGNITION_ENGINE_URL: "${RECOGNITION_ENGINE_URL:-}"
     volumes:
-      - ./data:/data
-      # 曲库卷必须可写（不要加 :ro）：下载入库会写 /music/downloads
-      - /path/to/music:/music
+      # 数据卷：SQLite 库、K 歌录音、电台录制、识曲片段都在这里，务必纳入 NAS 备份
+      # （备份前先停容器或用 NAS 快照，避免拷到写一半的库文件）。
+      # 默认 server/data（相对本文件目录），可用 .env 的 DATA_DIR_HOST 改到 NAS 共享目录。
+      - "${DATA_DIR_HOST:-./data}:/data"
+      # 曲库卷必须可写，绝不要加 :ro：下载入库写 /music/downloads，
+      # 内嵌封面写 /music/.covers，转码缓存写 /music/.transcode-cache。
+      # 默认 server/music（相对本文件目录），NAS 部署在 .env 把 MUSIC_DIR_HOST
+      # 改成曲库共享目录的绝对路径（群晖 /volume1/...、威联通 /share/...）。
+      - "${MUSIC_DIR_HOST:-./music}:/music"
+    healthcheck:
+      # alpine 镜像自带 busybox wget（无 curl），探容器内 /health。
+      # 服务端启动时先全量扫描曲库再监听，曲库大时启动慢，start_period 给足 60s，
+      # 期间失败不计入 retries；之后每 30s 探一次，连败 3 次标 unhealthy（不自动重启，
+      # restart 策略只管进程退出；unhealthy 时看 docker compose logs 排查）。
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8787/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    logging:
+      # 日志轮转：单文件 10MB、保留 3 份，避免 NAS 系统盘被容器日志写满。
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

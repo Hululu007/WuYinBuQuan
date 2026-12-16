@@ -27,7 +27,10 @@
  *       房间内存态不落库，建房走 requireAuth、客人凭会话令牌加入）+
  *       扫码点歌手机页（GET /karaoke/join 内嵌页，逻辑在
  *       karaoke-join-page.ts：搜 NAS 曲库/手动点歌经 queue 信令发
- *       host、轮询收 ack/state 渲染队列）+ K 歌录音管理
+ *       host、轮询收 ack/state 渲染队列）+ 手机无线麦 WebRTC 页
+ *       （GET /karaoke/mic 内嵌页，逻辑在 karaoke-mic-page.ts：
+ *       mic 角色加入、getUserMedia 采集、offer/answer/ice 经信令
+ *       与电视 host 交换，须 HTTPS 安全上下文）+ K 歌录音管理
  *       （/api/karaoke/recordings* 原始音频上传/列表/流/改名/删除，
  *       逻辑在 recordings.ts，文件落 DATA_DIR/karaoke-recordings，
  *       私人数据要求登录、admin 可管全部）+ 电台定时录制
@@ -58,9 +61,15 @@
  *           RADIO_RECORDING_MAX_CONCURRENT（电台录制并发上限，默认 4）、
  *           RECOGNITION_MAX_BYTES（识曲片段上传上限，默认 16MB）、
  *           RECOGNITION_MOCK_ENGINE（=1 开 mock 虚构识曲引擎，默认关）、
- *           RECOGNITION_ENGINE_COMMAND / RECOGNITION_ENGINE_URL
- *           （外部识曲引擎预留配置，适配器未实现前不实际调用、
- *           引擎状态明示未生效，任务落 unconfigured）。
+ *           RECOGNITION_ENGINE_COMMAND（本地命令识曲引擎模板，
+ *           argv 无 shell 执行，{file} 占位临时片段文件，stdout
+ *           JSON 一步候选或 fpcalc 指纹形状；优先级
+ *           mock > command > URL）、
+ *           RECOGNITION_ENGINE_TIMEOUT_MS（命令引擎超时，默认
+ *           30000，100..600000 外回落默认）、
+ *           RECOGNITION_ENGINE_URL（HTTP 识曲引擎预留配置，
+ *           适配器未实现前不实际调用、引擎状态明示未生效，
+ *           仅设 URL 时任务落 unconfigured）。
  */
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -133,6 +142,7 @@ import {
   postKaraokeSignal,
 } from "./signaling.ts";
 import { KARAOKE_JOIN_HTML } from "./karaoke-join-page.ts";
+import { KARAOKE_MIC_HTML } from "./karaoke-mic-page.ts";
 import { MINI_PLAYER_HTML } from "./mini-player-page.ts";
 import {
   KARAOKE_RECORDING_MAX_BYTES,
@@ -4168,6 +4178,14 @@ const server = createServer((req, res) => {
       // 加入/信令凭 URL 中的 joinToken 与 memberToken，见 karaoke-join-page.ts） ----
       if (path === "/karaoke/join" && (method === "GET" || method === "HEAD")) {
         sendHtmlPage(req, res, KARAOKE_JOIN_HTML);
+        return;
+      }
+
+      // ---- 三期 K 歌手机无线麦 WebRTC 页（页面壳公开，CSP 同
+      // sendHtmlPage；加入/信令凭 URL 中的 joinToken 与 memberToken，
+      // getUserMedia 须 HTTPS 安全上下文，见 karaoke-mic-page.ts） ----
+      if (path === "/karaoke/mic" && (method === "GET" || method === "HEAD")) {
+        sendHtmlPage(req, res, KARAOKE_MIC_HTML);
         return;
       }
 

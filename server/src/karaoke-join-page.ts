@@ -4,8 +4,9 @@
  * 独立成文件避免 index.ts 继续膨胀；路由与 CSP 头在 index.ts）。
  *
  * 流程：URL 带 room + joinToken（signaling.ts createKaraokeRoom 的
- * joinPath）→ 填昵称选角色（remote 点歌为主，mic 为无线麦占位、
- * WebRTC 本体未接时仅占位加入）→ POST /api/karaoke/rooms/:id/join
+ * joinPath）→ 填昵称选角色（remote 点歌为主，mic 在本页仅占位
+ * 加入；真正的无线麦在 /karaoke/mic，加入区链接透传 room/token
+ * 跳转，见 karaoke-mic-page.ts）→ POST /api/karaoke/rooms/:id/join
  * 换 memberToken（存 sessionStorage，刷新可恢复轮询；成员被清理后
  * 401 提示重新加入）→ 搜 NAS 曲库（GET /api/library/search 只读放行）
  * 或手动填歌名/歌手（host 以插件聚合搜索解析）→ 点歌经信令
@@ -40,6 +41,7 @@ export const KARAOKE_JOIN_HTML = `<!doctype html>
   .row input[type="text"], .row input:not([type]) { flex: 1 1 160px; }
   .muted { color: #93a1b8; font-size: 13px; }
   .error { color: #f08a80; }
+  a { color: #7db3ff; }
   ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   ul.plain li { border: 1px solid #263048; border-radius: 8px; padding: 10px 12px; display: flex; gap: 10px; align-items: center; }
   ul.plain li .grow { flex: 1 1 auto; min-width: 0; }
@@ -61,6 +63,8 @@ export const KARAOKE_JOIN_HTML = `<!doctype html>
       </select>
       <button id="join-btn" type="button">加入</button>
     </div>
+    <p class="muted">用手机当无线麦？<a id="mic-page-link" href="/karaoke/mic">打开无线麦页</a>
+    （需 HTTPS 安全上下文，局域网 http 下浏览器不给麦克风权限；本页选「无线麦克风」仅占位加入）。</p>
     <p id="join-status" class="muted">扫码后填昵称加入，即可点歌。</p>
   </section>
   <section id="search-section" hidden>
@@ -360,6 +364,10 @@ export const KARAOKE_JOIN_HTML = `<!doctype html>
     if (removeId) { sendQueue({ action: 'remove', itemId: removeId }); }
   });
 
+  if (roomId && joinToken) {
+    $('mic-page-link').href = '/karaoke/mic?room=' +
+      encodeURIComponent(roomId) + '&token=' + encodeURIComponent(joinToken);
+  }
   try {
     var savedNickname = window.localStorage.getItem('mf-karaoke-nickname');
     if (savedNickname) $('nickname-input').value = savedNickname;

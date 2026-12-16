@@ -20,6 +20,25 @@
 | `web/` | TypeScript SPA | 播放子集 + 管理后台，与服务端同语言 |
 | `android/` | Kotlin + Compose + Media3 | 手机/平板/电视一套代码；内嵌 QuickJS 跑插件 |
 
+## 服务端部署（可选）
+
+App 独立模式不用服务端；要 NAS 曲库、下载入库到 NAS、跨端同步时，再把 `server/` 用 Docker 部署到家用 NAS。**目前没有发布到任何镜像仓库的预构建镜像，需把仓库放到 NAS 上本地 build**（构建上下文为仓库根目录，只拷 `server/src`，Node 24 直跑源码）。
+
+通用步骤（群晖/威联通图形界面见详细版）：
+
+```bash
+cp server/.env.example server/.env   # 改 MUSIC_DIR_HOST 为曲库在 NAS 上的绝对路径（群晖 /volume1/music、威联通 /share/Music）
+                                     # 建议同时设 SUBSONIC_PASSWORD 作为管理员密码；端口冲突改 MUSIC_FUSION_PORT
+docker compose -f server/docker-compose.yml up -d --build
+```
+
+- **通用 docker compose**：如上，在仓库根目录执行；`ps` 看健康状态、`logs -f` 看扫描进度。
+- **群晖 Container Manager**：仓库拷到 NAS（如 `/volume1/docker/music-fusion`）→ 项目 → 新增，路径选仓库的 `server` 目录、用现有 `docker-compose.yml` 构建启动（上下文 `..` 自动指仓库根，目录结构不能拆散）。
+- **威联通 Container Station**：应用程序 → 创建，导入/粘贴 `server/docker-compose.yml`；若构建报找不到 `server/Dockerfile` 或 `.env` 变量不生效（图形界面项目目录与仓库根不一致），改走 SSH 命令行方式或把 `context` 改成仓库根绝对路径。
+- **首次启动**：浏览器开 `http://NAS_IP:8787/` 管理后台 → 建首个管理员（env 引导账号登录，或开放模式下在「用户管理」自助创建后立刻设密码；开放模式任何能访问端口的人都能抢先建管理员，不要暴露公网）→ App 里填服务端地址 `http://NAS_IP:8787` 与账号连接 → 后台点「扫描曲库」对账新文件。曲库卷必须可写（下载/封面/转码缓存都要写，不要挂 `:ro`），数据卷（默认 `server/data`）务必纳入 NAS 备份。
+
+详细版（首次启动全流程、PUID/PGID 权限、备份、端口占用/扫不到歌/防火墙/反向代理 HTTPS 等常见问题）：[docs/deploy.md](docs/deploy.md)。
+
 ## 分期
 
 - **一期**：听歌闭环 + 电台最小集（独立模式、插件聚合搜索、逐字歌词、下载双路、服务端骨架与同步、电台目录/收藏/自定义导入）。
@@ -83,5 +102,6 @@
 | `visualizer-verify.mjs` | 增强项可视化引擎纯逻辑（FFT 幅度对数频带分箱、dB 归一化、平滑/峰值保持衰落、波形包络/电平、坏输入回落） |
 | `recognition-verify.mjs` | 听歌识曲骨架（未配置落 unconfigured 明示不伪造、mock 引擎虚构标注、radio 当前曲共用链、非法/超限、鉴权隔离/admin、删除清理、重启恢复、protocol 纯逻辑） |
 | `mini-player-verify.mjs` | Web 迷你播放页 + 桌面歌词模式（/mini 标记/接线/快捷键/MediaSession、无外部资源、脚本可编译、HEAD、/player 与 /admin 入口、stream Range、逐字歌词回读） |
+| `compose-verify.mjs` | 部署配置静态校验（compose 结构/变量默认值/健康检查/曲库卷可写、.env.example 覆盖代码 env、deploy 文档关键词；不实 build Docker） |
 
 全部脚本：`for f in tools/*-verify.mjs; do node "$f"; done`（转码类需 ffmpeg，缺失时退化断言）。

@@ -23,21 +23,33 @@
  *   后新任务直接可用（旧 unconfigured 任务不自动重跑，重新
  *   上传即可）。env RECOGNITION_MOCK_ENGINE=1 开 mock 引擎
  *   （默认关，虚构候选带 mock=true，仅供链路验证）。
- * - 外部引擎预留：env RECOGNITION_ENGINE_COMMAND（argv 命令，
- *   {file} 占位片段路径，stdout 候选 JSON）/ RECOGNITION_ENGINE_URL
- *   （POST 片段字节，响应 {candidates:[...]}）仅定义接口形状，
- *   适配器未实现前不实际调用未验证的外部服务，引擎状态明示
- *   「已设置但未生效」、任务仍落 unconfigured。真实接入点：
- *   Chromaprint 算指纹 + AcoustID 查候选，实现下方
- *   RecognitionEngineAdapter 两步即可。
+ * - 本地命令引擎：env RECOGNITION_ENGINE_COMMAND 为命令模板
+ *   （argv 数组执行、无 shell，{file}/{format}/{durationMs}/
+ *   {durationSec} 占位，stdout JSON 契约见
+ *   createCommandRecognitionEngine 注释），如
+ *   `fpcalc -json {file}`（Chromaprint，仅算指纹未查库）或自备
+ *   一步识曲命令（指纹+候选）。优先级：mock > command > URL。
+ *   RECOGNITION_ENGINE_URL（POST 片段字节查候选）仍为预留形状、
+ *   适配器未实现：仅设 URL 时明示未生效、任务落 unconfigured，
+ *   不实际调用未验证的外部服务。将来 AcoustID 查库接在
+ *   fpcalc 指纹之后（match 步）即可，任务链不变。
  * - 处理为异步：创建回 queued，setImmediate 后 queued→running→
  *   done/failed/unconfigured，客户端轮询 GET /:id。重启恢复：
  *   queued/running 任务重新入队（引擎可用则重跑，未配置则
  *   落 unconfigured），不悬空。
  */
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 export const RECOGNITION_SOURCES = ["mic", "radio", "file"] as const;
@@ -91,6 +103,8 @@ export interface RecognitionTaskView {
   engine: string | null;
   mock: boolean;
   candidates: RecognitionCandidate[];
+  /** done 时的引擎说明（如 fpcalc 形状「仅指纹未查库」），非错误。 */
+  message?: string;
   error?: string;
   errorCode?: string;
   createdAt: string;
@@ -111,9 +125,10 @@ export interface RecognitionEngineStatus {
 
 /**
  * 引擎适配器（对齐 protocol FingerprintEngine 两步拆分）：
- * fingerprint 算指纹、match 查候选。真实引擎（Chromaprint+
- * AcoustID / 外部命令 / HTTP）实现本接口后在
- * resolveRecognitionEngine 中接线即可，任务链不变。
+ * fingerprint 算指纹、match 查候选。一步到位的引擎（本地命令）
+ * 可在 fingerprint 内完成并缓存候选、match 返回缓存。
+ * fingerprint 的 note 为 done 时的人读说明（如仅指纹未查库），
+ * 落任务视图 message，不冒充 error。
  */
 export interface RecognitionEngineAdapter {
   name: string;
@@ -122,7 +137,12 @@ export interface RecognitionEngineAdapter {
     bytes: Buffer;
     format: RecognitionFormat;
     durationMs?: number;
-  }): Promise<{ engine: string; value: string; durationMs?: number }>;
+  }): Promise<{
+    engine: string;
+    value: string;
+    durationMs?: number;
+    note?: string;
+  }>;
   match(
     fingerprint: { engine: string; value: string },
     input: { format: RecognitionFormat; durationMs?: number },
@@ -225,7 +245,8 @@ export function normalizeRecognitionCandidates(
 }
 
 // ---------------------------------------------------------------------------
-// 引擎解析（env）：mock 开关 / 外部预留（不实际调用）/ 未配置
+// 引擎解析（env）：mock 开关 / 本地命令 / URL 预留 / 未配置
+// 优先级 mock > command > URL（mock 保持现状优先，仅供链路验证）
 // ---------------------------------------------------------------------------
 
 /**
@@ -262,6 +283,508 @@ export function createMockRecognitionEngine(): RecognitionEngineAdapter {
   };
 }
 
+/** 命令引擎缺省超时 30s（env RECOGNITION_ENGINE_TIMEOUT_MS 可调）。 */
+export const RECOGNITION_ENGINE_DEFAULT_TIMEOUT_MS = 30_000;
+/** 命令引擎 stdout 上限 1MiB（候选 JSON 绰绰有余，防失控输出撑爆内存）。 */
+export const RECOGNITION_ENGINE_MAX_STDOUT_BYTES = 1024 * 1024;
+const RECOGNITION_ENGINE_MAX_STDERR_BYTES = 64 * 1024;
+const RECOGNITION_ENGINE_STDERR_SNIPPET_CHARS = 500;
+const RECOGNITION_COMMAND_CACHE_TTL_MS = 5 * 60_000;
+const RECOGNITION_COMMAND_CACHE_MAX = 128;
+
+/**
+ * 引擎错误带机器可读 code，runRecognitionTask 落任务 errorCode
+ * （如 engine_command_not_found / engine_command_timeout /
+ * engine_command_failed / engine_command_invalid_output），
+ * message 人读（含截断的 stderr），候选恒空不伪造。
+ */
+export class RecognitionEngineError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "RecognitionEngineError";
+    this.code = code;
+  }
+}
+
+/**
+ * 命令模板切分（无 shell）：按空白切 argv，支持引号简单解析——
+ * 单引号内全字面、双引号内仅 \" 与 \\ 转义、引号外反斜杠转义
+ * 下一字符；引号段与相邻裸段拼接为同一 argv（如 --flag="a b"）。
+ * 含空格的路径用引号包裹；Windows 路径请引号包裹或用正斜杠
+ * （裸反斜杠会被当转义吃掉）。引号未闭合抛
+ * engine_command_invalid_template。占位符在切分后逐 argv 替换，
+ * 替换值永不经 shell 解释，无命令注入面。
+ */
+export function parseRecognitionCommandTemplate(template: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  let started = false;
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < template.length; i++) {
+    const ch = template[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      else current += ch;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') {
+        quote = null;
+        continue;
+      }
+      if (
+        ch === "\\" &&
+        i + 1 < template.length &&
+        (template[i + 1] === '"' || template[i + 1] === "\\")
+      ) {
+        current += template[++i];
+        continue;
+      }
+      current += ch;
+      continue;
+    }
+    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") {
+      if (started) {
+        tokens.push(current);
+        current = "";
+        started = false;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      started = true;
+      continue;
+    }
+    if (ch === "\\" && i + 1 < template.length) {
+      current += template[++i];
+      started = true;
+      continue;
+    }
+    current += ch;
+    started = true;
+  }
+  if (quote !== null) {
+    throw new RecognitionEngineError(
+      "engine_command_invalid_template",
+      `识曲命令模板引号未闭合（${quote}），请检查 RECOGNITION_ENGINE_COMMAND`,
+    );
+  }
+  if (started) tokens.push(current);
+  return tokens;
+}
+
+export function recognitionEngineTimeoutMsFromEnv(
+  env: Record<string, string | undefined>,
+): number {
+  const value = Number(env.RECOGNITION_ENGINE_TIMEOUT_MS);
+  return Number.isInteger(value) && value >= 100 && value <= 600_000
+    ? value
+    : RECOGNITION_ENGINE_DEFAULT_TIMEOUT_MS;
+}
+
+function truncateSnippet(text: string, maxChars: number): string {
+  const trimmed = text.trim();
+  return trimmed.length > maxChars
+    ? `${trimmed.slice(0, maxChars)}…`
+    : trimmed;
+}
+
+/**
+ * argv 数组执行命令（spawn shell:false）：超时先 SIGTERM 后
+ * SIGKILL、stdout 超上限杀进程、stderr 只留前 64KiB 并截断进
+ * 错误信息。错误信息只带命令 basename 不回显完整模板
+ * （模板参数可能含密钥）。成功回 stdout 全文。
+ */
+function runRecognitionCommand(
+  argv: string[],
+  timeoutMs: number,
+): Promise<string> {
+  const commandName = basename(argv[0]);
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(argv[0], argv.slice(1), {
+      shell: false,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    const stdoutChunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    const stderrChunks: Buffer[] = [];
+    let stderrBytes = 0;
+    let timedOut = false;
+    let stdoutTooLarge = false;
+    let settled = false;
+    let killTimer: ReturnType<typeof setTimeout> | null = null;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGTERM");
+      killTimer = setTimeout(() => child.kill("SIGKILL"), 500);
+      killTimer.unref?.();
+    }, timeoutMs);
+    const settle = (fn: () => void): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+      fn();
+    };
+    const stderrSnippet = (): string =>
+      truncateSnippet(
+        Buffer.concat(stderrChunks).toString("utf8"),
+        RECOGNITION_ENGINE_STDERR_SNIPPET_CHARS,
+      );
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > RECOGNITION_ENGINE_MAX_STDOUT_BYTES) {
+        if (!stdoutTooLarge) {
+          stdoutTooLarge = true;
+          child.kill("SIGKILL");
+        }
+        return;
+      }
+      stdoutChunks.push(chunk);
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      if (stderrBytes >= RECOGNITION_ENGINE_MAX_STDERR_BYTES) return;
+      const kept = chunk.subarray(
+        0,
+        RECOGNITION_ENGINE_MAX_STDERR_BYTES - stderrBytes,
+      );
+      stderrChunks.push(kept);
+      stderrBytes += kept.length;
+    });
+    child.on("error", (err: NodeJS.ErrnoException) => {
+      settle(() => {
+        if (err.code === "ENOENT") {
+          reject(
+            new RecognitionEngineError(
+              "engine_command_not_found",
+              `识曲命令不存在或不可执行：${commandName}（ENOENT），请检查 RECOGNITION_ENGINE_COMMAND`,
+            ),
+          );
+        } else {
+          reject(
+            new RecognitionEngineError(
+              "engine_command_failed",
+              `识曲命令启动失败：${commandName}（${err.code ?? err.message}）`,
+            ),
+          );
+        }
+      });
+    });
+    child.on("close", (code, signal) => {
+      settle(() => {
+        const snippet = stderrSnippet();
+        const suffix = snippet ? `：${snippet}` : "";
+        if (timedOut) {
+          reject(
+            new RecognitionEngineError(
+              "engine_command_timeout",
+              `识曲命令执行超时（${timeoutMs}ms）：${commandName}${suffix}`,
+            ),
+          );
+        } else if (stdoutTooLarge) {
+          reject(
+            new RecognitionEngineError(
+              "engine_command_output_too_large",
+              `识曲命令 stdout 超过 ${RECOGNITION_ENGINE_MAX_STDOUT_BYTES} 字节上限：${commandName}`,
+            ),
+          );
+        } else if (code !== 0) {
+          reject(
+            new RecognitionEngineError(
+              "engine_command_failed",
+              code === null
+                ? `识曲命令被信号 ${signal ?? "unknown"} 终止：${commandName}${suffix}`
+                : `识曲命令执行失败（退出码 ${code}）：${commandName}${suffix}`,
+            ),
+          );
+        } else {
+          resolvePromise(Buffer.concat(stdoutChunks).toString("utf8"));
+        }
+      });
+    });
+  });
+}
+
+export interface RecognitionCommandOutput {
+  value: string;
+  durationMs?: number;
+  candidates: RecognitionCandidate[];
+  /** 无 candidates 字段（仅指纹）时的明示说明。 */
+  note?: string;
+}
+
+function positiveNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : undefined;
+}
+
+/**
+ * 候选强制转换后经 normalizeRecognitionCandidates 归一：
+ * artists 可为字符串（或 artist 单数字段）转数组；命令输出的
+ * mock 标注一律剥除（真实引擎不得冒充虚构标注，任务 mock
+ * 恒 false）。title/artists/album/confidence/offsetMs/isrc/
+ * durationMs 的钳制去重排序全走现有归一。
+ */
+function coerceCommandCandidates(raw: unknown): RecognitionCandidate[] {
+  if (!Array.isArray(raw)) {
+    throw new RecognitionEngineError(
+      "engine_command_invalid_output",
+      "识曲命令 stdout JSON 的 candidates 必须是数组",
+    );
+  }
+  const coerced = raw.map((item) => {
+    if (!item || typeof item !== "object") {
+      return item as RecognitionCandidate;
+    }
+    const candidate = { ...(item as Record<string, unknown>) };
+    if (typeof candidate.artists === "string") {
+      candidate.artists = [candidate.artists];
+    } else if (
+      candidate.artists === undefined &&
+      typeof candidate.artist === "string"
+    ) {
+      candidate.artists = [candidate.artist];
+    }
+    delete candidate.mock;
+    return candidate as unknown as RecognitionCandidate;
+  });
+  return normalizeRecognitionCandidates(coerced);
+}
+
+/**
+ * 命令 stdout JSON 契约（两种形状都接受）：
+ * (a) 一步到位：{fingerprint:{value,durationMs}, candidates:[...]}
+ *     （fingerprint 也可为字符串；只给 {candidates:[...]} 或
+ *     顶层候选数组亦可，此时指纹值合成 command-sha256:<片段
+ *     哈希> 明示非真实指纹）。candidates:[] = 查过无匹配。
+ * (b) fpcalc 形状（Chromaprint `fpcalc -json` 输出）：
+ *     {duration:<秒,浮点>, fingerprint:"<指纹>"}——只算指纹、
+ *     无 candidates 字段：候选空、note 明示仅指纹未查库，
+ *     任务 done 不伪造候选；将来 AcoustID 查询接在 match 步
+ *     用此指纹+duration 查库。
+ * durationMs 取值序：fingerprint.durationMs > 顶层 durationMs
+ * > 顶层 duration（秒）×1000 > 上传声明 durationMs。
+ * 坏 JSON / 缺 fingerprint 又缺 candidates →
+ * engine_command_invalid_output，任务 failed。
+ */
+export function parseRecognitionCommandOutput(
+  text: string,
+  input: { bytes: Buffer; durationMs?: number },
+): RecognitionCommandOutput {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.trim());
+  } catch {
+    throw new RecognitionEngineError(
+      "engine_command_invalid_output",
+      `识曲命令 stdout 不是合法 JSON：${truncateSnippet(text, 200) || "（空输出）"}`,
+    );
+  }
+  const synthesizedValue = (): string =>
+    `command-sha256:${createHash("sha256").update(input.bytes).digest("hex")}`;
+  if (Array.isArray(parsed)) {
+    return {
+      value: synthesizedValue(),
+      ...(input.durationMs !== undefined
+        ? { durationMs: input.durationMs }
+        : {}),
+      candidates: coerceCommandCandidates(parsed),
+    };
+  }
+  if (!parsed || typeof parsed !== "object") {
+    throw new RecognitionEngineError(
+      "engine_command_invalid_output",
+      "识曲命令 stdout JSON 必须是对象（一步形状或 fpcalc 形状）",
+    );
+  }
+  const root = parsed as Record<string, unknown>;
+  const hasCandidates = "candidates" in root;
+  const candidates = hasCandidates
+    ? coerceCommandCandidates(root.candidates)
+    : [];
+  let value: string | undefined;
+  let fingerprintDurationMs: number | undefined;
+  if (typeof root.fingerprint === "string" && root.fingerprint.trim()) {
+    value = root.fingerprint.trim();
+  } else if (root.fingerprint && typeof root.fingerprint === "object") {
+    const fingerprint = root.fingerprint as Record<string, unknown>;
+    if (typeof fingerprint.value === "string" && fingerprint.value.trim()) {
+      value = fingerprint.value.trim();
+    }
+    fingerprintDurationMs =
+      positiveNumber(fingerprint.durationMs) ??
+      (positiveNumber(fingerprint.duration) !== undefined
+        ? Math.round(positiveNumber(fingerprint.duration)! * 1000)
+        : undefined);
+  }
+  if (value === undefined && !hasCandidates) {
+    throw new RecognitionEngineError(
+      "engine_command_invalid_output",
+      "识曲命令 stdout JSON 缺少 fingerprint：应为一步形状 {fingerprint:{value,durationMs},candidates:[...]} 或 fpcalc 形状 {duration,fingerprint}",
+    );
+  }
+  const topDurationSec = positiveNumber(root.duration);
+  const durationMs =
+    fingerprintDurationMs ??
+    positiveNumber(root.durationMs) ??
+    (topDurationSec !== undefined
+      ? Math.round(topDurationSec * 1000)
+      : undefined) ??
+    input.durationMs;
+  return {
+    value: value ?? synthesizedValue(),
+    ...(durationMs !== undefined ? { durationMs } : {}),
+    candidates,
+    ...(hasCandidates
+      ? {}
+      : {
+          note: "仅计算指纹，未查库：识曲命令未返回 candidates（fpcalc 形状），候选为空；接入 AcoustID 等曲库查询后才会有候选",
+        }),
+  };
+}
+
+/**
+ * 本地命令引擎适配器（env RECOGNITION_ENGINE_COMMAND）：
+ * - 模板占位：{file} 片段临时文件路径（字节写 os.tmpdir()
+ *   下 music-fusion-recognition-XXXX/clip.<format>，0600，
+ *   执行完即删）、{format}、{durationMs}（上传未声明
+ *   时为空串）、{durationSec}（同理）。模板无 {file} 时临时
+ *   文件路径追加为最后一个 argv（如模板 `fpcalc -json`）。
+ *   未知占位符 {foo} 报错 engine_command_invalid_template
+ *   不静默透传。
+ * - 两步映射：命令一步执行，故 fingerprint() 内跑命令、解析
+ *   两种 stdout 形状、按指纹值缓存候选（TTL 5 分钟、上限
+ *   128 条），match() 一次性消费缓存；缓存失效（match 未紧
+ *   跟 fingerprint）抛 engine_command_cache_miss 明示，不
+ *   返回空候选冒充未匹配。并发同指纹任务候选同源、后写
+ *   覆盖，属已知限制。
+ * - 模板解析失败不在构造时抛：引擎仍接线，任务落 failed 带
+ *   errorCode（引擎状态 available=false 明示），不落
+ *   unconfigured 掩盖配置错误。命令是否存在不做启动探测
+ *   （避免开机执行任意命令），执行时 ENOENT 落 failed。
+ */
+export function createCommandRecognitionEngine(options: {
+  command: string;
+  timeoutMs?: number;
+}): RecognitionEngineAdapter {
+  const timeoutMs =
+    options.timeoutMs ?? RECOGNITION_ENGINE_DEFAULT_TIMEOUT_MS;
+  let argvTemplate: string[] | null = null;
+  let templateError: RecognitionEngineError | null = null;
+  try {
+    argvTemplate = parseRecognitionCommandTemplate(options.command.trim());
+    if (argvTemplate.length === 0) {
+      throw new RecognitionEngineError(
+        "engine_command_invalid_template",
+        "识曲命令模板为空，请检查 RECOGNITION_ENGINE_COMMAND",
+      );
+    }
+  } catch (err) {
+    templateError =
+      err instanceof RecognitionEngineError
+        ? err
+        : new RecognitionEngineError(
+            "engine_command_invalid_template",
+            err instanceof Error ? err.message : "识曲命令模板解析失败",
+          );
+    argvTemplate = null;
+  }
+  const name = argvTemplate
+    ? `command:${basename(argvTemplate[0])}`
+    : "command";
+  const cache = new Map<
+    string,
+    { candidates: RecognitionCandidate[]; expiresAt: number }
+  >();
+  return {
+    name,
+    mock: false,
+    async fingerprint(input) {
+      if (templateError || !argvTemplate) {
+        throw (
+          templateError ??
+          new RecognitionEngineError(
+            "engine_command_invalid_template",
+            "识曲命令模板无效，请检查 RECOGNITION_ENGINE_COMMAND",
+          )
+        );
+      }
+      const dir = mkdtempSync(join(tmpdir(), "music-fusion-recognition-"));
+      try {
+        const file = join(dir, `clip.${input.format}`);
+        writeFileSync(file, input.bytes, { mode: 0o600 });
+        const values: Record<string, string> = {
+          file,
+          format: input.format,
+          durationMs:
+            input.durationMs !== undefined ? String(input.durationMs) : "",
+          durationSec:
+            input.durationMs !== undefined
+              ? String(input.durationMs / 1000)
+              : "",
+        };
+        const argv = argvTemplate.map((token) =>
+          token.replace(
+            /\{([A-Za-z][A-Za-z0-9]*)\}/g,
+            (_whole: string, placeholder: string) => {
+              if (!(placeholder in values)) {
+                throw new RecognitionEngineError(
+                  "engine_command_invalid_template",
+                  `识曲命令模板含未知占位符 {${placeholder}}，支持 {file}/{format}/{durationMs}/{durationSec}`,
+                );
+              }
+              return values[placeholder];
+            },
+          ),
+        );
+        if (!argvTemplate.some((token) => token.includes("{file}"))) {
+          argv.push(file);
+        }
+        const stdout = await runRecognitionCommand(argv, timeoutMs);
+        const output = parseRecognitionCommandOutput(stdout, input);
+        const now = Date.now();
+        for (const [key, entry] of cache) {
+          if (entry.expiresAt <= now) cache.delete(key);
+        }
+        cache.set(output.value, {
+          candidates: output.candidates,
+          expiresAt: now + RECOGNITION_COMMAND_CACHE_TTL_MS,
+        });
+        while (cache.size > RECOGNITION_COMMAND_CACHE_MAX) {
+          const oldest = cache.keys().next().value;
+          if (oldest === undefined) break;
+          cache.delete(oldest);
+        }
+        return {
+          engine: name,
+          value: output.value,
+          ...(output.durationMs !== undefined
+            ? { durationMs: output.durationMs }
+            : {}),
+          ...(output.note ? { note: output.note } : {}),
+        };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    async match(fingerprint) {
+      const hit = cache.get(fingerprint.value);
+      cache.delete(fingerprint.value);
+      if (!hit || hit.expiresAt <= Date.now()) {
+        throw new RecognitionEngineError(
+          "engine_command_cache_miss",
+          "识曲命令为一步执行、候选缓存已失效（match 须紧跟 fingerprint），请重新上传片段",
+        );
+      }
+      return hit.candidates;
+    },
+  };
+}
+
 export function recognitionMaxBytesFromEnv(
   env: Record<string, string | undefined>,
 ): number {
@@ -272,12 +795,17 @@ export function recognitionMaxBytesFromEnv(
 }
 
 /**
- * 按 env 解析引擎与状态：
- * - RECOGNITION_MOCK_ENGINE=1 → mock 引擎（configured/available，
- *   mock=true，message 明示虚构）；
- * - 设了 RECOGNITION_ENGINE_COMMAND / RECOGNITION_ENGINE_URL →
- *   预留形状已记录但适配器未实现：configured=false，明示未
- *   生效、不实际调用外部服务，任务落 unconfigured；
+ * 按 env 解析引擎与状态（优先级 mock > command > URL）：
+ * - RECOGNITION_MOCK_ENGINE=1 → mock 引擎（保持现状优先，
+ *   同设 COMMAND/URL 时后者不生效并在 message 明示）；
+ * - 设了 RECOGNITION_ENGINE_COMMAND → 本地命令引擎接线：
+ *   configured=true、name=command:<命令 basename>（不回显
+ *   完整模板防参数密钥泄露）、available=模板可解析（不做
+ *   启动探测，命令不存在/失败/超时在任务执行时落 failed）；
+ *   同设 URL 时 URL 未实现、忽略并明示；
+ * - 仅设 RECOGNITION_ENGINE_URL → HTTP 适配器未实现：
+ *   configured=false 明示未生效、不实际调用，任务落
+ *   unconfigured；
  * - 均未设 → 未配置明示。
  */
 export function resolveRecognitionEngine(
@@ -288,6 +816,8 @@ export function resolveRecognitionEngine(
   status: RecognitionEngineStatus;
 } {
   const formats = [...RECOGNITION_FORMATS];
+  const command = env.RECOGNITION_ENGINE_COMMAND?.trim();
+  const url = env.RECOGNITION_ENGINE_URL?.trim();
   if (env.RECOGNITION_MOCK_ENGINE === "1") {
     return {
       engine: createMockRecognitionEngine(),
@@ -297,16 +827,46 @@ export function resolveRecognitionEngine(
         name: "mock",
         mock: true,
         message:
-          "mock 识曲引擎已启用（RECOGNITION_MOCK_ENGINE=1）：结果为虚构示例并标注 mock，仅供链路验证",
+          "mock 识曲引擎已启用（RECOGNITION_MOCK_ENGINE=1）：结果为虚构示例并标注 mock，仅供链路验证" +
+          (command || url
+            ? "；mock 优先于 RECOGNITION_ENGINE_COMMAND/RECOGNITION_ENGINE_URL，后者当前不生效"
+            : ""),
         maxBytes,
         formats,
       },
     };
   }
-  const pendingExternal = Boolean(
-    env.RECOGNITION_ENGINE_COMMAND?.trim() ||
-      env.RECOGNITION_ENGINE_URL?.trim(),
-  );
+  if (command) {
+    const timeoutMs = recognitionEngineTimeoutMsFromEnv(env);
+    const engine = createCommandRecognitionEngine({ command, timeoutMs });
+    let templateError: string | null = null;
+    try {
+      if (parseRecognitionCommandTemplate(command).length === 0) {
+        templateError = "识曲命令模板为空";
+      }
+    } catch (err) {
+      templateError =
+        err instanceof Error ? err.message : "识曲命令模板解析失败";
+    }
+    return {
+      engine,
+      status: {
+        configured: true,
+        available: templateError === null,
+        name: engine.name,
+        mock: false,
+        message:
+          (templateError
+            ? `本地命令识曲引擎模板无效：${templateError}；任务将落 failed 带 errorCode，不会伪造结果`
+            : `本地命令识曲引擎已启用（RECOGNITION_ENGINE_COMMAND，${engine.name}，超时 ${timeoutMs}ms）：片段写临时文件经 {file} 传入，stdout JSON 一步候选或 fpcalc 指纹形状（后者仅算指纹未查库、候选为空）；未做启动探测，命令不存在/执行失败/超时任务落 failed，不伪造候选`) +
+          (url
+            ? "；RECOGNITION_ENGINE_URL 的 HTTP 适配器尚未实现、已忽略"
+            : ""),
+        maxBytes,
+        formats,
+      },
+    };
+  }
   return {
     engine: null,
     status: {
@@ -314,15 +874,14 @@ export function resolveRecognitionEngine(
       available: false,
       name: null,
       mock: false,
-      message: pendingExternal
-        ? "识曲引擎未配置：RECOGNITION_ENGINE_COMMAND/RECOGNITION_ENGINE_URL 为预留配置，外部引擎适配器尚未实现、未实际调用；任务将落 unconfigured，不会伪造结果"
-        : "识曲引擎未配置：任务将落 unconfigured 明示，不会伪造识别结果（验证链路可设 RECOGNITION_MOCK_ENGINE=1 开 mock 虚构引擎）",
+      message: url
+        ? "识曲引擎未配置：RECOGNITION_ENGINE_URL 为预留配置，HTTP 引擎适配器尚未实现、未实际调用；任务将落 unconfigured，不会伪造结果（本地命令引擎可用 RECOGNITION_ENGINE_COMMAND，如 fpcalc -json {file}）"
+        : "识曲引擎未配置：任务将落 unconfigured 明示，不会伪造识别结果（本地命令引擎可设 RECOGNITION_ENGINE_COMMAND；验证链路可设 RECOGNITION_MOCK_ENGINE=1 开 mock 虚构引擎）",
       maxBytes,
       formats,
     },
   };
 }
-
 // ---------------------------------------------------------------------------
 // 上传元数据校验（query 口径，对齐 protocol CreateRecognitionRequest）
 // ---------------------------------------------------------------------------
@@ -456,7 +1015,13 @@ export function recognitionTaskView(row: Row): RecognitionTaskView {
   if (row.radio_recording_id != null) {
     view.radioRecordingId = String(row.radio_recording_id);
   }
-  if (row.error != null) view.error = String(row.error);
+  if (row.error != null) {
+    // done 时 error 列复用存引擎 note（如仅指纹未查库），
+    // 视图以 message 暴露，不冒充错误；failed/unconfigured
+    // 才作 error。
+    if (String(row.status) === "done") view.message = String(row.error);
+    else view.error = String(row.error);
+  }
   if (row.error_code != null) view.errorCode = String(row.error_code);
   if (row.started_at != null) view.startedAt = String(row.started_at);
   if (row.finished_at != null) view.finishedAt = String(row.finished_at);
@@ -624,12 +1189,17 @@ export async function runRecognitionTask(
       .prepare(
         `UPDATE recognition_tasks
          SET status = 'done', candidates_json = ?, fingerprint = ?,
-             error = NULL, error_code = NULL, finished_at = ?, updated_at = ?
+             duration_ms = COALESCE(duration_ms, ?),
+             error = ?, error_code = NULL, finished_at = ?, updated_at = ?
          WHERE id = ? AND status = 'running'`,
       )
       .run(
         JSON.stringify(candidates),
         fingerprint.value,
+        // 上传未声明时长时以引擎指纹时长回填（如 fpcalc duration）
+        fingerprint.durationMs ?? null,
+        // note（如仅指纹未查库）存 error 列，视图 done 时作 message
+        fingerprint.note ?? null,
         doneTs,
         doneTs,
         id,
@@ -639,12 +1209,13 @@ export async function runRecognitionTask(
     ctx.db
       .prepare(
         `UPDATE recognition_tasks
-         SET status = 'failed', error = ?, error_code = 'engine_error',
+         SET status = 'failed', error = ?, error_code = ?,
              finished_at = ?, updated_at = ?
          WHERE id = ? AND status = 'running'`,
       )
       .run(
         err instanceof Error ? err.message : "recognition engine error",
+        err instanceof RecognitionEngineError ? err.code : "engine_error",
         failTs,
         failTs,
         id,
