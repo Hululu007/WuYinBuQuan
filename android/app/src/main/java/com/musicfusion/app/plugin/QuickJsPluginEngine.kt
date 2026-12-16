@@ -7,7 +7,6 @@ import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.define
 import com.dokar.quickjs.binding.function
-import com.dokar.quickjs.evaluate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -19,18 +18,17 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * QuickJS 插件引擎实现（静态代码，未编译验证；CI 首跑校准）。
+ * QuickJS 插件引擎实现（静态代码，未编译验证）。
  *
- * 依据 dokar3/quickjs-kt README（v1.0.0-alpha14）：
- * QuickJs.create(dispatcher) 长活实例、suspend evaluate<T>(code)、
- * define(name){ function/asyncFunction } 绑定、evaluationTimeoutMillis /
- * interruptEvaluation() 中断、close() 销毁、协程取消中断求值。
- * CI 校准点（API 不确定处）：
- * - define/asyncFunction 的确切签名与 import 路径（binding 包）；
- * - asyncFunction<String,String> 单参泛型形态；
- * - evaluate 返回 String 的类型映射与 top-level await 支持；
- * - evaluationTimeoutMillis 属性名与内存上限设置 API（README 未见内存上限，
- *   一期靠超时 + 响应大小上限收口，内存上限待 CI 查 API 后补）。
+ * API 已按 dokar3/quickjs-kt v1.1.3 源码核对（2026-12-16，CI 首跑后）：
+ * QuickJs.create(jobDispatcher) 长活实例、成员 suspend evaluate<T>(code)
+ * （无顶层 evaluate 扩展，勿 import com.dokar.quickjs.evaluate）、
+ * binding 包 define(name){ function/asyncFunction } 扩展、typed 单参
+ * function<T,R>/asyncFunction<T,R>、evaluationTimeoutMillis（Long，
+ * 仅计 JS 执行时间）、interruptEvaluation()、memoryLimit（Long 字节，
+ * -1 不限）、close()、协程取消中断求值，均真实存在。
+ * 仍待真机/CI 验证：evaluate 返回 String 的类型映射与 top-level await、
+ * 绑定异常跨界语义。
  *
  * 每插件独立 QuickJs 上下文。预加载顺序（assets/shims，见 require.js 注释）：
  * 宿主桥接 -> qs.js -> he.js -> cheerio.js -> axios.js -> bundled-libs.js
@@ -39,7 +37,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 网络只走 __musicFusionHost.network（转 HostNetwork），插件无文件系统。
  * cheerio 为纯 JS 子集优先；纯 JS 选择器不支持时经
  * __musicFusionHost.htmlSelect 转调宿主 Jsoup（见 QuickJsRuntime 绑定，
- * 未编译、Jsoup 未实测，CI 首跑校准依赖版本与 API）。
+ * 未编译、Jsoup 未实测；jsoup 1.18.1 坐标已核存在）。
  */
 class QuickJsPluginEngine(
     context: Context,
@@ -269,7 +267,9 @@ class QuickJsRuntime(
     @Volatile private var closed = false
 
     init {
-        // 宿主桥接注入（CI 校准：define/asyncFunction 签名）
+        // 单插件内存上限 64MB（v1.1.3 memoryLimit，字节；-1 为不限）
+        quickJs.memoryLimit = 64L * 1024 * 1024
+        // 宿主桥接注入（define/asyncFunction 签名已按 v1.1.3 源码核对）
         quickJs.define("__mfHostNative") {
             asyncFunction<String, String>("network") { requestJson ->
                 val req = JSONObject(requestJson)
@@ -333,7 +333,7 @@ class QuickJsRuntime(
             // JSON 字符串 [{tag, attrs, text, html}]；失败返回
             // {"error": "..."} 而不跨绑定抛异常（绑定异常语义未校准），
             // 由 JS 门面转抛 MF_CHEERIO_UNSUPPORTED。未编译/Jsoup 未实测：
-            // CI 校准点为 jsoup 版本、allElements/attributes API 形态。
+            // jsoup 1.18.1 坐标已核；allElements/attributes API 形态待编译验证。
             // 注意 Jsoup.parse 会补 html/head/body 且 text() 归一空白，
             // 与纯 JS 路径（不补包裹、text 不归一）结果可能略有差异。
             function<String, String>("htmlSelect") { specJson ->
@@ -399,7 +399,7 @@ class QuickJsRuntime(
 
     override suspend fun evalJson(script: String, timeoutMs: Long): String {
         check(!closed) { "plugin runtime closed" }
-        // CI 校准：evaluationTimeoutMillis 属性名
+        // evaluationTimeoutMillis 已按 v1.1.3 源码核对（Long，仅计 JS 执行）
         quickJs.evaluationTimeoutMillis = timeoutMs
         val wrapped = """
             (async () => {

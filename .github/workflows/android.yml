@@ -25,8 +25,38 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      # 失败时把关键错误行以 annotation 输出：公开仓库的 annotations API
+      # 无需登录即可读到具体 e: 报错，不必再人工复制整段日志。
+      # annotation 每步上限约 10 条：最多 7 条 e:/error: 行 + 1 条
+      # "What went wrong" 段（无此段且无 e: 行时 1 条兜底），共 ≤8 条。
+      # 成功路径不变（日志照常输出、退出码照常为 0）。
       - name: Assemble debug
-        run: gradle :app:assembleDebug --stacktrace
+        run: |
+          set +e
+          set +o pipefail
+          log="$RUNNER_TEMP/assemble-debug.log"
+          gradle :app:assembleDebug --stacktrace --console=plain 2>&1 | tee "$log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            esc() { printf '%s' "$1" | cut -c1-900 | sed -e 's/%/%25/g' -e 's/\r/%0D/g'; }
+            count=0
+            while IFS= read -r line; do
+              [ "$count" -ge 7 ] && break
+              printf '::error title=Assemble debug::%s\n' "$(esc "$line")"
+              count=$((count + 1))
+            done < <(grep -E '^e: |^error:' "$log" | head -n 7 || true)
+            ww=$(awk '/^\* What went wrong:/{f=1;next} /^\* Try:/{f=0} f' "$log" | head -n 20)
+            if [ -n "$ww" ]; then
+              joined=$(printf '%s' "$ww" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' \
+                | awk 'BEGIN{ORS=""} NR>1{printf "%%0A"} {printf "%s",$0}' | cut -c1-1500)
+              printf '::error title=What went wrong::%s\n' "$joined"
+            elif [ "$count" -eq 0 ]; then
+              fallback=$(grep -E 'FAILURE:|Execution failed|Could not (resolve|find|download)' "$log" | head -n 1 || true)
+              [ -z "$fallback" ] && fallback=$(tail -n 5 "$log" | tr '\n' ' ')
+              printf '::error title=Assemble debug failed::%s\n' "$(esc "$fallback")"
+            fi
+          fi
+          exit "$status"
       # lint 一期占位：先不阻断合并，报告留 artifact；基线建立后去掉 continue-on-error
       - name: Lint (placeholder, non-blocking)
         continue-on-error: true

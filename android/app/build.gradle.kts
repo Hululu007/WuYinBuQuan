@@ -70,8 +70,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     // QuickJS 插件引擎：选型 dokar3/quickjs-kt（见 docs/plugin-formats.md）。
-    // alpha14 为 2025-11 最新版（QuickJS 2025-04-26，Android 15 64KB 页）；未编译验证，CI 首跑校准。
-    implementation("io.github.dokar3:quickjs-kt:1.0.0-alpha14")
+    // 1.1.3 为 Maven Central 现行版（2026-12-08 发布，metadata 已核）；
+    // 此前误写的 1.0.0-alpha14 从未发布（alpha 线止于 alpha13），致 CI 首跑解析失败。
+    implementation("io.github.dokar3:quickjs-kt:1.1.3")
 
     // cheerio 宿主桥接：纯 JS 选择器子集不支持时转调 Jsoup 解析/查询
     // （见 assets/shims/cheerio.js 与 QuickJsPluginEngine htmlSelect 绑定）。

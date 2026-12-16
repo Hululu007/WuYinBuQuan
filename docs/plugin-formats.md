@@ -47,4 +47,4 @@ MusicFree 是「CommonJS 模块导出对象、宿主直接调方法」的全功�
 | Hermes | React Native 引擎 | lean 约 3MB、full 约 4.5MB | 活跃 | 体积 3 倍于 QuickJS，嵌入 API（JSI）重，lean 版无解析器，不适合跑任意插件脚本 |
 | Duktape | ES5 为主 | 小 | 停滞 | 插件普遍用 async/await 等现代语法，不可用 |
 
-选型结论：quickjs-kt（版本 CI 首跑时锁定），每插件独立 QuickJS 上下文，宿主 API 经 binding 注入；沙箱策略见 android 插件引擎代码注释与一期规格第四节。
+选型结论：quickjs-kt 1.1.3（Maven Central 现行版，2026-12-16 CI 首跑后锁定；误写的 1.0.0-alpha14 从未发布），每插件独立 QuickJS 上下文，宿主 API 经 binding 注入；沙箱策略见 android 插件引擎代码注释与一期规格第四节。
