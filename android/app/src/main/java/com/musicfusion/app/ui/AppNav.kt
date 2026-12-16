@@ -520,6 +520,24 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         }
                     },
                     onGoMine = { current = Tab.MINE },
+                    // 发现页顶部快捷入口：与底部菜单同目标就近直达
+                    onOpenMv = { current = Tab.MV },
+                    onOpenKaraoke = { current = Tab.KARAOKE },
+                    onOpenRadio = { current = Tab.RADIO },
+                    onOpenLibrary = { current = Tab.LIBRARY },
+                    // 行内 MV 快捷：乐观切到该曲（current 同步更新）
+                    // 后进 MV 候选/剧院，与播放页 MV 入口同链路
+                    onPlayMv = { _, index ->
+                        container.playerViewModel.playQueue(
+                            discoverState.results, index)
+                        playerExpanded = true
+                        container.playerViewModel.enterMv()
+                    },
+                    // 行内 K歌快捷：点歌入队并切 K歌页（同播放页口径）
+                    onKaraoke = { track ->
+                        container.karaokeViewModel.enqueue(track)
+                        current = Tab.KARAOKE
+                    },
                 )
                 Tab.LIBRARY -> {
                     val playlistId = openPlaylistId

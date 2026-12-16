@@ -58,7 +58,8 @@ check("NAS 未连接文案标注（歌曲+MV）",
   discover.includes('"下载歌曲到 NAS 服务器（未连接）"') &&
   discover.includes('"下载 MV 到 NAS 服务器（未连接）"'));
 check("NAS 项未连接置灰、提交中置灰标注",
-  discover.includes("enabled = !submitting && (!needsServer || serverConnected)") &&
+  discover.includes("enabled = available && !submitting") &&
+  discover.includes("(!needsServer || serverConnected)") &&
   discover.includes("（提交中…）") &&
   discover.includes('"下载提交中… ▾"'));
 check("下载反馈在发现页内展示", discover.includes("state.downloadMessage?.let") &&

@@ -3,6 +3,7 @@ package com.musicfusion.app.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,7 +30,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import com.musicfusion.app.data.DownloadTarget
 import com.musicfusion.app.data.MergedTrackUi
@@ -38,7 +43,9 @@ import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 /**
  * 发现页（静态骨架，未编译验证；按已确认原型）：
  * 聚合搜索框 + 搜索来源 chips（仅声明 search 的插件，LX 不出现）+
- * 同歌归并结果列表（来源/音质/已入库徽标）+ 行内「下载 ▾」下拉菜单
+ * 顶部快捷入口（MV频道/K歌/电台/曲库，与底部菜单同目标、就近直达）+
+ * 同歌归并结果列表（插件音源右上角印戳水印、已入库徽标）+
+ * 行内播放/MV/K歌快捷 +「下载 ▾」下拉菜单
  * （与 MV 候选行内下载统一：歌曲/MV 分组，各选本地离线 / NAS 服务器，
  * 未连接服务端时 NAS 项置灰标注；长按卡片同样打开此菜单）。
  * 下载提交中状态与成功/失败反馈经 [DiscoverUiState.downloadingKeys] /
@@ -95,6 +102,15 @@ fun DiscoverScreen(
     onDownload: (MergedTrackUi, DownloadTarget) -> Unit,
     /** 无可搜索插件时引导去「我的」导入 MusicFree 插件。 */
     onGoMine: () -> Unit = {},
+    /** 顶部快捷入口（与底部菜单同目标，发现页就近直达）。 */
+    onOpenMv: () -> Unit = {},
+    onOpenKaraoke: () -> Unit = {},
+    onOpenRadio: () -> Unit = {},
+    onOpenLibrary: () -> Unit = {},
+    /** 行内 MV 快捷：播放该曲并进 MV（无 MV 音源时按钮置灰不触发）。 */
+    onPlayMv: (MergedTrackUi, Int) -> Unit = { _, _ -> },
+    /** 行内 K歌快捷：该曲点入 K 歌队列并切到 K歌页。 */
+    onKaraoke: (MergedTrackUi) -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
 
@@ -113,6 +129,29 @@ fun DiscoverScreen(
             ),
             trailingIcon = { TextButton(onClick = onSearch) { Text("搜索") } },
         )
+
+        // 顶部快捷入口：MV/K歌/电台/曲库就近直达（底部菜单保留，
+        // 两处同目标；入口简化靠就近，不靠删功能）
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+            modifier = Modifier.fillMaxWidth()
+                .padding(top = tokens.itemSpacing),
+        ) {
+            listOf(
+                "MV频道" to onOpenMv, "K歌" to onOpenKaraoke,
+                "电台" to onOpenRadio, "曲库" to onOpenLibrary,
+            ).forEach { (label, action) ->
+                AssistChip(
+                    onClick = action,
+                    modifier = Modifier.weight(1f),
+                    colors = AssistChipDefaults.assistChipColors(
+                        containerColor = tokens.surface,
+                        labelColor = tokens.primary,
+                    ),
+                    label = { Text(label, fontSize = tokens.bodySize) },
+                )
+            }
+        }
 
         // 无可搜索插件常驻提示：只装 LX 时搜索必然无结果，
         // 先说清 LX 只能取链、搜索需 MusicFree，并给直达入口
@@ -195,6 +234,8 @@ fun DiscoverScreen(
                     serverConnected = state.serverConnected,
                     downloadingKeys = state.downloadingKeys,
                     onPlay = { onPlay(track, index) },
+                    onPlayMv = { onPlayMv(track, index) },
+                    onKaraoke = { onKaraoke(track) },
                     onDownload = { target -> onDownload(track, target) },
                 )
             }
@@ -216,6 +257,8 @@ private fun DiscoverTrackCard(
     serverConnected: Boolean,
     downloadingKeys: Set<String>,
     onPlay: () -> Unit,
+    onPlayMv: () -> Unit,
+    onKaraoke: () -> Unit,
     onDownload: (DownloadTarget) -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
@@ -239,54 +282,76 @@ private fun DiscoverTrackCard(
             modifier = Modifier.padding(tokens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
         ) {
-            Text(
-                track.title, fontSize = tokens.itemTitleSize,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                listOf(track.artistText, track.album.orEmpty(), track.durationText)
-                    .filter { it.isNotEmpty() }.joinToString(" · "),
-                fontSize = tokens.captionSize,
-                color = tokens.onSurfaceMuted,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-                if (track.inLibrary) AssistChip(
-                    onClick = {},
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = tokens.surface,
-                        labelColor = tokens.primary,
-                    ),
-                    label = { Text("已入库", fontSize = tokens.captionSize) },
-                )
-                track.sources.forEach { badge ->
-                    AssistChip(
+            // 标题行 + 右上角插件音源印戳：半透明小印章水印式，
+            // 不占独立行（原来源 chips 行已移除）；同插件多来源去重，
+            // 音质附在印戳第二行
+            Row(verticalAlignment = Alignment.Top) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+                ) {
+                    Text(
+                        track.title, fontSize = tokens.itemTitleSize,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        listOf(track.artistText, track.album.orEmpty(),
+                            track.durationText)
+                            .filter { it.isNotEmpty() }.joinToString(" · "),
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    if (track.inLibrary) AssistChip(
                         onClick = {},
                         colors = AssistChipDefaults.assistChipColors(
                             containerColor = tokens.surface,
-                            labelColor = tokens.onSurfaceMuted,
+                            labelColor = tokens.primary,
                         ),
-                        label = {
-                            Text(
-                                badge.label +
-                                    (badge.bestQuality?.let { " $it" } ?: ""),
-                                fontSize = tokens.captionSize,
-                            )
-                        },
+                        label = { Text("已入库", fontSize = tokens.captionSize) },
                     )
                 }
-                if (track.hasMv) AssistChip(
-                    onClick = {},
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = tokens.surface,
-                        labelColor = tokens.secondary,
-                    ),
-                    label = { Text("MV", fontSize = tokens.captionSize) },
-                )
+                val stampLabels = track.sources.map { it.label }.distinct()
+                if (stampLabels.isNotEmpty()) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.alpha(0.55f).rotate(-8f)
+                            .border(
+                                1.dp, tokens.primary,
+                                RoundedCornerShape(tokens.cardRadius / 2),
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            stampLabels.joinToString("·"),
+                            fontSize = tokens.captionSize,
+                            color = tokens.primary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                        track.sources.firstNotNullOfOrNull { it.bestQuality }
+                            ?.let { quality ->
+                                Text(
+                                    quality, fontSize = tokens.captionSize,
+                                    color = tokens.primary, maxLines = 1,
+                                )
+                            }
+                    }
+                }
             }
             // 行内操作：播放一键；下载为单按钮下拉菜单（歌曲/MV 分组，
             // 各选本地离线 / NAS 服务器），与 MV 候选行内下载统一
             Row(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
                 TextButton(onClick = onPlay) { Text("播放") }
+                // 行内 MV/K歌快捷：MV 无音源（无 mvId）置灰标注，
+                // 有 MV 才可点进剧院；K歌点歌入队切页
+                TextButton(
+                    onClick = onPlayMv,
+                    enabled = track.hasMv || track.mvId != null,
+                ) {
+                    Text(if (track.hasMv || track.mvId != null) "MV"
+                        else "MV（无）")
+                }
+                TextButton(onClick = onKaraoke) { Text("K歌") }
                 Box {
                     TextButton(onClick = { downloadMenuExpanded = true }) {
                         Text(if (inFlight.isEmpty()) "下载 ▾" else "下载提交中… ▾")
@@ -335,8 +400,11 @@ private fun DiscoverTrackCard(
                             onClick = {},
                         )
                         DownloadMenuItem(
-                            label = "下载 MV 到本地（离线）",
+                            label = if (track.hasMv || track.mvId != null)
+                                "下载 MV 到本地（离线）"
+                                else "下载 MV 到本地（无MV音源）",
                             target = DownloadTarget.MV_LOCAL,
+                            available = track.hasMv || track.mvId != null,
                             inFlight = inFlight,
                             serverConnected = serverConnected,
                             onPick = { target ->
@@ -345,9 +413,14 @@ private fun DiscoverTrackCard(
                             },
                         )
                         DownloadMenuItem(
-                            label = if (serverConnected) "下载 MV 到 NAS 服务器"
-                                else "下载 MV 到 NAS 服务器（未连接）",
+                            label = when {
+                                !(track.hasMv || track.mvId != null) ->
+                                    "下载 MV 到 NAS 服务器（无MV音源）"
+                                serverConnected -> "下载 MV 到 NAS 服务器"
+                                else -> "下载 MV 到 NAS 服务器（未连接）"
+                            },
                             target = DownloadTarget.MV,
+                            available = track.hasMv || track.mvId != null,
                             inFlight = inFlight,
                             serverConnected = serverConnected,
                             onPick = { target ->
@@ -372,6 +445,8 @@ private fun DownloadMenuItem(
     target: DownloadTarget,
     inFlight: Set<DownloadTarget>,
     serverConnected: Boolean,
+    /** 无对应音源（如无 MV）时置灰不可点，文案已标注原因。 */
+    available: Boolean = true,
     onPick: (DownloadTarget) -> Unit,
 ) {
     val needsServer = target == DownloadTarget.NAS ||
@@ -379,7 +454,8 @@ private fun DownloadMenuItem(
     val submitting = target in inFlight
     DropdownMenuItem(
         text = { Text(if (submitting) "$label（提交中…）" else label) },
-        enabled = !submitting && (!needsServer || serverConnected),
+        enabled = available && !submitting &&
+            (!needsServer || serverConnected),
         onClick = { onPick(target) },
     )
 }
