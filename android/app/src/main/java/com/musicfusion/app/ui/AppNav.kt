@@ -1213,8 +1213,8 @@ private fun downloadTrackMv(
 private fun downloadMvCandidate(
     container: AppContainer,
     candidateUi: MvCandidateUi,
-    onMessage: (String) -> Unit,
     local: Boolean = false,
+    onMessage: (String) -> Unit,
 ) {
     if (!local && !container.syncManager.isConnected) {
         onMessage("未连接服务端，无法下载 MV 入库")
@@ -1250,8 +1250,8 @@ private fun downloadMvCandidate(
 private fun downloadPlayerMvCandidate(
     container: AppContainer,
     candidateUi: MvCandidateUi,
-    onMessage: (String) -> Unit,
     local: Boolean = false,
+    onMessage: (String) -> Unit,
 ) {
     if (candidateUi.isNas && !local) {
         onMessage("已在 NAS MV 库，无需下载")
