@@ -187,14 +187,11 @@ fun MineScreen(
                     )
                     Text(
                         "关闭后底部菜单隐藏对应入口（电视左栏同口径）；" +
-                            "发现/设置常驻。只隐藏入口不删功能，" +
+                            "发现/我的/设置常驻为主。只隐藏入口不删功能，" +
                             "歌曲行内 MV/K歌、播放页切换仍可用",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
-                    NavTabToggleRow(
-                        "我的", state.navLibraryEnabled,
-                    ) { onNavTabToggle(Tab.LIBRARY, it) }
                     NavTabToggleRow(
                         "MV", state.navMvEnabled,
                     ) { onNavTabToggle(Tab.MV, it) }

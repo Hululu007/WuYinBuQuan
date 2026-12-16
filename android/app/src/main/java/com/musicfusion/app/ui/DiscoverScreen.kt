@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -35,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import com.musicfusion.app.data.DownloadTarget
 import com.musicfusion.app.data.MergedTrackUi
@@ -129,11 +133,36 @@ fun DiscoverScreen(
     val tokens = LocalMusicFusionTokens.current
 
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
+        // 原型页眉：问候小字行 +「发现音乐」大标题（结构对齐原型，
+        // 配色仍走当前主题令牌，不照搬原型深色）
+        val hour = remember {
+            java.util.Calendar.getInstance()
+                .get(java.util.Calendar.HOUR_OF_DAY)
+        }
+        val greeting = when {
+            hour < 6 -> "夜深了"
+            hour < 12 -> "早上好"
+            hour < 18 -> "下午好"
+            else -> "晚上好"
+        }
+        Text(
+            greeting + " · " +
+                if (state.serverConnected) "已连接 NAS" else "独立模式运行中",
+            fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+        )
+        Text(
+            "发现音乐", fontSize = (tokens.titleSize.value + 5).sp,
+            fontWeight = FontWeight.ExtraBold, color = tokens.onBackground,
+            modifier = Modifier.padding(
+                top = tokens.chipSpacing / 2, bottom = tokens.itemSpacing,
+            ),
+        )
         OutlinedTextField(
             value = state.keyword,
             onValueChange = onKeywordChange,
-            label = { Text("搜索歌曲、歌手、专辑") },
+            placeholder = { Text("搜索歌曲、歌手、歌单") },
             singleLine = true,
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                 imeAction = androidx.compose.ui.text.input.ImeAction.Search,
@@ -218,9 +247,11 @@ fun DiscoverScreen(
             color = tokens.onSurfaceMuted,
         )
 
-        // 空载推荐：未搜索（或关键词已清空且无结果）时展示
-        // 最近播放/收藏/本地歌曲/插件榜单分区，不再整页空白；
-        // 搜索出结果后只展示结果。无任何推荐数据时给引导文案。
+        // 空载推荐（按原型结构）：为你推荐双列大卡（歌单级）+
+        // 榜单双列紧凑小格（歌曲级，与歌单卡明确区分）+
+        // 最近播放紧凑单列行；搜索出结果后只展示结果。
+        // 推荐卡只用真实数据（最近/收藏/本地/榜单集合），
+        // 无数据整段隐藏，不编造歌单名与首数。
         val showRecommendations = state.results.isEmpty() &&
             !state.searching &&
             (!state.hasSearched || state.keyword.isBlank())
@@ -235,39 +266,108 @@ fun DiscoverScreen(
                             color = tokens.onSurfaceMuted,
                         )
                     }
+                } else {
+                    val entries = buildList {
+                        if (state.recentTracks.isNotEmpty()) add(
+                            RecommendEntry(
+                                pill = "本地", title = "最近播放",
+                                subtitle = "${state.recentTracks.size} 首 · 继续听",
+                            ) {
+                                onPlayRecording(
+                                    state.recentTracks, state.recentTracks.first(),
+                                )
+                            },
+                        )
+                        if (state.favoriteTracks.isNotEmpty()) add(
+                            RecommendEntry(
+                                pill = "本地", title = "我的收藏",
+                                subtitle = "${state.favoriteTracks.size} 首 · 喜欢的歌",
+                            ) {
+                                onPlayRecording(
+                                    state.favoriteTracks, state.favoriteTracks.first(),
+                                )
+                            },
+                        )
+                        if (state.localTracks.isNotEmpty()) add(
+                            RecommendEntry(
+                                pill = "本地", title = "本地歌曲",
+                                subtitle = "${state.localTracks.size} 首 · 离线可听",
+                            ) {
+                                onPlayRecording(
+                                    state.localTracks, state.localTracks.first(),
+                                )
+                            },
+                        )
+                        if (state.chartTracks.isNotEmpty()) add(
+                            RecommendEntry(
+                                pill = "在线插件", title = "热门榜单",
+                                subtitle = "${state.chartTracks.size} 首 · 插件榜单",
+                            ) { onPlayChart(0) },
+                        )
+                    }
+                    item {
+                        DiscoverSectionHeader(
+                            title = "为你推荐",
+                            trailing = if (state.chartTracks.isNotEmpty())
+                                "来自已启用插件与你的曲库" else "来自你的曲库",
+                        )
+                    }
+                    itemsIndexed(entries.chunked(2)) { rowIndex, pair ->
+                        Row(
+                            horizontalArrangement =
+                                Arrangement.spacedBy(tokens.itemSpacing),
+                        ) {
+                            pair.forEachIndexed { col, entry ->
+                                RecommendCard(
+                                    entry = entry,
+                                    tintIndex = rowIndex * 2 + col,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+                if (state.chartTracks.isNotEmpty()) {
+                    item {
+                        DiscoverSectionHeader(
+                            title = "榜单",
+                            trailing = state.chartTracks
+                                .flatMap { it.sources }.map { it.label }
+                                .distinct().joinToString("、"),
+                        )
+                    }
+                    // 榜单小格：一排两个、内容精简（名次+歌名+歌手），
+                    // 点按播放，长按/溢出菜单保留 MV/K歌/下载
+                    itemsIndexed(state.chartTracks.chunked(2)) { rowIndex, pair ->
+                        Row(
+                            horizontalArrangement =
+                                Arrangement.spacedBy(tokens.itemSpacing),
+                        ) {
+                            pair.forEachIndexed { col, track ->
+                                val index = rowIndex * 2 + col
+                                ChartCell(
+                                    rank = index + 1,
+                                    track = track,
+                                    serverConnected = state.serverConnected,
+                                    downloadingKeys = state.downloadingKeys,
+                                    onPlay = { onPlayChart(index) },
+                                    onPlayMv = { onPlayChartMv(index) },
+                                    onKaraoke = { onKaraoke(track) },
+                                    onDownload = { target ->
+                                        onDownload(track, target)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
                 recommendationSection(
                     title = "最近播放", rows = state.recentTracks,
                     onPlayRecording = onPlayRecording,
                 )
-                recommendationSection(
-                    title = "我的收藏", rows = state.favoriteTracks,
-                    onPlayRecording = onPlayRecording,
-                )
-                recommendationSection(
-                    title = "本地歌曲", rows = state.localTracks,
-                    onPlayRecording = onPlayRecording,
-                )
-                if (state.chartTracks.isNotEmpty()) {
-                    item {
-                        Text(
-                            "插件榜单", fontSize = tokens.sectionTitleSize,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.onBackground,
-                        )
-                    }
-                    itemsIndexed(state.chartTracks) { index, track ->
-                        DiscoverTrackCard(
-                            track = track,
-                            serverConnected = state.serverConnected,
-                            downloadingKeys = state.downloadingKeys,
-                            onPlay = { onPlayChart(index) },
-                            onPlayMv = { onPlayChartMv(index) },
-                            onKaraoke = { onKaraoke(track) },
-                            onDownload = { target -> onDownload(track, target) },
-                        )
-                    }
-                }
             } else {
                 itemsIndexed(state.results) { index, track ->
                     DiscoverTrackCard(
@@ -502,8 +602,216 @@ private fun DownloadMenuItem(
     )
 }
 
+/** 为你推荐卡数据（真实集合：最近/收藏/本地/榜单）。 */
+private data class RecommendEntry(
+    val pill: String,
+    val title: String,
+    val subtitle: String,
+    val onClick: () -> Unit,
+)
+
+/** 发现页分区标题行：左标题、右小字注明来源（原型规格）。 */
+@Composable
+private fun DiscoverSectionHeader(title: String, trailing: String) {
+    val tokens = LocalMusicFusionTokens.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+            .padding(top = tokens.itemSpacing),
+    ) {
+        Text(
+            title, fontSize = tokens.sectionTitleSize,
+            fontWeight = FontWeight.SemiBold, color = tokens.onBackground,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailing.isNotEmpty()) Text(
+            trailing, fontSize = tokens.captionSize,
+            color = tokens.onSurfaceMuted, maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 /**
- * 空载推荐本地分区（最近播放/收藏/本地歌曲共用）：分区标题 +
+ * 为你推荐双列大卡（原型规格：圆角 20dp、高 112dp、来源小药丸+
+ * 歌单名+「N 首 · 描述」）；点按以该集合为队列播放。
+ */
+@Composable
+private fun RecommendCard(
+    entry: RecommendEntry,
+    tintIndex: Int,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val tints = listOf(tokens.primary, tokens.secondary)
+    Card(
+        onClick = entry.onClick,
+        modifier = modifier.height(112.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = tints[tintIndex % tints.size].copy(alpha = 0.16f),
+            contentColor = tokens.onSurface,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                entry.pill, fontSize = tokens.captionSize,
+                color = tokens.primary, maxLines = 1,
+                modifier = Modifier.border(
+                    1.dp, tokens.primary.copy(alpha = 0.5f),
+                    RoundedCornerShape(50),
+                ).padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+            Column {
+                Text(
+                    entry.title, fontSize = tokens.itemTitleSize,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    entry.subtitle, fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 榜单紧凑小格（一排两个，明显小于推荐卡）：只留名次+歌名+歌手
+ * （带时长），去掉专辑、逐首来源印章与动作行；整格点按播放，
+ * 长按或右上角溢出菜单保留 MV（无源置灰）/K歌/下载本地与 NAS。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChartCell(
+    rank: Int,
+    track: MergedTrackUi,
+    serverConnected: Boolean,
+    downloadingKeys: Set<String>,
+    onPlay: () -> Unit,
+    onPlayMv: () -> Unit,
+    onKaraoke: () -> Unit,
+    onDownload: (DownloadTarget) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    var menuExpanded by remember { mutableStateOf(false) }
+    val inFlight = DownloadTarget.entries.filter {
+        discoverDownloadKey(track, it) in downloadingKeys
+    }.toSet()
+    val hasMv = track.hasMv || track.mvId != null
+    Card(
+        modifier = modifier.height(76.dp).combinedClickable(
+            onClick = onPlay,
+            onLongClick = { menuExpanded = true },
+        ),
+        shape = RoundedCornerShape(tokens.cardRadius),
+        colors = CardDefaults.cardColors(
+            containerColor = tokens.card,
+            contentColor = tokens.onSurface,
+        ),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxSize()
+                .padding(start = tokens.cardPadding, end = tokens.chipSpacing),
+        ) {
+            Text(
+                "%02d".format(rank),
+                fontSize = tokens.itemTitleSize,
+                fontWeight = FontWeight.Bold,
+                color = if (rank <= 3) tokens.primary
+                    else tokens.onSurfaceMuted,
+            )
+            Column(
+                modifier = Modifier.weight(1f)
+                    .padding(start = tokens.itemSpacing),
+            ) {
+                Text(
+                    track.title, fontSize = tokens.bodySize,
+                    fontWeight = FontWeight.Medium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    listOf(track.artistText, track.durationText)
+                        .filter { it.isNotEmpty() }.joinToString(" · "),
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box {
+                TextButton(onClick = { menuExpanded = true }) { Text("⋮") }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(if (hasMv) "播放 MV" else "MV（无）") },
+                        enabled = hasMv,
+                        onClick = { menuExpanded = false; onPlayMv() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("K歌") },
+                        onClick = { menuExpanded = false; onKaraoke() },
+                    )
+                    DownloadMenuItem(
+                        label = "下载歌曲到本地（离线）",
+                        target = DownloadTarget.DEVICE,
+                        inFlight = inFlight,
+                        serverConnected = serverConnected,
+                        onPick = { target ->
+                            menuExpanded = false; onDownload(target)
+                        },
+                    )
+                    DownloadMenuItem(
+                        label = if (serverConnected) "下载歌曲到 NAS 服务器"
+                            else "下载歌曲到 NAS 服务器（未连接）",
+                        target = DownloadTarget.NAS,
+                        inFlight = inFlight,
+                        serverConnected = serverConnected,
+                        onPick = { target ->
+                            menuExpanded = false; onDownload(target)
+                        },
+                    )
+                    DownloadMenuItem(
+                        label = if (hasMv) "下载 MV 到本地（离线）"
+                            else "下载 MV 到本地（无MV音源）",
+                        target = DownloadTarget.MV_LOCAL,
+                        available = hasMv,
+                        inFlight = inFlight,
+                        serverConnected = serverConnected,
+                        onPick = { target ->
+                            menuExpanded = false; onDownload(target)
+                        },
+                    )
+                    DownloadMenuItem(
+                        label = when {
+                            !hasMv -> "下载 MV 到 NAS 服务器（无MV音源）"
+                            serverConnected -> "下载 MV 到 NAS 服务器"
+                            else -> "下载 MV 到 NAS 服务器（未连接）"
+                        },
+                        target = DownloadTarget.MV,
+                        available = hasMv,
+                        inFlight = inFlight,
+                        serverConnected = serverConnected,
+                        onPick = { target ->
+                            menuExpanded = false; onDownload(target)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 空载推荐最近播放紧凑行（原型规格）：分区标题 +
  * 歌曲行（歌名/歌手/专辑），点行以该分区为队列点播。
  * 空分区不渲染标题。
  */
@@ -514,13 +822,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
     onPlayRecording: (List<RecordingRow>, RecordingRow) -> Unit,
 ) {
     if (rows.isEmpty()) return
-    item {
-        val tokens = LocalMusicFusionTokens.current
-        Text(
-            title, fontSize = tokens.sectionTitleSize,
-            fontWeight = FontWeight.SemiBold, color = tokens.onBackground,
-        )
-    }
+    item { DiscoverSectionHeader(title = title, trailing = "") }
     items(rows, key = { "$title:${it.id}" }) { row ->
         val tokens = LocalMusicFusionTokens.current
         Card(
@@ -533,11 +835,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
             ),
         ) {
             Column(
-                modifier = Modifier.padding(tokens.cardPadding),
-                verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+                modifier = Modifier.padding(
+                    horizontal = tokens.cardPadding, vertical = 8.dp,
+                ),
             ) {
                 Text(
-                    row.title, fontSize = tokens.itemTitleSize,
+                    row.title, fontSize = tokens.bodySize,
                     fontWeight = FontWeight.Medium,
                 )
                 val artists = runCatching {

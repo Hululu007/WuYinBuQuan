@@ -108,11 +108,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val syncStatus by container.syncManager.status.collectAsState()
     val playbackSettings by container.playbackSettingsStore.state.collectAsState()
     val navSettings by container.navSettingsStore.state.collectAsState()
-    // 底部菜单可见入口：发现/设置常驻，其余按「设置」页开关隐藏
+    // 底部菜单可见入口：发现/我的/设置常驻为主，MV/K歌/电台按开关隐藏
     val visibleTabs = Tab.entries.filter { tab ->
         when (tab) {
-            Tab.DISCOVER, Tab.MINE -> true
-            Tab.LIBRARY -> navSettings.libraryEnabled
+            Tab.DISCOVER, Tab.LIBRARY, Tab.MINE -> true
             Tab.MV -> navSettings.mvEnabled
             Tab.KARAOKE -> navSettings.karaokeEnabled
             Tab.RADIO -> navSettings.radioEnabled

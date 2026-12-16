@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // fix23 验证：改名（曲库->我的 / 原我的->设置）+ 设置页四分组 +
-// 发现页空载推荐（最近播放/收藏/本地歌曲/插件榜单）。
+// 发现页空载推荐；fix24 追加原型对齐（标题/为你推荐双列大卡/
+// 榜单双列紧凑小格/最近播放紧凑行）。
 // 静态断言口径与既有 verify 脚本一致；真机观感待复测。
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -29,8 +30,8 @@ check("Tab 改名 我的/设置", nav.includes('LIBRARY("我的"') &&
   !nav.includes('MINE("我的"'));
 check("页面标题 我的/设置", library.includes('SectionTitle("我的")') &&
   mine.includes('"设置", fontSize = tokens.sectionTitleSize'));
-check("开关文案同步", mine.includes('"我的", state.navLibraryEnabled') &&
-  mine.includes("发现/设置常驻") && !mine.includes('"曲库", state.navLibraryEnabled'));
+check("常驻文案同步", mine.includes("发现/我的/设置常驻") &&
+  !mine.includes("onNavTabToggle(Tab.LIBRARY"));
 check("引导文案去设置", discover.includes("去「设置」导入 MusicFree 插件") &&
   discoverVm.includes("搜索请到「设置」"));
 
@@ -49,9 +50,24 @@ check("分组归属：NAS+存储在曲库与存储组",
   mine.indexOf('"播放设置"') > mine.indexOf('"播放"'));
 
 // 3) 发现页空载推荐分区与空态引导
-check("推荐四分区", discover.includes('"最近播放"') &&
+check("推荐集合齐全", discover.includes('"最近播放"') &&
   discover.includes('"我的收藏"') && discover.includes('"本地歌曲"') &&
-  discover.includes('"插件榜单"'));
+  discover.includes('"热门榜单"'));
+check("原型页眉标题", discover.includes('"发现音乐"') &&
+  discover.includes("独立模式运行中") &&
+  discover.includes("RoundedCornerShape(16.dp)"));
+check("为你推荐双列大卡", discover.includes('"为你推荐"') &&
+  discover.includes("entries.chunked(2)") &&
+  discover.includes("height(112.dp)") &&
+  discover.includes("RoundedCornerShape(20.dp)"));
+check("榜单双列紧凑小格", discover.includes('title = "榜单"') &&
+  discover.includes("state.chartTracks.chunked(2)") &&
+  discover.includes("height(76.dp)") &&
+  discover.includes('"%02d".format(rank)') &&
+  !discover.includes('"插件榜单"'));
+check("榜单小格动作收进菜单", discover.includes("ChartCell") &&
+  discover.includes('"播放 MV"') && discover.includes('"MV（无）"') &&
+  discover.includes("onLongClick = { menuExpanded = true }"));
 check("空载判定与无数据引导", discover.includes("showRecommendations") &&
   discover.includes("hasRecommendations") &&
   discover.includes("搜一首歌开始听"));
