@@ -57,6 +57,8 @@ class KaraokePlayer(
     context: Context,
     private val scope: CoroutineScope,
     private val onError: (String) -> Unit = {},
+    /** 非致命降级提示（如人声轨失败降纯伴奏，伴奏继续播）。 */
+    private val onWarning: (String) -> Unit = onError,
     private val onReady: () -> Unit = {},
     /** 伴奏轨播完（宿主 advance 下一首）。 */
     private val onEnded: () -> Unit = {},
@@ -137,6 +139,9 @@ class KaraokePlayer(
     init {
         accompanimentPlayer.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                // 伴奏轨失败即整首停：人声轨同步暂停，
+                // 不留人声独唱与 UI「已暂停」串位
+                vocalPlayer.pause()
                 onError(error.message ?: "伴奏播放失败")
             }
 
@@ -155,7 +160,9 @@ class KaraokePlayer(
                 // 人声轨失败不中断演唱：静音人声轨降级纯伴奏并上报
                 hasVocalTrack = false
                 vocalPlayer.stop()
-                onError("人声轨播放失败，已降级纯伴奏：" +
+                applyVolumes()
+                // 非致命：伴奏继续播，只提示不改播放态
+                onWarning("人声轨播放失败，已降级纯伴奏：" +
                     (error.message ?: "未知错误"))
             }
         })
@@ -166,6 +173,8 @@ class KaraokePlayer(
     val durationMs: Long
         get() = accompanimentPlayer.duration.coerceAtLeast(0)
     val isPlaying: Boolean get() = accompanimentPlayer.isPlaying
+    /** 播放意图（缓冲中 isPlaying 为 false，暂停键判定用此）。 */
+    val playWhenReady: Boolean get() = accompanimentPlayer.playWhenReady
     val vocalPositionMs: Long
         get() = vocalPlayer.currentPosition.coerceAtLeast(0)
 

@@ -105,6 +105,11 @@ try {
       "'Space'", "ArrowRight", "ArrowLeft",
       "mediaSession", "window.open('/mini'",
       "renderLyricAt", "word.endMs <= positionMs",
+      // 打磨断言：搜索/歌词竞态、在播 id 重定位、音频错误反馈、
+      // 空格不与按钮双重触发、窄窗行换行
+      "trackLoadSeq", "lyricLoadSeq", "currentTrackId",
+      "音频加载失败", "tag === 'BUTTON'",
+      "flex-wrap: wrap", 'id="search-btn"',
     ]) {
       assert.ok(miniHtml.includes(marker), `missing ${marker}`);
     }

@@ -26,6 +26,7 @@ export const KARAOKE_JOIN_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>五音不全 · 扫码点歌</title>
 <style>
+  * { box-sizing: border-box; }
   body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #10141d; color: #e8ecf3; }
   header { padding: 16px 20px; }
   header h1 { font-size: 20px; margin: 0; }
@@ -36,7 +37,7 @@ export const KARAOKE_JOIN_HTML = `<!doctype html>
   button.secondary { background: #263048; color: #e8ecf3; }
   button.small { padding: 4px 10px; font-size: 13px; }
   button:disabled { opacity: .5; cursor: default; }
-  input, select { padding: 9px 12px; border: 1px solid #33415e; border-radius: 8px; font-size: 15px; background: #0d1119; color: #e8ecf3; }
+  input, select { padding: 9px 12px; border: 1px solid #33415e; border-radius: 8px; font-size: 15px; background: #0d1119; color: #e8ecf3; max-width: 100%; min-width: 0; }
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .row input[type="text"], .row input:not([type]) { flex: 1 1 160px; }
   .muted { color: #93a1b8; font-size: 13px; }
@@ -44,7 +45,9 @@ export const KARAOKE_JOIN_HTML = `<!doctype html>
   a { color: #7db3ff; }
   ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   ul.plain li { border: 1px solid #263048; border-radius: 8px; padding: 10px 12px; display: flex; gap: 10px; align-items: center; }
-  ul.plain li .grow { flex: 1 1 auto; min-width: 0; }
+  ul.plain li .grow { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  ul.plain li button { flex: none; }
+  .muted, .error { overflow-wrap: anywhere; }
   ul.plain li.playing { border-color: #2563eb; background: #16233f; }
   .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; background: #263048; font-size: 12px; margin-left: 6px; }
   [hidden] { display: none !important; }
@@ -110,6 +113,8 @@ export const KARAOKE_JOIN_HTML = `<!doctype html>
   var currentId = '';
   var myRequests = {}; // requestId -> {title, status}
   var tracks = [];
+  var pollInFlight = false;
+  var trackLoadSeq = 0;
 
   function $(id) { return document.getElementById(id); }
   function esc(value) {
@@ -140,6 +145,7 @@ export const KARAOKE_JOIN_HTML = `<!doctype html>
   }
 
   function join() {
+    if ($('join-btn').disabled) return;
     if (!roomId || !joinToken) {
       setJoinStatus('二维码链接不完整，请重新扫电视上的二维码。', true);
       return;
@@ -159,6 +165,10 @@ export const KARAOKE_JOIN_HTML = `<!doctype html>
     }).then(function (data) {
       memberToken = data.memberToken;
       memberId = data.member && data.member.memberId ? data.member.memberId : '';
+      // 新成员身份从头收信令：沿用旧游标会漏掉新信箱里的 state/ack。
+      since = 0;
+      queueItems = [];
+      currentId = '';
       try {
         window.sessionStorage.setItem('mf-karaoke-member-' + roomId,
           JSON.stringify({ memberToken: memberToken, memberId: memberId, nickname: nickname }));
@@ -212,9 +222,12 @@ export const KARAOKE_JOIN_HTML = `<!doctype html>
       artists: artists || [], requestedBy: nickname,
     };
     if (recordingId) payload.recordingId = recordingId;
-    sendQueue(payload).catch(function (err) {
+    return sendQueue(payload).then(function () {
+      return true;
+    }, function (err) {
       myRequests[requestId].status = '发送失败：' + err.message;
       renderRequestStatus();
+      return false;
     });
   }
 
@@ -241,18 +254,28 @@ export const KARAOKE_JOIN_HTML = `<!doctype html>
   }
 
   function loadTracks(query) {
+    var seq = ++trackLoadSeq;
     var path = query
       ? '/api/library/search?q=' + encodeURIComponent(query) + '&limit=100'
       : '/api/library/search?limit=100';
     $('search-status').textContent = '加载中…';
+    $('search-btn').disabled = true;
+    $('show-all-btn').disabled = true;
     api(path).then(function (data) {
+      if (seq !== trackLoadSeq) return; // 旧搜索慢响应不得覆盖新结果
       tracks = data.recordings || [];
       $('search-status').textContent = '共 ' + tracks.length + ' 首' +
         (query ? '（搜索：' + query + '）' : '') + '。';
       renderTracks();
     }).catch(function (err) {
+      if (seq !== trackLoadSeq) return;
       $('search-status').innerHTML =
         '<span class="error">曲库加载失败：' + esc(err.message) + '</span>';
+    }).then(function () {
+      if (seq === trackLoadSeq) {
+        $('search-btn').disabled = false;
+        $('show-all-btn').disabled = false;
+      }
     });
   }
 
@@ -305,26 +328,45 @@ export const KARAOKE_JOIN_HTML = `<!doctype html>
   }
 
   function pollSignals() {
-    if (!memberToken) return;
+    if (!memberToken || pollInFlight) return;
+    // 2s 轮询在慢网下会重叠：并发请求同 since、旧响应后到会把游标
+    // 倒退并重复处理 ack/state。在途时跳过本轮，下一轮自然补上。
+    pollInFlight = true;
     api(roomPath('/signals') + '?memberToken=' +
       encodeURIComponent(memberToken) + '&since=' + since)
       .then(function (data) {
         since = data.nextSince;
+        if (data.truncated) {
+          $('queue-status').innerHTML =
+            '<span class="error">信令有丢失（信箱超限），队列可能不完整，电视下次同步后恢复。</span>';
+        }
         (data.signals || []).forEach(function (signal) {
           if (signal.type === 'queue') handleQueuePayload(signal.payload);
         });
       }).catch(function (err) {
         if (err.status === 401 || err.status === 410 || err.status === 404) {
           if (pollTimer) window.clearInterval(pollTimer);
-          $('queue-status').innerHTML = '<span class="error">' +
-            (err.status === 410 ? '房间已过期，请重新扫码。'
-              : '连接已失效，请刷新页面重新加入。') + '</span>';
+          pollTimer = null;
+          memberToken = '';
+          memberId = '';
           try { window.sessionStorage.removeItem('mf-karaoke-member-' + roomId); } catch (e) {}
+          // 回到加入区可直接重新加入，不必刷新页面（刷新还会恢复坏身份）。
+          $('search-section').hidden = true;
+          $('queue-section').hidden = true;
+          $('join-section').hidden = false;
+          $('join-btn').disabled = false;
+          setJoinStatus(err.status === 410
+            ? '房间已过期，请让电视重新建房扫码。'
+            : '连接已失效，请重新加入。', true);
         }
-      });
+        // 其它错误（断网/500）静默等下一轮轮询自愈，不刷屏。
+      }).then(function () { pollInFlight = false; });
   }
 
   $('join-btn').addEventListener('click', join);
+  $('nickname-input').addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') join();
+  });
   $('search-form').addEventListener('submit', function (event) {
     event.preventDefault();
     loadTracks($('search-input').value.trim());
@@ -340,14 +382,24 @@ export const KARAOKE_JOIN_HTML = `<!doctype html>
       return;
     }
     var artist = $('manual-artist').value.trim();
-    requestSong('', title, artist ? [artist] : []);
-    $('manual-title').value = '';
-    $('manual-artist').value = '';
+    $('manual-btn').disabled = true;
+    requestSong('', title, artist ? [artist] : []).then(function (sent) {
+      $('manual-btn').disabled = false;
+      // 发送失败保留输入，用户可直接重试，不必重打歌名。
+      if (sent) {
+        $('manual-title').value = '';
+        $('manual-artist').value = '';
+      }
+    });
   });
   $('skip-btn').addEventListener('click', function () {
-    sendQueue({ action: 'skip' }).catch(function (err) {
-      $('queue-status').textContent = '切歌发送失败：' + err.message;
-    });
+    $('skip-btn').disabled = true;
+    sendQueue({ action: 'skip' }).then(function () {
+      $('queue-status').textContent = '切歌已发送，等待电视确认…';
+    }).catch(function (err) {
+      $('queue-status').innerHTML =
+        '<span class="error">切歌发送失败：' + esc(err.message) + '</span>';
+    }).then(function () { $('skip-btn').disabled = false; });
   });
   document.addEventListener('click', function (event) {
     var target = event.target;
@@ -355,13 +407,29 @@ export const KARAOKE_JOIN_HTML = `<!doctype html>
     var requestIndex = target.getAttribute('data-request-index');
     if (requestIndex !== null && tracks[Number(requestIndex)]) {
       var rec = tracks[Number(requestIndex)];
-      requestSong(rec.id, rec.title, rec.artists || []);
+      target.disabled = true;
+      requestSong(rec.id, rec.title, rec.artists || []).then(function () {
+        target.disabled = false;
+      });
       return;
     }
     var pinId = target.getAttribute('data-pin-id');
-    if (pinId) { sendQueue({ action: 'pin', itemId: pinId }); return; }
+    if (pinId) {
+      target.disabled = true;
+      sendQueue({ action: 'pin', itemId: pinId }).catch(function (err) {
+        $('queue-status').innerHTML =
+          '<span class="error">顶歌发送失败：' + esc(err.message) + '</span>';
+      }).then(function () { target.disabled = false; });
+      return;
+    }
     var removeId = target.getAttribute('data-remove-id');
-    if (removeId) { sendQueue({ action: 'remove', itemId: removeId }); }
+    if (removeId) {
+      target.disabled = true;
+      sendQueue({ action: 'remove', itemId: removeId }).catch(function (err) {
+        $('queue-status').innerHTML =
+          '<span class="error">删除发送失败：' + esc(err.message) + '</span>';
+      }).then(function () { target.disabled = false; });
+    }
   });
 
   if (roomId && joinToken) {

@@ -7,10 +7,10 @@
 > 手机无线麦 WebRTC 页骨架已落地（`GET /karaoke/mic`，
 > `server/src/karaoke-mic-page.ts`，见第八节；Android host 侧
 > WebRTC 本体已接静态代码 `karaoke/WebRtcMicHost.kt`
-> （依赖 io.github.webrtc-sdk:android:125.6422.07，未编译、
+> （依赖 io.github.webrtc-sdk:android:125.6422.07，CI 编译通过、
 > 真浏览器/真机延迟未测），
 > Android 音高检测 Kotlin 镜像已落静态代码
-> （`karaoke/PitchDetector.kt`，未编译、真人声调参待真机）。
+> （`karaoke/PitchDetector.kt`，CI 编译通过、真人声调参待真机）。
 > 已定决策：手机无线麦为主、USB 麦兼容，两者共用混音/混响/打分链路；
 > USB 麦先行保底，手机麦原型并行验证延迟，达标再正式接入。
 > 本文档只定原型路线与达标线，不写 Android 实现代码。
@@ -80,7 +80,7 @@
 
 1. **桌面算法验证（本步已做）**：交叉相关对齐、延迟模拟、
    校准前后打分误差对比，`node tools/wireless-mic-verify.mjs` 全过。
-2. **真机链路原型**（建仓 CI 后）：电视 App 最小页 + 手机扫码连接，
+2. **真机链路原型**（待做；CI 已绿、debug APK 已产出）：电视 App 最小页 + 手机扫码连接，
    WebRTC 单路上行，电视混音输出；用拍手/节拍器测端到端延迟
    （手机发声→音箱出声，录音波形量间隔），5GHz/2.4GHz 各测一组。
 3. **达标线**：5GHz + 电视扬声器输出端到端 ≤150ms（目标 ≤100ms），
@@ -92,7 +92,7 @@
 
 ## 七、未决项
 
-- WebRTC Android 库选型与老盒子（armeabi-v7a）可用性，CI 步实测。
+- WebRTC Android 库选型已定（io.github.webrtc-sdk:android:125.6422.07，四 ABI 含 armeabi-v7a，CI 编译通过）；老盒子真机可用性与延迟待实测。
 - 二维码会话令牌已定（joinToken 进二维码、hostToken 只给电视、
   memberToken 按成员发放，见 `server/src/signaling.ts` 文件头）；
   局域网发现（mDNS vs 手输 IP）仍未定，电视拼二维码 origin 时需
@@ -176,7 +176,7 @@ URL 加 `?ice=stun:<host>:<port>[,turn:...]` 临时覆盖；TURN
 | `ice` | 双向 | 对端（mic 发 `"host"`，host 发 mic memberId） | RTCIceCandidateInit 扁平形状 `{candidate, sdpMid, sdpMLineIndex, usernameFragment}`（`candidate.toJSON()` 原样）；`candidate:null`（`{candidate:null, sdpMid:null, sdpMLineIndex:null}`）表示候选收集结束 |
 | `bye` | 双向 | 对端 | `{reason:"hangup"\|"pagehide"\|"host-ended"}`，仅通知关 PC/停混音，成员靠心跳超时清理 |
 
-host 侧接线要点（Android `onRtcSignal` 已转交 `WebRtcMicHost.handleSignal` 实现，未编译验证）：
+host 侧接线要点（Android `onRtcSignal` 已转交 `WebRtcMicHost.handleSignal` 实现，CI 编译通过、待真机联调）：
 
 - 按信令 `from`（memberId）维护每路 mic 的 PeerConnection；
   收到 offer → `setRemoteDescription` → `createAnswer` →

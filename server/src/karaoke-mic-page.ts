@@ -52,6 +52,7 @@ export const KARAOKE_MIC_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>五音不全 · 无线麦克风</title>
 <style>
+  * { box-sizing: border-box; }
   body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #10141d; color: #e8ecf3; }
   header { padding: 16px 20px; }
   header h1 { font-size: 20px; margin: 0; }
@@ -62,7 +63,8 @@ export const KARAOKE_MIC_HTML = `<!doctype html>
   button.secondary { background: #263048; color: #e8ecf3; }
   button.danger { background: #b3261e; color: #fff; }
   button:disabled { opacity: .5; cursor: default; }
-  input { padding: 9px 12px; border: 1px solid #33415e; border-radius: 8px; font-size: 15px; background: #0d1119; color: #e8ecf3; }
+  input { padding: 9px 12px; border: 1px solid #33415e; border-radius: 8px; font-size: 15px; background: #0d1119; color: #e8ecf3; max-width: 100%; min-width: 0; }
+  .muted, .error { overflow-wrap: anywhere; }
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .row input[type="text"], .row input:not([type]) { flex: 1 1 160px; }
   .muted { color: #93a1b8; font-size: 13px; }
@@ -151,6 +153,9 @@ export const KARAOKE_MIC_HTML = `<!doctype html>
   var active = false;
   var pendingRemoteIce = [];
   var wakeLock = null;
+  var pollInFlight = false;
+  var pollGeneration = 0;
+  var connectSeq = 0;
 
   function $(id) { return document.getElementById(id); }
   function esc(value) {
@@ -343,10 +348,16 @@ export const KARAOKE_MIC_HTML = `<!doctype html>
   }
 
   function pollSignals() {
-    if (!memberToken) return;
+    if (!memberToken || pollInFlight) return;
+    // 500ms 轮询在慢网下必重叠：并发同 since、旧响应后到倒退游标、
+    // 重复 answer/ice。在途跳过本轮；generation 让挂断后迟到的
+    // 响应不再处理（避免旧 answer/ice 落到新连接上）。
+    pollInFlight = true;
+    var generation = pollGeneration;
     api(roomPath('/signals') + '?memberToken=' +
       encodeURIComponent(memberToken) + '&since=' + since)
       .then(function (data) {
+        if (generation !== pollGeneration) return;
         since = data.nextSince;
         if (data.truncated) {
           setMicStatus('信令有丢失（信箱超限），建议点重新连接。', true);
@@ -361,6 +372,7 @@ export const KARAOKE_MIC_HTML = `<!doctype html>
           // queue 等点歌信令本页不处理（点歌走 /karaoke/join 页）。
         });
       }).catch(function (err) {
+        if (generation !== pollGeneration) return;
         if (err.status === 401 || err.status === 410 || err.status === 404) {
           teardown(false);
           clearMember();
@@ -368,7 +380,8 @@ export const KARAOKE_MIC_HTML = `<!doctype html>
             ? '房间已过期，请让电视重新建房扫码。'
             : '连接已失效，请重新加入。', true);
         }
-      });
+        // 其它错误（断网/500）等下一轮轮询自愈，不刷屏。
+      }).then(function () { pollInFlight = false; });
   }
   function startPolling() {
     if (pollTimer) window.clearInterval(pollTimer);
@@ -411,30 +424,38 @@ export const KARAOKE_MIC_HTML = `<!doctype html>
   }
 
   function connect() {
+    // generation 防竞态：连点重新连接/连接中挂断时，旧一轮的
+    // createOffer 迟到不得把旧 offer 发出或 setLocalDescription 到新 PC。
+    var seq = ++connectSeq;
     if (pc) { pc.close(); pc = null; }
     pendingRemoteIce = [];
     pc = new RTCPeerConnection({ iceServers: iceServers() });
+    var myPc = pc;
     stream.getAudioTracks().forEach(function (track) {
-      pc.addTrack(track, stream);
+      myPc.addTrack(track, stream);
     });
-    pc.onicecandidate = function (event) {
+    myPc.onicecandidate = function (event) {
+      if (pc !== myPc) return;
       var payload = event.candidate ? event.candidate.toJSON()
         : { candidate: null, sdpMid: null, sdpMLineIndex: null };
       sendSignal('ice', payload).catch(function (err) {
         setMicStatus('ICE 候选发送失败：' + err.message, true);
       });
     };
-    pc.onconnectionstatechange = renderConnState;
-    pc.oniceconnectionstatechange = renderConnState;
+    myPc.onconnectionstatechange = renderConnState;
+    myPc.oniceconnectionstatechange = renderConnState;
     renderConnState();
-    return pc.createOffer({ offerToReceiveAudio: false })
+    return myPc.createOffer({ offerToReceiveAudio: false })
       .then(function (offer) {
-        return pc.setLocalDescription(offer).then(function () { return offer; });
+        if (seq !== connectSeq || pc !== myPc) return null;
+        return myPc.setLocalDescription(offer).then(function () { return offer; });
       })
       .then(function (offer) {
+        if (!offer || seq !== connectSeq || pc !== myPc) return null;
         return sendSignal('offer', { type: offer.type, sdp: offer.sdp });
       })
       .then(function () {
+        if (seq !== connectSeq || pc !== myPc) return;
         setMicStatus('已向电视发出连接请求，等待应答…（电视未开 K 歌时请求会排队）');
       });
   }
@@ -500,6 +521,8 @@ export const KARAOKE_MIC_HTML = `<!doctype html>
   }
 
   function teardown(sendBye, reason) {
+    pollGeneration++;
+    connectSeq++;
     if (sendBye && memberToken && (pc || stream)) {
       sendSignal('bye', { reason: reason || 'hangup' }, true)
         .catch(function () {});
@@ -537,10 +560,11 @@ export const KARAOKE_MIC_HTML = `<!doctype html>
   });
   $('restart-btn').addEventListener('click', function () {
     if (!active || !stream) return;
+    $('restart-btn').disabled = true;
     setMicStatus('重新连接中…');
     connect().catch(function (err) {
       setMicStatus('重新连接失败：' + err.message, true);
-    });
+    }).then(function () { $('restart-btn').disabled = false; });
   });
   $('hangup-btn').addEventListener('click', function () {
     teardown(true, 'hangup');
@@ -551,7 +575,10 @@ export const KARAOKE_MIC_HTML = `<!doctype html>
       if (!stream) return;
       var track = stream.getAudioTracks()[0];
       if (track && track.applyConstraints) {
-        track.applyConstraints(audioConstraints().audio).catch(function () {});
+        track.applyConstraints(audioConstraints().audio).catch(function (err) {
+          setMicStatus('采集开关应用失败：' +
+            (err && err.message ? err.message : err), true);
+        });
       }
     });
   });

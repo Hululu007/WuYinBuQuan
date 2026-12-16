@@ -165,6 +165,10 @@ class KaraokeViewModel(
     private var accompanimentGeneration = 0
     /** 当前曲是否已取链开唱（改选候选时决定是否重播）。 */
     private var accompanimentStartedForId: String? = null
+    /** 取链代次：快速改选候选时旧取链结果丢弃，不盖新选择。 */
+    private var accompanimentResolveGeneration = 0
+    /** 取链在途（暂停键连点不重复取链重播）。 */
+    private var accompanimentResolving = false
 
     private var scoringPipeline: ScoringPipelineState? = null
     private var referenceLines: List<KaraokeReferenceLine> = emptyList()
@@ -293,6 +297,8 @@ class KaraokeViewModel(
         val finalScore = finishScoring()
         karaokePlayer?.stop()
         accompanimentStartedForId = null
+        accompanimentResolveGeneration++
+        accompanimentResolving = false
         queueState = if (skipped) skipCurrentKaraokeItem(queueState)
         else advanceKaraokeQueue(queueState)
         val next = currentKaraokeItem(queueState)
@@ -367,24 +373,47 @@ class KaraokeViewModel(
 
     fun clearMessage() = _state.update { it.copy(message = null) }
 
-    /** 伴奏播放/暂停切换（已取链开唱时）。 */
+    /** 伴奏播放/暂停切换（已取链开唱时）；无歌/无候选明示不静默。 */
     fun togglePlayPause() {
-        val player = karaokePlayer ?: return
-        if (player.isPlaying) {
-            player.pause()
-            _state.update { it.copy(isPlayingAccompaniment = false) }
-        } else if (accompanimentStartedForId != null) {
-            player.play()
-            _state.update { it.copy(isPlayingAccompaniment = true) }
-        } else {
-            startSelectedAccompaniment()
+        val player = karaokePlayer ?: run {
+            _state.update { it.copy(message = "K 歌播放器未装配") }
+            return
+        }
+        when {
+            // 缓冲中 isPlaying=false，按播放意图判定才不会连点重播
+            player.playWhenReady && accompanimentStartedForId != null -> {
+                player.pause()
+                _state.update { it.copy(isPlayingAccompaniment = false) }
+            }
+            accompanimentStartedForId != null -> {
+                player.play()
+                _state.update { it.copy(isPlayingAccompaniment = true) }
+            }
+            currentKaraokeItem(queueState) == null ->
+                _state.update {
+                    it.copy(message = "队列为空，先点一首歌再播放伴奏")
+                }
+            accompanimentResolving ->
+                _state.update { it.copy(message = "伴奏取链中，请稍候") }
+            selectedCandidate() == null ->
+                _state.update {
+                    it.copy(message = "暂无已选伴奏候选，等待搜索完成或换一首")
+                }
+            else -> startSelectedAccompaniment()
         }
     }
 
+    /** 伴奏轨致命错误：清开唱标记，暂停键下次点击重新取链。 */
     fun onPlayerError(message: String) {
+        accompanimentStartedForId = null
         _state.update {
             it.copy(message = message, isPlayingAccompaniment = false)
         }
+    }
+
+    /** 非致命降级（人声轨失败等）：只提示，伴奏播放态不变。 */
+    fun onPlayerWarning(message: String) {
+        _state.update { it.copy(message = message) }
     }
 
     // ---- 伴奏候选与取链 ----
@@ -395,6 +424,15 @@ class KaraokeViewModel(
     fun selectAccompaniment(key: String) {
         val ui = _state.value.accompanimentCandidates
             .firstOrNull { it.key == key } ?: return
+        // 已选且已开唱的候选再点不重播（整卡可点后误触更常见）；
+        // 取链失败未开唱时再点仍可重试
+        if (key == _state.value.selectedAccompanimentKey &&
+            accompanimentStartedForId != null &&
+            accompanimentStartedForId == currentKaraokeItem(queueState)?.id
+        ) {
+            _state.update { it.copy(message = "已是当前伴奏：${ui.title}") }
+            return
+        }
         _state.update {
             it.copy(
                 selectedAccompanimentKey = key,
@@ -547,6 +585,8 @@ class KaraokeViewModel(
             _state.update { it.copy(message = "K 歌播放器未装配") }
             return
         }
+        val generation = ++accompanimentResolveGeneration
+        accompanimentResolving = true
         viewModelScope.launch {
             val result = withTimeoutOrNull(ACCOMPANIMENT_TIMEOUT_MS) {
                 try {
@@ -557,6 +597,10 @@ class KaraokeViewModel(
                     null
                 }
             }
+            if (generation != accompanimentResolveGeneration) {
+                return@launch
+            }
+            accompanimentResolving = false
             if (currentKaraokeItem(queueState)?.id != current.id) {
                 return@launch
             }
@@ -713,6 +757,10 @@ class KaraokeViewModel(
 
     /** 上传最近录音到服务端录音管理（未连接服务端时提示）。 */
     fun uploadLastRecording() {
+        if (_state.value.isUploadingRecording) {
+            _state.update { it.copy(message = "录音正在上传，请稍候") }
+            return
+        }
         val recording = lastRecording ?: run {
             _state.update { it.copy(message = "还没有录音可上传") }
             return
@@ -726,6 +774,9 @@ class KaraokeViewModel(
         val title = _state.value.title.ifBlank { "K歌录音" }
         val artists = _state.value.artists
         val score = _state.value.totalScore
+        _state.update {
+            it.copy(isUploadingRecording = true, message = "正在上传录音…")
+        }
         viewModelScope.launch {
             runCatching {
                 client.uploadKaraokeRecording(
@@ -757,10 +808,14 @@ class KaraokeViewModel(
                         .toString(),
                 )
             }.onSuccess {
-                _state.update { it.copy(message = "录音已上传服务端") }
+                _state.update {
+                    it.copy(isUploadingRecording = false,
+                        message = "录音已上传服务端")
+                }
             }.onFailure { err ->
                 _state.update {
-                    it.copy(message = "录音上传失败：${err.message}")
+                    it.copy(isUploadingRecording = false,
+                        message = "录音上传失败：${err.message}")
                 }
             }
         }

@@ -8,12 +8,26 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.ui.PlayerView
 import com.musicfusion.app.player.MvPlayer
@@ -28,6 +42,10 @@ import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
  * - 动态背景：视频铺满播放页背景（静音），上层叠加原播放页内容
  *   （由 PlayerScreen 以 background 槽传入），控件仍走歌曲队列。
  * PlayerView 自带控件关闭，统一用本项目控件避免两套进度。
+ * 剧院底色/文字固定黑白：视频画面亮度不可控，不随经典浅色
+ * 主题变深字（同动态背景遮罩口径）；间距/字号/圆角读令牌。
+ * TV：进剧院焦点默认落播放/暂停键，焦点键白底高亮
+ * （默认 TextButton 焦点层在亮画面上几乎不可见）。
  */
 
 @Composable
@@ -41,8 +59,41 @@ fun MvVideoSurface(mvPlayer: MvPlayer, modifier: Modifier = Modifier) {
                 resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             }
         },
-        modifier = modifier,
+        modifier = modifier.semantics {
+            contentDescription = "MV 视频画面"
+        },
     )
+}
+
+/** 剧院控件键：焦点时白底黑字，TV D-pad 位置一目了然。 */
+@Composable
+private fun TheatreButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    emphasized: Boolean = false,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    var focused by remember { mutableStateOf(false) }
+    TextButton(
+        onClick = onClick,
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
+            .background(
+                if (focused) Color.White else Color.Transparent,
+                RoundedCornerShape(tokens.buttonRadius),
+            ),
+    ) {
+        Text(
+            text,
+            fontSize = if (emphasized) tokens.sectionTitleSize
+            else tokens.bodySize,
+            fontWeight = if (emphasized || focused) FontWeight.Bold
+            else FontWeight.Normal,
+            color = if (focused) Color.Black else Color.White,
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable
@@ -57,26 +108,40 @@ fun MvTheatreScreen(
     onPrevious: () -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
+    val playFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        // TV 进剧院即有焦点落点；手机触摸不受影响
+        runCatching { playFocus.requestFocus() }
+    }
+    // 控件条半透明黑底：亮画面上白字仍可读
+    val barModifier = Modifier.fillMaxWidth()
+        .background(
+            Color.Black.copy(alpha = 0.45f),
+            RoundedCornerShape(tokens.cardRadius),
+        )
+        .padding(horizontal = tokens.chipSpacing)
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         MvVideoSurface(mvPlayer, Modifier.fillMaxSize())
         Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = barModifier,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onExitMv) {
-                    Text("退出 MV", fontSize = tokens.bodySize, color = Color.White)
-                }
+                TheatreButton("退出 MV", onClick = onExitMv)
                 Text(
-                    "${state.title} · ${state.artistText}",
+                    listOf(state.title, state.artistText)
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                        .ifBlank { "MV" },
                     fontSize = tokens.bodySize,
                     color = Color.White,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                        .padding(horizontal = tokens.chipSpacing),
                 )
-                TextButton(onClick = onToggleBackground) {
-                    Text("动态背景", fontSize = tokens.bodySize, color = Color.White)
-                }
+                TheatreButton("动态背景", onClick = onToggleBackground)
             }
             Box(modifier = Modifier.weight(1f))
             if (mvState.lastError != null) {
@@ -84,27 +149,22 @@ fun MvTheatreScreen(
                     mvState.lastError,
                     fontSize = tokens.bodySize,
                     color = Color.White,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = barModifier.padding(tokens.chipSpacing),
                 )
             }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = barModifier,
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onPrevious) {
-                    Text("上一首", fontSize = tokens.bodySize, color = Color.White)
-                }
-                TextButton(onClick = onTogglePlay) {
-                    Text(
-                        if (state.isPlaying) "暂停" else "播放",
-                        fontSize = tokens.sectionTitleSize,
-                        color = Color.White,
-                    )
-                }
-                TextButton(onClick = onNext) {
-                    Text("下一首", fontSize = tokens.bodySize, color = Color.White)
-                }
+                TheatreButton("上一首", onClick = onPrevious)
+                TheatreButton(
+                    if (state.isPlaying) "暂停" else "播放",
+                    onClick = onTogglePlay,
+                    modifier = Modifier.focusRequester(playFocus),
+                    emphasized = true,
+                )
+                TheatreButton("下一首", onClick = onNext)
             }
         }
     }

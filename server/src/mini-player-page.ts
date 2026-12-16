@@ -23,16 +23,19 @@ export const MINI_PLAYER_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>五音不全 · 迷你播放</title>
 <style>
+  * { box-sizing: border-box; }
   body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #10141d; color: #e8ecf3; }
   main { max-width: 440px; margin: 0 auto; padding: 14px; display: grid; gap: 12px; }
   .card { background: #171d2a; border: 1px solid #263048; border-radius: 14px; padding: 16px; display: grid; gap: 10px; }
-  .row { display: flex; gap: 10px; align-items: center; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .grow { flex: 1 1 auto; min-width: 0; }
   #cover { width: 64px; height: 64px; border-radius: 10px; background: linear-gradient(135deg, #2563eb, #7c3aed); display: flex; align-items: center; justify-content: center; font-size: 26px; flex: none; }
   #now-title { font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .muted { color: #93a1b8; font-size: 13px; }
   .error { color: #f08a80; }
-  #lyric-current { font-size: 20px; font-weight: 700; line-height: 1.5; min-height: 30px; }
+  #lyric-current { font-size: 20px; font-weight: 700; line-height: 1.5; min-height: 30px; overflow-wrap: anywhere; }
+  #lyric-next, .muted, .error { overflow-wrap: anywhere; }
+  button:disabled { opacity: .55; cursor: default; }
   #lyric-current .sung { color: #7dd3fc; }
   #lyric-next { color: #93a1b8; font-size: 15px; min-height: 22px; }
   button { background: #2563eb; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: 15px; }
@@ -97,7 +100,7 @@ export const MINI_PLAYER_HTML = `<!doctype html>
   <section class="card" id="library-card">
     <form id="search-form" class="row">
       <input id="search-input" placeholder="搜索歌名 / 歌手 / 专辑" autocomplete="off">
-      <button type="submit" class="small">搜索</button>
+      <button id="search-btn" type="submit" class="small">搜索</button>
       <button id="show-all-btn" type="button" class="secondary small">全部</button>
     </form>
     <p id="library-status" class="muted" style="margin:0">加载中…</p>
@@ -113,6 +116,10 @@ export const MINI_PLAYER_HTML = `<!doctype html>
   var lyricLines = [];
   var lyricSize = 34;
   var seeking = false;
+  var currentTrackId = '';
+  var lastTrackQuery = '';
+  var trackLoadSeq = 0;
+  var lyricLoadSeq = 0;
 
   function $(id) { return document.getElementById(id); }
   function esc(value) {
@@ -134,12 +141,14 @@ export const MINI_PLAYER_HTML = `<!doctype html>
 
   function renderTracks() {
     if (!tracks.length) {
-      $('track-list').innerHTML = '<span class="muted">无匹配曲目。</span>';
+      $('track-list').innerHTML = '<span class="muted">' +
+        (lastTrackQuery ? '无匹配曲目，换个关键词试试。'
+          : '曲库为空，请先在管理后台扫描曲库。') + '</span>';
       return;
     }
     $('track-list').innerHTML = '<ul class="plain">' + tracks.map(function (rec, i) {
       var artists = (rec.artists || []).join(' / ') || '未知歌手';
-      var cls = i === currentIndex ? ' class="playing"' : '';
+      var cls = rec.id === currentTrackId ? ' class="playing"' : '';
       var badge = playable(rec) ? '' : '<span class="badge">不可播</span>';
       return '<li' + cls + ' data-track-index="' + i + '"><strong>' +
         esc(rec.title) + '</strong> <span class="muted">' + esc(artists) +
@@ -148,25 +157,42 @@ export const MINI_PLAYER_HTML = `<!doctype html>
   }
 
   function loadTracks(query) {
+    var seq = ++trackLoadSeq;
     var path = query
       ? '/api/library/search?q=' + encodeURIComponent(query)
       : '/api/library';
     $('library-status').textContent = '加载中…';
+    $('search-btn').disabled = true;
+    $('show-all-btn').disabled = true;
     return fetch(path).then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return res.json();
     }).then(function (data) {
+      if (seq !== trackLoadSeq) return; // 旧搜索慢响应不得覆盖新结果
       tracks = data.recordings || [];
+      lastTrackQuery = query || '';
+      // 按在播曲目 id 重定位下标，避免搜索后高亮/上下首错位到另一首。
+      currentIndex = -1;
+      for (var i = 0; i < tracks.length; i++) {
+        if (tracks[i].id === currentTrackId) { currentIndex = i; break; }
+      }
       $('library-status').textContent = '共 ' + tracks.length + ' 首' +
         (query ? '（搜索：' + query + '）' : '') + '，点击播放。';
       renderTracks();
     }).catch(function (err) {
+      if (seq !== trackLoadSeq) return;
       $('library-status').innerHTML =
         '<span class="error">加载失败：' + esc(err.message || err) + '</span>';
+    }).then(function () {
+      if (seq === trackLoadSeq) {
+        $('search-btn').disabled = false;
+        $('show-all-btn').disabled = false;
+      }
     });
   }
 
   function loadLyrics(recordingId) {
+    var seq = ++lyricLoadSeq;
     lyricLines = [];
     renderLyricAt(0);
     fetch('/api/lyrics/' + encodeURIComponent(recordingId)).then(function (res) {
@@ -174,11 +200,15 @@ export const MINI_PLAYER_HTML = `<!doctype html>
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return res.json();
     }).then(function (data) {
+      if (seq !== lyricLoadSeq) return; // 已切歌，旧歌词不得覆盖
       lyricLines = data && data.lines ? data.lines : [];
       renderLyricAt($('mini-audio').currentTime * 1000);
     }).catch(function () {
+      if (seq !== lyricLoadSeq) return;
       lyricLines = [];
-      renderLyricAt(0);
+      $('lyric-current').innerHTML =
+        '<span class="error">歌词加载失败（播放不受影响）</span>';
+      $('lyric-next').textContent = '';
     });
   }
 
@@ -221,6 +251,7 @@ export const MINI_PLAYER_HTML = `<!doctype html>
       return;
     }
     currentIndex = index;
+    currentTrackId = rec.id;
     var audio = $('mini-audio');
     audio.src = '/api/stream/' + encodeURIComponent(rec.id);
     $('now-title').textContent = rec.title || '未知歌名';
@@ -238,21 +269,55 @@ export const MINI_PLAYER_HTML = `<!doctype html>
     renderTracks();
     loadLyrics(rec.id);
     var played = audio.play();
-    if (played && played.catch) played.catch(function () {});
+    if (played && played.catch) {
+      played.catch(function (err) {
+        $('library-status').innerHTML = '<span class="error">' +
+          (err && err.name === 'NotAllowedError'
+            ? '浏览器拦截了自动播放，请点播放按钮。'
+            : '播放失败：' + esc(err && err.message ? err.message : err)) + '</span>';
+      });
+    }
   }
 
   function togglePlay() {
     var audio = $('mini-audio');
     if (!audio.src) {
       if (tracks.length) playAt(0);
+      else $('library-status').textContent = '曲库为空或仍在加载，暂无可播放曲目。';
       return;
     }
     if (audio.paused) {
       var played = audio.play();
-      if (played && played.catch) played.catch(function () {});
+      if (played && played.catch) {
+        played.catch(function (err) {
+          $('library-status').innerHTML = '<span class="error">播放失败：' +
+            esc(err && err.message ? err.message : err) + '</span>';
+        });
+      }
     } else {
       audio.pause();
     }
+  }
+  function stepTrack(delta) {
+    if (!currentTrackId) {
+      $('library-status').textContent = '尚未播放，先点一首歌。';
+      return;
+    }
+    if (currentIndex < 0) {
+      $('library-status').textContent =
+        '当前歌曲不在当前列表中（搜索过滤后），点列表中的歌切换。';
+      return;
+    }
+    var next = currentIndex + delta;
+    if (next < 0) {
+      $('library-status').textContent = '已经是列表第一首。';
+      return;
+    }
+    if (next >= tracks.length) {
+      $('library-status').textContent = '已经是列表最后一首。';
+      return;
+    }
+    playAt(next);
   }
 
   function syncPlayButton() {
@@ -276,12 +341,8 @@ export const MINI_PLAYER_HTML = `<!doctype html>
     loadTracks('');
   });
   $('play-btn').addEventListener('click', togglePlay);
-  $('prev-btn').addEventListener('click', function () {
-    playAt(currentIndex - 1);
-  });
-  $('next-btn').addEventListener('click', function () {
-    playAt(currentIndex + 1);
-  });
+  $('prev-btn').addEventListener('click', function () { stepTrack(-1); });
+  $('next-btn').addEventListener('click', function () { stepTrack(1); });
   $('volume-bar').addEventListener('input', function () {
     $('mini-audio').volume = Number($('volume-bar').value) / 100;
   });
@@ -299,7 +360,14 @@ export const MINI_PLAYER_HTML = `<!doctype html>
   audio.volume = 0.9;
   audio.addEventListener('play', syncPlayButton);
   audio.addEventListener('pause', syncPlayButton);
-  audio.addEventListener('ended', function () { playAt(currentIndex + 1); });
+  audio.addEventListener('error', function () {
+    if (!audio.src || !currentTrackId) return;
+    $('library-status').innerHTML =
+      '<span class="error">音频加载失败（文件可能已移除或格式不受浏览器支持），请换一首或刷新曲库。</span>';
+  });
+  audio.addEventListener('ended', function () {
+    if (currentIndex >= 0) playAt(currentIndex + 1);
+  });
   audio.addEventListener('timeupdate', function () {
     $('time-current').textContent = fmtTime(audio.currentTime);
     $('time-total').textContent = fmtTime(audio.duration);
@@ -313,10 +381,10 @@ export const MINI_PLAYER_HTML = `<!doctype html>
     navigator.mediaSession.setActionHandler('play', togglePlay);
     navigator.mediaSession.setActionHandler('pause', togglePlay);
     navigator.mediaSession.setActionHandler('previoustrack', function () {
-      playAt(currentIndex - 1);
+      stepTrack(-1);
     });
     navigator.mediaSession.setActionHandler('nexttrack', function () {
-      playAt(currentIndex + 1);
+      stepTrack(1);
     });
   }
 
@@ -349,6 +417,8 @@ export const MINI_PLAYER_HTML = `<!doctype html>
   document.addEventListener('keydown', function (event) {
     var tag = event.target && event.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    // 焦点在按钮上时空格走按钮原生激活，避免与全局播放/暂停双重触发。
+    if (event.code === 'Space' && tag === 'BUTTON') return;
     if (event.code === 'Space') {
       event.preventDefault();
       togglePlay();
@@ -366,7 +436,7 @@ export const MINI_PLAYER_HTML = `<!doctype html>
       audio.volume = Math.max(0, audio.volume - 0.1);
       $('volume-bar').value = String(Math.round(audio.volume * 100));
     } else if (event.key === 'n' || event.key === 'N') {
-      playAt(currentIndex + 1);
+      stepTrack(1);
     } else if (event.key === 'l' || event.key === 'L') {
       setDesktopLyric(!document.body.classList.contains('desktop-lyric'));
     }

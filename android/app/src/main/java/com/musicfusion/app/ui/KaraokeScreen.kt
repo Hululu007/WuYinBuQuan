@@ -9,12 +9,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Text
@@ -26,7 +30,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicfusion.app.plugin.AccompanimentTier
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
@@ -141,6 +149,8 @@ data class KaraokeUiState(
     val micLabel: String? = null,
     /** 录音状态：录制中 / 混响预设标签 / 最近录音文件名。 */
     val isRecording: Boolean = false,
+    /** 录音上传中（防重复提交，按钮置灰）。 */
+    val isUploadingRecording: Boolean = false,
     val reverbLabel: String = "KTV大厅",
     val lastRecordingName: String? = null,
     /**
@@ -162,6 +172,7 @@ data class KaraokeUiState(
     val wirelessMicConnectedCount: Int = 0,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun KaraokeScreen(
     state: KaraokeUiState,
@@ -196,8 +207,12 @@ fun KaraokeScreen(
             ),
         ),
     ) {
+        // 整页可滚：固定区（歌词/音高图/控件/扫码卡）+ 候选/队列
+        // 在小屏/横屏/TV 720p 下必然超高，不滚则底部队列被裁掉
         Column(
-            modifier = Modifier.fillMaxSize().padding(tokens.screenPadding),
+            modifier = Modifier.fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(tokens.screenPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
         ) {
             // 歌名 + 分数占位
@@ -212,12 +227,14 @@ fun KaraokeScreen(
                         fontSize = tokens.playerTitleSize,
                         fontWeight = FontWeight.Bold,
                         color = tokens.onBackground,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (state.artists.isNotEmpty()) {
                         Text(
                             state.artists.joinToString(" / "),
                             fontSize = tokens.captionSize,
                             color = tokens.onSurfaceMuted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -242,12 +259,14 @@ fun KaraokeScreen(
                     fontWeight = FontWeight.Bold,
                     color = if (state.lyricProgress > 0f) tokens.lyricActive
                     else tokens.onBackground,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 if (state.nextLyric.isNotBlank()) {
                     Text(
                         state.nextLyric,
                         fontSize = tokens.lyricNextSize,
                         color = tokens.lyricInactive,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -258,23 +277,43 @@ fun KaraokeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
             ) {
-                PitchLineCanvas(
-                    points = state.pitchPoints,
-                    modifier = Modifier.fillMaxWidth()
-                        .height(140.dp)
-                        .padding(tokens.cardPadding),
-                )
+                Column(modifier = Modifier.padding(tokens.cardPadding)) {
+                    PitchLineCanvas(
+                        points = state.pitchPoints,
+                        modifier = Modifier.fillMaxWidth()
+                            .height(tokens.pitchChartHeight)
+                            .semantics {
+                                contentDescription =
+                                    if (state.pitchPoints.isEmpty())
+                                        "音高线图：暂无数据，开麦演唱后显示"
+                                    else "音高线图：标准线与演唱线"
+                            },
+                    )
+                    if (state.pitchPoints.isEmpty()) {
+                        Text(
+                            "开麦演唱后这里显示音高线（标准线 / 演唱线）",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                }
             }
 
-            // 原唱/跟唱/伴唱 + 升降调 + 切歌控件占位
-            Row(
+            // 原唱/跟唱/伴唱 + 升降调 + 切歌：窄屏自动换行，
+            // 单行 7 个按钮会把「切歌」挤出屏幕点不到
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+                verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
                     VocalModeUi.entries.forEach { mode ->
-                        TextButton(onClick = { onVocalModeChange(mode) }) {
+                        TextButton(
+                            onClick = { onVocalModeChange(mode) },
+                            // 选中态不只靠粗体/颜色，读屏/TV 亦可感知
+                            modifier = Modifier.semantics {
+                                selected = mode == state.vocalMode
+                            },
+                        ) {
                             Text(
                                 mode.label,
                                 fontSize = tokens.bodySize,
@@ -285,11 +324,6 @@ fun KaraokeScreen(
                             )
                         }
                     }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
                     TextButton(
                         enabled = state.keyShiftSemitones > -6,
                         onClick = { onKeyShiftChange(state.keyShiftSemitones - 1) },
@@ -307,14 +341,13 @@ fun KaraokeScreen(
                     TextButton(onClick = onSkip) {
                         Text("切歌", fontSize = tokens.bodySize)
                     }
-                }
             }
 
             // 伴奏播放/暂停 + 麦克风开关（USB 麦优先，权限由宿主申请）
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
             ) {
                 TextButton(onClick = onTogglePlayPause) {
                     Text(
@@ -339,16 +372,17 @@ fun KaraokeScreen(
                         label,
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
             // 录音 + 混响：开麦后录制人声（伴奏解码喂入后混音），
             // 停止离线混音写 WAV，可上传服务端录音管理。
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
             ) {
                 TextButton(onClick = onToggleRecording) {
                     Text(
@@ -368,9 +402,13 @@ fun KaraokeScreen(
                     )
                 }
                 if (state.lastRecordingName != null) {
-                    TextButton(onClick = onUploadRecording) {
+                    TextButton(
+                        onClick = onUploadRecording,
+                        enabled = !state.isUploadingRecording,
+                    ) {
                         Text(
-                            "上传录音",
+                            if (state.isUploadingRecording) "上传中…"
+                            else "上传录音",
                             fontSize = tokens.bodySize,
                             color = tokens.primary,
                         )
@@ -379,6 +417,7 @@ fun KaraokeScreen(
                         state.lastRecordingName,
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -444,8 +483,8 @@ fun KaraokeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             state.hostJoinUrl?.let { joinUrl ->
-                                // 二维码边长为展示尺寸（同音高线
-                                // 140.dp 先例），颜色固定黑白保扫码。
+                                // 二维码边长为固定展示尺寸保扫码识别，
+                                // 颜色固定黑白（QrCodeImage 内）。
                                 QrCodeImage(joinUrl, size = 160.dp)
                             }
                             Column(
@@ -466,6 +505,8 @@ fun KaraokeScreen(
                                         },
                                         fontSize = tokens.captionSize,
                                         color = tokens.onSurfaceMuted,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 state.hostJoinUrl?.let { joinUrl ->
@@ -473,6 +514,8 @@ fun KaraokeScreen(
                                         joinUrl,
                                         fontSize = tokens.captionSize,
                                         color = tokens.onSurfaceMuted,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 state.wirelessMicLabel?.let { label ->
@@ -505,7 +548,8 @@ fun KaraokeScreen(
             // 伴奏候选区：当前曲变化时多插件并行搜（ViewModel），
             // 已按 tier→可信度→时长差排序并自动选首选，可点选改选。
             if (state.isSearchingAccompaniment ||
-                state.accompanimentCandidates.isNotEmpty()
+                state.accompanimentCandidates.isNotEmpty() ||
+                state.title.isNotBlank()
             ) {
                 Text(
                     if (state.isSearchingAccompaniment) "伴奏候选（搜索中…）"
@@ -514,9 +558,18 @@ fun KaraokeScreen(
                     fontWeight = FontWeight.SemiBold,
                     color = tokens.onBackground,
                 )
+                if (!state.isSearchingAccompaniment &&
+                    state.accompanimentCandidates.isEmpty()
+                ) {
+                    Text(
+                        "暂无伴奏候选：导入伴奏插件后重新点歌，或换一首试试",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth()
-                        .heightIn(max = 180.dp),
+                        .heightIn(max = tokens.candidateListMaxHeight),
                     verticalArrangement = Arrangement
                         .spacedBy(tokens.itemSpacing),
                 ) {
@@ -526,8 +579,12 @@ fun KaraokeScreen(
                     ) { candidate ->
                         val selected =
                             candidate.key == state.selectedAccompanimentKey
+                        // 整卡可点：原标题键+「选择」键同动作双焦点站，
+                        // 卡片其余区域点了没反应
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { onSelectAccompaniment(candidate) },
+                            modifier = Modifier.fillMaxWidth()
+                                .semantics { this.selected = selected },
                             shape = cardShape, colors = cardColors,
                         ) {
                             Row(
@@ -537,11 +594,6 @@ fun KaraokeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    TextButton(
-                                        onClick = {
-                                            onSelectAccompaniment(candidate)
-                                        },
-                                    ) {
                                         Text(
                                             "${candidate.tier.label} · " +
                                                 candidate.title
@@ -553,8 +605,9 @@ fun KaraokeScreen(
                                             color = if (selected)
                                                 tokens.primary
                                             else tokens.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
-                                    }
                                     Text(
                                         listOfNotNull(
                                             candidate.artistText
@@ -574,24 +627,18 @@ fun KaraokeScreen(
                                         ).joinToString(" · "),
                                         fontSize = tokens.captionSize,
                                         color = tokens.onSurfaceMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                if (selected) {
-                                    Text(
-                                        "✓ 已选",
-                                        fontSize = tokens.bodySize,
-                                        fontWeight = FontWeight.Bold,
-                                        color = tokens.primary,
-                                    )
-                                } else {
-                                    TextButton(
-                                        onClick = {
-                                            onSelectAccompaniment(candidate)
-                                        },
-                                    ) {
-                                        Text("选择", fontSize = tokens.bodySize)
-                                    }
-                                }
+                                Text(
+                                    if (selected) "✓ 已选" else "选择",
+                                    fontSize = tokens.bodySize,
+                                    fontWeight = if (selected)
+                                        FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) tokens.primary
+                                    else tokens.onSurfaceMuted,
+                                )
                             }
                         }
                     }
@@ -606,11 +653,14 @@ fun KaraokeScreen(
                 color = tokens.onBackground,
             )
             LazyColumn(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth()
+                    .heightIn(max = tokens.queueListMaxHeight),
                 verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
             ) {
                 itemsIndexed(state.queue, key = { _, item -> item.id }) { index, item ->
+                    // 整卡可点即顶歌（正在唱点按由 ViewModel 提示）
                     Card(
+                        onClick = { onQueueItemClick(item) },
                         modifier = Modifier.fillMaxWidth(),
                         shape = cardShape, colors = cardColors,
                     ) {
@@ -621,15 +671,15 @@ fun KaraokeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                TextButton(onClick = { onQueueItemClick(item) }) {
                                     Text(
                                         (if (item.isPlaying) "▶ " else "${index + 1}. ") +
                                             item.title,
                                         fontSize = tokens.itemTitleSize,
                                         color = if (item.isPlaying) tokens.primary
                                         else tokens.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                }
                                 Text(
                                     listOfNotNull(
                                         item.artists.joinToString(" / ")
@@ -638,6 +688,8 @@ fun KaraokeScreen(
                                     ).joinToString(" · "),
                                     fontSize = tokens.captionSize,
                                     color = tokens.onSurfaceMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             if (!item.isPlaying) {

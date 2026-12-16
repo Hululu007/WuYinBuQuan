@@ -10,6 +10,7 @@ import com.musicfusion.app.sync.NasMvRecording
 import com.musicfusion.app.sync.ServerClient
 import com.musicfusion.app.ui.MvCandidateUi
 import com.musicfusion.app.ui.MvChannelUiState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +42,40 @@ class MvChannelViewModel(
     fun candidateOf(ui: MvCandidateUi): Pair<LoadedPlugin, MvCandidate>? =
         candidateIndex[ui.key]
 
+    /** 搜索/加载代次：连点重搜/刷新时旧结果丢弃，不盖新状态。 */
+    private var searchGeneration = 0
+    private var nasGeneration = 0
+
+    /** 频道页内反馈（播放取链/下载结果回显本页，不再只进「我的」）。 */
+    fun showMessage(message: String) =
+        _state.update { it.copy(message = message) }
+
+    /** 候选播放取链防重：已在取链返回 false 并提示，防双候选竞态。 */
+    fun tryBeginResolve(title: String): Boolean {
+        if (_state.value.resolvingTitle != null) {
+            showMessage("正在取链：${_state.value.resolvingTitle}，请稍候")
+            return false
+        }
+        _state.update { it.copy(resolvingTitle = title, message = null) }
+        return true
+    }
+
+    fun endResolve() = _state.update { it.copy(resolvingTitle = null) }
+
+    /** 下载入库防重：同一候选提交中重复点选直接拒绝。 */
+    fun tryBeginDownload(key: String): Boolean {
+        if (key in _state.value.downloadingKeys) {
+            showMessage("该 MV 正在提交下载入库，请稍候")
+            return false
+        }
+        _state.update { it.copy(downloadingKeys = it.downloadingKeys + key) }
+        return true
+    }
+
+    fun endDownload(key: String) = _state.update {
+        it.copy(downloadingKeys = it.downloadingKeys - key)
+    }
+
     init { refresh() }
 
     fun refresh() {
@@ -55,11 +90,12 @@ class MvChannelViewModel(
 
     /** 拉 NAS MV 库；未连接直接清空并标记，失败保留旧列表只记消息。 */
     fun loadNas() {
+        val generation = ++nasGeneration
         val client = clientProvider()
         if (client == null) {
             _state.update {
                 it.copy(nasRecordings = emptyList(), nasLoading = false,
-                    serverConnected = false)
+                    serverConnected = false, selectedArtist = null)
             }
             return
         }
@@ -67,15 +103,31 @@ class MvChannelViewModel(
         viewModelScope.launch {
             runCatching { client.listMv() }
                 .onSuccess { recordings ->
-                    _state.update {
-                        it.copy(nasLoading = false, nasRecordings = recordings,
-                            message = null)
+                    if (generation != nasGeneration) return@launch
+                    val distinct = recordings.distinctBy { it.id }
+                    _state.update { state ->
+                        state.copy(
+                            nasLoading = false, nasRecordings = distinct,
+                            // 歌手过滤词已不在新库中则回「全部」，
+                            // 避免空列表误报「NAS 暂无 MV」
+                            selectedArtist = state.selectedArtist?.takeIf {
+                                artist -> distinct.any { artist in it.artists }
+                            },
+                            // 只清自己上一轮的加载失败提示，不吞
+                            // 搜索/下载等其他反馈
+                            message = state.message?.takeUnless {
+                                it.startsWith(NAS_LOAD_FAILED_PREFIX)
+                            },
+                        )
                     }
                 }
                 .onFailure { err ->
+                    if (generation != nasGeneration) return@launch
+                    if (err is CancellationException) return@launch
                     _state.update {
                         it.copy(nasLoading = false,
-                            message = "NAS MV 库加载失败：${err.message ?: "未知错误"}")
+                            message = NAS_LOAD_FAILED_PREFIX +
+                                (err.message ?: "未知错误"))
                     }
                 }
         }
@@ -91,6 +143,9 @@ class MvChannelViewModel(
      * 在线候选搜索：自定义搜索词（可空，空则用歌手过滤词）。
      * 插件 mvSearch 需要 PluginTrack 上下文，频道页无当前曲时构造
      * 合成 track（title=搜索词）并把搜索词作 keyword 直达插件。
+     * 连点重搜以代次丢弃旧结果；同插件重复候选按 key 去重
+     * （保留对齐可信度最高者，索引与列表一致）；全部插件
+     * 失败与「搜到为空」分开提示（同播放页弹层口径）。
      */
     fun searchOnline() {
         val keyword = _state.value.keyword.trim()
@@ -107,24 +162,33 @@ class MvChannelViewModel(
             }
             return
         }
+        val generation = ++searchGeneration
         _state.update { it.copy(searching = true, message = null) }
         viewModelScope.launch {
             val synthetic = PluginTrack(
                 platformSongId = "", title = keyword, artists = emptyList())
-            val perPlugin = plugins.map { plugin ->
+            val outcomes = plugins.map { plugin ->
                 async {
-                    withTimeoutOrNull(15_000) {
-                        runCatching { plugin.mvSearch(synthetic, keyword) }
-                            .getOrNull()
-                    }.orEmpty().map { plugin to it }
+                    val result = withTimeoutOrNull(15_000) {
+                        try {
+                            Result.success<List<MvCandidate>>(
+                                plugin.mvSearch(synthetic, keyword))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Result.failure<List<MvCandidate>>(e)
+                        }
+                    }
+                    plugin to result
                 }
-            }.awaitAll().flatten()
-            candidateIndex.clear()
-            val candidates = perPlugin.map { (plugin, candidate) ->
-                val key = "${plugin.manifest.id}:${candidate.platformMvId}"
-                candidateIndex[key] = plugin to candidate
-                MvCandidateUi(
-                    key = key,
+            }.awaitAll()
+            if (generation != searchGeneration) return@launch
+            val failed = outcomes.count { it.second?.isSuccess != true }
+            val ranked = outcomes.flatMap { (plugin, result) ->
+                result?.getOrNull().orEmpty().map { plugin to it }
+            }.map { (plugin, candidate) ->
+                val ui = MvCandidateUi(
+                    key = "${plugin.manifest.id}:${candidate.platformMvId}",
                     pluginId = plugin.manifest.id,
                     pluginName = plugin.manifest.name,
                     title = candidate.title.ifBlank { keyword },
@@ -135,14 +199,35 @@ class MvChannelViewModel(
                     hasAudioTrack = candidate.hasAudioTrack,
                     alignConfidence = candidate.alignConfidence,
                 )
-            }.sortedByDescending { it.alignConfidence ?: 0.0 }
+                Triple(ui, plugin, candidate)
+            }.sortedByDescending { it.first.alignConfidence ?: 0.0 }
+                .distinctBy { it.first.key }
+            candidateIndex.clear()
+            ranked.forEach { (ui, plugin, candidate) ->
+                candidateIndex[ui.key] = plugin to candidate
+            }
+            val candidates = ranked.map { it.first }
             _state.update {
                 it.copy(
                     searching = false, candidates = candidates,
-                    message = if (candidates.isEmpty())
-                        "未找到 MV 候选，换个搜索词试试" else null,
+                    message = when {
+                        candidates.isEmpty() && failed == plugins.size ->
+                            "MV 搜索失败（${plugins.size} 个插件均超时或出错），" +
+                                "换个搜索词重试"
+                        candidates.isEmpty() ->
+                            "未找到 MV 候选，换个搜索词试试"
+                        failed > 0 ->
+                            "部分插件搜索失败（$failed/${plugins.size}），" +
+                                "已显示其余候选"
+                        else -> null
+                    },
                 )
             }
         }
     }
+
+    private companion object {
+        const val NAS_LOAD_FAILED_PREFIX = "NAS MV 库加载失败："
+    }
+
 }

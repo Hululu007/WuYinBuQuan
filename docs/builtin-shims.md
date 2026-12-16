@@ -39,7 +39,7 @@ axios/cheerio 可用真库，但仍走同一套白名单与网络代理收口，
 
 | 模块 | 路径 | 说明 |
 |---|---|---|
-| cheerio | JS 门面子集（已实现）+ 宿主桥接兜底 | 原库依赖 parse5 等 Node 生态，QuickJS 内不跑完整 cheerio。已实现纯 JS 子集（`assets/shims/cheerio.js`，预加载顺序 qs→he→cheerio→axios→bundled-libs→require，require 白名单已含 cheerio）：自写容错 HTML 解析器（注释/void/script 原始文本/隐含闭合/未闭合容错、实体解码复用 he 垫片），`cheerio.load(html)`→`$`，选择器覆盖 tag/`*`/`.class`/`#id`/`[attr]`/`[attr=value]`（引号可选）/后代/子代（`>`）/逗号分组/`:first`/`:last`/`:eq(n)`，集合面 `text()/html()/attr()/each()/map().get()/find()/first()/last()/eq()/filter()/children()/parent()` 等只读方法，元素含 `tag` 与 `attrs`/`attribs`。桥接接口：纯 JS 选择器不支持且桥接存在时才转调 `__musicFusionHost.htmlSelect(html, selector)`→JSON 字符串 `[{tag,attrs,text,html}]` 或 `{"error":...}`，Android 侧 `QuickJsPluginEngine` 以同步原生绑定转 Jsoup 查询（依赖 `org.jsoup:jsoup` 版本占位、未编译未实测，CI 首跑校准）；桥接结果无 DOM 树，`find/children/parent` 明确抛错。边界与未覆盖：`+`/`~` 组合器、属性运算符（`~=`/`^=`/`$=`/`*=`/`|=`）、`:nth-child`/`:contains`/`:not` 等其它伪类（有桥接时转 Jsoup，无桥接抛 `MF_CHEERIO_UNSUPPORTED`，不静默返回空）、DOM 写方法与 `$(html)` 建节点；不自动补 html/head/body 包裹，纯 JS `text()` 不归一空白（Jsoup 桥接路径会归一）；HTML 长度（5M 字符）与节点数（20000）超限抛 `MF_CHEERIO_TOO_LARGE`。主流插件实测命中未覆盖面再扩子集。 |
+| cheerio | JS 门面子集（已实现）+ 宿主桥接兜底 | 原库依赖 parse5 等 Node 生态，QuickJS 内不跑完整 cheerio。已实现纯 JS 子集（`assets/shims/cheerio.js`，预加载顺序 qs→he→cheerio→axios→bundled-libs→require，require 白名单已含 cheerio）：自写容错 HTML 解析器（注释/void/script 原始文本/隐含闭合/未闭合容错、实体解码复用 he 垫片），`cheerio.load(html)`→`$`，选择器覆盖 tag/`*`/`.class`/`#id`/`[attr]`/`[attr=value]`（引号可选）/后代/子代（`>`）/逗号分组/`:first`/`:last`/`:eq(n)`，集合面 `text()/html()/attr()/each()/map().get()/find()/first()/last()/eq()/filter()/children()/parent()` 等只读方法，元素含 `tag` 与 `attrs`/`attribs`。桥接接口：纯 JS 选择器不支持且桥接存在时才转调 `__musicFusionHost.htmlSelect(html, selector)`→JSON 字符串 `[{tag,attrs,text,html}]` 或 `{"error":...}`，Android 侧 `QuickJsPluginEngine` 以同步原生绑定转 Jsoup 查询（依赖 `org.jsoup:jsoup:1.18.1`，CI 编译通过、Jsoup 路径待真机实测）；桥接结果无 DOM 树，`find/children/parent` 明确抛错。边界与未覆盖：`+`/`~` 组合器、属性运算符（`~=`/`^=`/`$=`/`*=`/`|=`）、`:nth-child`/`:contains`/`:not` 等其它伪类（有桥接时转 Jsoup，无桥接抛 `MF_CHEERIO_UNSUPPORTED`，不静默返回空）、DOM 写方法与 `$(html)` 建节点；不自动补 html/head/body 包裹，纯 JS `text()` 不归一空白（Jsoup 桥接路径会归一）；HTML 长度（5M 字符）与节点数（20000）超限抛 `MF_CHEERIO_TOO_LARGE`。主流插件实测命中未覆盖面再扩子集。 |
 | big-integer | JS 打包原库 | 纯 JS，直接打包；部分平台签名算法依赖。 |
 | Buffer / zlib（LX） | 宿主桥接 | LX 注入的工具：Buffer 常用面（from/toString base64/hex/utf8）JS 自写；zlib inflate/deflate 转宿主 java.util.zip。 |
 | lx 全局 API | 宿主桥接 + JS 门面 | `lx.on/send/request` 事件总线 JS 门面，request 转 HostNetwork（回调式）；加密工具（md5/aes/rsa 等）按 LX 桌面端注入面逐个桥接原生实现，清单以主流 LX 源实测为准。 |
@@ -67,7 +67,10 @@ axios/cheerio 可用真库，但仍走同一套白名单与网络代理收口，
 
 - Node 侧先行：tools/plugin-verify.mjs 已用 mock 插件验证适配语义；
   垫片 JS 层在 Node 里以同名 require 跑主流插件的调用面回归。
-- Android 侧：quickjs-kt binding 接入后，用虚构插件 + 真实主流插件
-  （用户自备）做搜索/取链/歌词冒烟，CI 首跑校准依赖版本。
+- Android 侧：quickjs-kt binding 已接入且 CI 编译通过（alpha13 锁定，
+  无忙循环中断）；待真机用虚构插件 + 真实主流插件（用户自备）做
+  搜索/取链/歌词冒烟。crypto-js/dayjs/big-integer 目前只有打包接入层
+  （`assets/shims/bundled-libs.js`），原库未打包进构建，require 时
+  明确报缺失——打包原库是未做项。
 - 优先级以实测为准：导入主流插件统计 require 清单与 API 用法，
   P1 项按实际命中率排期，不预先全做。

@@ -106,6 +106,11 @@ const PAGE_MARKERS = [
   "t.enabled = !muted", "t.stop()", "pc.close()",
   // 安全上下文明示
   "isSecureContext", "非安全上下文", "HTTPS", "getUserMedia",
+  // 打磨断言：轮询防重叠+generation、连接 generation 防旧 offer、
+  // 重新连接防重复、采集开关失败反馈
+  "pollInFlight", "pollGeneration", "connectSeq",
+  "$('restart-btn').disabled = true",
+  "采集开关应用失败",
 ];
 
 let server;

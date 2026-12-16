@@ -1,6 +1,10 @@
 package com.musicfusion.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,10 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,7 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicfusion.app.sync.NasMvRecording
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
@@ -84,6 +91,8 @@ data class MvPickerUiState(
     val error: String? = null,
     val message: String? = null,
     val resolvingKey: String? = null,
+    /** 下载入库提交中的候选 key 集（防重复提交）。 */
+    val downloadingKeys: Set<String> = emptySet(),
 )
 
 data class MvChannelUiState(
@@ -96,6 +105,10 @@ data class MvChannelUiState(
     val searching: Boolean = false,
     val candidates: List<MvCandidateUi> = emptyList(),
     val message: String? = null,
+    /** 候选播放取链中标题（防重复点选竞态，null 空闲）。 */
+    val resolvingTitle: String? = null,
+    /** 下载入库提交中的候选 key 集（防重复提交）。 */
+    val downloadingKeys: Set<String> = emptySet(),
 ) {
     /** 歌手聚合（按 MV 数降序），频道页 chips 用。 */
     val artists: List<String>
@@ -130,19 +143,21 @@ fun MvChannelScreen(
             label = { Text("自定义搜索词（歌名 歌手 MV）") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = { if (!state.searching) onSearchOnline() }),
             trailingIcon = {
-                TextButton(onClick = onSearchOnline) { Text("搜 MV") }
+                TextButton(
+                    onClick = onSearchOnline, enabled = !state.searching,
+                ) { Text(if (state.searching) "搜索中…" else "搜 MV") }
             },
         )
         state.message?.let {
             Text(it, fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
                 modifier = Modifier.padding(top = tokens.itemSpacing))
         }
-        if (state.searching) Text(
-            "正在向插件搜索 MV 候选…", fontSize = tokens.bodySize,
-            color = tokens.onSurfaceMuted,
-            modifier = Modifier.padding(top = tokens.itemSpacing),
-        )
+        if (state.searching) LoadingRow("正在向插件搜索 MV 候选…")
+        state.resolvingTitle?.let { LoadingRow("正在取链：$it…") }
 
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
@@ -151,8 +166,18 @@ fun MvChannelScreen(
             // ---- 在线候选 ----
             if (state.candidates.isNotEmpty()) {
                 item { SectionTitle("在线候选（${state.candidates.size}）") }
-                items(state.candidates) { candidate ->
+                items(state.candidates, key = { it.key }) { candidate ->
                     MvCandidateCard(candidate, onClick = { pickerFor = candidate })
+                }
+            } else if (!state.searching && state.message == null &&
+                state.mvPluginNames.isNotEmpty()
+            ) {
+                item {
+                    Text(
+                        "输入搜索词点「搜 MV」，或选一位歌手后搜索，" +
+                            "这里显示在线 MV 候选。",
+                        fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
+                    )
                 }
             } else if (state.mvPluginNames.isEmpty()) {
                 item {
@@ -179,7 +204,7 @@ fun MvChannelScreen(
                                 label = { Text("全部", fontSize = tokens.bodySize) },
                             )
                         }
-                        items(state.artists) { artist ->
+                        items(state.artists, key = { it }) { artist ->
                             FilterChip(
                                 selected = state.selectedArtist == artist,
                                 onClick = {
@@ -198,7 +223,9 @@ fun MvChannelScreen(
             item {
                 Row(modifier = Modifier.fillMaxWidth()) {
                     SectionTitle("本地 MV 库", modifier = Modifier.weight(1f))
-                    TextButton(onClick = onRefreshNas) { Text("刷新") }
+                    TextButton(
+                        onClick = onRefreshNas, enabled = !state.nasLoading,
+                    ) { Text(if (state.nasLoading) "加载中…" else "刷新") }
                 }
             }
             when {
@@ -209,17 +236,17 @@ fun MvChannelScreen(
                         fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
                     )
                 }
-                state.nasLoading -> item {
-                    Text("正在加载 NAS MV 库…", fontSize = tokens.bodySize,
-                        color = tokens.onSurfaceMuted)
-                }
+                state.nasLoading -> item { LoadingRow("正在加载 NAS MV 库…") }
                 state.visibleNas.isEmpty() -> item {
                     Text(
-                        "NAS 暂无 MV：把视频放进曲库目录同名扫描，或在候选里下载 MV 入库。",
+                        if (state.nasRecordings.isNotEmpty())
+                            "该歌手暂无 NAS MV，点「全部」查看整个 MV 库。"
+                        else "NAS 暂无 MV：把视频放进曲库目录同名扫描，" +
+                            "或在候选里下载 MV 入库。",
                         fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
                     )
                 }
-                else -> items(state.visibleNas) { recording ->
+                else -> items(state.visibleNas, key = { it.id }) { recording ->
                     NasMvCard(recording, onClick = { onPlayNas(recording) })
                 }
             }
@@ -233,7 +260,41 @@ fun MvChannelScreen(
             onDismiss = { pickerFor = null },
             onPlay = { pickerFor = null; onPlayCandidate(candidate) },
             onDownload = { pickerFor = null; onDownloadCandidate(candidate) },
+            downloading = candidate.key in state.downloadingKeys,
         )
+    }
+}
+
+/** 加载行：转圈 + 文案（搜索/取链/NAS 加载共用）。 */
+@Composable
+private fun LoadingRow(text: String) {
+    val tokens = LocalMusicFusionTokens.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+        modifier = Modifier.padding(top = tokens.itemSpacing),
+    ) {
+        CircularProgressIndicator(
+            color = tokens.primary,
+            modifier = Modifier.size(tokens.sectionTitleSize.value.dp),
+        )
+        Text(text, fontSize = tokens.bodySize, color = tokens.onSurfaceMuted)
+    }
+}
+
+/**
+ * 信息标签（非按钮）：原 AssistChip onClick={} 看似可点实则无反应，
+ * 且在 TV 上逐个抢 D-pad 焦点、读屏报为按钮；改纯展示标签。
+ */
+@Composable
+private fun InfoTag(text: String, color: Color) {
+    val tokens = LocalMusicFusionTokens.current
+    Box(
+        modifier = Modifier
+            .background(tokens.surface, RoundedCornerShape(tokens.buttonRadius))
+            .padding(horizontal = tokens.chipSpacing, vertical = tokens.chipSpacing / 2),
+    ) {
+        Text(text, fontSize = tokens.captionSize, color = color, maxLines = 1)
     }
 }
 
@@ -247,6 +308,7 @@ private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MvCandidateCard(
     candidate: MvCandidateUi,
@@ -266,65 +328,41 @@ private fun MvCandidateCard(
             verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
         ) {
             Text(candidate.title, fontSize = tokens.itemTitleSize,
-                fontWeight = FontWeight.Medium)
+                fontWeight = FontWeight.Medium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 listOf(candidate.artistText, candidate.durationText,
                     candidate.pluginName)
                     .filter { it.isNotEmpty() }.joinToString(" · "),
                 fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-                if (candidate.isNas) AssistChip(
-                    onClick = {},
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = tokens.surface,
-                        labelColor = tokens.primary),
-                    label = { Text("NAS 已入库", fontSize = tokens.captionSize) },
-                )
-                if (resolving) AssistChip(
-                    onClick = {},
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = tokens.surface,
-                        labelColor = tokens.secondary),
-                    label = { Text("取链中…", fontSize = tokens.captionSize) },
-                )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+                verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+            ) {
+                if (candidate.isNas) InfoTag("NAS 已入库", tokens.primary)
+                if (resolving) InfoTag("取链中…", tokens.secondary)
                 candidate.qualities.forEach { quality ->
-                    AssistChip(
-                        onClick = {},
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = tokens.surface,
-                            labelColor = tokens.onSurfaceMuted),
-                        label = { Text(quality, fontSize = tokens.captionSize) },
-                    )
+                    InfoTag(quality, tokens.onSurfaceMuted)
                 }
-                if (candidate.hasAudioTrack == true) AssistChip(
-                    onClick = {},
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = tokens.surface,
-                        labelColor = tokens.secondary),
-                    label = { Text("带音轨", fontSize = tokens.captionSize) },
-                )
+                if (candidate.hasAudioTrack == true)
+                    InfoTag("带音轨", tokens.secondary)
                 candidate.alignConfidence?.let { confidence ->
-                    AssistChip(
-                        onClick = {},
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = tokens.surface,
-                            labelColor = tokens.primary),
-                        label = {
-                            Text("对齐 ${(confidence * 100).toInt()}%",
-                                fontSize = tokens.captionSize)
-                        },
-                    )
+                    InfoTag("对齐 ${(confidence * 100).toInt()}%", tokens.primary)
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NasMvCard(recording: NasMvRecording, onClick: () -> Unit) {
     val tokens = LocalMusicFusionTokens.current
-    val source = recording.mvSources.firstOrNull()
+    val source = recording.mvSources.firstOrNull {
+        it.availability == "available"
+    } ?: recording.mvSources.firstOrNull()
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -337,44 +375,27 @@ private fun NasMvCard(recording: NasMvRecording, onClick: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
         ) {
             Text(recording.title, fontSize = tokens.itemTitleSize,
-                fontWeight = FontWeight.Medium)
+                fontWeight = FontWeight.Medium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 listOf(recording.artists.joinToString(" / "),
                     recording.album.orEmpty())
                     .filter { it.isNotEmpty() }.joinToString(" · "),
                 fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-                AssistChip(
-                    onClick = {},
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = tokens.surface,
-                        labelColor = tokens.primary),
-                    label = { Text("NAS MV", fontSize = tokens.captionSize) },
-                )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+                verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+            ) {
+                InfoTag("NAS MV", tokens.primary)
                 source?.quality?.let { quality ->
-                    AssistChip(
-                        onClick = {},
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = tokens.surface,
-                            labelColor = tokens.onSurfaceMuted),
-                        label = { Text(quality, fontSize = tokens.captionSize) },
-                    )
+                    InfoTag(quality, tokens.onSurfaceMuted)
                 }
-                if (recording.hasAvailableNasAudio) AssistChip(
-                    onClick = {},
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = tokens.surface,
-                        labelColor = tokens.secondary),
-                    label = { Text("有同名音频", fontSize = tokens.captionSize) },
-                )
-                if (source?.availability != "available") AssistChip(
-                    onClick = {},
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = tokens.surface,
-                        labelColor = tokens.onSurfaceMuted),
-                    label = { Text("文件不可用", fontSize = tokens.captionSize) },
-                )
+                if (recording.hasAvailableNasAudio)
+                    InfoTag("有同名音频", tokens.secondary)
+                if (recording.mvSources.none { it.availability == "available" })
+                    InfoTag("文件不可用", tokens.onSurfaceMuted)
             }
         }
     }
@@ -393,6 +414,8 @@ fun MvCandidatePickerDialog(
     onPlay: () -> Unit,
     onDownload: () -> Unit,
     canDownload: Boolean = true,
+    /** 下载提交中：下载项置灰防重复提交。 */
+    downloading: Boolean = false,
 ) {
     val tokens = LocalMusicFusionTokens.current
     AlertDialog(
@@ -412,11 +435,12 @@ fun MvCandidatePickerDialog(
                 )
                 TextButton(onClick = onPlay) { Text("播放 MV") }
                 TextButton(
-                    enabled = serverConnected && canDownload,
+                    enabled = serverConnected && canDownload && !downloading,
                     onClick = onDownload,
                 ) {
                     Text(
                         when {
+                            downloading -> "下载提交中…"
                             !canDownload -> "已在 NAS MV 库，无需下载"
                             serverConnected -> "下载 MV 入库 NAS"
                             else -> "下载 MV 入库 NAS（未连接服务端）"
@@ -474,6 +498,12 @@ fun MvCandidateListPickerDialog(
                         label = { Text("自定义搜索词（歌名 歌手 MV）") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(
+                            imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            if (!state.searching && state.keyword.isNotBlank() &&
+                                state.resolvingKey == null) onResearch()
+                        }),
                     )
                     TextButton(
                         onClick = onResearch,
@@ -518,7 +548,7 @@ fun MvCandidateListPickerDialog(
                         verticalArrangement =
                             Arrangement.spacedBy(tokens.itemSpacing),
                         modifier = Modifier.fillMaxWidth()
-                            .heightIn(max = 420.dp),
+                            .heightIn(max = tokens.dialogListMaxHeight),
                     ) {
                         items(state.candidates, key = { it.key }) { candidate ->
                             MvCandidateCard(
@@ -548,6 +578,7 @@ fun MvCandidateListPickerDialog(
             candidate = candidate,
             serverConnected = serverConnected,
             canDownload = !candidate.isNas,
+            downloading = candidate.key in state.downloadingKeys,
             onDismiss = { pickerFor = null },
             // 先关单候选层，取链中 / 失败原因在列表层回显
             onPlay = { pickerFor = null; onPlayCandidate(candidate) },

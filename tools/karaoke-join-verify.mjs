@@ -85,6 +85,12 @@ const PAGE_MARKERS = [
   "payload.action === 'ack'", "action: 'skip'",
   "data-pin-id", "data-remove-id", "data-request-index",
   "since=' + since", "setInterval(pollSignals, 2000)",
+  // 打磨断言：轮询防重叠、搜索竞态、顶歌/删除失败反馈、
+  // 手动点歌失败保留输入、失效后回加入区、truncated 提示
+  "pollInFlight", "trackLoadSeq",
+  "顶歌发送失败", "删除发送失败",
+  "发送失败保留输入", "data.truncated",
+  "$('join-section').hidden = false",
 ];
 
 let server;

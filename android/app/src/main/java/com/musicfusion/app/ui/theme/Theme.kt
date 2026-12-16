@@ -108,6 +108,11 @@ data class MusicFusionTokens(
     val lyricCurrentSize: TextUnit,
     val lyricNextSize: TextUnit,
     val lyricTranslationSize: TextUnit,
+    // 展示区高度（MV/K歌页列表与音高图，舞台主题放大）
+    val dialogListMaxHeight: Dp,
+    val pitchChartHeight: Dp,
+    val candidateListMaxHeight: Dp,
+    val queueListMaxHeight: Dp,
 )
 
 /** 经典：浅色、高密度、小圆角。 */
@@ -147,6 +152,10 @@ val ClassicTokens = MusicFusionTokens(
     lyricCurrentSize = 20.sp,
     lyricNextSize = 15.sp,
     lyricTranslationSize = 13.sp,
+    dialogListMaxHeight = 420.dp,
+    pitchChartHeight = 140.dp,
+    candidateListMaxHeight = 180.dp,
+    queueListMaxHeight = 360.dp,
 )
 
 /** 歌词舞台：深色沉浸、大字、大圆角、宽间距。 */
@@ -186,6 +195,10 @@ val StageTokens = MusicFusionTokens(
     lyricCurrentSize = 32.sp,
     lyricNextSize = 18.sp,
     lyricTranslationSize = 15.sp,
+    dialogListMaxHeight = 480.dp,
+    pitchChartHeight = 180.dp,
+    candidateListMaxHeight = 220.dp,
+    queueListMaxHeight = 420.dp,
 )
 
 fun tokensFor(style: ThemeStyle): MusicFusionTokens = when (style) {

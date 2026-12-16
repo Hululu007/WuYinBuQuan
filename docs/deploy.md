@@ -3,7 +3,7 @@
 五音不全的手机/平板/电视 App 不部署服务端也能用（独立模式：在线音源插件搜索播放、下载到本机、本地文件）。
 服务端是**可选增强**：部署到家用 NAS 后，启用 NAS 曲库扫描播放、下载入库到 NAS、歌单/收藏/历史跨端同步、多用户与 Web 管理后台/播放页。服务端不可达时 App 自动降级独立模式。
 
-> **没有预构建镜像。** 目前没有发布到 Docker Hub / GHCR 等任何镜像仓库的镜像，不要去搜镜像名拉取；部署方式是把仓库放到 NAS 上**本地构建**（`docker compose up -d --build`，构建上下文为仓库根目录，镜像只拷 `server/src`，Node 24 直跑 TypeScript 源码，无编译阶段）。因此 NAS 上要放整个仓库目录（至少 `server/` 完整且其上级是仓库根），不能只拷一个 `docker-compose.yml` 单独用。
+> **没有预构建镜像，Docker 镜像也未实际 build 验证过**（部署步骤为静态核对 + compose 配置校验 `tools/compose-verify.mjs`，首次 NAS 部署请按本文逐步核对并反馈）。 目前没有发布到 Docker Hub / GHCR 等任何镜像仓库的镜像，不要去搜镜像名拉取；部署方式是把仓库放到 NAS 上**本地构建**（`docker compose up -d --build`，构建上下文为仓库根目录，镜像只拷 `server/src`，Node 24 直跑 TypeScript 源码，无编译阶段）。因此 NAS 上要放整个仓库目录（至少 `server/` 完整且其上级是仓库根），不能只拷一个 `docker-compose.yml` 单独用。
 
 ## 部署前准备
 

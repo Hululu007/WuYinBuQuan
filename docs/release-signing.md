@@ -1,6 +1,6 @@
 # 五音不全 · 版本 / Release 签名 / ABI 发布方案
 
-> 状态：2026-12-16 落地（静态，未编译验证；本机不装 SDK、不本地打包）。
+> 状态：2026-12-16 落地（debug 构建 CI 已绿、固定 debug 签名已实跑覆盖升级口径；release workflow 未实跑——尚无真实 keystore/Secrets，未出过正式包；本机不装 SDK、不本地打包）。
 > 代码侧已接线：`android/app/build.gradle.kts`（版本注入、release 签名
 > 环境变量接线、ABI 可选属性）+ `.github/workflows/release.yml`
 > （手动触发）。**尚未生成真实 release keystore**——那一步只能由

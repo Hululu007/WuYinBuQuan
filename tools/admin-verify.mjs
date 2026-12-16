@@ -108,6 +108,17 @@ const PAGE_MARKERS = [
   "/api/scan",
   "/health",
   "未授权",
+  // 打磨断言：轮询防重叠排队、401 清坏 token、403 才隐藏用户区、
+  // 匹配队列轮询保留已输入目标、按钮防重复提交、长串换行
+  "loadAllInFlight",
+  "loadAllQueued",
+  "if (token) setToken('')",
+  "err.status === 403",
+  "typedTargets",
+  "$('login-btn').disabled = true",
+  "$('create-user-btn').disabled = true",
+  "$('register-plugin-btn').disabled = true",
+  "overflow-wrap: anywhere",
 ];
 
 let server;

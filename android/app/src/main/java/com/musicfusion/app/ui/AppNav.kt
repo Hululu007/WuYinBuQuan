@@ -636,17 +636,26 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     onSearchOnline = container.mvChannelViewModel::searchOnline,
                     onSelectArtist = container.mvChannelViewModel::onSelectArtist,
                     onRefreshNas = container.mvChannelViewModel::refresh,
+                    // 反馈回 MV 页 message（mineMessage 只在「我的」
+                    // 显示）；取链成功才展开播放页，失败留在频道页
                     onPlayNas = { recording ->
-                        playNasMv(container, recording) { mineMessage = it }
-                        playerExpanded = true
+                        if (playNasMv(container, recording) {
+                                container.mvChannelViewModel.showMessage(it)
+                            }
+                        ) playerExpanded = true
                     },
                     onPlayCandidate = { candidate ->
-                        playMvCandidate(container, candidate) { mineMessage = it }
-                        playerExpanded = true
+                        playMvCandidate(
+                            container, candidate,
+                            onMessage = {
+                                container.mvChannelViewModel.showMessage(it)
+                            },
+                            onStarted = { playerExpanded = true },
+                        )
                     },
                     onDownloadCandidate = { candidate ->
                         downloadMvCandidate(container, candidate) {
-                            mineMessage = it
+                            container.mvChannelViewModel.showMessage(it)
                         }
                     },
                 )
@@ -1159,14 +1168,19 @@ private fun downloadMvCandidate(
             onMessage("候选已失效，请重新搜索")
             return
         }
+    if (!container.mvChannelViewModel.tryBeginDownload(candidateUi.key)) return
     container.appScope.launch {
-        submitMvDownload(
-            container, plugin, candidate,
-            title = candidateUi.title, artists = candidateUi.artists,
-            album = null, coverUrl = candidateUi.coverUrl,
-            recordingId = null, songDurationMs = null,
-            onMessage = onMessage,
-        )
+        try {
+            submitMvDownload(
+                container, plugin, candidate,
+                title = candidateUi.title, artists = candidateUi.artists,
+                album = null, coverUrl = candidateUi.coverUrl,
+                recordingId = null, songDurationMs = null,
+                onMessage = onMessage,
+            )
+        } finally {
+            container.mvChannelViewModel.endDownload(candidateUi.key)
+        }
     }
 }
 
@@ -1195,17 +1209,22 @@ private fun downloadPlayerMvCandidate(
             return
         }
     val track = container.playerViewModel.currentTrack()
+    if (!container.playerViewModel.tryBeginMvDownload(candidateUi.key)) return
     container.appScope.launch {
-        submitMvDownload(
-            container, plugin, candidate,
-            title = track?.title ?: candidateUi.title,
-            artists = track?.artists ?: candidateUi.artists,
-            album = track?.album,
-            coverUrl = track?.coverUrl ?: candidateUi.coverUrl,
-            recordingId = track?.recordingId,
-            songDurationMs = track?.durationMs,
-            onMessage = onMessage,
-        )
+        try {
+            submitMvDownload(
+                container, plugin, candidate,
+                title = track?.title ?: candidateUi.title,
+                artists = track?.artists ?: candidateUi.artists,
+                album = track?.album,
+                coverUrl = track?.coverUrl ?: candidateUi.coverUrl,
+                recordingId = track?.recordingId,
+                songDurationMs = track?.durationMs,
+                onMessage = onMessage,
+            )
+        } finally {
+            container.playerViewModel.endMvDownload(candidateUi.key)
+        }
     }
 }
 
@@ -1277,21 +1296,25 @@ private fun playRadioRecording(
     container.radioPlayer.playRecording(recording.id, url, headers)
 }
 
-/** 频道页 NAS MV 播放：拼服务端 streamUrl 直播（带 token 头）。 */
+/**
+ * 频道页 NAS MV 播放：拼服务端 streamUrl 直播（带 token 头）。
+ * 返回是否已起播（调用方据此展开播放页）；文件不可用的来源
+ * 不硬播，留在频道页明示。
+ */
 private fun playNasMv(
     container: AppContainer,
     recording: com.musicfusion.app.sync.NasMvRecording,
     onMessage: (String) -> Unit,
-) {
+): Boolean {
     val source = recording.mvSources.firstOrNull {
         it.availability == "available"
-    } ?: recording.mvSources.firstOrNull() ?: run {
-        onMessage("该 MV 无可用来源")
-        return
+    } ?: run {
+        onMessage("该 MV 文件不可用，无法播放")
+        return false
     }
     val config = container.serverConfigStore.current ?: run {
         onMessage("未连接服务端，无法播放 NAS MV")
-        return
+        return false
     }
     val headers = config.token?.takeIf { it.isNotBlank() }
         ?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
@@ -1305,6 +1328,7 @@ private fun playNasMv(
         alignConfidence = source.alignConfidence,
         sourceKey = source.id,
     )
+    return true
 }
 
 /** 频道页在线候选取链播放。 */
@@ -1312,18 +1336,23 @@ private fun playMvCandidate(
     container: AppContainer,
     candidateUi: MvCandidateUi,
     onMessage: (String) -> Unit,
+    onStarted: () -> Unit = {},
 ) {
     val (plugin, candidate) = container.mvChannelViewModel.candidateOf(candidateUi)
         ?: run {
             onMessage("候选已失效，请重新搜索")
             return
         }
+    if (!container.mvChannelViewModel.tryBeginResolve(candidateUi.title)) {
+        return
+    }
     container.appScope.launch {
         val resolved = runCatching { plugin.mvUrl(candidate) }.getOrNull()
-            ?: run {
-                onMessage("MV 取链失败：${candidateUi.title}")
-                return@launch
-            }
+        container.mvChannelViewModel.endResolve()
+        if (resolved == null) {
+            onMessage("MV 取链失败：${candidateUi.title}")
+            return@launch
+        }
         container.playerViewModel.playMvDirect(
             title = candidateUi.title,
             artistText = candidateUi.artistText,
@@ -1334,6 +1363,7 @@ private fun playMvCandidate(
             alignConfidence = resolved.alignConfidence ?: candidate.alignConfidence,
             sourceKey = candidateUi.key,
         )
+        onStarted()
     }
 }
 

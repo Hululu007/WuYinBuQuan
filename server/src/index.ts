@@ -2824,6 +2824,7 @@ const ADMIN_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>音乐融合管理后台</title>
 <style>
+  * { box-sizing: border-box; }
   body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #f6f7f9; color: #1c2330; }
   header { background: #1c2330; color: #fff; padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   header h1 { font-size: 20px; margin: 0; flex: 1 1 auto; }
@@ -2833,7 +2834,8 @@ const ADMIN_HTML = `<!doctype html>
   button { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-size: 14px; }
   button.secondary { background: #e5e9f0; color: #1c2330; }
   button:disabled { opacity: .55; cursor: default; }
-  input, select { padding: 8px 10px; border: 1px solid #c4ccd8; border-radius: 6px; font-size: 14px; }
+  input, select { padding: 8px 10px; border: 1px solid #c4ccd8; border-radius: 6px; font-size: 14px; max-width: 100%; min-width: 0; }
+  ul.plain li, .muted, .error { overflow-wrap: anywhere; }
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .muted { color: #667085; font-size: 13px; }
   .error { color: #b42318; }
@@ -2992,6 +2994,9 @@ const ADMIN_HTML = `<!doctype html>
           var data = null;
           try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
           if (res.status === 401) {
+            // token 已失效/过期：清掉本地残留，避免界面仍显示「已登录」
+            // 且每轮轮询都拿坏 token 重试。
+            if (token) setToken('');
             showLogin('未授权（401）：请登录后重试。');
             var err401 = new Error('unauthorized');
             err401.status = 401;
@@ -2999,7 +3004,9 @@ const ADMIN_HTML = `<!doctype html>
           }
           if (!res.ok) {
             var msg = data && data.error && data.error.message ? data.error.message : ('HTTP ' + res.status);
-            throw new Error(msg);
+            var errHttp = new Error(msg);
+            errHttp.status = res.status;
+            throw errHttp;
           }
           return data;
         });
@@ -3071,9 +3078,13 @@ const ADMIN_HTML = `<!doctype html>
           '">删除</button></div></li>';
       }).join('') + '</ul>';
     }).catch(function (err) {
-      if (err && err.status === 401) { $('users-list').innerHTML = errorHtml(err); return; }
-      $('users-list').innerHTML = '<span class="muted">仅管理员可见用户管理。</span>';
-      $('users-section').hidden = true;
+      if (err && err.status === 403) {
+        $('users-list').innerHTML = '<span class="muted">仅管理员可见用户管理。</span>';
+        $('users-section').hidden = true;
+        return;
+      }
+      // 401/500/断网不是「非管理员」，保留区块并如实报错，避免误导。
+      $('users-list').innerHTML = errorHtml(err);
     });
   }
 
@@ -3115,6 +3126,17 @@ const ADMIN_HTML = `<!doctype html>
         $('match-list').innerHTML = '<span class="muted">暂无待确认匹配。</span>';
         return;
       }
+      // 10s 轮询会整表重渲染：先记下用户已改的目标 ID 与焦点，
+      // 渲染后恢复，避免打字打到一半被轮询清掉/失焦。
+      var typedTargets = {};
+      var focusedTargetId = null;
+      var oldInputs = $('match-list').querySelectorAll('input[data-match-target]');
+      for (var k = 0; k < oldInputs.length; k++) {
+        typedTargets[oldInputs[k].getAttribute('data-match-target')] = oldInputs[k].value;
+        if (document.activeElement === oldInputs[k]) {
+          focusedTargetId = oldInputs[k].getAttribute('data-match-target');
+        }
+      }
       $('match-list').innerHTML = '<ul class="plain">' + items.map(function (item) {
         var c = item.candidate || {};
         var title = c.title || '(无标题候选)';
@@ -3137,12 +3159,24 @@ const ADMIN_HTML = `<!doctype html>
           (sourceText ? '<div class="muted">' + sourceText + '</div>' : '') +
           (reasonText ? '<div class="muted">' + reasonText + '</div>' : '') +
           '<div class="row" style="margin-top:8px">' +
-          '<input placeholder="目标 Recording ID" value="' + esc(item.recordingId || '') +
+          '<input placeholder="目标 Recording ID" value="' +
+          esc(typedTargets[item.id] != null ? typedTargets[item.id] : (item.recordingId || '')) +
           '" data-match-target="' + esc(item.id) + '">' +
           '<button type="button" data-confirm-match="' + esc(item.id) + '">确认合并</button>' +
           '<button type="button" class="secondary" data-reject-match="' + esc(item.id) +
           '">拒绝</button></div></li>';
       }).join('') + '</ul>';
+      if (focusedTargetId) {
+        var newInputs = $('match-list').querySelectorAll('input[data-match-target]');
+        for (var m = 0; m < newInputs.length; m++) {
+          if (newInputs[m].getAttribute('data-match-target') === focusedTargetId) {
+            newInputs[m].focus();
+            var len = newInputs[m].value.length;
+            if (newInputs[m].setSelectionRange) newInputs[m].setSelectionRange(len, len);
+            break;
+          }
+        }
+      }
     }).catch(function (err) { $('match-list').innerHTML = errorHtml(err); });
   }
 
@@ -3185,7 +3219,8 @@ const ADMIN_HTML = `<!doctype html>
         return;
       }
       $('downloads-list').innerHTML = '<ul class="plain">' + tasks.map(function (task) {
-        var pct = Math.max(0, Math.min(100, Math.round((task.progress || 0) * 100)));
+        var rawPct = Math.round((task.progress || 0) * 100);
+        var pct = isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
         var label = STATUS_LABELS[task.status] || task.status;
         var html = '<li><div class="row"><strong>' + esc(task.title) + '</strong>' +
           '<span class="badge ' + esc(task.status) + '">' + esc(label) + '</span>' +
@@ -3222,8 +3257,26 @@ const ADMIN_HTML = `<!doctype html>
     }).catch(function (err) { $('library-list').innerHTML = errorHtml(err); });
   }
 
+  var loadAllInFlight = false;
+  var loadAllQueued = false;
   function loadAll() {
-    return Promise.all([loadHealth(), loadOverview(), loadUsers(), loadHealthStats(), loadMatchQueue(), loadPlugins(), loadDownloads(), loadLibrary()]);
+    // 10s 轮询与手动刷新/操作后刷新可能重叠：慢响应后到会覆盖新数据。
+    // 在途时只排队补跑一轮，既不并发也不丢掉操作后的刷新。
+    if (loadAllInFlight) {
+      loadAllQueued = true;
+      return Promise.resolve();
+    }
+    loadAllInFlight = true;
+    $('refresh-btn').disabled = true;
+    return Promise.all([loadHealth(), loadOverview(), loadUsers(), loadHealthStats(), loadMatchQueue(), loadPlugins(), loadDownloads(), loadLibrary()])
+      .then(function () {
+        loadAllInFlight = false;
+        $('refresh-btn').disabled = false;
+        if (loadAllQueued) {
+          loadAllQueued = false;
+          return loadAll();
+        }
+      });
   }
 
   $('refresh-btn').addEventListener('click', function () { loadAll(); });
@@ -3249,16 +3302,21 @@ const ADMIN_HTML = `<!doctype html>
   });
   $('login-form').addEventListener('submit', function (event) {
     event.preventDefault();
+    if ($('login-btn').disabled) return;
     var username = $('login-username').value.trim();
     var password = $('login-password').value;
+    $('login-btn').disabled = true;
     fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username: username, password: password })
     }).then(function (res) {
-      return res.json().then(function (data) {
-        if (!res.ok || !data.token) {
-          throw new Error(data && data.error && data.error.message ? data.error.message : '登录失败');
+      return res.text().then(function (text) {
+        var data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+        if (!res.ok || !data || !data.token) {
+          throw new Error(data && data.error && data.error.message
+            ? data.error.message : '登录失败（HTTP ' + res.status + '）');
         }
         setToken(data.token);
         $('login-password').value = '';
@@ -3267,7 +3325,7 @@ const ADMIN_HTML = `<!doctype html>
       });
     }).catch(function (err) {
       showLogin('登录失败：' + (err && err.message ? err.message : err));
-    });
+    }).then(function () { $('login-btn').disabled = false; });
   });
   $('downloads-list').addEventListener('click', function (event) {
     var id = event.target && event.target.getAttribute ? event.target.getAttribute('data-retry-id') : null;
@@ -3275,12 +3333,16 @@ const ADMIN_HTML = `<!doctype html>
     event.target.disabled = true;
     api('/api/downloads/' + encodeURIComponent(id) + '/retry', { method: 'POST' })
       .then(function () { setAction('已重新入队下载任务。'); return loadAll(); })
-      .catch(function (err) { setAction('重试失败：' + (err && err.message ? err.message : err), true); });
+      .catch(function (err) {
+        setAction('重试失败：' + (err && err.message ? err.message : err), true);
+        event.target.disabled = false;
+      });
   });
 
 
   $('create-user-form').addEventListener('submit', function (event) {
     event.preventDefault();
+    if ($('create-user-btn').disabled) return;
     var username = $('new-username').value.trim();
     var password = $('new-password').value;
     var role = $('new-role').value;
@@ -3288,6 +3350,7 @@ const ADMIN_HTML = `<!doctype html>
       setAction('建号需填写用户名与至少 6 位密码。', true);
       return;
     }
+    $('create-user-btn').disabled = true;
     api('/api/users', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -3299,7 +3362,7 @@ const ADMIN_HTML = `<!doctype html>
       return loadAll();
     }).catch(function (err) {
       setAction('建号失败：' + (err && err.message ? err.message : err), true);
-    });
+    }).then(function () { $('create-user-btn').disabled = false; });
   });
   $('users-list').addEventListener('click', function (event) {
     var t = event.target;
@@ -3334,8 +3397,15 @@ const ADMIN_HTML = `<!doctype html>
     var confirmId = t.getAttribute('data-confirm-match');
     var rejectId = t.getAttribute('data-reject-match');
     if (confirmId) {
-      var input = document.querySelector(
-        'input[data-match-target="' + confirmId + '"]');
+      // id 不拼进选择器字符串（id 含引号/反斜杠会让 querySelector 抛错无反馈），逐个比对属性。
+      var input = null;
+      var matchInputs = $('match-list').querySelectorAll('input[data-match-target]');
+      for (var i = 0; i < matchInputs.length; i++) {
+        if (matchInputs[i].getAttribute('data-match-target') === confirmId) {
+          input = matchInputs[i];
+          break;
+        }
+      }
       var targetId = input ? input.value.trim() : '';
       t.disabled = true;
       api('/api/admin/match-queue/' + encodeURIComponent(confirmId) + '/confirm', {
@@ -3363,6 +3433,7 @@ const ADMIN_HTML = `<!doctype html>
 
   $('register-plugin-form').addEventListener('submit', function (event) {
     event.preventDefault();
+    if ($('register-plugin-btn').disabled) return;
     var caps = [];
     var boxes = document.querySelectorAll('input[name="plugin-cap"]:checked');
     for (var i = 0; i < boxes.length; i++) caps.push(boxes[i].value);
@@ -3381,6 +3452,7 @@ const ADMIN_HTML = `<!doctype html>
       setAction('登记插件需填写 id、名称与版本。', true);
       return;
     }
+    $('register-plugin-btn').disabled = true;
     api('/api/plugins', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -3390,7 +3462,7 @@ const ADMIN_HTML = `<!doctype html>
       return loadAll();
     }).catch(function (err) {
       setAction('登记插件失败：' + (err && err.message ? err.message : err), true);
-    });
+    }).then(function () { $('register-plugin-btn').disabled = false; });
   });
   $('plugins-list').addEventListener('click', function (event) {
     var t = event.target;
@@ -3476,6 +3548,7 @@ const PLAYER_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>音乐融合 Web 播放</title>
 <style>
+  * { box-sizing: border-box; }
   body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #10141d; color: #e8ecf3; }
   header { padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   header h1 { font-size: 20px; margin: 0; flex: 1 1 auto; }
@@ -3485,7 +3558,10 @@ const PLAYER_HTML = `<!doctype html>
   section h2 { font-size: 16px; margin: 0 0 12px; }
   button { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-size: 14px; }
   button.secondary { background: #263048; color: #e8ecf3; }
-  input { padding: 9px 12px; border: 1px solid #33415e; border-radius: 8px; font-size: 15px; background: #0d1119; color: #e8ecf3; flex: 1 1 220px; }
+  input { padding: 9px 12px; border: 1px solid #33415e; border-radius: 8px; font-size: 15px; background: #0d1119; color: #e8ecf3; flex: 1 1 220px; min-width: 0; }
+  button:disabled { opacity: .55; cursor: default; }
+  ul.plain li, .muted, .error, #now-playing, .lyric-line { overflow-wrap: anywhere; }
+  #now-playing { min-width: 0; }
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .muted { color: #93a1b8; font-size: 13px; }
   .error { color: #f08a80; }
@@ -3494,7 +3570,7 @@ const PLAYER_HTML = `<!doctype html>
   ul.plain li:hover { border-color: #3b4f7d; }
   ul.plain li.playing { border-color: #2563eb; background: #16233f; }
   .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; background: #263048; font-size: 12px; margin-left: 6px; }
-  #lyrics-list { max-height: 320px; overflow-y: auto; display: grid; gap: 4px; }
+  #lyrics-list { max-height: 320px; overflow-y: auto; display: grid; gap: 4px; position: relative; }
   .lyric-line { padding: 4px 8px; border-radius: 6px; color: #93a1b8; }
   .lyric-line.active { background: #16233f; color: #fff; font-weight: 600; }
   .lyric-line .translation { display: block; font-size: 13px; color: #7286a5; }
@@ -3574,6 +3650,11 @@ const PLAYER_HTML = `<!doctype html>
   var mvProgrammaticTargetSec = null;
   var audioProgrammaticTargetSec = null;
   var mvExiting = false;
+  var currentTrackSnapshot = null;
+  var lastTrackQuery = '';
+  var trackLoadSeq = 0;
+  var lyricLoadSeq = 0;
+  var mvLoadSeq = 0;
 
   function $(id) { return document.getElementById(id); }
   function esc(value) {
@@ -3589,12 +3670,15 @@ const PLAYER_HTML = `<!doctype html>
 
   function renderTracks() {
     if (!tracks.length) {
-      $('track-list').innerHTML = '<span class="muted">无匹配曲目。</span>';
+      $('track-list').innerHTML = '<span class="muted">' +
+        (lastTrackQuery ? '无匹配曲目，换个关键词试试。'
+          : '曲库为空，请先在管理后台扫描曲库。') + '</span>';
       return;
     }
     $('track-list').innerHTML = '<ul class="plain">' + tracks.map(function (rec, i) {
       var artists = (rec.artists || []).join(' / ') || '未知歌手';
-      var cls = i === currentIndex ? ' class="playing"' : '';
+      var cls = currentTrackSnapshot && rec.id === currentTrackSnapshot.id
+        ? ' class="playing"' : '';
       var badge = playable(rec) ? '' : '<span class="badge">不可播</span>';
       return '<li' + cls + ' data-track-index="' + i + '"><strong>' + esc(rec.title) +
         '</strong> <span class="muted">' + esc(artists) +
@@ -3603,21 +3687,40 @@ const PLAYER_HTML = `<!doctype html>
   }
 
   function loadTracks(query) {
+    var seq = ++trackLoadSeq;
     var path = query
       ? '/api/library/search?q=' + encodeURIComponent(query)
       : '/api/library';
     $('library-status').textContent = '加载中…';
+    $('search-btn').disabled = true;
+    $('show-all-btn').disabled = true;
     return fetch(path).then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return res.json();
     }).then(function (data) {
+      if (seq !== trackLoadSeq) return; // 旧搜索慢响应不得覆盖新结果
       tracks = data.recordings || [];
+      lastTrackQuery = query || '';
+      // 列表换了：按在播曲目 id 重定位下标，找不到置 -1（快照仍保留供 MV 同步），
+      // 避免高亮/上一首/下一首错位到另一首歌。
+      currentIndex = -1;
+      if (currentTrackSnapshot) {
+        for (var i = 0; i < tracks.length; i++) {
+          if (tracks[i].id === currentTrackSnapshot.id) { currentIndex = i; break; }
+        }
+      }
       $('library-status').textContent = '共 ' + tracks.length + ' 首' +
         (query ? '（搜索：' + query + '）' : '') + '，点击播放。';
       renderTracks();
     }).catch(function (err) {
+      if (seq !== trackLoadSeq) return;
       $('library-status').innerHTML =
         '<span class="error">加载失败：' + esc(err.message || err) + '</span>';
+    }).then(function () {
+      if (seq === trackLoadSeq) {
+        $('search-btn').disabled = false;
+        $('show-all-btn').disabled = false;
+      }
     });
   }
 
@@ -3636,6 +3739,7 @@ const PLAYER_HTML = `<!doctype html>
   }
 
   function loadLyrics(recordingId) {
+    var seq = ++lyricLoadSeq;
     lyricLines = [];
     $('lyrics-list').innerHTML = '<span class="muted">歌词加载中…</span>';
     fetch('/api/lyrics/' + encodeURIComponent(recordingId)).then(function (res) {
@@ -3643,16 +3747,23 @@ const PLAYER_HTML = `<!doctype html>
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return res.json();
     }).then(function (data) {
+      if (seq !== lyricLoadSeq) return; // 已切歌，旧歌词不得覆盖
       lyricLines = data && data.lines ? data.lines : [];
       renderLyrics();
     }).catch(function () {
+      if (seq !== lyricLoadSeq) return;
       lyricLines = [];
-      renderLyrics();
+      $('lyrics-list').innerHTML =
+        '<span class="error">歌词加载失败（播放不受影响）。</span>';
     });
   }
 
   function currentTrack() {
-    return currentIndex >= 0 && currentIndex < tracks.length ? tracks[currentIndex] : null;
+    if (currentIndex >= 0 && currentIndex < tracks.length &&
+        currentTrackSnapshot && tracks[currentIndex].id === currentTrackSnapshot.id) {
+      return tracks[currentIndex];
+    }
+    return currentTrackSnapshot;
   }
 
   function mvOffsetText(source) {
@@ -3691,11 +3802,14 @@ const PLAYER_HTML = `<!doctype html>
   }
 
   function loadMvList() {
+    var seq = ++mvLoadSeq;
     $('mv-status').textContent = 'MV 加载中…';
+    $('mv-refresh-btn').disabled = true;
     return fetch('/api/mv').then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return res.json();
     }).then(function (data) {
+      if (seq !== mvLoadSeq) return;
       mvEntries = [];
       (data.recordings || []).forEach(function (rec) {
         (rec.mvSources || []).forEach(function (source) {
@@ -3706,8 +3820,11 @@ const PLAYER_HTML = `<!doctype html>
         '（与当前歌曲同曲时自动对齐进度）。';
       renderMvList();
     }).catch(function (err) {
+      if (seq !== mvLoadSeq) return;
       $('mv-status').innerHTML =
         '<span class="error">MV 加载失败：' + esc(err.message || err) + '</span>';
+    }).then(function () {
+      if (seq === mvLoadSeq) $('mv-refresh-btn').disabled = false;
     });
   }
 
@@ -3890,6 +4007,7 @@ const PLAYER_HTML = `<!doctype html>
     if (currentMv) exitMv({ seekBack: false, resume: false, silent: true });
     pendingAudioSeekSec = null;
     currentIndex = index;
+    currentTrackSnapshot = rec;
     var audio = $('player-audio');
     audio.src = '/api/stream/' + encodeURIComponent(rec.id);
     $('now-playing').textContent = rec.title;
@@ -3899,7 +4017,14 @@ const PLAYER_HTML = `<!doctype html>
     renderMvList();
     loadLyrics(rec.id);
     var played = audio.play();
-    if (played && played.catch) played.catch(function () { /* 浏览器拦截自动播放时用户点控件 */ });
+    if (played && played.catch) {
+      played.catch(function (err) {
+        $('library-status').innerHTML = '<span class="error">' +
+          (err && err.name === 'NotAllowedError'
+            ? '浏览器拦截了自动播放，请点下方播放控件。'
+            : '播放失败：' + esc(err && err.message ? err.message : err)) + '</span>';
+      });
+    }
   }
 
   $('track-list').addEventListener('click', function (event) {
@@ -3917,10 +4042,34 @@ const PLAYER_HTML = `<!doctype html>
     $('search-input').value = '';
     loadTracks('');
   });
-  $('prev-btn').addEventListener('click', function () { playAt(currentIndex - 1); });
-  $('next-btn').addEventListener('click', function () { playAt(currentIndex + 1); });
+  $('prev-btn').addEventListener('click', function () {
+    if (!currentTrackSnapshot) {
+      $('library-status').textContent = '尚未播放，先点一首歌。';
+    } else if (currentIndex <= 0) {
+      $('library-status').textContent = currentIndex === 0
+        ? '已经是列表第一首。' : '当前歌曲不在当前列表中（搜索过滤后），点列表中的歌切换。';
+    } else {
+      playAt(currentIndex - 1);
+    }
+  });
+  $('next-btn').addEventListener('click', function () {
+    if (!currentTrackSnapshot) {
+      $('library-status').textContent = '尚未播放，先点一首歌。';
+    } else if (currentIndex < 0 || currentIndex + 1 >= tracks.length) {
+      $('library-status').textContent = currentIndex < 0
+        ? '当前歌曲不在当前列表中（搜索过滤后），点列表中的歌切换。'
+        : '已经是列表最后一首。';
+    } else {
+      playAt(currentIndex + 1);
+    }
+  });
+  $('player-audio').addEventListener('error', function () {
+    if (!$('player-audio').src || !currentTrackSnapshot) return;
+    $('library-status').innerHTML =
+      '<span class="error">音频加载失败（文件可能已移除或格式不受浏览器支持），请换一首或刷新曲库。</span>';
+  });
   $('player-audio').addEventListener('ended', function () {
-    if (currentIndex + 1 < tracks.length) {
+    if (currentIndex >= 0 && currentIndex + 1 < tracks.length) {
       playAt(currentIndex + 1);
     } else if (currentMv) {
       exitMv({
@@ -4044,9 +4193,10 @@ const PLAYER_HTML = `<!doctype html>
       var isActive = j === active;
       if (isActive && nodes[j].className.indexOf('active') < 0) {
         nodes[j].className = 'lyric-line active';
-        if (nodes[j].scrollIntoView) {
-          nodes[j].scrollIntoView({ block: 'center', behavior: 'smooth' });
-        }
+        // 只滚歌词容器，不用 scrollIntoView 劫持整页滚动（用户可能在看 MV 区）。
+        var box = $('lyrics-list');
+        box.scrollTop = nodes[j].offsetTop - box.clientHeight / 2 +
+          nodes[j].clientHeight / 2;
       } else if (!isActive && nodes[j].className.indexOf('active') >= 0) {
         nodes[j].className = 'lyric-line';
       }

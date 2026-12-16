@@ -28,6 +28,13 @@ class MvPlayer(
     private val scope: CoroutineScope,
     /** 歌曲当前进度（真源），同步循环每 500ms 读取。 */
     private val songPositionMs: () -> Long,
+    /** 歌曲是否正在播放（静音视频随歌曲暂停/恢复）。 */
+    private val isSongPlaying: () -> Boolean = { true },
+    /**
+     * 是否有歌曲时钟可同频：频道页无当前曲直播 MV 时为 false，
+     * 静音视频自由播放，不被恒定 0 进度拉回片头循环。
+     */
+    private val hasSongClock: () -> Boolean = { true },
     private val onError: (String) -> Unit = {},
     private val onReady: () -> Unit = {},
 ) {
@@ -37,6 +44,8 @@ class MvPlayer(
         .build()
 
     private var syncJob: Job? = null
+    /** 因歌曲暂停而暂停视频（恢复时对齐续播；用户手动暂停不置位）。 */
+    private var pausedBySync: Boolean = false
     private var offsetMs: Long = 0
     private var audioMode: MvAudioMode = MvAudioMode.SONG_AUDIO
 
@@ -55,6 +64,8 @@ class MvPlayer(
     val positionMs: Long get() = player.currentPosition.coerceAtLeast(0)
     val durationMs: Long get() = player.duration.coerceAtLeast(0)
     val isPlaying: Boolean get() = player.isPlaying
+    /** 播放意图（缓冲中 isPlaying 为 false，暂停键判定用此）。 */
+    val playWhenReady: Boolean get() = player.playWhenReady
 
     /**
      * 加载 MV 并对齐到当前歌曲进度起播。
@@ -68,13 +79,22 @@ class MvPlayer(
     ) {
         this.offsetMs = offsetMs
         this.audioMode = audioMode
+        pausedBySync = false
         httpFactory.setDefaultRequestProperties(headers)
         player.volume = if (audioMode == MvAudioMode.MV_AUDIO) 1f else 0f
         player.setMediaItem(MediaItem.fromUri(url))
         player.prepare()
         val target = songToMvPositionMs(songPositionMs(), offsetMs)
         if (target > 0) player.seekTo(target)
-        player.play()
+        if (audioMode == MvAudioMode.SONG_AUDIO && hasSongClock() &&
+            !isSongPlaying()
+        ) {
+            // 歌曲暂停中进 MV：视频停在对齐帧，不先播后停
+            pausedBySync = true
+            player.pause()
+        } else {
+            player.play()
+        }
         startSyncLoop()
     }
 
@@ -82,11 +102,16 @@ class MvPlayer(
     fun setAudioMode(mode: MvAudioMode) {
         audioMode = mode
         player.volume = if (mode == MvAudioMode.MV_AUDIO) 1f else 0f
-        if (mode == MvAudioMode.SONG_AUDIO) {
-            // 回到歌曲出声：视频立即对齐歌曲进度并恢复 1x
+        if (mode == MvAudioMode.SONG_AUDIO && hasSongClock()) {
+            // 回到歌曲出声：视频立即对齐歌曲进度并恢复 1x；
+            // 歌曲暂停中则停在对齐帧等恢复
             player.setPlaybackSpeed(1f)
             player.seekTo(songToMvPositionMs(songPositionMs(), offsetMs,
                 durationMs.takeIf { it > 0 }))
+            if (!isSongPlaying()) {
+                pausedBySync = true
+                player.pause()
+            }
         }
     }
 
@@ -97,6 +122,7 @@ class MvPlayer(
     fun seekTo(positionMs: Long) = player.seekTo(positionMs)
 
     fun stop() {
+        pausedBySync = false
         syncJob?.cancel()
         syncJob = null
         player.stop()
@@ -118,6 +144,25 @@ class MvPlayer(
             while (isActive) {
                 delay(500)
                 if (audioMode != MvAudioMode.SONG_AUDIO) continue
+                if (!hasSongClock()) continue
+                if (!isSongPlaying()) {
+                    // 歌曲暂停（含音频焦点丢失等非 UI 暂停）：
+                    // 静音视频同步暂停，不再独自往前漂
+                    if (player.isPlaying) {
+                        pausedBySync = true
+                        player.pause()
+                    }
+                    continue
+                }
+                if (pausedBySync) {
+                    pausedBySync = false
+                    player.setPlaybackSpeed(1f)
+                    player.seekTo(songToMvPositionMs(
+                        songPositionMs(), offsetMs,
+                        durationMs.takeIf { it > 0 }))
+                    player.play()
+                    continue
+                }
                 if (!player.isPlaying) continue
                 when (val action = decideDriftCorrection(
                     songPositionMs = songPositionMs(),

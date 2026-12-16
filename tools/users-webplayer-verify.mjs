@@ -107,6 +107,13 @@ const PLAYER_MARKERS = [
   "/api/stream/",
   "/api/lyrics/",
   "timeupdate",
+  // 打磨断言：搜索/歌词竞态序号、在播曲目快照重定位、音频错误反馈、空态区分
+  "trackLoadSeq",
+  "lyricLoadSeq",
+  "currentTrackSnapshot",
+  "音频加载失败",
+  "曲库为空，请先在管理后台扫描曲库",
+  "已经是列表最后一首",
 ];
 
 let server;

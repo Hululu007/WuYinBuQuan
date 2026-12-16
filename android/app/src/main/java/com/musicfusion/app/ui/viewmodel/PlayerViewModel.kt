@@ -217,8 +217,14 @@ class PlayerViewModel(
      * 搜索期间不进 MV 状态机，歌曲音频继续播，关弹层即回纯听歌。
      */
     fun enterMv() {
-        val track = current ?: return
-        if (mvPlayer == null) return
+        val track = current ?: run {
+            _state.update { it.copy(playbackError = "先播放一首歌，再进 MV") }
+            return
+        }
+        if (mvPlayer == null) {
+            _state.update { it.copy(playbackError = "MV 播放器未装配") }
+            return
+        }
         if (_state.value.mvState.mode != MvMode.AUDIO) return
         val keyword = listOf(track.title, track.artistText)
             .filter { it.isNotBlank() }.joinToString(" ")
@@ -255,6 +261,29 @@ class PlayerViewModel(
         mvCandidateIndex.clear()
         nasMvIndex.clear()
         if (_mvPicker.value.visible) _mvPicker.value = MvPickerUiState()
+    }
+
+    // 下载防重真源在 VM 私有集：关弹层重置 UiState 后
+    // 重开弹层也不能重复提交同一候选
+    private val mvDownloadingKeys = mutableSetOf<String>()
+
+    /** 下载入库防重：同一候选提交中重复点选直接拒绝。 */
+    fun tryBeginMvDownload(key: String): Boolean {
+        if (!mvDownloadingKeys.add(key)) {
+            showMvPickerMessage("该 MV 正在提交下载入库，请稍候")
+            return false
+        }
+        _mvPicker.update {
+            it.copy(downloadingKeys = mvDownloadingKeys.toSet())
+        }
+        return true
+    }
+
+    fun endMvDownload(key: String) {
+        mvDownloadingKeys.remove(key)
+        _mvPicker.update {
+            it.copy(downloadingKeys = mvDownloadingKeys.toSet())
+        }
     }
 
     /** 下载入库等外部结果回显到弹层（AppNav submit 回调）。 */
@@ -528,13 +557,22 @@ class PlayerViewModel(
         }
     }
 
-    /** MvPlayer 播放错误回调：回落纯听歌，接管形态恢复歌曲音频。 */
+    /**
+     * MvPlayer 播放错误回调：回落纯听歌，接管形态恢复歌曲音频。
+     * 原因写 playbackError 在播放页可见——只写 mvState.lastError
+     * 时剧院已卸载（mode 回 AUDIO），用户只看到 MV 突然消失。
+     */
     fun onMvPlayerError(message: String) {
         val before = _state.value.mvState
         if (before.mode == MvMode.AUDIO) return
-        if (shouldPauseSongAudio(before)) queue.togglePlay()
+        if (shouldPauseSongAudio(before) && !queue.isPlaying) {
+            queue.togglePlay()
+        }
         mvPlayer?.stop()
         applyMvEvent(MvEvent.MvError(message))
+        _state.update {
+            it.copy(playbackError = "MV 播放失败，已回纯听歌：$message")
+        }
     }
 
     /**
@@ -589,10 +627,51 @@ class PlayerViewModel(
 
     fun pause() {
         queue.pause()
+        // MV 形态同步暂停视频（接管形态队列本就暂停，
+        // 只停队列等于剧院暂停键无效）
+        if (_state.value.mvState.mode != MvMode.AUDIO) mvPlayer?.pause()
         _state.update { it.copy(isPlaying = false) }
     }
 
     fun togglePlay() {
+        val mvState = _state.value.mvState
+        if (mvState.mode != MvMode.AUDIO && mvPlayer != null) {
+            when {
+                // 音轨接管：暂停/恢复的是 MV 本体，歌曲队列
+                // 保持暂停（旧实现反过来播歌曲与 MV 叠播，
+                // 且标签按队列态显示「播放」与画面相反）
+                shouldPauseSongAudio(mvState) -> {
+                    if (mvPlayer.playWhenReady) mvPlayer.pause()
+                    else {
+                        takeoverFromRadio()
+                        mvPlayer.play()
+                    }
+                    _state.update {
+                        it.copy(isPlaying = mvPlayer.playWhenReady)
+                    }
+                }
+                // 频道页无当前曲直播：无歌曲队列可切，直接切视频
+                current == null -> {
+                    if (mvPlayer.playWhenReady) mvPlayer.pause()
+                    else {
+                        takeoverFromRadio()
+                        mvPlayer.play()
+                    }
+                    _state.update {
+                        it.copy(isPlaying = mvPlayer.playWhenReady)
+                    }
+                }
+                // 静音视频同频：歌曲与视频一起暂停/恢复
+                else -> {
+                    if (!queue.isPlaying) takeoverFromRadio()
+                    queue.togglePlay()
+                    if (queue.isPlaying) mvPlayer.play()
+                    else mvPlayer.pause()
+                    _state.update { it.copy(isPlaying = queue.isPlaying) }
+                }
+            }
+            return
+        }
         // 恢复播放同样要停电台（旧实现只在电台开播时停歌曲，
         // 反过来歌曲恢复时电台还在响，两路叠播）
         if (!queue.isPlaying) takeoverFromRadio()
@@ -651,8 +730,21 @@ class PlayerViewModel(
         progressJob?.cancel()
         progressJob = viewModelScope.launch {
             while (isActive) {
+                val mvState = _state.value.mvState
                 _state.update {
-                    it.copy(positionMs = queue.positionMs, isPlaying = queue.isPlaying)
+                    // 音轨接管时进度/播放态以 MV 为准（队列已暂停，
+                    // 按队列显示会让剧院标签与迷你条进度冻结反转）
+                    if (shouldPauseSongAudio(mvState) && mvPlayer != null) {
+                        it.copy(
+                            positionMs = mvToSongPositionMs(
+                                mvPlayer.positionMs, mvState.offsetMs,
+                                it.durationMs.takeIf { d -> d > 0 }),
+                            isPlaying = mvPlayer.playWhenReady,
+                        )
+                    } else {
+                        it.copy(positionMs = queue.positionMs,
+                            isPlaying = queue.isPlaying)
+                    }
                 }
                 delay(250)
             }

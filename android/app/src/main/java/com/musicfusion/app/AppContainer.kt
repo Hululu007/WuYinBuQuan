@@ -139,6 +139,7 @@ class AppContainer(context: Context) {
         context = context,
         scope = appScope,
         onError = { message -> karaokeViewModel.onPlayerError(message) },
+        onWarning = { message -> karaokeViewModel.onPlayerWarning(message) },
         onEnded = { karaokeViewModel.advance() },
         onAccompanimentPcm = { samples, positionMs ->
             karaokeRecorder.onAccompanimentPcm(samples, positionMs)
@@ -214,6 +215,12 @@ class AppContainer(context: Context) {
         context = context,
         scope = appScope,
         songPositionMs = { playbackQueue.positionMs },
+        isSongPlaying = { playbackQueue.isPlaying },
+        // 无当前曲的频道页直播无歌曲时钟，静音视频自由播放
+        hasSongClock = {
+            ::playerViewModel.isInitialized &&
+                playerViewModel.currentTrack() != null
+        },
         onError = { message ->
             if (::playerViewModel.isInitialized)
                 playerViewModel.onMvPlayerError(message)

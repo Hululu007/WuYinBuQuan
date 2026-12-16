@@ -114,6 +114,10 @@ const PLAYER_MV_MARKERS = [
   "audio.muted",
   "timeupdate",
   "loadMvList();",
+  // 打磨断言：MV 列表刷新竞态序号 + 刷新按钮防重复、歌词只滚容器
+  "mvLoadSeq",
+  "$('mv-refresh-btn').disabled = true",
+  "box.scrollTop = nodes[j].offsetTop",
 ];
 
 let server;
