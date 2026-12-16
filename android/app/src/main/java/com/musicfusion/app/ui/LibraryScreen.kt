@@ -369,6 +369,7 @@ private fun downloadStatusText(task: DownloadTaskRow): String = when (task.statu
     "tagging" -> "写入标签…"
     "done" -> when (task.target) {
         "mv" -> "MV 已入库 NAS"
+        "device_mv" -> "MV 已下载到本机（离线）"
         "nas" -> "已入库 NAS"
         else -> "已下载到本机"
     }

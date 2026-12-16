@@ -50,4 +50,4 @@ data class MergedTrackUi(
  * 下载目标：本机 / NAS 音频入库 / NAS MV 入库（二期，落 kind='mv' 来源）。
  * NAS 与 MV 未连接服务端时置灰；默认记住上次选择。
  */
-enum class DownloadTarget { DEVICE, NAS, MV }
+enum class DownloadTarget { DEVICE, NAS, MV, MV_LOCAL }

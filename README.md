@@ -102,6 +102,7 @@ docker compose -f server/docker-compose.yml up -d --build
 | `mv-verify.mjs` | 二期 MV 同频状态机、漂移校正、音轨接管判定 |
 | `mv-server-verify.mjs` | 二期 MV 库扫描挂载、列表/流接口 |
 | `mv-download-verify.mjs` | 二期 MV 下载入库 target=mv、ffprobe 探测/回落、offset 粗估 |
+| `mv-local-download-verify.mjs` | MV 候选行内一键播放/下载本地/NAS、本机 MV 离线入库 |
 | `karaoke-verify.mjs` | 三期 K 歌音高检测（自相关基频 mock 信号）、伴奏三级策略与打分纯逻辑 |
 | `web-mv-verify.mjs` | Web 播放页 MV 子集（/api/mv 列表、进度对齐/漂移校正标记、stream Range） |
 | `karaoke-queue-verify.mjs` | 三期 K 歌点歌队列（加/删/顶/切/播完/重复点歌）、伴奏候选合并去重与可信度 |

@@ -380,8 +380,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 onResearch = container.playerViewModel::researchMvCandidates,
                 onDismiss = container.playerViewModel::dismissMvPicker,
                 onPlayCandidate = container.playerViewModel::playMvCandidate,
-                onDownloadCandidate = { candidate ->
-                    downloadPlayerMvCandidate(container, candidate) { message ->
+                onDownloadLocal = { candidate ->
+                    downloadPlayerMvCandidate(container, candidate, local = true) { message ->
+                        mineMessage = message
+                        container.playerViewModel.showMvPickerMessage(message)
+                    }
+                },
+                onDownloadNas = { candidate ->
+                    downloadPlayerMvCandidate(container, candidate, local = false) { message ->
                         mineMessage = message
                         container.playerViewModel.showMvPickerMessage(message)
                     }
@@ -653,9 +659,30 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             onStarted = { playerExpanded = true },
                         )
                     },
-                    onDownloadCandidate = { candidate ->
-                        downloadMvCandidate(container, candidate) {
+                    onDownloadLocal = { candidate ->
+                        downloadMvCandidate(container, candidate, local = true) {
                             container.mvChannelViewModel.showMessage(it)
+                        }
+                    },
+                    onDownloadNas = { candidate ->
+                        downloadMvCandidate(container, candidate, local = false) {
+                            container.mvChannelViewModel.showMessage(it)
+                        }
+                    },
+                    onPlayLocal = { mv ->
+                        if (!mv.available) {
+                            container.mvChannelViewModel
+                                .showMessage("该 MV 文件不可用，无法播放")
+                        } else {
+                            container.playerViewModel.playMvDirect(
+                                title = mv.title,
+                                artistText = mv.artists.joinToString(" / "),
+                                url = java.io.File(mv.path).toURI().toString(),
+                                headers = emptyMap(),
+                                offsetMs = 0, hasAudioTrack = true,
+                                alignConfidence = null, sourceKey = mv.id,
+                            )
+                            playerExpanded = true
                         }
                     },
                 )
@@ -1061,8 +1088,9 @@ private fun downloadTrack(
     target: DownloadTarget,
     onMessage: (String) -> Unit = {},
 ) {
-    if (target == DownloadTarget.MV) {
-        downloadTrackMv(container, track, onMessage)
+    if (target == DownloadTarget.MV || target == DownloadTarget.MV_LOCAL) {
+        downloadTrackMv(container, track, onMessage,
+            local = target == DownloadTarget.MV_LOCAL)
         return
     }
     if (target == DownloadTarget.NAS && !container.syncManager.isConnected) {
@@ -1089,7 +1117,34 @@ private fun downloadTrack(
             return@launch
         }
         if (target == DownloadTarget.NAS) {
-            container.syncManager.createNasDownload(
+            if (local) {
+        val ext = resolved.url.substringBefore('?')
+            .substringAfterLast('.', "").lowercase()
+        container.downloader.enqueue(
+            DownloadRequest(
+                track = com.musicfusion.app.data.MergedTrackUi(
+                    title = title, artists = artists, album = album,
+                    durationMs = candidate.durationMs ?: songDurationMs,
+                    coverUrl = coverUrl, hasMv = true,
+                    sources = emptyList(),
+                    inLibrary = recordingId != null,
+                    recordingId = recordingId,
+                ),
+                url = resolved.url, headers = resolved.headers,
+                format = ext.takeIf {
+                    it in setOf("mp4", "mkv", "webm", "mov", "m4v", "ts")
+                } ?: "mp4",
+                coverUrl = coverUrl, isMv = true,
+                pluginId = plugin.manifest.id,
+                quality = resolved.quality
+                    ?: candidate.qualities.firstOrNull(),
+                mvMetaJson = mvMeta.toString(),
+            ),
+        )
+        onMessage("已加入本机 MV 下载（离线）：$title")
+        return
+    }
+    container.syncManager.createNasDownload(
                 url = resolved.url, headers = resolved.headers,
                 title = track.title, artists = track.artists,
                 album = track.album, coverUrl = track.coverUrl,
@@ -1118,8 +1173,9 @@ private fun downloadTrackMv(
     container: AppContainer,
     track: com.musicfusion.app.data.MergedTrackUi,
     onMessage: (String) -> Unit,
+    local: Boolean = false,
 ) {
-    if (!container.syncManager.isConnected) {
+    if (!local && !container.syncManager.isConnected) {
         onMessage("未连接服务端，无法下载 MV 入库（独立模式可在线播放 MV）")
         return
     }
@@ -1148,7 +1204,7 @@ private fun downloadTrackMv(
             album = track.album, coverUrl = track.coverUrl,
             recordingId = track.recordingId,
             songDurationMs = track.durationMs,
-            onMessage = onMessage,
+            onMessage = onMessage, local = local,
         )
     }
 }
@@ -1158,8 +1214,9 @@ private fun downloadMvCandidate(
     container: AppContainer,
     candidateUi: MvCandidateUi,
     onMessage: (String) -> Unit,
+    local: Boolean = false,
 ) {
-    if (!container.syncManager.isConnected) {
+    if (!local && !container.syncManager.isConnected) {
         onMessage("未连接服务端，无法下载 MV 入库")
         return
     }
@@ -1176,7 +1233,7 @@ private fun downloadMvCandidate(
                 title = candidateUi.title, artists = candidateUi.artists,
                 album = null, coverUrl = candidateUi.coverUrl,
                 recordingId = null, songDurationMs = null,
-                onMessage = onMessage,
+                onMessage = onMessage, local = local,
             )
         } finally {
             container.mvChannelViewModel.endDownload(candidateUi.key)
@@ -1194,12 +1251,13 @@ private fun downloadPlayerMvCandidate(
     container: AppContainer,
     candidateUi: MvCandidateUi,
     onMessage: (String) -> Unit,
+    local: Boolean = false,
 ) {
-    if (candidateUi.isNas) {
+    if (candidateUi.isNas && !local) {
         onMessage("已在 NAS MV 库，无需下载")
         return
     }
-    if (!container.syncManager.isConnected) {
+    if (!local && !container.syncManager.isConnected) {
         onMessage("未连接服务端，无法下载 MV 入库")
         return
     }
@@ -1220,7 +1278,7 @@ private fun downloadPlayerMvCandidate(
                 coverUrl = track?.coverUrl ?: candidateUi.coverUrl,
                 recordingId = track?.recordingId,
                 songDurationMs = track?.durationMs,
-                onMessage = onMessage,
+                onMessage = onMessage, local = local,
             )
         } finally {
             container.playerViewModel.endMvDownload(candidateUi.key)
@@ -1239,6 +1297,7 @@ private suspend fun submitMvDownload(
     recordingId: String?,
     songDurationMs: Long?,
     onMessage: (String) -> Unit,
+    local: Boolean = false,
 ) {
     val resolved = runCatching { plugin.mvUrl(candidate) }.getOrNull()
         ?: run {

@@ -240,6 +240,10 @@ fun DiscoverScreen(
                     ) {
                         Text(if (state.serverConnected) "存 NAS" else "存 NAS（未连接服务端）")
                     }
+                    TextButton(onClick = {
+                        onDownload(track, DownloadTarget.MV_LOCAL)
+                        downloadFor = null
+                    }) { Text("下载 MV 到本地（离线）") }
                     TextButton(
                         enabled = state.serverConnected,
                         onClick = {

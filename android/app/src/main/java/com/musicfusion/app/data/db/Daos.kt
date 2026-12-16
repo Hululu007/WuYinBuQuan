@@ -63,6 +63,10 @@ interface SourceDao {
     @Query("SELECT * FROM sources WHERE kind = 'local_file' ORDER BY updated_at DESC")
     fun observeLocalFiles(): Flow<List<SourceRow>>
 
+    /** 本机下载 MV 来源（kind='mv'，locator 为本机绝对路径）。 */
+    @Query("SELECT * FROM sources WHERE kind = 'mv' ORDER BY updated_at DESC")
+    fun observeMvSources(): Flow<List<SourceRow>>
+
     /**
      * 标记某本地文件来源不可用（存储清理删文件后调用）：只改
      * availability，不删 Source/Recording 行，歌单/收藏引用保留，
@@ -71,7 +75,7 @@ interface SourceDao {
      */
     @Query(
         "UPDATE sources SET availability = 'unavailable', updated_at = :now " +
-            "WHERE kind = 'local_file' AND locator = :locator"
+            "WHERE kind IN ('local_file', 'mv') AND locator = :locator"
     )
     suspend fun markLocalFileUnavailable(locator: String, now: String): Int
 }

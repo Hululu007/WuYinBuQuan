@@ -22,6 +22,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -46,10 +48,9 @@ import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
  * - 顶部自定义搜索词：直达插件 mvSearch 在线候选；
  * - 歌手 MV：本地 MV 库按歌手聚合 chips 过滤；
  * - 本地 MV 库：服务端 GET /api/mv（未连接提示独立模式，在线候选仍可用）；
- * - 在线候选：多插件候选列表，点选进候选选择弹层（播放 / 下载 MV 入库）。
- * 候选选择弹层 [MvCandidatePickerDialog] 亦供播放页多候选时复用；
- * 播放页多候选列表弹层 [MvCandidateListPickerDialog] 复用同一候选卡片，
- * 点选卡片再进单候选弹层选播放 / 下载入库。
+ * - 在线候选：行内一键播放 + 「下载」下拉菜单（本地离线 / NAS 服务器）；
+ * - 本机 MV：已下载到本机的 MV 离线列表，一键播放。
+ * 播放页多候选列表弹层 [MvCandidateListPickerDialog] 复用同一候选卡片。
  */
 data class MvCandidateUi(
     val key: String,
@@ -95,6 +96,13 @@ data class MvPickerUiState(
     val downloadingKeys: Set<String> = emptySet(),
 )
 
+/** 本机已下载 MV（离线可播）。 */
+data class LocalMvUi(
+    val id: String, val title: String, val artists: List<String>,
+    val path: String, val quality: String? = null,
+    val available: Boolean = true,
+)
+
 data class MvChannelUiState(
     val keyword: String = "",
     val serverConnected: Boolean = false,
@@ -109,6 +117,7 @@ data class MvChannelUiState(
     val resolvingTitle: String? = null,
     /** 下载入库提交中的候选 key 集（防重复提交）。 */
     val downloadingKeys: Set<String> = emptySet(),
+    val localMvs: List<LocalMvUi> = emptyList(),
 ) {
     /** 歌手聚合（按 MV 数降序），频道页 chips 用。 */
     val artists: List<String>
@@ -131,10 +140,11 @@ fun MvChannelScreen(
     onRefreshNas: () -> Unit,
     onPlayNas: (NasMvRecording) -> Unit,
     onPlayCandidate: (MvCandidateUi) -> Unit,
-    onDownloadCandidate: (MvCandidateUi) -> Unit,
+    onDownloadLocal: (MvCandidateUi) -> Unit,
+    onDownloadNas: (MvCandidateUi) -> Unit,
+    onPlayLocal: (LocalMvUi) -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
-    var pickerFor by remember { mutableStateOf<MvCandidateUi?>(null) }
 
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         OutlinedTextField(
@@ -167,7 +177,14 @@ fun MvChannelScreen(
             if (state.candidates.isNotEmpty()) {
                 item { SectionTitle("在线候选（${state.candidates.size}）") }
                 items(state.candidates, key = { it.key }) { candidate ->
-                    MvCandidateCard(candidate, onClick = { pickerFor = candidate })
+                    MvCandidateCard(
+                        candidate,
+                        serverConnected = state.serverConnected,
+                        downloading = candidate.key in state.downloadingKeys,
+                        onPlay = { onPlayCandidate(candidate) },
+                        onDownloadLocal = { onDownloadLocal(candidate) },
+                        onDownloadNas = { onDownloadNas(candidate) },
+                    )
                 }
             } else if (!state.searching && state.message == null &&
                 state.mvPluginNames.isNotEmpty()
@@ -219,6 +236,44 @@ fun MvChannelScreen(
                 }
             }
 
+            // ---- 本机已下载 MV（离线） ----
+            if (state.localMvs.isNotEmpty()) {
+                item { SectionTitle("本机 MV（离线）") }
+                items(state.localMvs, key = { it.id }) { mv ->
+                    Card(
+                        onClick = { onPlayLocal(mv) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(tokens.cardRadius),
+                        colors = CardDefaults.cardColors(
+                            containerColor = tokens.card,
+                            contentColor = tokens.onSurface),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(tokens.cardPadding),
+                            verticalArrangement =
+                                Arrangement.spacedBy(tokens.chipSpacing),
+                        ) {
+                            Text(mv.title, fontSize = tokens.itemTitleSize,
+                                fontWeight = FontWeight.Medium, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOf(mv.artists.joinToString(" / "),
+                                    mv.quality.orEmpty(),
+                                    if (mv.available) "本机离线" else "文件不可用")
+                                    .filter { it.isNotEmpty() }
+                                    .joinToString(" · "),
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                            TextButton(
+                                onClick = { onPlayLocal(mv) },
+                                enabled = mv.available,
+                            ) { Text("播放 MV") }
+                        }
+                    }
+                }
+            }
+
             // ---- 本地 MV 库 ----
             item {
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -253,16 +308,6 @@ fun MvChannelScreen(
         }
     }
 
-    pickerFor?.let { candidate ->
-        MvCandidatePickerDialog(
-            candidate = candidate,
-            serverConnected = state.serverConnected,
-            onDismiss = { pickerFor = null },
-            onPlay = { pickerFor = null; onPlayCandidate(candidate) },
-            onDownload = { pickerFor = null; onDownloadCandidate(candidate) },
-            downloading = candidate.key in state.downloadingKeys,
-        )
-    }
 }
 
 /** 加载行：转圈 + 文案（搜索/取链/NAS 加载共用）。 */
@@ -312,12 +357,16 @@ private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun MvCandidateCard(
     candidate: MvCandidateUi,
-    onClick: () -> Unit,
+    serverConnected: Boolean = false,
+    downloading: Boolean = false,
     resolving: Boolean = false,
+    onPlay: () -> Unit,
+    onDownloadLocal: () -> Unit,
+    onDownloadNas: () -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
     Card(
-        onClick = onClick,
+        onClick = onPlay,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(tokens.cardRadius),
         colors = CardDefaults.cardColors(
@@ -350,6 +399,51 @@ private fun MvCandidateCard(
                     InfoTag("带音轨", tokens.secondary)
                 candidate.alignConfidence?.let { confidence ->
                     InfoTag("对齐 ${(confidence * 100).toInt()}%", tokens.primary)
+                }
+            }
+            // 行内操作：播放一键；下载为单按钮下拉菜单（本地离线 / NAS 服务器）
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+            ) {
+                TextButton(onClick = onPlay, enabled = !resolving) {
+                    Text(if (resolving) "取链中…" else "播放 MV")
+                }
+                var downloadMenuExpanded by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(
+                        onClick = { downloadMenuExpanded = true },
+                        enabled = !candidate.isNas && !downloading,
+                    ) {
+                        Text(when {
+                            candidate.isNas -> "已在 NAS"
+                            downloading -> "下载提交中…"
+                            else -> "下载 ▾"
+                        })
+                    }
+                    DropdownMenu(
+                        expanded = downloadMenuExpanded,
+                        onDismissRequest = { downloadMenuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("下载到本地（离线）") },
+                            enabled = !downloading,
+                            onClick = {
+                                downloadMenuExpanded = false
+                                onDownloadLocal()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(if (serverConnected) "下载到 NAS 服务器"
+                                    else "下载到 NAS 服务器（未连接）")
+                            },
+                            enabled = serverConnected && !downloading,
+                            onClick = {
+                                downloadMenuExpanded = false
+                                onDownloadNas()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -402,63 +496,9 @@ private fun NasMvCard(recording: NasMvRecording, onClick: () -> Unit) {
 }
 
 /**
- * MV 单候选选择弹层：点选候选后选播放 / 下载 MV 入库。
- * 下载入库未连接服务端置灰（独立模式可直接播放候选）；
- * [canDownload] 为 false 时（如 NAS 已入库候选）下载项置灰并说明原因。
- */
-@Composable
-fun MvCandidatePickerDialog(
-    candidate: MvCandidateUi,
-    serverConnected: Boolean,
-    onDismiss: () -> Unit,
-    onPlay: () -> Unit,
-    onDownload: () -> Unit,
-    canDownload: Boolean = true,
-    /** 下载提交中：下载项置灰防重复提交。 */
-    downloading: Boolean = false,
-) {
-    val tokens = LocalMusicFusionTokens.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = tokens.surface,
-        titleContentColor = tokens.onSurface,
-        textContentColor = tokens.onSurface,
-        title = { Text(candidate.title, fontSize = tokens.sectionTitleSize) },
-        text = {
-            Column {
-                Text(
-                    listOf(candidate.artistText, candidate.durationText,
-                        candidate.pluginName,
-                        candidate.qualities.joinToString("/"))
-                        .filter { it.isNotEmpty() }.joinToString(" · "),
-                    fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
-                )
-                TextButton(onClick = onPlay) { Text("播放 MV") }
-                TextButton(
-                    enabled = serverConnected && canDownload && !downloading,
-                    onClick = onDownload,
-                ) {
-                    Text(
-                        when {
-                            downloading -> "下载提交中…"
-                            !canDownload -> "已在 NAS MV 库，无需下载"
-                            serverConnected -> "下载 MV 入库 NAS"
-                            else -> "下载 MV 入库 NAS（未连接服务端）"
-                        },
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
-}
-
-/**
  * 播放页 MV 多候选列表弹层：自定义搜索词输入 + 重搜，候选卡片复用
- * [MvCandidateCard]（NAS 来源由 ViewModel 置首），点选卡片进
- * [MvCandidatePickerDialog] 选播放 / 下载入库；播放取链与下载提交的
+ * [MvCandidateCard]（NAS 来源由 ViewModel 置首），行内一键
+ * 播放一键 + 下载下拉菜单；播放取链与下载提交的
  * 结果经 [MvPickerUiState] 回显（取链中 / 错误 / 提示），弹层不先行关闭。
  * 双主题只读令牌（调用方以播放页生效风格包裹，与播放页同令牌）。
  */
@@ -470,11 +510,11 @@ fun MvCandidateListPickerDialog(
     onResearch: () -> Unit,
     onDismiss: () -> Unit,
     onPlayCandidate: (MvCandidateUi) -> Unit,
-    onDownloadCandidate: (MvCandidateUi) -> Unit,
+    onDownloadLocal: (MvCandidateUi) -> Unit,
+    onDownloadNas: (MvCandidateUi) -> Unit,
 ) {
     if (!state.visible) return
     val tokens = LocalMusicFusionTokens.current
-    var pickerFor by remember { mutableStateOf<MvCandidateUi?>(null) }
     val error = state.error
 
     AlertDialog(
@@ -553,11 +593,18 @@ fun MvCandidateListPickerDialog(
                         items(state.candidates, key = { it.key }) { candidate ->
                             MvCandidateCard(
                                 candidate,
+                                serverConnected = serverConnected,
+                                downloading =
+                                    candidate.key in state.downloadingKeys,
                                 resolving = state.resolvingKey == candidate.key,
-                                onClick = {
+                                onPlay = {
                                     if (state.resolvingKey == null)
-                                        pickerFor = candidate
+                                        onPlayCandidate(candidate)
                                 },
+                                onDownloadLocal = {
+                                    onDownloadLocal(candidate)
+                                },
+                                onDownloadNas = { onDownloadNas(candidate) },
                             )
                         }
                     }
@@ -573,16 +620,4 @@ fun MvCandidateListPickerDialog(
         },
     )
 
-    pickerFor?.let { candidate ->
-        MvCandidatePickerDialog(
-            candidate = candidate,
-            serverConnected = serverConnected,
-            canDownload = !candidate.isNas,
-            downloading = candidate.key in state.downloadingKeys,
-            onDismiss = { pickerFor = null },
-            // 先关单候选层，取链中 / 失败原因在列表层回显
-            onPlay = { pickerFor = null; onPlayCandidate(candidate) },
-            onDownload = { pickerFor = null; onDownloadCandidate(candidate) },
-        )
-    }
 }

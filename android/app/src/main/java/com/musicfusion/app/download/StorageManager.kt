@@ -48,7 +48,7 @@ class StorageManager(
     /** 目录统计走 IO；任务计数走 DAO 全量快照。 */
     suspend fun stats(): StorageStats {
         val tasks = downloadDao.listAll()
-        val completed = tasks.filter { it.status == "done" && it.target == "device" }
+        val completed = tasks.filter { it.status == "done" && it.target.startsWith("device") }
         return withContext(Dispatchers.IO) {
             val files = if (downloadDir.isDirectory) {
                 downloadDir.walkTopDown().filter { it.isFile }.toList()
@@ -81,7 +81,7 @@ class StorageManager(
      */
     suspend fun clearCompletedDownloads(): ClearCompletedResult {
         val completed = downloadDao.listAll()
-            .filter { it.status == "done" && it.target == "device" }
+            .filter { it.status == "done" && it.target.startsWith("device") }
         var deletedFiles = 0
         var freedBytes = 0L
         var removedTasks = 0

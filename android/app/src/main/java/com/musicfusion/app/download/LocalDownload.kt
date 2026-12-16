@@ -47,6 +47,12 @@ data class DownloadRequest(
     val format: String = "mp3",
     val coverUrl: String? = null,
     val lyricText: String? = null,
+    /** true=MV 本机下载：落 kind='mv' 来源，离线在 MV 页播放。 */
+    val isMv: Boolean = false,
+    val pluginId: String? = null,
+    val quality: String? = null,
+    /** MV 元数据 JSON（platformMvId/offsetMs/hasAudioTrack 等）。 */
+    val mvMetaJson: String? = null,
 )
 
 /** 标签写入接口：实现选型 jaudiotagger（ID3/FLAC），一期先定接口。 */
@@ -105,13 +111,14 @@ class LocalDownloader(
         val duplicate = dao.listAll().firstOrNull { task ->
             task.status in ACTIVE_STATUSES && task.url == request.url &&
                 task.recordingId == request.track.recordingId &&
-                task.title == request.track.title
+                task.title == request.track.title &&
+                task.target == targetOf(request)
         }
         if (duplicate != null) return duplicate.id
         val now = Instant.now().toString()
         val id = UUID.randomUUID().toString()
         val row = DownloadTaskRow(
-            id = id, status = "pending", target = DownloadTarget.DEVICE.name.lowercase(),
+            id = id, status = "pending", target = targetOf(request),
             title = request.track.title,
             artistsJson = JSONArray(request.track.artists).toString(),
             album = request.track.album, coverUrl = request.coverUrl,
@@ -229,8 +236,10 @@ class LocalDownloader(
                 recordingId = row.recordingId,
             ),
             url = row.url, headers = headers,
-            format = ext.takeIf { it in AUDIO_EXTS } ?: "mp3",
+            format = ext.takeIf { it in AUDIO_EXTS || it in VIDEO_EXTS }
+                ?: if (row.target == "device_mv") "mp4" else "mp3",
             coverUrl = row.coverUrl,
+            isMv = row.target == "device_mv",
         )
     }
 
@@ -261,7 +270,9 @@ class LocalDownloader(
                 }
             }
             update(row, status = "tagging", progress = 1f)
-            tagWriter.writeTags(file, TrackMeta(
+            // MV 不写音频标签，只校验非空
+            if (request.isMv) require(file.length() > 0) { "MV 文件为空" }
+            else tagWriter.writeTags(file, TrackMeta(
                 title = request.track.title, artists = request.track.artists,
                 album = request.track.album, lyricText = request.lyricText))
             onIngested(request, file)
@@ -348,7 +359,8 @@ class LocalDownloader(
         val base = raw.replace(Regex("[\\\\/:*?\"<>|]"), "_")
             .trim().trim('.').take(80).ifBlank { "未命名" }
         val format = request.format.lowercase()
-            .takeIf { it in AUDIO_EXTS } ?: "mp3"
+            .takeIf { it in AUDIO_EXTS || it in VIDEO_EXTS }
+            ?: if (request.isMv) "mp4" else "mp3"
         var candidate = File(downloadDir, "$base.$format")
         var i = 1
         while (candidate.exists()) {
@@ -357,9 +369,13 @@ class LocalDownloader(
         return candidate.name
     }
 
+    private fun targetOf(request: DownloadRequest): String =
+        if (request.isMv) "device_mv" else "device"
+
     companion object {
         private val ACTIVE_STATUSES = setOf("pending", "downloading", "tagging")
         private val AUDIO_EXTS = setOf(
             "mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "ape", "wma")
+        private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "mov", "m4v", "ts")
     }
 }

@@ -9,12 +9,15 @@ import com.musicfusion.app.plugin.PluginTrack
 import com.musicfusion.app.sync.NasMvRecording
 import com.musicfusion.app.sync.ServerClient
 import com.musicfusion.app.ui.MvCandidateUi
+import com.musicfusion.app.data.db.AppDatabase
+import com.musicfusion.app.ui.LocalMvUi
 import com.musicfusion.app.ui.MvChannelUiState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -32,6 +35,7 @@ class MvChannelViewModel(
     private val pluginManager: PluginManager,
     private val clientProvider: () -> ServerClient?,
     private val serverConnected: () -> Boolean = { false },
+    private val database: AppDatabase? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(MvChannelUiState())
@@ -76,7 +80,34 @@ class MvChannelViewModel(
         it.copy(downloadingKeys = it.downloadingKeys - key)
     }
 
-    init { refresh() }
+    init {
+        refresh()
+        // 本机已下载 MV：kind='mv' 且 locator 为本机路径，离线列表
+        val db = database
+        if (db != null) viewModelScope.launch {
+            combine(db.sources().observeMvSources(),
+                db.recordings().observeAll()) { sources, recordings ->
+                val byId = recordings.associateBy { it.id }
+                sources.filter { it.locator.startsWith("/") }
+                    .mapNotNull { src ->
+                        val rec = byId[src.recordingId] ?: return@mapNotNull null
+                        val artists = runCatching {
+                            val arr = org.json.JSONArray(rec.artistsJson)
+                            (0 until arr.length()).map { arr.optString(it) }
+                                .filter { it.isNotBlank() }
+                        }.getOrDefault(emptyList())
+                        LocalMvUi(
+                            id = src.id, title = rec.title, artists = artists,
+                            path = src.locator, quality = src.quality,
+                            available = src.availability == "available" &&
+                                java.io.File(src.locator).exists(),
+                        )
+                    }
+            }.collect { local ->
+                _state.update { it.copy(localMvs = local) }
+            }
+        }
+    }
 
     fun refresh() {
         _state.update {

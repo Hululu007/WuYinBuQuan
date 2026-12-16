@@ -111,6 +111,7 @@ class AppContainer(context: Context) {
         pluginManager = pluginManager,
         clientProvider = { syncManager.client() },
         serverConnected = { syncManager.isConnected },
+        database = database,
     )
 
     // 电台录制：服务端拉流录制下单/列表/停止/删除（独立模式不可用）

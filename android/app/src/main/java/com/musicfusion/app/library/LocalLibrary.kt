@@ -166,6 +166,10 @@ class LocalLibraryImporter(
             format = file.extension.lowercase(),
             preferredRecordingId = request.track.recordingId,
             coverUrl = request.coverUrl,
+            kind = if (request.isMv) "mv" else "local_file",
+            pluginId = request.pluginId,
+            quality = request.quality,
+            rawJson = request.mvMetaJson,
         )
     }
 
@@ -178,10 +182,14 @@ class LocalLibraryImporter(
         format: String?,
         preferredRecordingId: String? = null,
         coverUrl: String? = null,
+        kind: String = "local_file",
+        pluginId: String? = null,
+        quality: String? = null,
+        rawJson: String? = null,
     ): IngestResult {
         val title = meta.title?.takeIf { it.isNotBlank() } ?: return IngestResult.SKIPPED
         val now = Instant.now().toString()
-        val existingSource = database.sources().byKindLocator("local_file", locator)
+        val existingSource = database.sources().byKindLocator(kind, locator)
         val matched = preferredRecordingId?.let { database.recordings().byId(it) }
             ?: meta.isrc?.let { database.recordings().byIsrc(it) }
             ?: matchByTitleArtist(title, meta)
@@ -197,11 +205,13 @@ class LocalLibraryImporter(
         ).also { database.recordings().upsert(it) }
         database.sources().upsert(
             SourceRow(
-                id = existingSource?.id ?: stableId("source:local_file:$locator"),
+                id = existingSource?.id ?: stableId("source:$kind:$locator"),
                 recordingId = recording.id,
-                kind = "local_file",
+                kind = kind,
                 locator = locator,
-                quality = null,
+                pluginId = pluginId,
+                quality = quality,
+                rawJson = rawJson,
                 format = format,
                 sizeBytes = sizeBytes,
                 availability = "available",
