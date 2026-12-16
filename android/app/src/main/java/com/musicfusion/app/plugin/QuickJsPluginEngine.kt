@@ -1,0 +1,473 @@
+package com.musicfusion.app.plugin
+
+import android.content.Context
+import android.util.Base64
+import android.util.Log
+import com.dokar.quickjs.QuickJs
+import com.dokar.quickjs.binding.asyncFunction
+import com.dokar.quickjs.binding.define
+import com.dokar.quickjs.binding.function
+import com.dokar.quickjs.evaluate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+import org.jsoup.Jsoup
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * QuickJS 插件引擎实现（静态代码，未编译验证；CI 首跑校准）。
+ *
+ * 依据 dokar3/quickjs-kt README（v1.0.0-alpha14）：
+ * QuickJs.create(dispatcher) 长活实例、suspend evaluate<T>(code)、
+ * define(name){ function/asyncFunction } 绑定、evaluationTimeoutMillis /
+ * interruptEvaluation() 中断、close() 销毁、协程取消中断求值。
+ * CI 校准点（API 不确定处）：
+ * - define/asyncFunction 的确切签名与 import 路径（binding 包）；
+ * - asyncFunction<String,String> 单参泛型形态；
+ * - evaluate 返回 String 的类型映射与 top-level await 支持；
+ * - evaluationTimeoutMillis 属性名与内存上限设置 API（README 未见内存上限，
+ *   一期靠超时 + 响应大小上限收口，内存上限待 CI 查 API 后补）。
+ *
+ * 每插件独立 QuickJs 上下文。预加载顺序（assets/shims，见 require.js 注释）：
+ * 宿主桥接 -> qs.js -> he.js -> cheerio.js -> axios.js -> bundled-libs.js
+ * -> require.js -> 格式引导（MusicFree: module/exports/env；
+ * LX: globalThis.lx）-> 插件脚本。
+ * 网络只走 __musicFusionHost.network（转 HostNetwork），插件无文件系统。
+ * cheerio 为纯 JS 子集优先；纯 JS 选择器不支持时经
+ * __musicFusionHost.htmlSelect 转调宿主 Jsoup（见 QuickJsRuntime 绑定，
+ * 未编译、Jsoup 未实测，CI 首跑校准依赖版本与 API）。
+ */
+class QuickJsPluginEngine(
+    context: Context,
+    private val network: HostNetwork,
+    private val userVariables: () -> Map<String, String> = { emptyMap() },
+    private val appVersion: String = "0.1.0",
+) : PluginEngine {
+
+    private val appContext = context.applicationContext
+    private val loaded = ConcurrentHashMap<String, LoadedPlugin>()
+
+    override suspend fun loadPlugin(source: String, format: PluginFormat): LoadedPlugin {
+        val runtime = QuickJsRuntime(appContext, network)
+        try {
+            runtime.preloadShims()
+            val plugin = when (format) {
+                PluginFormat.MUSICFREE -> loadMusicFree(runtime, source)
+                PluginFormat.LX -> loadLx(runtime, source)
+            }
+            // 同 id 重复加载（试运行后正式加载）：先关旧上下文再登记
+            loaded.put(plugin.manifest.id, plugin)?.close()
+            return plugin
+        } catch (e: Exception) {
+            runtime.close()
+            throw e
+        }
+    }
+
+    override fun loadedPlugins(): List<LoadedPlugin> = loaded.values.toList()
+
+    override fun unloadPlugin(pluginId: String) {
+        loaded.remove(pluginId)?.close()
+    }
+
+    private suspend fun loadMusicFree(
+        runtime: QuickJsRuntime,
+        source: String,
+    ): LoadedPlugin {
+        val envJson = JSONObject()
+            .put("appVersion", appVersion)
+            .put("userVariables", JSONObject(userVariables()))
+            .toString()
+        runtime.evalJson(
+            """
+            const __env = $envJson;
+            globalThis.module = { exports: {} };
+            globalThis.exports = globalThis.module.exports;
+            globalThis.env = {
+              appVersion: __env.appVersion,
+              capabilities: { structuredLyric: true },
+              getUserVariables: function () { return __env.userVariables || {}; },
+            };
+            return null;
+            """.trimIndent(),
+            timeoutMs = 5_000,
+        )
+        // 插件脚本在独立函数作用域执行，避免顶层变量污染全局垫片
+        runtime.evalJson(
+            "(function () {\n$source\n})(); return null;",
+            timeoutMs = 10_000,
+        )
+        val manifestJson = runtime.evalJson(
+            """
+            const p = globalThis.module.exports || {};
+            globalThis.__mfPlugin = p;
+            return {
+              platform: p.platform || "",
+              version: p.version || "0.0.0",
+              author: p.author || null,
+              hasSearch: typeof p.search === "function",
+              hasPlay: typeof p.getMediaSource === "function",
+              hasLyric: typeof p.getLyric === "function",
+              hasMv: typeof (p.mvSearch || p.searchMv || p.getMv) === "function",
+              hasAccompaniment: typeof (p.accompaniment ||
+                p.searchAccompaniment || p.getAccompaniment ||
+                p.accompanimentUrl || p.getAccompanimentUrl ||
+                p.getAccompanimentSource) === "function",
+            };
+            """.trimIndent(),
+            timeoutMs = 5_000,
+        )
+        val m = JSONObject(manifestJson)
+        val platform = m.optString("platform")
+        require(platform.isNotBlank()) { "MusicFree 插件未导出 platform" }
+        val caps = mutableSetOf<PluginCapability>()
+        if (m.optBoolean("hasSearch")) caps += PluginCapability.SEARCH
+        if (m.optBoolean("hasPlay")) {
+            caps += PluginCapability.PLAY
+            caps += PluginCapability.DOWNLOAD
+        }
+        if (m.optBoolean("hasLyric")) caps += PluginCapability.LYRIC
+        // 二期 MV / 三期伴奏扩展方法别名探测（与 Adapters 别名表一致）
+        if (m.optBoolean("hasMv")) caps += PluginCapability.MV
+        if (m.optBoolean("hasAccompaniment"))
+            caps += PluginCapability.ACCOMPANIMENT
+        val manifest = PluginManifest(
+            id = "musicfree:$platform",
+            name = platform,
+            version = m.optString("version", "0.0.0"),
+            format = PluginFormat.MUSICFREE,
+            author = if (m.isNull("author")) null else m.optString("author").ifBlank { null },
+            capabilities = caps,
+        )
+        return MusicFreeAdapter(manifest, runtime)
+    }
+
+    private suspend fun loadLx(runtime: QuickJsRuntime, source: String): LoadedPlugin {
+        val meta = parseLxMeta(source)
+        runtime.evalJson(LX_BOOTSTRAP, timeoutMs = 5_000)
+        runtime.evalJson(
+            "(function () {\n$source\n})(); return null;",
+            timeoutMs = 10_000,
+        )
+        // 等 inited 事件（插件多在加载时同步/微任务内 send，轮询兜底 5s）
+        val initedJson = runtime.evalJson(
+            """
+            for (let i = 0; i < 50 && !globalThis.__mfLxInited; i++) {
+              await globalThis.__musicFusionHost.delay(100);
+            }
+            return globalThis.__mfLxInited || null;
+            """.trimIndent(),
+            timeoutMs = 8_000,
+        )
+        require(initedJson != "null") { "LX 插件未发送 inited 事件" }
+        val sources = JSONObject(initedJson).optJSONObject("sources") ?: JSONObject()
+        val sourceKeys = sources.keys().asSequence().toList()
+        val caps = mutableSetOf(PluginCapability.PLAY, PluginCapability.DOWNLOAD)
+        val localActions = sources.optJSONObject("local")?.optJSONArray("actions")
+        if (localActions != null &&
+            (0 until localActions.length()).any { localActions.optString(it) == "lyric" }
+        ) caps += PluginCapability.LYRIC
+        val manifest = PluginManifest(
+            id = "lx:${meta["name"]}",
+            name = meta["name"] ?: "LX 插件",
+            version = meta["version"] ?: "0.0.0",
+            format = PluginFormat.LX,
+            author = meta["author"],
+            capabilities = caps,
+        )
+        return LxAdapter(manifest, runtime, sourceKeys)
+    }
+
+    /** LX 头注释元数据（文件最前块注释 @name/@author/@version 等）。 */
+    private fun parseLxMeta(source: String): Map<String, String> {
+        val head = source.take(4096)
+        val out = mutableMapOf<String, String>()
+        Regex("""@(\w+)\s+(.+)""").findAll(head).forEach { m ->
+            out[m.groupValues[1]] = m.groupValues[2].trim()
+        }
+        require(out.containsKey("name")) { "LX 插件头注释缺 @name" }
+        return out
+    }
+
+    companion object {
+        /**
+         * LX 宿主全局引导：EVENT_NAMES/on/send/request + utils 常用面。
+         * request 回调式转 __musicFusionHost.network；crypto 只给摘要类
+         * （md5/sha1/sha256 经宿主桥接），AES 等待主流插件实测再补（CI 校准）。
+         */
+        private const val LX_BOOTSTRAP = """
+            globalThis.__mfLxInited = null;
+            globalThis.__mfLxHandler = null;
+            globalThis.lx = {
+              version: "2.0.0",
+              env: "mobile",
+              EVENT_NAMES: { request: "request", inited: "inited", updateAlert: "updateAlert" },
+              on: function (event, handler) {
+                if (event === "request") globalThis.__mfLxHandler = handler;
+                return Promise.resolve();
+              },
+              send: function (event, data) {
+                if (event === "inited") globalThis.__mfLxInited = data;
+                return Promise.resolve();
+              },
+              request: function (url, options, callback) {
+                options = options || {};
+                let cancelled = false;
+                const headers = Object.assign({}, options.headers || {});
+                let body = options.body || null;
+                if (options.form) {
+                  body = Object.keys(options.form).map(function (k) {
+                    return encodeURIComponent(k) + "=" + encodeURIComponent(options.form[k]);
+                  }).join("&");
+                  if (!headers["Content-Type"]) headers["Content-Type"] = "application/x-www-form-urlencoded";
+                }
+                globalThis.__musicFusionHost.network({
+                  method: (options.method || "GET").toUpperCase(),
+                  url: url, headers: headers, body: body,
+                  timeoutMs: options.timeout || 15000,
+                }).then(function (resp) {
+                  if (cancelled) return;
+                  let parsed = resp.body;
+                  try { parsed = JSON.parse(resp.body); } catch (e) {}
+                  callback(null, { statusCode: resp.status, headers: resp.headers, body: parsed });
+                }, function (err) { if (!cancelled) callback(err, null); });
+                return function () { cancelled = true; };
+              },
+              utils: {
+                crypto: {
+                  md5: function (s) { return globalThis.__musicFusionHost.digest("MD5", String(s)); },
+                  sha1: function (s) { return globalThis.__musicFusionHost.digest("SHA-1", String(s)); },
+                  sha256: function (s) { return globalThis.__musicFusionHost.digest("SHA-256", String(s)); },
+                },
+                buffer: {
+                  from: function (s, enc) { return globalThis.__musicFusionHost.bufferFrom(String(s), enc || "utf8"); },
+                  bufToString: function (buf, enc) { return globalThis.__musicFusionHost.bufferToString(String(buf), enc || "utf8"); },
+                },
+              },
+            };
+            return null;
+        """
+    }
+}
+
+/**
+ * 单插件 QuickJS 上下文（JsRuntime 实现）。
+ * 宿主桥接以 JSON 字符串为界：__mfNetwork/__mfDelay/__mfDigest 等底层绑定，
+ * JS 侧组装 __musicFusionHost 对象（network 返回 Promise<response>）。
+ */
+class QuickJsRuntime(
+    context: Context,
+    private val network: HostNetwork,
+) : JsRuntime {
+
+    private val appContext = context.applicationContext
+    private val quickJs: QuickJs = QuickJs.create(Dispatchers.Default)
+    @Volatile private var closed = false
+
+    init {
+        // 宿主桥接注入（CI 校准：define/asyncFunction 签名）
+        quickJs.define("__mfHostNative") {
+            asyncFunction<String, String>("network") { requestJson ->
+                val req = JSONObject(requestJson)
+                val headers = mutableMapOf<String, String>()
+                req.optJSONObject("headers")?.let { h ->
+                    h.keys().forEach { k -> headers[k] = h.optString(k) }
+                }
+                val resp = network.request(
+                    url = req.optString("url"),
+                    method = req.optString("method", "GET"),
+                    headers = headers,
+                    body = if (req.isNull("body")) null else req.optString("body"),
+                    timeoutMs = req.optLong("timeoutMs", 15_000).coerceIn(1_000, 60_000),
+                )
+                JSONObject()
+                    .put("status", resp.status)
+                    .put("headers", JSONObject(resp.headers))
+                    .put("body", resp.body)
+                    .toString()
+            }
+            asyncFunction<String, String>("delay") { ms ->
+                kotlinx.coroutines.delay(ms.toLongOrNull()?.coerceIn(0, 10_000) ?: 0)
+                "null"
+            }
+            function<String, String>("digest") { spec ->
+                val sep = spec.indexOf('\n')
+                val algo = spec.substring(0, sep)
+                val text = spec.substring(sep + 1)
+                MessageDigest.getInstance(algo)
+                    .digest(text.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) }
+            }
+            function<String, String>("bufferFrom") { spec ->
+                val sep = spec.indexOf('\n')
+                val enc = spec.substring(0, sep)
+                val text = spec.substring(sep + 1)
+                val bytes = when (enc) {
+                    "base64" -> Base64.decode(text, Base64.DEFAULT)
+                    "hex" -> text.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+                    else -> text.toByteArray(Charsets.UTF_8)
+                }
+                Base64.encodeToString(bytes, Base64.NO_WRAP)
+            }
+            function<String, String>("bufferToString") { spec ->
+                val sep = spec.indexOf('\n')
+                val enc = spec.substring(0, sep)
+                val b64 = spec.substring(sep + 1)
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                when (enc) {
+                    "base64" -> b64
+                    "hex" -> bytes.joinToString("") { "%02x".format(it) }
+                    else -> String(bytes, Charsets.UTF_8)
+                }
+            }
+            function<String, String>("log") { msg ->
+                Log.i("PluginJS", msg.take(2000))
+                "null"
+            }
+            // cheerio 桥接（同步绑定，cheerio API 为同步）：纯 JS 选择器
+            // 不支持时 JS 门面才转调。入参 JSON {html, selector}，返回
+            // JSON 字符串 [{tag, attrs, text, html}]；失败返回
+            // {"error": "..."} 而不跨绑定抛异常（绑定异常语义未校准），
+            // 由 JS 门面转抛 MF_CHEERIO_UNSUPPORTED。未编译/Jsoup 未实测：
+            // CI 校准点为 jsoup 版本、allElements/attributes API 形态。
+            // 注意 Jsoup.parse 会补 html/head/body 且 text() 归一空白，
+            // 与纯 JS 路径（不补包裹、text 不归一）结果可能略有差异。
+            function<String, String>("htmlSelect") { specJson ->
+                val spec = JSONObject(specJson)
+                val html = spec.optString("html")
+                val selector = spec.optString("selector")
+                when {
+                    html.length > MAX_HTML_CHARS ->
+                        htmlSelectError("html length ${html.length} exceeds limit $MAX_HTML_CHARS")
+                    selector.isBlank() -> htmlSelectError("empty selector")
+                    else -> try {
+                        val doc = Jsoup.parse(html)
+                        // 元素数上限（纯 JS 侧计全部节点，此处近似计元素）
+                        if (doc.allElements.size > MAX_NODES) {
+                            htmlSelectError("element count exceeds limit $MAX_NODES")
+                        } else {
+                            val elements = doc.select(selector)
+                            if (elements.size > MAX_NODES) {
+                                htmlSelectError("result count exceeds limit $MAX_NODES")
+                            } else {
+                                val arr = JSONArray()
+                                for (el in elements) {
+                                    val attrs = JSONObject()
+                                    for (attr in el.attributes()) {
+                                        attrs.put(attr.key, attr.value)
+                                    }
+                                    arr.put(
+                                        JSONObject()
+                                            .put("tag", el.tagName())
+                                            .put("attrs", attrs)
+                                            .put("text", el.text())
+                                            .put("html", el.html())
+                                    )
+                                }
+                                val json = arr.toString()
+                                if (json.length > MAX_RESULT_CHARS) {
+                                    htmlSelectError(
+                                        "serialized result exceeds limit $MAX_RESULT_CHARS"
+                                    )
+                                } else {
+                                    json
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        // Jsoup 选择器解析失败等：以 error JSON 回传
+                        htmlSelectError("jsoup select failed: ${e.message}")
+                    }
+                }
+            }
+        }
+    }
+
+    /** 垫片预加载：顺序固定，桥接对象先于 axios（axios 运行时才取 host）。 */
+    suspend fun preloadShims() {
+        evalJson(HOST_BRIDGE_JS, timeoutMs = 5_000)
+        for (name in listOf("qs", "he", "cheerio", "axios", "bundled-libs", "require")) {
+            val code = appContext.assets.open("shims/$name.js")
+                .bufferedReader(Charsets.UTF_8).use { it.readText() }
+            evalJson("$code\nreturn null;", timeoutMs = 5_000)
+        }
+    }
+
+    override suspend fun evalJson(script: String, timeoutMs: Long): String {
+        check(!closed) { "plugin runtime closed" }
+        // CI 校准：evaluationTimeoutMillis 属性名
+        quickJs.evaluationTimeoutMillis = timeoutMs
+        val wrapped = """
+            (async () => {
+              const __r = await (async () => {
+            $script
+              })();
+              return JSON.stringify(__r === undefined ? null : __r);
+            })()
+        """.trimIndent()
+        return try {
+            withTimeout(timeoutMs + 2_000) {
+                quickJs.evaluate<String>(wrapped)
+            }
+        } catch (e: TimeoutCancellationException) {
+            quickJs.interruptEvaluation()
+            throw PluginTimeoutException("plugin eval timeout ${timeoutMs}ms")
+        } catch (e: CancellationException) {
+            quickJs.interruptEvaluation()
+            throw e
+        }
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        runCatching { quickJs.interruptEvaluation() }
+        runCatching { quickJs.close() }
+    }
+
+    companion object {
+        // cheerio 桥接资源上限，与 assets/shims/cheerio.js 对齐
+        private const val MAX_NODES = 20_000
+        private const val MAX_HTML_CHARS = 5_000_000
+        private const val MAX_RESULT_CHARS = 8_000_000
+
+        private fun htmlSelectError(message: String): String =
+            JSONObject().put("error", message).toString()
+
+        private const val HOST_BRIDGE_JS = """
+            globalThis.__musicFusionHost = {
+              network: function (req) {
+                return __mfHostNative.network(JSON.stringify(req))
+                  .then(function (s) { return JSON.parse(s); });
+              },
+              delay: function (ms) { return __mfHostNative.delay(String(ms)); },
+              digest: function (algo, text) { return __mfHostNative.digest(algo + "\n" + text); },
+              bufferFrom: function (text, enc) { return __mfHostNative.bufferFrom(enc + "\n" + text); },
+              bufferToString: function (b64, enc) { return __mfHostNative.bufferToString(enc + "\n" + b64); },
+              log: function (msg) { return __mfHostNative.log(String(msg)); },
+              // cheerio 桥接：入参组 JSON，返回 JSON 字符串
+              // [{tag, attrs, text, html}] 或 {"error": "..."}，门面负责解析
+              htmlSelect: function (html, selector) {
+                return __mfHostNative.htmlSelect(
+                  JSON.stringify({ html: html, selector: selector }));
+              },
+            };
+            globalThis.console = {
+              log: function () { __musicFusionHost.log([].join.call(arguments, " ")); },
+              warn: function () { __musicFusionHost.log("[warn] " + [].join.call(arguments, " ")); },
+              error: function () { __musicFusionHost.log("[error] " + [].join.call(arguments, " ")); },
+            };
+            // QuickJS 无定时器：setTimeout 以宿主 delay 垫，clearTimeout 一期不取消已排队回调
+            globalThis.setTimeout = function (fn, ms) {
+              __musicFusionHost.delay(ms || 0).then(function () { try { fn(); } catch (e) {} });
+              return 0;
+            };
+            globalThis.clearTimeout = function () {};
+            return null;
+        """
+    }
+}

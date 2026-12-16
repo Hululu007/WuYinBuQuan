@@ -1,0 +1,598 @@
+package com.musicfusion.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import com.musicfusion.app.download.StorageStats
+import com.musicfusion.app.player.DataSaverMode
+import com.musicfusion.app.plugin.InstalledPlugin
+import com.musicfusion.app.settings.PlaybackSettingsStore
+import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
+import com.musicfusion.app.ui.theme.PlayerStyle
+import com.musicfusion.app.ui.theme.ThemeStyle
+import com.musicfusion.app.ui.viewmodel.SleepTimerState
+
+/**
+ * 我的页（静态骨架，未编译验证；按已确认原型）：
+ * 插件管理（导入/启停/能力声明/可靠性）、服务端连接配置
+ * （未连接时说明独立模式可用）、主题设置（全局风格 + 播放页
+ * 独立风格，chips 单选，ThemeStore 持久化到 app_settings）、
+ * 播放设置（省流模式/手动码率 chips，PlaybackSettingsStore
+ * 持久化；歌曲睡眠定时入口，PlayerViewModel 会话级状态）、
+ * 存储管理（下载目录占用 + 清理已完成/失败，StorageManager）。
+ * 工具页布局两风格共用，只随令牌换配色/密度/字号。
+ */
+data class MineUiState(
+    val plugins: List<InstalledPlugin> = emptyList(),
+    val serverConnected: Boolean = false,
+    val serverUrl: String = "",
+    val syncLabel: String? = null,
+    /** 操作结果回显：插件导入成功/失败、连接/同步结果等。 */
+    val message: String? = null,
+    /** 全局界面风格（经典/歌词舞台）。 */
+    val themeStyle: ThemeStyle = ThemeStyle.CLASSIC,
+    /** 播放页独立风格（默认跟随全局）。 */
+    val playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
+    /** 省流模式（NAS 转码选源，见 TranscodeTier）。 */
+    val dataSaver: DataSaverMode = DataSaverMode.AUTO,
+    /** 手动码率档位 kbps，null = 自动。 */
+    val manualBitrateKbps: Int? = null,
+    /** 歌曲睡眠定时（null = 未设定；电台定时在电台页，互不影响）。 */
+    val sleepTimer: SleepTimerState? = null,
+    /** 下载目录占用快照（null = 尚未统计完）。 */
+    val storage: StorageStats? = null,
+    /** 插件清单同步提示（有新版本/服务端有本机未装等，见 PluginSyncDiff.hints）。 */
+    val pluginSyncHints: List<String> = emptyList(),
+)
+
+@Composable
+fun MineScreen(
+    state: MineUiState,
+    onImportPluginUrl: (String) -> Unit,
+    onImportPluginFile: () -> Unit,
+    onTogglePlugin: (InstalledPlugin, Boolean) -> Unit,
+    onRemovePlugin: (InstalledPlugin) -> Unit,
+    onConnectServer: (url: String, username: String, password: String) -> Unit,
+    onDisconnectServer: () -> Unit,
+    onSyncNow: () -> Unit = {},
+    onThemeStyleChange: (ThemeStyle) -> Unit = {},
+    onPlayerStyleChange: (PlayerStyle) -> Unit = {},
+    onDataSaverChange: (DataSaverMode) -> Unit = {},
+    onManualBitrateChange: (Int?) -> Unit = {},
+    /** 歌曲睡眠定时：分钟数，null = 取消。 */
+    onSleepTimer: (Int?) -> Unit = {},
+    onClearCompletedDownloads: () -> Unit = {},
+    onClearFailedTasks: () -> Unit = {},
+    /** 同步插件清单（仅连接服务端时显示入口）。 */
+    onSyncPlugins: () -> Unit = {},
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val cardShape = RoundedCornerShape(tokens.cardRadius)
+    val cardColors = CardDefaults.cardColors(
+        containerColor = tokens.card, contentColor = tokens.onSurface,
+    )
+    var showImport by remember { mutableStateOf(false) }
+    var showConnect by remember { mutableStateOf(false) }
+    var pendingRemove by remember { mutableStateOf<InstalledPlugin?>(null) }
+    var confirmClearCompleted by remember { mutableStateOf(false) }
+    var confirmClearFailed by remember { mutableStateOf(false) }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(tokens.screenPadding),
+        verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
+    ) {
+        state.message?.let { message ->
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = cardShape, colors = cardColors,
+                ) {
+                    Text(
+                        message, fontSize = tokens.bodySize,
+                        modifier = Modifier.padding(tokens.cardPadding),
+                    )
+                }
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    "音源插件", fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.SemiBold, color = tokens.onBackground,
+                )
+                Row {
+                    TextButton(onClick = onImportPluginFile) { Text("导入文件") }
+                    TextButton(onClick = { showImport = true }) { Text("导入 URL") }
+                }
+            }
+        }
+        if (state.serverConnected) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        "插件清单与服务端同步，启停双向、更新只提示",
+                        fontSize = tokens.bodySize, color = tokens.onSurface,
+                        modifier = Modifier.padding(top = tokens.cardPadding),
+                    )
+                    TextButton(onClick = onSyncPlugins) { Text("同步清单") }
+                }
+            }
+        }
+        items(state.pluginSyncHints) { hint ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Text(
+                    hint, fontSize = tokens.bodySize,
+                    modifier = Modifier.padding(tokens.cardPadding),
+                )
+            }
+        }
+        items(state.plugins) { plugin ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(modifier = Modifier.padding(tokens.cardPadding)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            "${plugin.name} ${plugin.version}",
+                            fontSize = tokens.itemTitleSize,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Switch(
+                            checked = plugin.enabled,
+                            onCheckedChange = { onTogglePlugin(plugin, it) },
+                        )
+                    }
+                    Text(
+                        listOf(
+                            if (plugin.format.name == "LX") "LX 自定义源" else "MusicFree",
+                            plugin.capabilities.joinToString("/") { it.name.lowercase() },
+                            "可靠性 ${(plugin.reliability * 100).toInt()}%",
+                        ).joinToString(" · "),
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    TextButton(onClick = { pendingRemove = plugin }) { Text("移除") }
+                }
+            }
+        }
+        if (state.plugins.isEmpty()) {
+            item {
+                Text(
+                    "暂无插件：导入 MusicFree 或 LX 音源插件后即可在线搜索播放（独立模式，无需服务端）",
+                    fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
+                )
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(modifier = Modifier.padding(tokens.cardPadding)) {
+                    Text(
+                        "NAS 服务端", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (state.serverConnected) {
+                        Text("已连接：${state.serverUrl}")
+                        state.syncLabel?.let { Text(it) }
+                        Row {
+                            TextButton(onClick = onSyncNow) { Text("立即同步") }
+                            TextButton(onClick = onDisconnectServer) { Text("断开连接") }
+                        }
+                    } else {
+                        Text("未连接（独立模式）。连接后可管理 NAS 本地音源文件、下载入库并同步歌单收藏")
+                        TextButton(onClick = { showConnect = true }) { Text("配置连接") }
+                    }
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "主题与设置", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "全局界面风格（发现/曲库/电台/我的共用布局，仅换配色与密度）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    ThemeStyleChips(state.themeStyle, onThemeStyleChange)
+                    Text(
+                        "播放页风格（可独立于全局，迷你播放条仍随全局）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    PlayerStyleChips(state.playerStyle, onPlayerStyleChange)
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "播放设置", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "省流模式（仅影响 NAS 转码选源；本地文件直放、在线取链不受影响）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    DataSaverChips(state.dataSaver, onDataSaverChange)
+                    Text(
+                        "手动码率（选定后覆盖省流与网络上限，下首 NAS 曲目起生效）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    ManualBitrateChips(
+                        state.manualBitrateKbps, onManualBitrateChange)
+                    Text(
+                        "歌曲睡眠定时（到点暂停歌曲播放；电台定时在电台页单独设定）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    SleepTimerChips(state.sleepTimer, onSleepTimer)
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "存储管理", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    val storage = state.storage
+                    if (storage == null) {
+                        Text(
+                            "正在统计下载目录占用…",
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    } else {
+                        Text(
+                            "本机下载目录：${storage.fileCount} 个文件，" +
+                                "共 ${formatBytes(storage.totalBytes)}",
+                            fontSize = tokens.bodySize,
+                        )
+                        Text(
+                            "已完成下载 ${storage.completedTaskCount} 个" +
+                                "（${formatBytes(storage.completedBytes)}）· " +
+                                "失败任务记录 ${storage.failedTaskCount} 条",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                        Row {
+                            TextButton(
+                                onClick = { confirmClearCompleted = true },
+                                enabled = storage.completedTaskCount > 0,
+                            ) { Text("清理已完成下载") }
+                            TextButton(
+                                onClick = { confirmClearFailed = true },
+                                enabled = storage.failedTaskCount > 0,
+                            ) { Text("清理失败记录") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (showImport) {
+        var url by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showImport = false },
+            title = { Text("导入插件 URL") },
+            text = { OutlinedTextField(url, { url = it }, label = { Text("插件脚本地址") }) },
+            confirmButton = {
+                TextButton(
+                    enabled = url.startsWith("http"),
+                    onClick = { onImportPluginUrl(url.trim()); showImport = false },
+                ) { Text("导入") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImport = false }) { Text("取消") }
+            },
+        )
+    }
+    if (showConnect) {
+        var url by remember { mutableStateOf(state.serverUrl) }
+        var username by remember { mutableStateOf("") }
+        var password by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showConnect = false },
+            title = { Text("连接服务端") },
+            text = {
+                Column {
+                    OutlinedTextField(url, { url = it }, label = { Text("服务端地址") })
+                    OutlinedTextField(username, { username = it }, label = { Text("账号") })
+                    OutlinedTextField(password, { password = it }, label = { Text("密码") })
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = url.startsWith("http") && username.isNotBlank(),
+                    onClick = {
+                        onConnectServer(url.trim(), username.trim(), password)
+                        showConnect = false
+                    },
+                ) { Text("连接并同步") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConnect = false }) { Text("取消") }
+            },
+        )
+    }
+    pendingRemove?.let { plugin ->
+        AlertDialog(
+            onDismissRequest = { pendingRemove = null },
+            title = { Text("移除插件") },
+            text = { Text("确定移除「${plugin.name}」？脚本与该插件的本地配置将一并删除。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRemovePlugin(plugin); pendingRemove = null
+                }) { Text("移除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemove = null }) { Text("取消") }
+            },
+        )
+    }
+    if (confirmClearCompleted) {
+        val storage = state.storage
+        AlertDialog(
+            onDismissRequest = { confirmClearCompleted = false },
+            title = { Text("清理已完成下载") },
+            text = {
+                Text(
+                    "确定删除 ${storage?.completedTaskCount ?: 0} 个已完成下载的" +
+                        "本机文件（约 ${formatBytes(storage?.completedBytes ?: 0)}）？" +
+                        "曲库记录、歌单与收藏保留，对应本地来源标为不可用，" +
+                        "重新下载后可恢复播放。NAS 上的文件不受影响。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onClearCompletedDownloads(); confirmClearCompleted = false
+                }) { Text("清理") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearCompleted = false }) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+    if (confirmClearFailed) {
+        AlertDialog(
+            onDismissRequest = { confirmClearFailed = false },
+            title = { Text("清理失败记录") },
+            text = {
+                Text(
+                    "确定删除 ${state.storage?.failedTaskCount ?: 0} 条" +
+                        "失败下载任务记录？不影响已下载文件与曲库。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onClearFailedTasks(); confirmClearFailed = false
+                }) { Text("清理") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearFailed = false }) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+}
+
+/** 全局风格单选 chips：经典（MusicFree 风）/ 歌词舞台（Folia 风）。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ThemeStyleChips(
+    selected: ThemeStyle,
+    onChange: (ThemeStyle) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Column(verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+            ThemeStyle.entries.forEach { style ->
+                FilterChip(
+                    selected = style == selected,
+                    onClick = { onChange(style) },
+                    label = { Text(style.label, fontSize = tokens.bodySize) },
+                )
+            }
+        }
+        Text(
+            selected.description, fontSize = tokens.captionSize,
+            color = tokens.onSurfaceMuted,
+        )
+    }
+}
+
+/** 播放页风格单选 chips：跟随全局 / 经典 / 歌词舞台。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlayerStyleChips(
+    selected: PlayerStyle,
+    onChange: (PlayerStyle) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        PlayerStyle.entries.forEach { style ->
+            FilterChip(
+                selected = style == selected,
+                onClick = { onChange(style) },
+                label = { Text(style.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+}
+
+/** 省流模式单选 chips：关/自动/开，说明与 TranscodeTier.choose 语义一致。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DataSaverChips(
+    selected: DataSaverMode,
+    onChange: (DataSaverMode) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val labels = listOf(
+        DataSaverMode.OFF to "关",
+        DataSaverMode.AUTO to "自动",
+        DataSaverMode.ON to "开",
+    )
+    val description = when (selected) {
+        DataSaverMode.OFF -> "关：Wi-Fi/有线直出原文件，蜂窝按网络上限选档"
+        DataSaverMode.AUTO -> "自动：蜂窝网络限 128kbps，Wi-Fi 不限"
+        DataSaverMode.ON -> "开：所有网络限 96kbps，最省流量"
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+            labels.forEach { (mode, label) ->
+                FilterChip(
+                    selected = mode == selected,
+                    onClick = { onChange(mode) },
+                    label = { Text(label, fontSize = tokens.bodySize) },
+                )
+            }
+        }
+        Text(
+            description, fontSize = tokens.captionSize,
+            color = tokens.onSurfaceMuted,
+        )
+    }
+}
+
+/** 手动码率单选 chips：自动 + LADDER 各档位（kbps）。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ManualBitrateChips(
+    selectedKbps: Int?,
+    onChange: (Int?) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        FilterChip(
+            selected = selectedKbps == null,
+            onClick = { onChange(null) },
+            label = { Text("自动", fontSize = tokens.bodySize) },
+        )
+        PlaybackSettingsStore.MANUAL_BITRATE_TIERS.forEach { kbps ->
+            FilterChip(
+                selected = kbps == selectedKbps,
+                onClick = { onChange(kbps) },
+                label = { Text("$kbps kbps", fontSize = tokens.bodySize) },
+            )
+        }
+    }
+}
+
+/** 歌曲睡眠定时 chips：15/30/45/60/90 分 + 取消，显示剩余/截止时刻。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SleepTimerChips(
+    sleepTimer: SleepTimerState?,
+    onSleepTimer: (Int?) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Column(verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+            listOf(15, 30, 45, 60, 90).forEach { minutes ->
+                FilterChip(
+                    selected = sleepTimer?.minutes == minutes,
+                    onClick = { onSleepTimer(minutes) },
+                    label = { Text("$minutes 分", fontSize = tokens.bodySize) },
+                )
+            }
+            FilterChip(
+                selected = sleepTimer == null,
+                onClick = { onSleepTimer(null) },
+                label = { Text("取消", fontSize = tokens.bodySize) },
+            )
+        }
+        Text(
+            if (sleepTimer == null) {
+                "未设定"
+            } else {
+                "已设定 ${sleepTimer.minutes} 分，约剩 " +
+                    "${sleepTimer.remainingMinutes} 分钟" +
+                    "（${formatClock(sleepTimer.deadlineEpochMs)} 暂停）"
+            },
+            fontSize = tokens.captionSize,
+            color = tokens.onSurfaceMuted,
+        )
+    }
+}
+
+/** 截止时刻格式化为本地 HH:mm。 */
+private fun formatClock(epochMs: Long): String =
+    java.time.Instant.ofEpochMilli(epochMs)
+        .atZone(java.time.ZoneId.systemDefault())
+        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+
+/** 字节数人类可读（B/KB/MB/GB，1024 进制保留一位小数）。 */
+private fun formatBytes(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> String.format("%.1f KB", bytes / 1024.0)
+    bytes < 1024L * 1024 * 1024 ->
+        String.format("%.1f MB", bytes / (1024.0 * 1024))
+    else -> String.format("%.2f GB", bytes / (1024.0 * 1024 * 1024))
+}

@@ -1,0 +1,671 @@
+package com.musicfusion.app.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.musicfusion.app.data.MergedTrackUi
+import com.musicfusion.app.data.SourceBadgeUi
+import com.musicfusion.app.player.PlaybackQueue
+import com.musicfusion.app.player.MvAudioMode
+import com.musicfusion.app.player.MvEvent
+import com.musicfusion.app.player.MvMode
+import com.musicfusion.app.player.MvPlayer
+import com.musicfusion.app.player.MvState
+import com.musicfusion.app.player.decideAudioTakeover
+import com.musicfusion.app.player.estimateOffsetMs
+import com.musicfusion.app.player.mvToSongPositionMs
+import com.musicfusion.app.player.reduceMvState
+import com.musicfusion.app.player.shouldPauseSongAudio
+import com.musicfusion.app.data.BadgeKind
+import com.musicfusion.app.plugin.LoadedPlugin
+import com.musicfusion.app.plugin.MvCandidate
+import com.musicfusion.app.plugin.PluginManager
+import com.musicfusion.app.plugin.PluginTrack
+import com.musicfusion.app.plugin.QualityTier
+import com.musicfusion.app.ui.LyricLineUi
+import com.musicfusion.app.ui.MvCandidateUi
+import com.musicfusion.app.ui.MvPickerUiState
+import com.musicfusion.app.ui.PlayerUiState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+
+/**
+ * 播放页 ViewModel（静态代码，未编译验证）：
+ * 持有 PlaybackQueue（Media3 换源队列），把队列回调与进度轮询
+ * 映射为 PlayerUiState；歌词先查本地 LyricDao 缓存（lyricCache 注入），
+ * 未命中经当前来源插件 lyricJson 拉取、成功后落缓存；无字级时间戳时
+ * 按行时长均分生成伪逐字供扫光。曲目切换经 historyRecorder 记录
+ * 本地播放历史（AppContainer 装配，写 play_history）。
+ * 收藏状态由曲库层注入（favoriteStore），独立模式存本地库。
+ * 歌曲睡眠定时在此实现（会话级，不落盘）：到点 pause 歌曲队列；
+ * 电台有 RadioPlayer 自己的睡眠定时，两者互不影响。
+ * MV 入口打开多候选选择（[mvPicker]）：NAS MV 来源置首 + 多插件并行
+ * mvSearch（单插件 15s 超时隔离），支持自定义搜索词重搜；点选候选
+ * 取链成功后才进 MV 同频状态机，搜索/取链期间歌曲音频继续播。
+ */
+
+/** 歌曲睡眠定时状态：设定分钟数、截止时刻、剩余分钟（向上取整）。 */
+data class SleepTimerState(
+    val minutes: Int,
+    val deadlineEpochMs: Long,
+    val remainingMinutes: Int,
+)
+class PlayerViewModel(
+    private val queue: PlaybackQueue,
+    private val pluginManager: PluginManager,
+    private val trackOf: (SourceBadgeUi) -> com.musicfusion.app.plugin.PluginTrack?,
+    private val favoriteStore: FavoriteStore,
+    private val lyricCache: LyricCache = NoopLyricCache,
+    private val historyRecorder: suspend (MergedTrackUi) -> Unit = {},
+    /** 封面来源解析（AppContainer 注入服务端地址/token，独立模式只用在线/本地）。 */
+    private val coverResolver: (MergedTrackUi, SourceBadgeUi) ->
+        com.musicfusion.app.ui.theme.CoverSource =
+        { _, _ -> com.musicfusion.app.ui.theme.CoverSource(null) },
+    /** 二期 MV 视频播放器（AppContainer 装配，进度真源=歌曲队列）。 */
+    private val mvPlayer: MvPlayer? = null,
+    /** NAS MV 流地址拼装（服务端 /api/mv/stream/:sourceId），独立模式返回 null。 */
+    private val nasMvStreamUrl: (SourceBadgeUi) -> Pair<String, Map<String, String>>? =
+        { null },
+) : ViewModel() {
+
+    interface FavoriteStore {
+        suspend fun isFavorite(track: MergedTrackUi): Boolean
+        suspend fun setFavorite(track: MergedTrackUi, favorite: Boolean)
+    }
+
+    /** 歌词本地缓存（LyricDao 适配在 AppContainer）：linesJson 为 LyricLine[] JSON。 */
+    interface LyricCache {
+        suspend fun get(recordingId: String): String?
+        suspend fun put(recordingId: String, linesJson: String, wordTimed: Boolean)
+    }
+
+    object NoopLyricCache : LyricCache {
+        override suspend fun get(recordingId: String): String? = null
+        override suspend fun put(recordingId: String, linesJson: String,
+                                 wordTimed: Boolean) = Unit
+    }
+
+    private val _state = MutableStateFlow(PlayerUiState())
+    val state: StateFlow<PlayerUiState> = _state
+
+    private var current: MergedTrackUi? = null
+    private var currentBadge: SourceBadgeUi? = null
+    private var progressJob: Job? = null
+
+    private val _sleepTimer = MutableStateFlow<SleepTimerState?>(null)
+    /** 歌曲睡眠定时（null = 未设定），Mine 页播放设置区收集展示。 */
+    val sleepTimer: StateFlow<SleepTimerState?> = _sleepTimer
+    private var sleepJob: Job? = null
+
+    /**
+     * 设定/取消歌曲睡眠定时：minutes 为 null 或 <=0 即取消；
+     * 重设先取消旧 Job 再以新时长计时。到点 pause 并清状态。
+     * 每 15s 刷新剩余分钟供 UI 显示（截止时刻同时暴露，
+     * UI 可格式化为具体时间）。
+     */
+    fun setSleepTimer(minutes: Int?) {
+        sleepJob?.cancel()
+        sleepJob = null
+        if (minutes == null || minutes <= 0) {
+            _sleepTimer.value = null
+            return
+        }
+        val deadline = System.currentTimeMillis() + minutes * 60_000L
+        _sleepTimer.value = SleepTimerState(minutes, deadline, minutes)
+        sleepJob = viewModelScope.launch {
+            while (isActive) {
+                val remainingMs = deadline - System.currentTimeMillis()
+                if (remainingMs <= 0) break
+                _sleepTimer.value = SleepTimerState(
+                    minutes = minutes,
+                    deadlineEpochMs = deadline,
+                    remainingMinutes = ((remainingMs + 59_999) / 60_000).toInt(),
+                )
+                delay(minOf(remainingMs, 15_000L))
+            }
+            if (isActive) {
+                pause()
+                _sleepTimer.value = null
+            }
+        }
+    }
+
+    /** 队列回调入口：PlaybackQueue.onTrackChanged 转发到此。 */
+    fun onTrackChanged(track: MergedTrackUi, badge: SourceBadgeUi) {
+        current = track
+        currentBadge = badge
+        // 切歌候选失效：关多候选弹层并取消在途搜索/取链
+        closeMvPicker()
+        // 切歌 MV 失效回纯听歌（同歌同队列，MV 随歌走）
+        if (_state.value.mvState.mode != MvMode.AUDIO) {
+            mvPlayer?.stop()
+            applyMvEvent(MvEvent.TrackChanged)
+        }
+        _state.update {
+            it.copy(title = track.title, artistText = track.artistText,
+                sourceLabel = badge.label, isPlaying = true,
+                durationMs = track.durationMs ?: 0, lyricLines = emptyList(),
+                coverSource = coverResolver(track, badge),
+                // MV 入口可用：曲目声明 / NAS MV 来源 / 有 MV 插件可搜候选
+                hasMv = track.hasMv ||
+                    track.sources.any { it.kind == BadgeKind.MV } ||
+                    pluginManager.mvPlugins().isNotEmpty(),
+                lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADING)
+        }
+        startProgressPolling()
+        viewModelScope.launch {
+            runCatching { historyRecorder(track) } // 历史失败不影响播放
+            // suspend 调用不能放进 update 的 transform（CAS 竞争时可能重复执行）
+            val favorite = favoriteStore.isFavorite(track)
+            _state.update { it.copy(favorite = favorite) }
+            loadLyric(track, badge)
+        }
+    }
+
+    // ---- 二期 MV 同频协调（状态机见 player/MvSync.kt，protocol mv.ts 镜像） ----
+
+    private val _mvPicker = MutableStateFlow(MvPickerUiState())
+    /** 播放页 MV 多候选选择状态，AppNav 播放页分支收集渲染列表弹层。 */
+    val mvPicker: StateFlow<MvPickerUiState> = _mvPicker
+
+    /** 在线候选 key -> (插件, 原始候选)，取链/下载入库时回传 rawJson。 */
+    private val mvCandidateIndex =
+        mutableMapOf<String, Pair<LoadedPlugin, MvCandidate>>()
+    /** NAS 候选 key -> MV 来源徽标，点选时拼直流地址。 */
+    private val nasMvIndex = mutableMapOf<String, SourceBadgeUi>()
+    private var mvSearchJob: Job? = null
+    private var mvResolveJob: Job? = null
+    /** 搜索/取链代次：重搜、关弹层、切歌后旧结果丢弃。 */
+    private var mvPickerGeneration = 0
+
+    /**
+     * 在线候选原始对象（AppNav 下载入库 submit 复用，与频道页同名接口）；
+     * NAS 候选不在此索引（已入库，无需下载），返回 null。
+     */
+    fun candidateOf(ui: MvCandidateUi): Pair<LoadedPlugin, MvCandidate>? =
+        mvCandidateIndex[ui.key]
+
+    private fun applyMvEvent(event: MvEvent) {
+        _state.update { it.copy(mvState = reduceMvState(it.mvState, event)) }
+    }
+
+    /**
+     * 进入 MV：打开多候选选择弹层（不再 NAS 直流 / 当前插件首候选直取）。
+     * 默认搜索词「歌名 歌手」，NAS MV 来源置首先行展示，多插件并行
+     * mvSearch 补在线候选；点选播放见 [playMvCandidate]。
+     * 搜索期间不进 MV 状态机，歌曲音频继续播，关弹层即回纯听歌。
+     */
+    fun enterMv() {
+        val track = current ?: return
+        if (mvPlayer == null) return
+        if (_state.value.mvState.mode != MvMode.AUDIO) return
+        val keyword = listOf(track.title, track.artistText)
+            .filter { it.isNotBlank() }.joinToString(" ")
+        _mvPicker.value = MvPickerUiState(visible = true, keyword = keyword)
+        searchMvCandidates(keyword)
+    }
+
+    fun onMvPickerKeywordChange(keyword: String) =
+        _mvPicker.update { it.copy(keyword = keyword) }
+
+    /** 自定义搜索词重搜（弹层「重搜」）：NAS 置首候选保留，在线候选重查。 */
+    fun researchMvCandidates() {
+        if (!_mvPicker.value.visible) return
+        val keyword = _mvPicker.value.keyword.trim()
+        if (keyword.isEmpty()) {
+            _mvPicker.update {
+                it.copy(error = "搜索词不能为空，输入歌名/歌手后重搜")
+            }
+            return
+        }
+        searchMvCandidates(keyword)
+    }
+
+    /** 关弹层：取消在途搜索/取链，歌曲音频不受影响（未进 MV 状态机）。 */
+    fun dismissMvPicker() = closeMvPicker()
+
+    private fun closeMvPicker(cancelResolve: Boolean = true) {
+        mvPickerGeneration++
+        mvSearchJob?.cancel()
+        mvSearchJob = null
+        // 取链成功路径在 resolve Job 内关弹层，不自取消（后续为非挂起收尾）
+        if (cancelResolve) mvResolveJob?.cancel()
+        mvResolveJob = null
+        mvCandidateIndex.clear()
+        nasMvIndex.clear()
+        if (_mvPicker.value.visible) _mvPicker.value = MvPickerUiState()
+    }
+
+    /** 下载入库等外部结果回显到弹层（AppNav submit 回调）。 */
+    fun showMvPickerMessage(message: String) {
+        if (_mvPicker.value.visible)
+            _mvPicker.update { it.copy(message = message) }
+    }
+
+    /**
+     * 多候选搜索：NAS 来源置首（同步先行展示），声明 MV 能力的插件
+     * 并行 mvSearch（单插件 15s 超时隔离，超时/异常只记该插件失败，
+     * 不拖垮其余候选）；当前来源插件带原始 PluginTrack 上下文，
+     * 其余插件用当前曲合成 track + 搜索词 keyword 直达。
+     * 在线候选按对齐可信度降序（与频道页口径一致）。
+     */
+    private fun searchMvCandidates(keyword: String) {
+        val track = current ?: return
+        val generation = ++mvPickerGeneration
+        mvSearchJob?.cancel()
+        val nasCandidates = nasMvCandidates(track)
+        val plugins = pluginManager.mvPlugins()
+        _mvPicker.update {
+            it.copy(
+                searching = plugins.isNotEmpty(),
+                pluginCount = plugins.size,
+                candidates = nasCandidates,
+                error = null, message = null, resolvingKey = null,
+            )
+        }
+        if (plugins.isEmpty()) {
+            _mvPicker.update {
+                it.copy(
+                    error = if (nasCandidates.isEmpty())
+                        "没有声明 MV 能力的插件，也无 NAS MV 来源" +
+                            "（在「我的」导入 MV 插件后重试）"
+                    else null,
+                    message = if (nasCandidates.isNotEmpty())
+                        "没有声明 MV 能力的插件，仅显示 NAS MV 来源"
+                    else null,
+                )
+            }
+            return
+        }
+        mvSearchJob = viewModelScope.launch {
+            val badge = currentBadge
+            val badgeTrack = badge?.let { trackOf(it) }
+            val synthetic = PluginTrack(
+                platformSongId = "", title = track.title,
+                artists = track.artists, album = track.album,
+                durationMs = track.durationMs, coverUrl = track.coverUrl,
+            )
+            val outcomes = plugins.map { plugin ->
+                async {
+                    val context =
+                        if (badge?.pluginId == plugin.manifest.id)
+                            badgeTrack ?: synthetic
+                        else synthetic
+                    val result = withTimeoutOrNull(MV_SEARCH_TIMEOUT_MS) {
+                        try {
+                            Result.success<List<MvCandidate>>(
+                                plugin.mvSearch(context, keyword))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Result.failure<List<MvCandidate>>(e)
+                        }
+                    }
+                    plugin to result
+                }
+            }.awaitAll()
+            // 重搜 / 关弹层 / 切歌后旧结果丢弃
+            if (generation != mvPickerGeneration) return@launch
+            val failed = outcomes.count { it.second?.isSuccess != true }
+            mvCandidateIndex.clear()
+            val online = outcomes.flatMap { (plugin, result) ->
+                result?.getOrNull().orEmpty().map { plugin to it }
+            }.map { (plugin, candidate) ->
+                val key = "${plugin.manifest.id}:${candidate.platformMvId}"
+                mvCandidateIndex[key] = plugin to candidate
+                MvCandidateUi(
+                    key = key,
+                    pluginId = plugin.manifest.id,
+                    pluginName = plugin.manifest.name,
+                    title = candidate.title.ifBlank { track.title },
+                    artists = candidate.artists,
+                    durationMs = candidate.durationMs,
+                    coverUrl = candidate.coverUrl,
+                    qualities = candidate.qualities,
+                    hasAudioTrack = candidate.hasAudioTrack,
+                    alignConfidence = candidate.alignConfidence,
+                )
+            }.distinctBy { it.key }
+                .sortedByDescending { it.alignConfidence ?: 0.0 }
+            val candidates = nasCandidates + online
+            _mvPicker.update {
+                it.copy(
+                    searching = false,
+                    candidates = candidates,
+                    error = when {
+                        candidates.isNotEmpty() -> null
+                        failed == plugins.size ->
+                            "MV 搜索失败（${plugins.size} 个插件均超时或出错），" +
+                                "改搜索词后重搜"
+                        else -> null // 搜到为空：空态文案由弹层兜底
+                    },
+                    message = if (candidates.isNotEmpty() && failed > 0)
+                        "部分插件搜索失败（$failed/${plugins.size}），已显示其余候选"
+                    else null,
+                )
+            }
+        }
+    }
+
+    /** 当前曲 NAS MV 来源候选（直流可播才入选），置首展示并登记索引。 */
+    private fun nasMvCandidates(track: MergedTrackUi): List<MvCandidateUi> {
+        nasMvIndex.clear()
+        return track.sources
+            .filter { it.kind == BadgeKind.MV && it.available }
+            .filter { nasMvStreamUrl(it) != null }
+            .map { badge ->
+                val key = "nas:${badge.sourceId ?: badge.locator}"
+                nasMvIndex[key] = badge
+                MvCandidateUi(
+                    key = key,
+                    pluginId = "",
+                    pluginName = "NAS MV 库",
+                    title = track.title,
+                    artists = track.artists,
+                    durationMs = track.durationMs,
+                    coverUrl = track.coverUrl,
+                    qualities = badge.qualities.ifEmpty {
+                        listOfNotNull(badge.bestQuality)
+                    },
+                    isNas = true,
+                )
+            }.distinctBy { it.key }
+    }
+
+    /**
+     * 点选候选播放：NAS 直流 / 在线候选 mvUrl 取链（15s 超时），
+     * 成功才关弹层进 MV 同频（offset 对齐、音轨接管判定同旧 enterMv）；
+     * 失败弹层保留并回显错误，可换候选或重搜，歌曲音频继续播。
+     */
+    fun playMvCandidate(candidateUi: MvCandidateUi) {
+        val track = current ?: return
+        val player = mvPlayer ?: return
+        if (_state.value.mvState.mode != MvMode.AUDIO) return
+        if (_mvPicker.value.resolvingKey != null) return
+        if (candidateUi.isNas) {
+            val badge = nasMvIndex[candidateUi.key]
+            val stream = badge?.let { nasMvStreamUrl(it) }
+            if (badge == null || stream == null) {
+                _mvPicker.update {
+                    it.copy(error = "NAS MV 来源已失效，请重搜或换一个候选")
+                }
+                return
+            }
+            closeMvPicker()
+            applyMvEvent(MvEvent.EnterMv(badge.sourceId ?: badge.locator))
+            // NAS MV 文件默认带音轨且同文件对齐可信，接管判定走 auto
+            val audioMode = decideAudioTakeover(
+                hasAudioTrack = true, alignConfidence = 0.9)
+            player.load(stream.first, stream.second, 0, audioMode)
+            applyMvEvent(MvEvent.MvReady(audioMode))
+            if (shouldPauseSongAudio(_state.value.mvState)) queue.pause()
+            return
+        }
+        val (plugin, candidate) = candidateOf(candidateUi) ?: run {
+            _mvPicker.update { it.copy(error = "候选已失效，请重搜") }
+            return
+        }
+        val generation = mvPickerGeneration
+        _mvPicker.update { it.copy(resolvingKey = candidateUi.key, error = null) }
+        mvResolveJob = viewModelScope.launch {
+            val result = withTimeoutOrNull(MV_SEARCH_TIMEOUT_MS) {
+                try {
+                    plugin.mvUrl(candidate)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            if (generation != mvPickerGeneration) return@launch
+            if (result == null) {
+                _mvPicker.update {
+                    it.copy(
+                        resolvingKey = null,
+                        error = "MV 取链失败：${candidateUi.title}，可换一个候选",
+                    )
+                }
+                return@launch
+            }
+            val offset = result.offsetMs ?: candidate.offsetMs
+                ?: estimateOffsetMs(track.durationMs, candidate.durationMs) ?: 0
+            val audioMode = decideAudioTakeover(
+                hasAudioTrack = result.hasAudioTrack ?: candidate.hasAudioTrack,
+                alignConfidence =
+                    result.alignConfidence ?: candidate.alignConfidence,
+            )
+            closeMvPicker(cancelResolve = false)
+            applyMvEvent(MvEvent.EnterMv(candidateUi.key, offset))
+            player.load(result.url, result.headers, offset, audioMode)
+            applyMvEvent(MvEvent.MvReady(audioMode))
+            if (shouldPauseSongAudio(_state.value.mvState)) queue.pause()
+        }
+    }
+
+    /**
+     * 频道页候选/NAS MV 直播（二期）：无当前歌曲上下文时亦可播，
+     * 标题先行展示；有当前曲时按 offset 与歌曲进度同频（状态机同 enterMv）。
+     */
+    fun playMvDirect(
+        title: String,
+        artistText: String,
+        url: String,
+        headers: Map<String, String>,
+        offsetMs: Long = 0,
+        hasAudioTrack: Boolean? = null,
+        alignConfidence: Double? = null,
+        sourceKey: String = url,
+    ) {
+        val player = mvPlayer ?: return
+        closeMvPicker()
+        if (_state.value.mvState.mode != MvMode.AUDIO) exitMv()
+        if (current == null) {
+            _state.update { it.copy(title = title, artistText = artistText) }
+        }
+        applyMvEvent(MvEvent.EnterMv(sourceKey, offsetMs))
+        val audioMode = decideAudioTakeover(
+            hasAudioTrack = hasAudioTrack, alignConfidence = alignConfidence)
+        player.load(url, headers, offsetMs, audioMode)
+        applyMvEvent(MvEvent.MvReady(audioMode))
+        if (shouldPauseSongAudio(_state.value.mvState)) queue.pause()
+    }
+
+    /** 退出 MV 平滑接回：接管形态按 MV 位置反算歌曲进度 seek 后恢复音频。 */
+    fun exitMv() {
+        val mvState = _state.value.mvState
+        if (mvState.mode == MvMode.AUDIO) return
+        if (shouldPauseSongAudio(mvState)) {
+            val songPos = mvToSongPositionMs(
+                mvPlayer?.positionMs ?: queue.positionMs,
+                mvState.offsetMs,
+                current?.durationMs,
+            )
+            queue.seekTo(songPos)
+            if (!_state.value.isPlaying) queue.togglePlay()
+        }
+        mvPlayer?.stop()
+        applyMvEvent(MvEvent.ExitMv)
+    }
+
+    /** 剧院 <-> 动态背景：背景强制歌曲音频，接管形态切背景需恢复歌曲播放。 */
+    fun toggleMvBackground() {
+        val before = _state.value.mvState
+        applyMvEvent(MvEvent.ToggleBackground)
+        val after = _state.value.mvState
+        if (after.mode == MvMode.MV_BACKGROUND) {
+            mvPlayer?.setAudioMode(MvAudioMode.SONG_AUDIO)
+            if (shouldPauseSongAudio(before)) queue.togglePlay()
+        } else if (after.mode == MvMode.MV_THEATRE) {
+            mvPlayer?.setAudioMode(MvAudioMode.SONG_AUDIO)
+        }
+    }
+
+    /** MvPlayer 播放错误回调：回落纯听歌，接管形态恢复歌曲音频。 */
+    fun onMvPlayerError(message: String) {
+        val before = _state.value.mvState
+        if (before.mode == MvMode.AUDIO) return
+        if (shouldPauseSongAudio(before)) queue.togglePlay()
+        mvPlayer?.stop()
+        applyMvEvent(MvEvent.MvError(message))
+    }
+
+    fun playQueue(tracks: List<MergedTrackUi>, startIndex: Int) =
+        queue.setQueue(tracks, startIndex)
+
+    fun pause() {
+        queue.pause()
+        _state.update { it.copy(isPlaying = false) }
+    }
+
+    fun togglePlay() {
+        queue.togglePlay()
+        _state.update { it.copy(isPlaying = queue.isPlaying) }
+    }
+
+    fun next() = viewModelScope.launch { queue.next() }
+    fun previous() = viewModelScope.launch { queue.previous() }
+    fun seekTo(positionMs: Long) = queue.seekTo(positionMs)
+
+    /** 手动换源：切到当前曲的下一个来源（同歌同进度由队列保证）。 */
+    fun switchSource() {
+        val track = current ?: return
+        val badge = currentBadge ?: return
+        val idx = track.sources.indexOf(badge)
+        val nextBadge = track.sources.getOrNull(idx + 1) ?: track.sources.firstOrNull()
+        if (nextBadge != null && nextBadge != badge) queue.switchSource(nextBadge)
+    }
+
+    fun toggleFavorite() {
+        val track = current ?: return
+        val target = !_state.value.favorite
+        _state.update { it.copy(favorite = target) }
+        viewModelScope.launch { favoriteStore.setFavorite(track, target) }
+    }
+
+    fun currentTrack(): MergedTrackUi? = current
+    fun currentBadge(): SourceBadgeUi? = currentBadge
+
+    private fun startProgressPolling() {
+        progressJob?.cancel()
+        progressJob = viewModelScope.launch {
+            while (isActive) {
+                _state.update {
+                    it.copy(positionMs = queue.positionMs, isPlaying = queue.isPlaying)
+                }
+                delay(250)
+            }
+        }
+    }
+
+    private suspend fun loadLyric(track: MergedTrackUi, badge: SourceBadgeUi) {
+        // 1) 本地缓存命中直接用（独立模式离线可看歌词）
+        val recordingId = track.recordingId
+        if (recordingId != null) {
+            val cached = runCatching { lyricCache.get(recordingId) }.getOrNull()
+            val lines = cached?.let { runCatching { parseLyricJson(it) }.getOrNull() }
+            if (!lines.isNullOrEmpty()) {
+                if (currentBadge == badge) _state.update {
+                    it.copy(lyricLines = withPseudoWords(lines),
+                        lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADED)
+                }
+                return
+            }
+        }
+        // 2) 插件拉取，成功落缓存
+        val plugin = badge.pluginId?.let { id ->
+            pluginManager.playPlugins().firstOrNull { it.manifest.id == id }
+        }
+        val pluginTrack = trackOf(badge)
+        val json = if (plugin != null && pluginTrack != null)
+            runCatching { plugin.lyricJson(pluginTrack) }.getOrNull() else null
+        val lines = json?.let { runCatching { parseLyricJson(it) }.getOrNull() }
+        if (currentBadge != badge) return // 已切歌，丢弃过期结果
+        if (lines.isNullOrEmpty() || json == null) {
+            _state.update {
+                it.copy(lyricLines = emptyList(),
+                    lyricStatus = com.musicfusion.app.ui.LyricStatus.NONE)
+            }
+            return
+        }
+        if (recordingId != null) {
+            runCatching {
+                lyricCache.put(recordingId, json,
+                    wordTimed = lines.any { it.words.isNotEmpty() })
+            }
+        }
+        _state.update {
+            it.copy(lyricLines = withPseudoWords(lines),
+                lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADED)
+        }
+    }
+
+    /**
+     * 伪逐字：无字级时间戳的行，按行时长均分到每个字供扫光高亮。
+     * 行尾取 endMs（须大于 startMs），否则取下一行 startMs，末行 +5s。
+     */
+    private fun withPseudoWords(
+        lines: List<LyricLineUi>,
+    ): List<LyricLineUi> = lines.mapIndexed { index, line ->
+        if (line.words.isNotEmpty() || line.text.isEmpty()) return@mapIndexed line
+        val end = when {
+            line.endMs > line.startMs -> line.endMs
+            index + 1 < lines.size && lines[index + 1].startMs > line.startMs ->
+                lines[index + 1].startMs
+            else -> line.startMs + 5_000
+        }
+        val chars = line.text.toList()
+        val step = (end - line.startMs).toDouble() / chars.size
+        line.copy(words = chars.mapIndexed { i, ch ->
+            com.musicfusion.app.ui.LyricWordUi(
+                text = ch.toString(),
+                startMs = line.startMs + (step * i).toLong(),
+                endMs = line.startMs + (step * (i + 1)).toLong(),
+            )
+        })
+    }
+
+    private fun parseLyricJson(json: String): List<LyricLineUi> {
+        val arr = JSONArray(json)
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val wordsArr = o.optJSONArray("words")
+            LyricLineUi(
+                startMs = o.optLong("startMs"),
+                endMs = o.optLong("endMs"),
+                text = o.optString("text"),
+                words = if (wordsArr == null) emptyList() else
+                    (0 until wordsArr.length()).map { j ->
+                        val w = wordsArr.getJSONObject(j)
+                        com.musicfusion.app.ui.LyricWordUi(
+                            w.optString("text"), w.optLong("startMs"), w.optLong("endMs"))
+                    },
+                translation = o.optString("translation").ifEmpty { null },
+            )
+        }
+    }
+
+    override fun onCleared() {
+        mvPlayer?.release()
+        progressJob?.cancel()
+        sleepJob?.cancel()
+        mvSearchJob?.cancel()
+        mvResolveJob?.cancel()
+        queue.release()
+    }
+
+    companion object {
+        /** 音质档位默认标准（320k），设置页可调。 */
+        val DEFAULT_QUALITY = QualityTier.STANDARD
+        /** MV 多插件搜索 / 点选取链单插件超时（与频道页 15s 口径一致）。 */
+        private const val MV_SEARCH_TIMEOUT_MS = 15_000L
+    }
+}

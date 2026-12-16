@@ -1,0 +1,208 @@
+package com.musicfusion.app.plugin
+
+/**
+ * 插件引擎（静态骨架，未编译验证；建仓后 CI 首跑校准）。
+ *
+ * 选型：dokar3/quickjs-kt（协程友好、KMP、维护活跃），对比见 docs/plugin-formats.md。
+ * 沙箱策略：
+ * - 每插件独立 QuickJS 上下文，插件间互不可见；上下文随插件停用销毁。
+ * - 网络只走宿主代理（HostNetwork），插件无文件系统、无任意 require；
+ *   MusicFree 内置模块（axios/cheerio/crypto-js/dayjs/qs/he/big-integer/webdav）
+ *   由宿主垫片提供，axios 垫片转宿主代理。
+ * - 超时：search 15s / play 10s / lyric 10s（对齐 MusicFree 安卓口径），
+ *   超时取消并视为失败，宿主走换源/降档；单插件内存上限由 QuickJS runtime 设定。
+ * - Cookie/userVariables 只存本地私有存储，不出本机、不进同步。
+ * 能力声明七项，一期 search/play/lyric/download，二期 mv（见 protocol/src/mv.ts），
+ * 三期 accompaniment（见 protocol/src/karaoke.ts）。
+ * LX 插件无 search 能力（见 docs/plugin-formats.md），只作换源取链通道；
+ * mv / accompaniment 亦无 LX 通道，默认空实现。
+ */
+enum class PluginCapability {
+    SEARCH, PLAY, LYRIC, DOWNLOAD, MV, ACCOMPANIMENT, RADIO
+}
+
+enum class PluginFormat { MUSICFREE, LX }
+
+enum class QualityTier { LOW, STANDARD, HIGH, SUPER }
+
+data class PluginManifest(
+    val id: String,
+    val name: String,
+    val version: String,
+    val format: PluginFormat,
+    val author: String? = null,
+    val capabilities: Set<PluginCapability>,
+)
+
+data class PluginTrack(
+    val platformSongId: String,
+    val title: String,
+    val artists: List<String>,
+    val album: String? = null,
+    val durationMs: Long? = null,
+    val coverUrl: String? = null,
+    val qualities: List<String> = emptyList(),
+    /** 原始插件歌曲对象 JSON，取链/取词时原样回传（MusicFree 扩展字段不可丢）。 */
+    val rawJson: String = "{}",
+)
+
+data class PlayUrlResult(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val quality: QualityTier? = null,
+    val expiresAtMs: Long? = null,
+)
+
+/** 二期 MV 候选（与 protocol MvCandidate 同构）。 */
+data class MvCandidate(
+    val platformMvId: String,
+    val title: String,
+    val artists: List<String> = emptyList(),
+    val durationMs: Long? = null,
+    val coverUrl: String? = null,
+    val qualities: List<String> = emptyList(),
+    val hasAudioTrack: Boolean? = null,
+    val offsetMs: Long? = null,
+    val alignConfidence: Double? = null,
+    /** 原始候选对象 JSON，mvUrl 时原样回传。 */
+    val rawJson: String = "{}",
+)
+
+data class MvUrlResult(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val quality: String? = null,
+    val hasAudioTrack: Boolean? = null,
+    val offsetMs: Long? = null,
+    val alignConfidence: Double? = null,
+)
+
+/**
+ * 三期伴奏三级策略（与 protocol AccompanimentTier 同构，wire 字符串见 [wire]）：
+ * 双轨（原唱/伴奏可切）> 纯伴奏 > 人声压制（原曲消人声）。
+ * 声明顺序即候选排序优先级（ordinal 升序），改顺序须与 protocol 同步。
+ */
+enum class AccompanimentTier(val wire: String, val label: String) {
+    DUAL_TRACK("dual_track", "双轨"),
+    ACCOMPANIMENT_ONLY("accompaniment_only", "纯伴奏"),
+    VOCAL_REDUCTION("vocal_reduction", "消人声"),
+    ;
+
+    companion object {
+        /** wire 字符串校验：未知 tier 返回 null（适配层丢弃该候选，不猜测）。 */
+        fun fromWire(value: String?): AccompanimentTier? =
+            entries.firstOrNull { it.wire == value }
+    }
+}
+
+/** 三期伴奏候选（与 protocol AccompanimentCandidate 同构）。 */
+data class AccompanimentCandidate(
+    val candidateId: String,
+    val tier: AccompanimentTier,
+    val title: String,
+    val artists: List<String> = emptyList(),
+    /** 来源插件 id（适配层以 manifest.id 填充，插件自报值不采信）。 */
+    val pluginId: String = "",
+    val durationMs: Long? = null,
+    /** 与原曲时长差（候选-原曲，带符号 ms）；插件未报时宿主现算。 */
+    val durationDiffMs: Long? = null,
+    /** 匹配可信度 0~1，候选排序次键。 */
+    val matchConfidence: Double? = null,
+    /** 是否含原唱轨（dual_track 应为 true，纯伴奏为 false）。 */
+    val hasVocalTrack: Boolean? = null,
+    val quality: String? = null,
+    val format: String? = null,
+    /** 原始候选对象 JSON，后续取链/下载入库时原样回传。 */
+    val rawJson: String = "{}",
+)
+
+/** 三期伴奏取链结果（与 protocol AccompanimentUrlResult 同构，仿 MvUrlResult）。 */
+data class AccompanimentUrlResult(
+    /** 伴奏轨 URL（vocal_reduction 时为原曲，播放层降人声）。 */
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    /** 人声轨 URL，仅 dual_track 有；缺省按伴奏单轨处理。 */
+    val vocalUrl: String? = null,
+    val vocalHeaders: Map<String, String> = emptyMap(),
+    val tier: AccompanimentTier? = null,
+    val quality: String? = null,
+    val format: String? = null,
+    val expiresAtMs: Long? = null,
+    /** 伴奏轨相对原曲偏移：accompanimentPosition = songPosition + offsetMs。 */
+    val offsetMs: Long? = null,
+    /** 人声轨相对伴奏轨偏移，缺省 0（双轨同源通常严格对齐）。 */
+    val vocalOffsetMs: Long? = null,
+    val matchConfidence: Double? = null,
+    val hasVocalTrack: Boolean? = null,
+)
+
+data class SearchPage(
+    val tracks: List<PluginTrack>,
+    val page: Int,
+    val hasMore: Boolean,
+)
+
+/** 宿主网络代理：插件唯一网络通道，统一超时/UA/Cookie 注入与日志。 */
+interface HostNetwork {
+    suspend fun request(
+        url: String,
+        method: String = "GET",
+        headers: Map<String, String> = emptyMap(),
+        body: String? = null,
+        timeoutMs: Long = 15_000,
+    ): HostResponse
+}
+
+data class HostResponse(
+    val status: Int,
+    val headers: Map<String, String>,
+    val body: String,
+)
+
+/** 单个已加载插件的统一接口（两格式适配器实现）。 */
+interface LoadedPlugin {
+    val manifest: PluginManifest
+    suspend fun search(keyword: String, page: Int = 1): SearchPage
+    suspend fun playUrl(track: PluginTrack, quality: QualityTier): PlayUrlResult
+    /** 下载与播放共用取链（两格式均无独立 download 方法）。 */
+    suspend fun downloadUrl(track: PluginTrack, quality: QualityTier): PlayUrlResult =
+        playUrl(track, quality)
+
+    /** 逐字歌词 JSON（LyricLine[]，与 protocol 包同构）；无歌词返回 null。 */
+    suspend fun lyricJson(track: PluginTrack): String?
+
+    /** 二期 MV：搜候选；未声明 mv 能力默认空（LX 无此通道）。 */
+    suspend fun mvSearch(track: PluginTrack, keyword: String? = null): List<MvCandidate> =
+        emptyList()
+
+    /** 二期 MV：候选取链；未实现返回 null，宿主回落纯听歌。 */
+    suspend fun mvUrl(candidate: MvCandidate, quality: String? = null): MvUrlResult? = null
+
+    /**
+     * 三期 K 歌：搜伴奏候选（与 protocol accompaniment(track, keyword?) 同构）；
+     * 未声明 accompaniment 能力默认空（LX 无此通道，不实现）。
+     * keyword 为空时适配层按「歌名 歌手 伴奏」构造。
+     */
+    suspend fun accompaniment(
+        track: PluginTrack,
+        keyword: String? = null,
+    ): List<AccompanimentCandidate> = emptyList()
+
+    /**
+     * 三期 K 歌伴奏取链（仿 mvUrl，与 protocol accompanimentUrl 同构）；
+     * 未实现返回 null，宿主提示换候选/降人声兜底。LX 无此通道。
+     */
+    suspend fun accompanimentUrl(
+        candidate: AccompanimentCandidate,
+        quality: String? = null,
+    ): AccompanimentUrlResult? = null
+
+    fun close()
+}
+
+interface PluginEngine {
+    /** 导入并加载插件脚本（URL/文件内容），隔离试运行后返回能力声明。 */
+    suspend fun loadPlugin(source: String, format: PluginFormat): LoadedPlugin
+    fun loadedPlugins(): List<LoadedPlugin>
+    fun unloadPlugin(pluginId: String)
+}

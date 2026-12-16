@@ -1,0 +1,451 @@
+package com.musicfusion.app.sync
+
+import com.musicfusion.app.data.db.AppDatabase
+import com.musicfusion.app.data.db.FavoriteRow
+import com.musicfusion.app.data.db.PlayHistoryRow
+import com.musicfusion.app.data.db.PlaylistItemRow
+import com.musicfusion.app.data.db.PlaylistRow
+import com.musicfusion.app.data.db.RecordingRow
+import com.musicfusion.app.data.db.SourceRow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+
+/**
+ * 客户端连接同步层（静态代码，未编译验证；端点联调待服务端验证脚本通过后）。
+ *
+ * 独立模式优先：未配置 / 服务端不可达时 syncNow 返回 Offline 结果不抛错，
+ * 本地搜索、播放、插件、本地库完全不受影响。
+ *
+ * 合并语义（对齐 protocol/src/sync.ts MergePolicy）：
+ * - envelope {entity, version, updatedAt, deleted?}；version 一期用
+ *   updatedAt 的 epoch 毫秒（本地无独立计数列，LWW 以 updatedAt 为准，
+ *   version 仅作单调参考，服务端若回更高 version 亦以 updatedAt 裁决）。
+ * - 字段冲突 LWW：远端 updatedAt 新于本地才覆盖。
+ * - 歌单成员并集：本地已有成员保留，远端新成员按序追加（不删本地成员；
+ *   成员删除的墓碑语义一期未定，待协议补 deleted 成员标记）。
+ * - 墓碑 deleted=true：删除本地行（FK 级联清子表）。
+ * - 未知引用（source/favorite/history/歌单成员指向本地不存在的
+ *   recording）跳过并计数，不中断整批。
+ * - local_file 来源不上行：locator 为本机路径，对 NAS/其他设备无意义；
+ *   其 Recording 本身照常同步。raw_json（插件原始对象）永不同步。
+ */
+sealed interface SyncResult {
+    data class Success(
+        val pushed: Int,
+        val pulled: Int,
+        val skipped: Int,
+        val pendingMatches: Int,
+        val syncedAt: String,
+    ) : SyncResult
+
+    /** 未配置或不可达：降级独立模式，本地功能不受影响。 */
+    data class Offline(val reason: String) : SyncResult
+    data class AuthFailed(val reason: String) : SyncResult
+    data class Failed(val reason: String) : SyncResult
+}
+
+class SyncManager(
+    private val database: AppDatabase,
+    val configStore: ServerConfigStore,
+) {
+    private val _status = MutableStateFlow<String?>(null)
+    /** 最近一次同步状态文案（Mine 页 syncLabel）。 */
+    val status: StateFlow<String?> = _status
+
+    val isConnected: Boolean get() = configStore.isConnected
+
+    fun client(): ServerClient? = configStore.current?.let {
+        ServerClient(it.serverUrl, it.token)
+    }
+
+    /**
+     * 连接服务端：health 预检 → login 拿 token → 保存配置
+     * （密码不落盘）→ 立即同步一次。
+     */
+    suspend fun connect(url: String, username: String, password: String): SyncResult {
+        val normalized = url.trim().trimEnd('/')
+        val anonymous = ServerClient(normalized)
+        if (!anonymous.health()) {
+            _status.value = "连接失败：服务端不可达（独立模式可用）"
+            return SyncResult.Offline("GET /health 不通：$normalized")
+        }
+        val login = try {
+            anonymous.login(username, password)
+        } catch (e: ServerException) {
+            _status.value = when (e.kind) {
+                ServerErrorKind.UNREACHABLE -> "连接失败：服务端不可达（独立模式可用）"
+                ServerErrorKind.AUTH -> "连接失败：账号或密码不正确"
+                ServerErrorKind.SERVER -> "连接失败：${e.message}"
+            }
+            return when (e.kind) {
+                ServerErrorKind.UNREACHABLE -> SyncResult.Offline(e.message ?: "不可达")
+                ServerErrorKind.AUTH -> SyncResult.AuthFailed(e.message ?: "认证失败")
+                ServerErrorKind.SERVER -> SyncResult.Failed(e.message ?: "服务端错误")
+            }
+        }
+        configStore.save(
+            ServerConfig(serverUrl = normalized, username = login.username,
+                token = login.token),
+        )
+        _status.value = "已连接，正在同步…"
+        return syncNow()
+    }
+
+    /** 断开：清配置（含 token），本地数据与插件保留，回到独立模式。 */
+    suspend fun disconnect() {
+        configStore.clear()
+        _status.value = null
+    }
+
+    /**
+     * 一次同步：collect 本地全量组 envelope 上行，响应下行合并回 Room。
+     * 全量上行一期可接受（个人曲库量级）；增量以 cursor 为准由服务端
+     * 裁剪下行，上行增量优化待本地 dirty 标记步。
+     */
+    suspend fun syncNow(): SyncResult {
+        val config = configStore.current
+            ?: return SyncResult.Offline("未连接服务端（独立模式）")
+        val client = ServerClient(config.serverUrl, config.token)
+        return try {
+            val push = collectPush(config.cursor)
+            val pushed = countEnvelopes(push)
+            val response = client.sync(push)
+            val merge = mergePull(response)
+            val syncedAt = Instant.now().toString()
+            response.optString("cursor").takeIf { it.isNotBlank() }?.let { cursor ->
+                configStore.updateSyncMark(cursor, syncedAt)
+            }
+            _status.value = "上次同步 $syncedAt" +
+                if (merge.pendingMatches > 0)
+                    " · ${merge.pendingMatches} 条待人工确认匹配" else ""
+            SyncResult.Success(
+                pushed = pushed, pulled = merge.applied, skipped = merge.skipped,
+                pendingMatches = merge.pendingMatches, syncedAt = syncedAt,
+            )
+        } catch (e: ServerException) {
+            when (e.kind) {
+                ServerErrorKind.UNREACHABLE -> {
+                    _status.value = "服务端不可达，已降级独立模式（本地功能不受影响）"
+                    SyncResult.Offline(e.message ?: "不可达")
+                }
+                ServerErrorKind.AUTH -> {
+                    _status.value = "登录已失效，请重新连接服务端"
+                    SyncResult.AuthFailed(e.message ?: "认证失败")
+                }
+                ServerErrorKind.SERVER -> {
+                    _status.value = "同步失败：${e.message}"
+                    SyncResult.Failed(e.message ?: "服务端错误")
+                }
+            }
+        } catch (e: Exception) {
+            _status.value = "同步失败：${e.message}"
+            SyncResult.Failed(e.message ?: "未知错误")
+        }
+    }
+
+    /** NAS 下载任务提交（未连接返回 null，UI 侧 NAS 入口已置灰）。 */
+    suspend fun createNasDownload(
+        url: String,
+        headers: Map<String, String>,
+        title: String,
+        artists: List<String>,
+        album: String?,
+        coverUrl: String?,
+        target: String = "nas",
+        recordingId: String? = null,
+        songDurationMs: Long? = null,
+        mvMeta: JSONObject? = null,
+    ): Result<String> {
+        val client = client()
+            ?: return Result.failure(IllegalStateException("未连接服务端"))
+        return runCatching {
+            val task = client.createDownloadTask(
+                url = url, headers = headers, title = title,
+                artists = artists, album = album, coverUrl = coverUrl,
+                target = target, recordingId = recordingId,
+                songDurationMs = songDurationMs, mvMeta = mvMeta,
+            )
+            task.optJSONObject("task")?.optString("id")?.ifBlank { null }
+                ?: task.optString("id").ifBlank { "已提交" }
+        }
+    }
+
+    // ---------- collect：本地行 -> envelope ----------
+
+    private suspend fun collectPush(cursor: String?): JSONObject {
+        val recordings = database.recordings().listAll()
+        val sources = database.sources().listAll()
+            .filter { it.kind != "local_file" } // 本机路径不上行
+        val playlists = database.playlists().listAll()
+        val items = database.playlists().listAllItems().groupBy { it.playlistId }
+        val favorites = database.favorites().listAll()
+        val history = database.playHistory().listAll()
+
+        return JSONObject()
+            .put("recordings", JSONArray(recordings.map {
+                envelope(recordingJson(it), it.updatedAt)
+            }))
+            .put("sources", JSONArray(sources.map {
+                envelope(sourceJson(it), it.updatedAt)
+            }))
+            .put("playlists", JSONArray(playlists.map { row ->
+                val entity = JSONObject()
+                    .put("id", row.id).put("name", row.name)
+                    .put("ownerId", row.ownerId)
+                    .put("recordingIds", JSONArray(
+                        items[row.id].orEmpty()
+                            .sortedBy { it.position }.map { it.recordingId }))
+                    .put("createdAt", row.createdAt).put("updatedAt", row.updatedAt)
+                envelope(entity, row.updatedAt)
+            }))
+            .put("favorites", JSONArray(favorites.map {
+                envelope(
+                    JSONObject().put("recordingId", it.recordingId)
+                        .put("createdAt", it.createdAt),
+                    it.createdAt,
+                )
+            }))
+            .put("history", JSONArray(history.map {
+                val entity = JSONObject()
+                    .put("id", it.id).put("recordingId", it.recordingId)
+                    .put("playedAt", it.playedAt)
+                it.positionMs?.let { pos -> entity.put("positionMs", pos) }
+                envelope(entity, it.playedAt)
+            }))
+            .also { if (cursor != null) it.put("cursor", cursor) }
+    }
+
+    private fun envelope(entity: JSONObject, updatedAt: String): JSONObject =
+        JSONObject()
+            .put("entity", entity)
+            // version = updatedAt 毫秒（见类注释）
+            .put("version", epochMs(updatedAt))
+            .put("updatedAt", updatedAt)
+
+    private fun recordingJson(row: RecordingRow): JSONObject {
+        val artists = runCatching { JSONArray(row.artistsJson) }
+            .getOrDefault(JSONArray())
+        val json = JSONObject()
+            .put("id", row.id).put("title", row.title).put("artists", artists)
+            .put("createdAt", row.createdAt).put("updatedAt", row.updatedAt)
+        row.album?.let { json.put("album", it) }
+        row.durationMs?.let { json.put("durationMs", it) }
+        row.isrc?.let { json.put("isrc", it) }
+        row.fingerprint?.let { json.put("fingerprint", it) }
+        row.coverUrl?.let { json.put("coverUrl", it) }
+        row.lyricId?.let { json.put("lyricId", it) }
+        return json
+    }
+
+    private fun sourceJson(row: SourceRow): JSONObject {
+        val json = JSONObject()
+            .put("id", row.id).put("recordingId", row.recordingId)
+            .put("kind", row.kind).put("locator", row.locator)
+            .put("availability", row.availability)
+            .put("createdAt", row.createdAt).put("updatedAt", row.updatedAt)
+        row.pluginId?.let { json.put("pluginId", it) }
+        row.quality?.let { json.put("quality", it) }
+        row.format?.let { json.put("format", it) }
+        row.sizeBytes?.let { json.put("sizeBytes", it) }
+        return json
+    }
+
+    private fun countEnvelopes(push: JSONObject): Int =
+        listOf("recordings", "sources", "playlists", "favorites", "history")
+            .sumOf { push.optJSONArray(it)?.length() ?: 0 }
+
+    // ---------- merge：下行 envelope -> Room ----------
+
+    private data class MergeStats(
+        val applied: Int, val skipped: Int, val pendingMatches: Int,
+    )
+
+    private suspend fun mergePull(response: JSONObject): MergeStats {
+        var applied = 0
+        var skipped = 0
+        // 顺序：recordings 先落，其余实体的引用才可校验
+        forEachEnvelope(response, "recordings") { entity, updatedAt, deleted ->
+            val id = entity.optString("id")
+            if (id.isBlank()) { skipped++; return@forEachEnvelope }
+            if (deleted) {
+                database.recordings().deleteById(id); applied++
+                return@forEachEnvelope
+            }
+            val local = database.recordings().byId(id)
+            if (local != null && !isNewer(updatedAt, local.updatedAt)) {
+                return@forEachEnvelope // LWW：本地更新，保留
+            }
+            database.recordings().upsert(
+                RecordingRow(
+                    id = id,
+                    title = entity.optString("title"),
+                    artistsJson = entity.optJSONArray("artists")?.toString() ?: "[]",
+                    album = entity.optStringOrNull("album"),
+                    durationMs = entity.optLongOrNull("durationMs"),
+                    isrc = entity.optStringOrNull("isrc"),
+                    fingerprint = entity.optStringOrNull("fingerprint"),
+                    coverUrl = entity.optStringOrNull("coverUrl"),
+                    lyricId = entity.optStringOrNull("lyricId"),
+                    createdAt = entity.optString("createdAt", updatedAt),
+                    updatedAt = updatedAt,
+                ),
+            )
+            applied++
+        }
+        forEachEnvelope(response, "sources") { entity, updatedAt, deleted ->
+            val id = entity.optString("id")
+            if (id.isBlank()) { skipped++; return@forEachEnvelope }
+            if (deleted) {
+                database.sources().deleteById(id); applied++
+                return@forEachEnvelope
+            }
+            val recordingId = entity.optString("recordingId")
+            if (database.recordings().byId(recordingId) == null) {
+                skipped++; return@forEachEnvelope // 未知引用
+            }
+            val local = database.sources().byId(id)
+            if (local != null && !isNewer(updatedAt, local.updatedAt)) {
+                return@forEachEnvelope
+            }
+            // (kind, locator) 唯一索引：异 id 同定位视为已存在，跳过计数
+            val kind = entity.optString("kind", "online")
+            val locator = entity.optString("locator")
+            val clash = database.sources().byKindLocator(kind, locator)
+            if (clash != null && clash.id != id) { skipped++; return@forEachEnvelope }
+            database.sources().upsert(
+                SourceRow(
+                    id = id, recordingId = recordingId, kind = kind,
+                    locator = locator,
+                    pluginId = entity.optStringOrNull("pluginId"),
+                    quality = entity.optStringOrNull("quality"),
+                    format = entity.optStringOrNull("format"),
+                    sizeBytes = entity.optLongOrNull("sizeBytes"),
+                    availability = entity.optString("availability", "unknown"),
+                    rawJson = local?.rawJson, // 本地扩展列不被下行冲掉
+                    createdAt = entity.optString("createdAt", updatedAt),
+                    updatedAt = updatedAt,
+                ),
+            )
+            applied++
+        }
+        forEachEnvelope(response, "playlists") { entity, updatedAt, deleted ->
+            val id = entity.optString("id")
+            if (id.isBlank()) { skipped++; return@forEachEnvelope }
+            if (deleted) {
+                database.playlists().deleteById(id); applied++
+                return@forEachEnvelope
+            }
+            val local = database.playlists().byId(id)
+            if (local == null || isNewer(updatedAt, local.updatedAt)) {
+                database.playlists().upsert(
+                    PlaylistRow(
+                        id = id,
+                        name = entity.optString("name"),
+                        ownerId = entity.optString("ownerId", "local"),
+                        createdAt = entity.optString("createdAt", updatedAt),
+                        updatedAt = updatedAt,
+                    ),
+                )
+            }
+            // 成员并集：已有保留，远端新成员按序追加，未知 recording 跳过计数
+            val existing = database.playlists().itemsOf(id)
+            val known = existing.map { it.recordingId }.toMutableSet()
+            var nextPosition = (existing.maxOfOrNull { it.position } ?: -1) + 1
+            val remoteIds = entity.optJSONArray("recordingIds")
+            if (remoteIds != null) {
+                for (i in 0 until remoteIds.length()) {
+                    val recordingId = remoteIds.optString(i)
+                    if (recordingId.isBlank() || recordingId in known) continue
+                    if (database.recordings().byId(recordingId) == null) {
+                        skipped++; continue
+                    }
+                    database.playlists().upsertItem(
+                        PlaylistItemRow(
+                            playlistId = id, recordingId = recordingId,
+                            position = nextPosition++, addedAt = updatedAt,
+                        ),
+                    )
+                    known += recordingId
+                }
+            }
+            applied++
+        }
+        forEachEnvelope(response, "favorites") { entity, _, deleted ->
+            val recordingId = entity.optString("recordingId")
+            if (recordingId.isBlank()) { skipped++; return@forEachEnvelope }
+            if (deleted) {
+                database.favorites().remove("local", recordingId); applied++
+                return@forEachEnvelope
+            }
+            if (database.recordings().byId(recordingId) == null) {
+                skipped++; return@forEachEnvelope
+            }
+            database.favorites().add(
+                FavoriteRow(
+                    recordingId = recordingId,
+                    createdAt = entity.optString("createdAt", Instant.now().toString()),
+                ),
+            )
+            applied++
+        }
+        forEachEnvelope(response, "history") { entity, updatedAt, deleted ->
+            val id = entity.optString("id")
+            if (id.isBlank()) { skipped++; return@forEachEnvelope }
+            if (deleted) {
+                database.playHistory().deleteById(id); applied++
+                return@forEachEnvelope
+            }
+            val recordingId = entity.optString("recordingId")
+            if (database.recordings().byId(recordingId) == null) {
+                skipped++; return@forEachEnvelope
+            }
+            if (database.playHistory().byId(id) != null) return@forEachEnvelope
+            database.playHistory().upsert(
+                PlayHistoryRow(
+                    id = id, recordingId = recordingId,
+                    playedAt = entity.optString("playedAt", updatedAt),
+                    positionMs = entity.optLongOrNull("positionMs"),
+                ),
+            )
+            applied++
+        }
+        return MergeStats(
+            applied = applied, skipped = skipped,
+            pendingMatches = response.optInt("pendingMatches", 0),
+        )
+    }
+
+    private inline fun forEachEnvelope(
+        response: JSONObject,
+        key: String,
+        block: (entity: JSONObject, updatedAt: String, deleted: Boolean) -> Unit,
+    ) {
+        val arr = response.optJSONArray(key) ?: return
+        for (i in 0 until arr.length()) {
+            val envelope = arr.optJSONObject(i) ?: continue
+            val entity = envelope.optJSONObject("entity") ?: continue
+            val updatedAt = envelope.optString("updatedAt")
+                .ifBlank { entity.optString("updatedAt") }
+            block(entity, updatedAt, envelope.optBoolean("deleted", false))
+        }
+    }
+
+    private fun epochMs(iso: String): Long =
+        runCatching { Instant.parse(iso).toEpochMilli() }.getOrDefault(0L)
+
+    /** LWW 比较：能解析为 Instant 时按时间，否则按 ISO 字符串序。 */
+    private fun isNewer(remote: String, local: String): Boolean {
+        val r = runCatching { Instant.parse(remote) }.getOrNull()
+        val l = runCatching { Instant.parse(local) }.getOrNull()
+        return if (r != null && l != null) r.isAfter(l) else remote > local
+    }
+}
+
+private fun JSONObject.optStringOrNull(key: String): String? =
+    if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotBlank() } else null
+
+private fun JSONObject.optLongOrNull(key: String): Long? =
+    if (has(key) && !isNull(key)) optLong(key) else null

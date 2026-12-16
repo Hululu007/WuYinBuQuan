@@ -1,0 +1,724 @@
+package com.musicfusion.app.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.musicfusion.app.plugin.AccompanimentTier
+import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
+
+/**
+ * 三期 K 歌页（静态代码，未编译验证；已接导航——AppNav 六入口
+ * 「K歌」tab，状态与回调由 KaraokeViewModel 驱动，播放页 K歌
+ * 模式把当前曲点入队列并切到本页）：
+ * 双行歌词（当前行+下一行）+ 音高线 Canvas 占位（标准线/演唱线）+
+ * 原唱/伴唱/升降调控件 + 扫码点歌 host 房间（二维码/成员/关房）+
+ * 伴奏候选区（自动选首选、可点选）+
+ * 点歌队列（顶歌/移除/切歌）+ message 提示行。
+ * 数据口径与 protocol/src/karaoke.ts 对齐（伴奏三级策略、点歌队列项、
+ * 音高线点、逐句/总分）；本页只收 UiState 与回调，不持有播放/麦克风逻辑，
+ * 麦克风步由 KaraokeViewModel 把 estimatePitchHz 同语义的 Kotlin 镜像
+ * 产出的音高点与打分喂进来。间距/圆角/字号/颜色全读双主题令牌：
+ * 经典浅色高密度、歌词舞台深色大字，布局共用。
+ */
+
+/** 原唱/伴唱模式，与 protocol VocalMode 对齐（mix=双轨混音跟唱）。 */
+enum class VocalModeUi(val label: String) {
+    ORIGINAL("原唱"),
+    MIX("跟唱"),
+    ACCOMPANIMENT("伴唱"),
+}
+
+/** 音高线点（UI 口径）：x 为句内进度 0..1，midi 为标准/演唱音高。 */
+data class KaraokePitchPointUi(
+    val x: Float,
+    val referenceMidi: Float,
+    /** 演唱音高，清音/未唱帧为 null（断线不连）。 */
+    val sungMidi: Float? = null,
+)
+
+/** 点歌队列项（UI 口径），与 protocol KaraokeQueueItem 对齐。 */
+data class KaraokeQueueItemUi(
+    val id: String,
+    val title: String,
+    val artists: List<String>,
+    val requestedBy: String? = null,
+    val isPlaying: Boolean = false,
+)
+
+/** 伴奏候选（UI 口径），与 protocol AccompanimentCandidate 对齐。 */
+data class AccompanimentCandidateUi(
+    /** `${pluginId}:${candidateId}`，点选回传与已选标记用。 */
+    val key: String,
+    val candidateId: String,
+    val tier: AccompanimentTier,
+    val title: String,
+    val artists: List<String> = emptyList(),
+    val pluginId: String = "",
+    val pluginName: String = "",
+    val durationMs: Long? = null,
+    val durationDiffMs: Long? = null,
+    val matchConfidence: Double? = null,
+    val hasVocalTrack: Boolean? = null,
+    val quality: String? = null,
+    val format: String? = null,
+) {
+    val artistText: String get() = artists.joinToString(" / ")
+    val durationText: String
+        get() {
+            val ms = durationMs ?: return ""
+            val totalSec = ms / 1000
+            return "%d:%02d".format(totalSec / 60, totalSec % 60)
+        }
+}
+
+/** 扫码房间成员（UI 口径），role 为 host/mic/remote。 */
+data class KaraokeHostMemberUi(
+    val memberId: String,
+    val nickname: String,
+    val role: String,
+    val online: Boolean = false,
+) {
+    val roleLabel: String
+        get() = when (role) {
+            "host" -> "主机"
+            "mic" -> "麦克风"
+            "remote" -> "点歌"
+            else -> role
+        }
+}
+
+data class KaraokeUiState(
+    val title: String = "",
+    val artists: List<String> = emptyList(),
+    /** 双行歌词：当前行（扫光进度 0..1）+ 下一行。 */
+    val currentLyric: String = "",
+    val nextLyric: String = "",
+    val lyricProgress: Float = 0f,
+    val pitchPoints: List<KaraokePitchPointUi> = emptyList(),
+    /** 当前句分 / 总分占位（正式步由打分纯逻辑产出），未开唱为 null。 */
+    val lineScore: Int? = null,
+    val totalScore: Int? = null,
+    val vocalMode: VocalModeUi = VocalModeUi.ACCOMPANIMENT,
+    /** 升降调半音数 -6..+6，与 protocol clampKeyShift 对齐。 */
+    val keyShiftSemitones: Int = 0,
+    val queue: List<KaraokeQueueItemUi> = emptyList(),
+    /** 非致命提示行（重复点歌/无伴奏插件/部分插件失败等），null 不渲染。 */
+    val message: String? = null,
+    /** 当前曲伴奏候选（已合并去重排序，首选自动选中）。 */
+    val accompanimentCandidates: List<AccompanimentCandidateUi> = emptyList(),
+    /** 已选候选 key（[AccompanimentCandidateUi.key]），无候选为 null。 */
+    val selectedAccompanimentKey: String? = null,
+    val isSearchingAccompaniment: Boolean = false,
+    /** 伴奏是否正在播放（取链开唱后）。 */
+    val isPlayingAccompaniment: Boolean = false,
+    /** 麦克风是否开启及设备标签（USB 麦优先）。 */
+    val isMicOn: Boolean = false,
+    val micLabel: String? = null,
+    /** 录音状态：录制中 / 混响预设标签 / 最近录音文件名。 */
+    val isRecording: Boolean = false,
+    val reverbLabel: String = "KTV大厅",
+    val lastRecordingName: String? = null,
+    /**
+     * 扫码点歌 host 房间：isServerConnected 由 AppNav 以服务端
+     * 连接配置现值覆写（未连接时提示先连接）；开房后
+     * hostJoinUrl 进二维码，hostMembers 为房间成员（含主机）。
+     */
+    val isServerConnected: Boolean = false,
+    val isHostRoomStarting: Boolean = false,
+    val isHostRoomActive: Boolean = false,
+    val hostJoinUrl: String? = null,
+    val hostMembers: List<KaraokeHostMemberUi> = emptyList(),
+)
+
+@Composable
+fun KaraokeScreen(
+    state: KaraokeUiState,
+    onVocalModeChange: (VocalModeUi) -> Unit = {},
+    onKeyShiftChange: (Int) -> Unit = {},
+    onQueueItemClick: (KaraokeQueueItemUi) -> Unit = {},
+    onRemoveQueueItem: (KaraokeQueueItemUi) -> Unit = {},
+    onPinQueueItem: (KaraokeQueueItemUi) -> Unit = {},
+    onSelectAccompaniment: (AccompanimentCandidateUi) -> Unit = {},
+    onSkip: () -> Unit = {},
+    onTogglePlayPause: () -> Unit = {},
+    onToggleMic: () -> Unit = {},
+    onToggleRecording: () -> Unit = {},
+    onCycleReverb: () -> Unit = {},
+    onUploadRecording: () -> Unit = {},
+    onStartHostRoom: () -> Unit = {},
+    onStopHostRoom: () -> Unit = {},
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val cardShape = RoundedCornerShape(tokens.cardRadius)
+    val cardColors = CardDefaults.cardColors(
+        containerColor = tokens.card, contentColor = tokens.onSurface,
+    )
+    Box(
+        modifier = Modifier.fillMaxSize().background(
+            Brush.verticalGradient(
+                listOf(
+                    tokens.stageGradientStart,
+                    tokens.stageGradientMid,
+                    tokens.stageGradientEnd,
+                ),
+            ),
+        ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(tokens.screenPadding),
+            verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
+        ) {
+            // 歌名 + 分数占位
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        state.title.ifBlank { "K 歌" },
+                        fontSize = tokens.playerTitleSize,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.onBackground,
+                    )
+                    if (state.artists.isNotEmpty()) {
+                        Text(
+                            state.artists.joinToString(" / "),
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                }
+                Text(
+                    when {
+                        state.totalScore != null -> "总分 ${state.totalScore}"
+                        state.lineScore != null -> "本句 ${state.lineScore}"
+                        else -> "未开唱"
+                    },
+                    fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.primary,
+                )
+            }
+
+            // 双行歌词：当前行大字（已唱比例以 lyricActive 呈现占位，
+            // 正式步逐字扫光），下一行弱化预告。
+            Column(verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
+                Text(
+                    state.currentLyric.ifBlank { "♪ 点一首歌开始唱 ♪" },
+                    fontSize = tokens.lyricCurrentSize,
+                    fontWeight = FontWeight.Bold,
+                    color = if (state.lyricProgress > 0f) tokens.lyricActive
+                    else tokens.onBackground,
+                )
+                if (state.nextLyric.isNotBlank()) {
+                    Text(
+                        state.nextLyric,
+                        fontSize = tokens.lyricNextSize,
+                        color = tokens.lyricInactive,
+                    )
+                }
+            }
+
+            // 音高线 Canvas 占位：标准线（secondary）+ 演唱线（primary），
+            // 横轴句内进度、纵轴 MIDI 音高，网格线为半音参考。
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                PitchLineCanvas(
+                    points = state.pitchPoints,
+                    modifier = Modifier.fillMaxWidth()
+                        .height(140.dp)
+                        .padding(tokens.cardPadding),
+                )
+            }
+
+            // 原唱/跟唱/伴唱 + 升降调 + 切歌控件占位
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+                    VocalModeUi.entries.forEach { mode ->
+                        TextButton(onClick = { onVocalModeChange(mode) }) {
+                            Text(
+                                mode.label,
+                                fontSize = tokens.bodySize,
+                                fontWeight = if (mode == state.vocalMode)
+                                    FontWeight.Bold else FontWeight.Normal,
+                                color = if (mode == state.vocalMode) tokens.primary
+                                else tokens.onSurfaceMuted,
+                            )
+                        }
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        enabled = state.keyShiftSemitones > -6,
+                        onClick = { onKeyShiftChange(state.keyShiftSemitones - 1) },
+                    ) { Text("降调", fontSize = tokens.bodySize) }
+                    Text(
+                        if (state.keyShiftSemitones == 0) "原调"
+                        else "%+d".format(state.keyShiftSemitones),
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurface,
+                    )
+                    TextButton(
+                        enabled = state.keyShiftSemitones < 6,
+                        onClick = { onKeyShiftChange(state.keyShiftSemitones + 1) },
+                    ) { Text("升调", fontSize = tokens.bodySize) }
+                    TextButton(onClick = onSkip) {
+                        Text("切歌", fontSize = tokens.bodySize)
+                    }
+                }
+            }
+
+            // 伴奏播放/暂停 + 麦克风开关（USB 麦优先，权限由宿主申请）
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onTogglePlayPause) {
+                    Text(
+                        if (state.isPlayingAccompaniment) "暂停伴奏"
+                        else "播放伴奏",
+                        fontSize = tokens.bodySize,
+                        color = tokens.primary,
+                    )
+                }
+                TextButton(onClick = onToggleMic) {
+                    Text(
+                        if (state.isMicOn) "关麦" else "开麦唱歌",
+                        fontSize = tokens.bodySize,
+                        fontWeight = if (state.isMicOn) FontWeight.Bold
+                        else FontWeight.Normal,
+                        color = if (state.isMicOn) tokens.primary
+                        else tokens.onSurfaceMuted,
+                    )
+                }
+                state.micLabel?.let { label ->
+                    Text(
+                        label,
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+            }
+
+            // 录音 + 混响：开麦后录制人声（伴奏解码喂入后混音），
+            // 停止离线混音写 WAV，可上传服务端录音管理。
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onToggleRecording) {
+                    Text(
+                        if (state.isRecording) "停止并混音" else "开始录音",
+                        fontSize = tokens.bodySize,
+                        fontWeight = if (state.isRecording)
+                            FontWeight.Bold else FontWeight.Normal,
+                        color = if (state.isRecording) tokens.primary
+                        else tokens.onSurfaceMuted,
+                    )
+                }
+                TextButton(onClick = onCycleReverb) {
+                    Text(
+                        "混响：${state.reverbLabel}",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+                if (state.lastRecordingName != null) {
+                    TextButton(onClick = onUploadRecording) {
+                        Text(
+                            "上传录音",
+                            fontSize = tokens.bodySize,
+                            color = tokens.primary,
+                        )
+                    }
+                    Text(
+                        state.lastRecordingName,
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+            }
+
+            // 提示行（重复点歌/无伴奏来源/部分插件失败等）
+            state.message?.let { message ->
+                Text(
+                    message,
+                    fontSize = tokens.bodySize,
+                    color = tokens.primary,
+                )
+            }
+
+            // 扫码点歌 host 房间：未开房显示开房按钮（未连接
+            // 服务端提示先连接）；开房后二维码 + joinUrl +
+            // 成员昵称 + 关房。客人扫码进手机页点歌，队列
+            // 经信令同步（KaraokeHostClient，WebRTC 麦未接）。
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement
+                        .spacedBy(tokens.itemSpacing),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "扫码点歌",
+                            fontSize = tokens.sectionTitleSize,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.onSurface,
+                        )
+                        if (state.isHostRoomActive) {
+                            TextButton(onClick = onStopHostRoom) {
+                                Text("关房", fontSize = tokens.bodySize)
+                            }
+                        } else {
+                            TextButton(
+                                enabled = !state.isHostRoomStarting,
+                                onClick = onStartHostRoom,
+                            ) {
+                                Text(
+                                    if (state.isHostRoomStarting)
+                                        "开房中…" else "开房扫码点歌",
+                                    fontSize = tokens.bodySize,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.primary,
+                                )
+                            }
+                        }
+                    }
+                    if (state.isHostRoomActive) {
+                        Row(
+                            horizontalArrangement = Arrangement
+                                .spacedBy(tokens.itemSpacing),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            state.hostJoinUrl?.let { joinUrl ->
+                                // 二维码边长为展示尺寸（同音高线
+                                // 140.dp 先例），颜色固定黑白保扫码。
+                                QrCodeImage(joinUrl, size = 160.dp)
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement
+                                    .spacedBy(tokens.itemSpacing),
+                            ) {
+                                Text(
+                                    "手机扫码点歌（成员 " +
+                                        "${state.hostMembers.size} 人）",
+                                    fontSize = tokens.bodySize,
+                                    color = tokens.onSurface,
+                                )
+                                if (state.hostMembers.isNotEmpty()) {
+                                    Text(
+                                        state.hostMembers.joinToString("、") {
+                                            "${it.nickname}（${it.roleLabel}）"
+                                        },
+                                        fontSize = tokens.captionSize,
+                                        color = tokens.onSurfaceMuted,
+                                    )
+                                }
+                                state.hostJoinUrl?.let { joinUrl ->
+                                    Text(
+                                        joinUrl,
+                                        fontSize = tokens.captionSize,
+                                        color = tokens.onSurfaceMuted,
+                                    )
+                                }
+                            }
+                        }
+                    } else if (!state.isServerConnected) {
+                        Text(
+                            "未连接服务端：先在「我的」连接 NAS 服务端，" +
+                                "再开房扫码点歌",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    } else {
+                        Text(
+                            "开房后客人扫码即可用手机点歌、顶歌、切歌",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                }
+            }
+
+            // 伴奏候选区：当前曲变化时多插件并行搜（ViewModel），
+            // 已按 tier→可信度→时长差排序并自动选首选，可点选改选。
+            if (state.isSearchingAccompaniment ||
+                state.accompanimentCandidates.isNotEmpty()
+            ) {
+                Text(
+                    if (state.isSearchingAccompaniment) "伴奏候选（搜索中…）"
+                    else "伴奏候选（${state.accompanimentCandidates.size}）",
+                    fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.onBackground,
+                )
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(max = 180.dp),
+                    verticalArrangement = Arrangement
+                        .spacedBy(tokens.itemSpacing),
+                ) {
+                    items(
+                        state.accompanimentCandidates,
+                        key = { it.key },
+                    ) { candidate ->
+                        val selected =
+                            candidate.key == state.selectedAccompanimentKey
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = cardShape, colors = cardColors,
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(tokens.cardPadding),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    TextButton(
+                                        onClick = {
+                                            onSelectAccompaniment(candidate)
+                                        },
+                                    ) {
+                                        Text(
+                                            "${candidate.tier.label} · " +
+                                                candidate.title
+                                                    .ifBlank { state.title },
+                                            fontSize = tokens.itemTitleSize,
+                                            fontWeight = if (selected)
+                                                FontWeight.Bold
+                                            else FontWeight.Normal,
+                                            color = if (selected)
+                                                tokens.primary
+                                            else tokens.onSurface,
+                                        )
+                                    }
+                                    Text(
+                                        listOfNotNull(
+                                            candidate.artistText
+                                                .takeIf { it.isNotBlank() },
+                                            candidate.pluginName
+                                                .takeIf { it.isNotBlank() },
+                                            candidate.durationText
+                                                .takeIf { it.isNotBlank() },
+                                            candidate.durationDiffMs?.let {
+                                                "时长差 ${kotlin.math.abs(it) / 1000}s"
+                                            },
+                                            candidate.matchConfidence?.let {
+                                                "可信度 ${(it * 100).toInt()}%"
+                                            },
+                                            candidate.quality,
+                                            candidate.format,
+                                        ).joinToString(" · "),
+                                        fontSize = tokens.captionSize,
+                                        color = tokens.onSurfaceMuted,
+                                    )
+                                }
+                                if (selected) {
+                                    Text(
+                                        "✓ 已选",
+                                        fontSize = tokens.bodySize,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.primary,
+                                    )
+                                } else {
+                                    TextButton(
+                                        onClick = {
+                                            onSelectAccompaniment(candidate)
+                                        },
+                                    ) {
+                                        Text("选择", fontSize = tokens.bodySize)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 点歌队列
+            Text(
+                "点歌队列（${state.queue.size}）",
+                fontSize = tokens.sectionTitleSize,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.onBackground,
+            )
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+            ) {
+                itemsIndexed(state.queue, key = { _, item -> item.id }) { index, item ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = cardShape, colors = cardColors,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(tokens.cardPadding),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                TextButton(onClick = { onQueueItemClick(item) }) {
+                                    Text(
+                                        (if (item.isPlaying) "▶ " else "${index + 1}. ") +
+                                            item.title,
+                                        fontSize = tokens.itemTitleSize,
+                                        color = if (item.isPlaying) tokens.primary
+                                        else tokens.onSurface,
+                                    )
+                                }
+                                Text(
+                                    listOfNotNull(
+                                        item.artists.joinToString(" / ")
+                                            .takeIf { it.isNotBlank() },
+                                        item.requestedBy?.let { "$it 点" },
+                                    ).joinToString(" · "),
+                                    fontSize = tokens.captionSize,
+                                    color = tokens.onSurfaceMuted,
+                                )
+                            }
+                            if (!item.isPlaying) {
+                                // 已是下一首（正在唱的后一位/无正在唱时队首）
+                                // 不再显示顶歌
+                                val nextIndex =
+                                    if (state.queue.firstOrNull()?.isPlaying == true)
+                                        1 else 0
+                                if (index != nextIndex) {
+                                    TextButton(
+                                        onClick = { onPinQueueItem(item) },
+                                    ) {
+                                        Text("顶歌", fontSize = tokens.bodySize)
+                                    }
+                                }
+                                TextButton(onClick = { onRemoveQueueItem(item) }) {
+                                    Text("移除", fontSize = tokens.bodySize)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (state.queue.isEmpty()) {
+                    item {
+                        Text(
+                            "队列为空：在播放页点「K歌」把当前曲点进来",
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 音高线绘制占位：无数据时画中线网格示意。
+ * 纵轴范围取标准/演唱音高极值并留 2 半音边距，至少覆盖一个八度。
+ */
+@Composable
+private fun PitchLineCanvas(
+    points: List<KaraokePitchPointUi>,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val gridColor = tokens.outline
+    val referenceColor = tokens.secondary
+    val sungColor = tokens.primary
+    Canvas(modifier = modifier) {
+        val midis = points.flatMap { listOfNotNull(it.referenceMidi, it.sungMidi) }
+        val center = if (midis.isEmpty()) 69f else (midis.min() + midis.max()) / 2f
+        val halfRange = maxOf(6f, ((midis.maxOrNull() ?: center) -
+            (midis.minOrNull() ?: center)) / 2f + 2f)
+        fun yOf(midi: Float): Float =
+            size.height * (0.5f - (midi - center) / (2f * halfRange))
+        fun xOf(x: Float): Float = size.width * x.coerceIn(0f, 1f)
+
+        // 半音网格（每 2 半音一条，避免过密）
+        var gridMidi = kotlin.math.ceil(center - halfRange).toInt()
+        while (gridMidi <= center + halfRange) {
+            if (gridMidi % 2 == 0) {
+                val y = yOf(gridMidi.toFloat())
+                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+            }
+            gridMidi++
+        }
+        if (points.size < 2) return@Canvas
+
+        // 标准音高线
+        val referencePath = Path()
+        points.forEachIndexed { index, point ->
+            val offset = Offset(xOf(point.x), yOf(point.referenceMidi))
+            if (index == 0) referencePath.moveTo(offset.x, offset.y)
+            else referencePath.lineTo(offset.x, offset.y)
+        }
+        drawPath(referencePath, referenceColor, style = Stroke(width = 3f))
+
+        // 演唱音高线：null 帧断开，分段绘制
+        var segment = Path()
+        var inSegment = false
+        for (point in points) {
+            val sung = point.sungMidi
+            if (sung == null) {
+                if (inSegment) drawPath(segment, sungColor, style = Stroke(width = 4f))
+                segment = Path()
+                inSegment = false
+            } else {
+                val offset = Offset(xOf(point.x), yOf(sung))
+                if (!inSegment) {
+                    segment.moveTo(offset.x, offset.y)
+                    inSegment = true
+                } else {
+                    segment.lineTo(offset.x, offset.y)
+                }
+            }
+        }
+        if (inSegment) drawPath(segment, sungColor, style = Stroke(width = 4f))
+    }
+}

@@ -1,0 +1,28 @@
+# 服务端 + protocol CI：Node 直跑全部验证脚本（虚构数据，无真实音源）
+name: server
+on:
+  push:
+    paths: ["server/**", "protocol/**", "tools/**", ".github/workflows/server.yml"]
+  pull_request:
+    paths: ["server/**", "protocol/**", "tools/**", ".github/workflows/server.yml"]
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24" # node:sqlite + .ts type stripping 直跑依赖
+      - name: Install ffmpeg (transcode verify)
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Protocol typecheck
+        run: npx -y -p typescript@5.6 tsc --noEmit -p protocol/tsconfig.json
+      - name: Run all verify scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in tools/*-verify.mjs; do
+            echo "== $f"
+            node "$f"
+          done

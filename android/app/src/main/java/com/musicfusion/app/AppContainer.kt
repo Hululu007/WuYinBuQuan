@@ -1,0 +1,378 @@
+package com.musicfusion.app
+
+import android.content.Context
+import com.musicfusion.app.data.BadgeKind
+import com.musicfusion.app.data.MergedTrackUi
+import com.musicfusion.app.data.SourceBadgeUi
+import com.musicfusion.app.data.db.AppDatabase
+import com.musicfusion.app.data.db.LyricRow
+import com.musicfusion.app.data.db.PlayHistoryRow
+import com.musicfusion.app.data.db.RecordingRow
+import com.musicfusion.app.data.db.RoomPluginStorage
+import com.musicfusion.app.sync.ServerConfigStore
+import com.musicfusion.app.sync.PluginManifestSync
+import com.musicfusion.app.sync.SyncManager
+import com.musicfusion.app.download.LocalDownloader
+import com.musicfusion.app.download.StorageManager
+import com.musicfusion.app.library.LocalLibraryImporter
+import com.musicfusion.app.settings.PlaybackSettingsStore
+import com.musicfusion.app.ui.viewmodel.PlaylistDetailViewModel
+import com.musicfusion.app.radio.RadioBrowserClient
+import com.musicfusion.app.radio.RadioPlayer
+import com.musicfusion.app.radio.RadioRepository
+import com.musicfusion.app.player.NetworkMonitor
+import com.musicfusion.app.player.PlaybackQueue
+import com.musicfusion.app.player.MvPlayer
+import com.musicfusion.app.player.KaraokePlayer
+import com.musicfusion.app.karaoke.KaraokeHostClient
+import com.musicfusion.app.karaoke.KaraokeRecorder
+import com.musicfusion.app.karaoke.MicCapture
+import com.musicfusion.app.plugin.HostNetwork
+import com.musicfusion.app.plugin.HostResponse
+import com.musicfusion.app.plugin.PluginEngine
+import com.musicfusion.app.plugin.PluginManager
+import com.musicfusion.app.plugin.QuickJsPluginEngine
+import com.musicfusion.app.ui.viewmodel.DiscoverViewModel
+import com.musicfusion.app.ui.viewmodel.KaraokeViewModel
+import com.musicfusion.app.ui.viewmodel.MvChannelViewModel
+import com.musicfusion.app.ui.viewmodel.RadioRecordingsViewModel
+import com.musicfusion.app.ui.theme.ThemeStore
+import com.musicfusion.app.ui.theme.CachingCoverPaletteExtractor
+import com.musicfusion.app.ui.theme.CoilCoverPaletteExtractor
+import com.musicfusion.app.ui.theme.resolveCover
+import com.musicfusion.app.ui.viewmodel.PlayerViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * 手工依赖容器（静态代码，未编译验证；一期不用 DI 框架）。
+ * 独立模式优先：启动只恢复本地插件与本地库，服务端连接为可选增强，
+ * 连接配置存 app_settings（sync/ 包），不可达自动降级独立模式。
+ * 插件引擎为 QuickJsPluginEngine 真实现（每插件独立 QuickJS 上下文）。
+ */
+class AppContainer(context: Context) {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    val database: AppDatabase = AppDatabase.get(context)
+    val hostNetwork: HostNetwork = HttpHostNetwork()
+    val pluginStorage = RoomPluginStorage(context, database.installedPlugins())
+    val pluginEngine: PluginEngine = QuickJsPluginEngine(context, hostNetwork)
+    val pluginManager = PluginManager(pluginStorage, pluginEngine, hostNetwork)
+    val libraryImporter = LocalLibraryImporter(context, database)
+    val downloader = LocalDownloader(
+        context, database.downloadTasks(),
+        onIngested = { request, file -> libraryImporter.onDownloadIngested(request, file) },
+    )
+    val radioRepository = RadioRepository(database, RadioBrowserClient(hostNetwork))
+    val radioPlayer = RadioPlayer(context, appScope)
+
+    // 服务端连接同步层：配置存 app_settings（密码不落盘，只存 token）
+    val serverConfigStore = ServerConfigStore(database.settings())
+    val syncManager = SyncManager(database, serverConfigStore)
+
+    // 插件清单同步：服务端只存清单，启停双向、更新只提示不自动装脚本
+    val pluginManifestSync = PluginManifestSync(
+        storage = pluginStorage,
+        pluginManager = pluginManager,
+        clientProvider = { syncManager.client() },
+    )
+
+    // 双主题设置：全局风格 + 播放页独立风格，存 app_settings
+    val themeStore = ThemeStore(database.settings(), appScope)
+
+    // 播放设置：省流模式 + 手动码率，存 app_settings；
+    // 下方 PlaybackQueue 经 lambda 现读，下首 NAS 曲目起生效
+    val playbackSettingsStore = PlaybackSettingsStore(database.settings(), appScope)
+
+    // 存储管理：下载目录占用统计 + 清理（目录与 downloader 同源）
+    val storageManager = StorageManager(
+        downloader.downloadDirectory,
+        database.downloadTasks(),
+        database.sources(),
+    )
+
+    // 封面取色：Coil 加载 + Palette 提取，内存缓存（舞台主题氛围色）
+    val coverPaletteExtractor = CachingCoverPaletteExtractor(
+        CoilCoverPaletteExtractor(context))
+
+    val discoverViewModel = DiscoverViewModel(
+        pluginManager,
+        serverConnected = { syncManager.isConnected },
+    )
+
+    // 二期 MV 频道页：NAS MV 库走服务端 /api/mv，在线候选走插件 mvSearch
+    val mvChannelViewModel = MvChannelViewModel(
+        pluginManager = pluginManager,
+        clientProvider = { syncManager.client() },
+        serverConnected = { syncManager.isConnected },
+    )
+
+    // 电台录制：服务端拉流录制下单/列表/停止/删除（独立模式不可用）
+    val radioRecordingsViewModel = RadioRecordingsViewModel(
+        clientProvider = { syncManager.client() },
+        serverConnected = { syncManager.isConnected },
+    )
+
+    // 三期 K 歌页：点歌队列（KaraokeLogic 状态机）+ 伴奏候选/取链
+    // （当前来源插件原始 track 经 discoverViewModel.trackOf 回传）
+    val karaokeViewModel = KaraokeViewModel(
+        pluginManager = pluginManager,
+        trackOf = { badge -> discoverViewModel.trackOf(badge) },
+    )
+
+    /** 三期 K 歌播放器：双轨伴奏/人声，播完 advance 下一首。 */
+    val karaokePlayer = KaraokePlayer(
+        context = context,
+        scope = appScope,
+        onError = { message -> karaokeViewModel.onPlayerError(message) },
+        onEnded = { karaokeViewModel.advance() },
+    )
+
+    /** 三期 K 歌录音器：人声 PCM 旁路 + 离线混音/混响写 WAV。 */
+    val karaokeRecorder = KaraokeRecorder(
+        outputDir = java.io.File(context.filesDir, "karaoke-recordings"),
+    )
+
+    /** 三期 K 歌麦克风采集：USB 麦优先，音高点喂打分管线、PCM 旁路录音。 */
+    val micCapture = MicCapture(
+        context = context,
+        scope = appScope,
+        songPositionMs = { karaokePlayer.positionMs },
+        onPitchPoint = { point -> karaokeViewModel.onSungPitchPoint(point) },
+        onPcmFrame = { samples, positionMs ->
+            karaokeRecorder.onVocalPcm(samples, positionMs)
+        },
+        onError = { message -> karaokeViewModel.onMicError(message) },
+    )
+
+    // 队列回调转发到 PlayerViewModel（lateinit 互引，装配顺序固定）
+    lateinit var playerViewModel: PlayerViewModel
+    private val networkMonitor = NetworkMonitor(context)
+    private val playbackQueue = PlaybackQueue(
+        context = context,
+        scope = appScope,
+        pluginById = { id ->
+            pluginManager.playPlugins().firstOrNull { it.manifest.id == id }
+        },
+        trackOf = { badge -> discoverViewModel.trackOf(badge) },
+        onTrackChanged = { track, badge ->
+            if (::playerViewModel.isInitialized)
+                playerViewModel.onTrackChanged(track, badge)
+        },
+        serverBaseUrl = { serverConfigStore.current?.serverUrl },
+        authToken = { serverConfigStore.current?.token },
+        networkKind = { networkMonitor.currentKind() },
+        dataSaver = { playbackSettingsStore.state.value.dataSaver },
+        manualBitrateKbps = { playbackSettingsStore.state.value.manualBitrateKbps },
+    )
+
+    /**
+     * 可视化真实数据挂载点：歌曲播放器音频会话 id 流，
+     * UI 宿主（ui/VisualizerHost.kt）据此创建/重建
+     * AndroidVisualizerFrameSource；session 变化自动重建。
+     */
+    val playbackAudioSessionId: kotlinx.coroutines.flow.StateFlow<Int>
+        get() = playbackQueue.audioSessionIdFlow
+
+    /** 二期 MV 视频播放器：进度真源为歌曲队列，错误回落纯听歌由 ViewModel 状态机处理。 */
+    val mvPlayer = MvPlayer(
+        context = context,
+        scope = appScope,
+        songPositionMs = { playbackQueue.positionMs },
+        onError = { message ->
+            if (::playerViewModel.isInitialized)
+                playerViewModel.onMvPlayerError(message)
+        },
+    )
+
+    init {
+        karaokeViewModel.karaokePlayer = karaokePlayer
+        karaokeViewModel.micCapture = micCapture
+        karaokeViewModel.karaokeRecorder = karaokeRecorder
+        karaokeViewModel.recordingClientProvider = { syncManager.client() }
+        // 扫码点歌 host：复用服务端客户端与 appScope（回调在
+        // 主线程落队列状态机）；未连接服务端工厂返回 null。
+        karaokeViewModel.hostClientProvider = { listener ->
+            syncManager.client()?.let { client ->
+                KaraokeHostClient(client, appScope, listener)
+            }
+        }
+        karaokeViewModel.serverBaseUrlProvider = {
+            serverConfigStore.current?.serverUrl
+        }
+        playerViewModel = PlayerViewModel(
+            queue = playbackQueue,
+            pluginManager = pluginManager,
+            trackOf = { badge -> discoverViewModel.trackOf(badge) },
+            favoriteStore = LocalFavoriteStore(database),
+            lyricCache = LocalLyricCache(database),
+            historyRecorder = { track -> recordHistory(track) },
+            coverResolver = { track, badge ->
+                val config = serverConfigStore.current
+                resolveCover(track, badge, config?.serverUrl, config?.token)
+            },
+            mvPlayer = mvPlayer,
+            nasMvStreamUrl = { badge ->
+                val config = serverConfigStore.current
+                val sourceId = badge.sourceId
+                if (config == null || sourceId == null) null
+                else {
+                    val headers = config.token?.takeIf { it.isNotBlank() }
+                        ?.let { mapOf("Authorization" to "Bearer $it") }
+                        ?: emptyMap()
+                    "${config.serverUrl.trimEnd('/')}/api/mv/stream/$sourceId" to headers
+                }
+            },
+        )
+        appScope.launch {
+            serverConfigStore.load() // 恢复连接配置（不自动同步，用户触发/连接时同步）
+            pluginManager.restoreEnabled()
+            discoverViewModel.refreshSources()
+        }
+    }
+
+    /** 歌单详情 ViewModel 工厂（AppNav 按 playlistId remember 创建）。 */
+    fun createPlaylistDetailViewModel(playlistId: String): PlaylistDetailViewModel =
+        PlaylistDetailViewModel(
+            database = database,
+            playlistId = playlistId,
+            scope = appScope,
+            playLocal = { recordings, startId -> playLocal(recordings, startId) },
+        )
+
+    /** 本地歌曲入队播放：Recording + local_file 来源组装 MergedTrack 队列。 */
+    suspend fun playLocal(recordings: List<RecordingRow>, startId: String) {
+        val tracks = recordings.mapNotNull { row ->
+            // unavailable = 文件已被存储清理删除，跳过该来源
+            // （同歌有 NAS 来源时仍可播 NAS；全不可用则该曲不入队）
+            val sources = database.sources().ofRecording(row.id)
+                .filter {
+                    (it.kind == "local_file" || it.kind == "nas_file") &&
+                        it.availability != "unavailable"
+                }
+            if (sources.isEmpty()) return@mapNotNull null
+            val artists = runCatching {
+                val arr = org.json.JSONArray(row.artistsJson)
+                (0 until arr.length()).map { arr.optString(it) }
+            }.getOrDefault(emptyList())
+            MergedTrackUi(
+                title = row.title, artists = artists, album = row.album,
+                durationMs = row.durationMs, coverUrl = row.coverUrl,
+                sources = sources.map { src ->
+                    SourceBadgeUi(
+                        kind = if (src.kind == "nas_file") BadgeKind.NAS_FILE
+                            else BadgeKind.LOCAL_FILE,
+                        label = if (src.kind == "nas_file") "NAS" else "本地",
+                        locator = src.locator,
+                        sourceId = src.id,
+                    )
+                },
+                inLibrary = true, recordingId = row.id,
+            )
+        }
+        val start = tracks.indexOfFirst { it.recordingId == startId }.coerceAtLeast(0)
+        if (tracks.isNotEmpty()) playerViewModel.playQueue(tracks, start)
+    }
+
+    /**
+     * 播放历史记录：曲目切换时写 play_history（与服务端同构，同步上行）。
+     * 纯在线未入库曲目无 recordingId，暂跳过（物化 Recording 后再记）。
+     */
+    private suspend fun recordHistory(track: MergedTrackUi) {
+        val recordingId = track.recordingId ?: return
+        database.playHistory().upsert(
+            PlayHistoryRow(
+                id = java.util.UUID.randomUUID().toString(),
+                recordingId = recordingId,
+                playedAt = java.time.Instant.now().toString(),
+                positionMs = 0,
+            ),
+        )
+    }
+}
+
+/** 歌词本地缓存：LyricDao 适配，recordingId 命中优先于插件拉取。 */
+class LocalLyricCache(private val database: AppDatabase) :
+    PlayerViewModel.LyricCache {
+    override suspend fun get(recordingId: String): String? =
+        database.lyrics().ofRecording(recordingId)?.linesJson
+
+    override suspend fun put(recordingId: String, linesJson: String,
+                             wordTimed: Boolean) {
+        val now = java.time.Instant.now().toString()
+        val existing = database.lyrics().ofRecording(recordingId)
+        database.lyrics().upsert(
+            LyricRow(
+                id = existing?.id ?: java.util.UUID.randomUUID().toString(),
+                recordingId = recordingId,
+                linesJson = linesJson,
+                wordTimed = wordTimed,
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now,
+            ),
+        )
+    }
+}
+
+/** 收藏本地存储：独立模式 user_id=local，连接服务端后同步合并。 */
+class LocalFavoriteStore(private val database: AppDatabase) :
+    PlayerViewModel.FavoriteStore {
+    override suspend fun isFavorite(track: MergedTrackUi): Boolean {
+        val id = track.recordingId ?: return false
+        // Room Flow 永不完成，必须取首值；collect + return@collect 会永久挂起
+        // （CI 首跑前审计发现的运行时 bug，非编译错误）
+        return database.favorites().observeIsFavorite("local", id).first()
+    }
+
+    override suspend fun setFavorite(track: MergedTrackUi, favorite: Boolean) {
+        val id = track.recordingId ?: return
+        if (favorite) {
+            database.favorites().add(
+                com.musicfusion.app.data.db.FavoriteRow(
+                    recordingId = id,
+                    createdAt = java.time.Instant.now().toString(),
+                ),
+            )
+        } else {
+            database.favorites().remove("local", id)
+        }
+    }
+}
+
+/** 宿主网络代理实现：HttpURLConnection 版骨架（OkHttp 化后续统一）。 */
+class HttpHostNetwork : HostNetwork {
+    override suspend fun request(
+        url: String,
+        method: String,
+        headers: Map<String, String>,
+        body: String?,
+        timeoutMs: Long,
+    ): HostResponse = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.requestMethod = method
+        conn.connectTimeout = timeoutMs.toInt()
+        conn.readTimeout = timeoutMs.toInt()
+        conn.instanceFollowRedirects = true
+        headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+        try {
+            if (body != null) {
+                conn.doOutput = true
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val status = conn.responseCode
+            val stream = if (status in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            // 显式构造 Map<String, String>，不靠 Java 平台类型推断（状态行 key 为 null，丢弃）
+            val respHeaders: Map<String, String> = conn.headerFields.entries
+                .mapNotNull { (k, v) -> if (k == null) null else k to v.joinToString(",") }
+                .toMap()
+            HostResponse(status, respHeaders, text)
+        } finally {
+            conn.disconnect()
+        }
+    }
+}

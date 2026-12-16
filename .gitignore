@@ -1,0 +1,44 @@
+# Node / TypeScript
+node_modules/
+dist/
+coverage/
+*.log
+
+# 服务端运行时数据（数据库/曲库/缓存/录制，绝不入库）
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+server/data/
+server/music/
+# 必须锚定根目录：裸 data/ 会匹配任意层级，误伤 Android 源码包
+# android/.../com/musicfusion/app/data/（CI 首跑前审计发现）
+/data/
+/music/
+*.part
+
+# 环境与密钥（.env.example 是模板，保留入库）
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+keystore.properties
+
+# Android / Gradle
+local.properties
+.gradle/
+.kotlin/
+build/
+app/build/
+*/build/
+*.apk
+*.aab
+captures/
+
+# IDE / 系统
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

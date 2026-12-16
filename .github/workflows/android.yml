@@ -1,0 +1,41 @@
+# Android CI（建仓后首跑校准：依赖版本、quickjs-kt binding API、Compose/Room/Media3 接线）
+# 注意：仓库暂无 Gradle Wrapper（本机无 SDK 未生成），CI 用 setup-gradle 指定版本；
+# 首跑通过后应在本机/CI 生成并提交 gradlew + gradle/wrapper，届时改用 ./gradlew。
+name: android
+on:
+  push:
+    paths: ["android/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      # AGP 8.7.3 需 Gradle >= 8.9；版本与 android/build.gradle.kts 插件版本一并锁定，
+      # 升级 AGP/Kotlin/KSP 时三者一起改并在 PR 说明。
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Assemble debug
+        run: gradle :app:assembleDebug --stacktrace
+      # lint 一期占位：先不阻断合并，报告留 artifact；基线建立后去掉 continue-on-error
+      - name: Lint (placeholder, non-blocking)
+        continue-on-error: true
+        run: gradle :app:lintDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-debug
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore

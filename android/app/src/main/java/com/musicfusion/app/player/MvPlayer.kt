@@ -1,0 +1,139 @@
+package com.musicfusion.app.player
+
+import android.content.Context
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * 二期 MV 视频播放器（静态代码，未编译验证；CI 首跑校准 Media3 API）。
+ *
+ * 与歌曲 PlaybackQueue 并行存在、互不持有：
+ * - 静音视频形态（song_audio/动态背景）：本播放器 volume=0，
+ *   同步循环按 MvSync.decideDriftCorrection 校正漂移；
+ * - 音轨接管形态（mv_audio）：本播放器出声，宿主暂停歌曲队列，
+ *   退出时宿主按 mvToSongPositionMs 反算位置 seek 接回。
+ * 进度真源始终是歌曲位置（songPositionMs 注入），切 MV 不换歌不丢队列。
+ */
+class MvPlayer(
+    context: Context,
+    private val scope: CoroutineScope,
+    /** 歌曲当前进度（真源），同步循环每 500ms 读取。 */
+    private val songPositionMs: () -> Long,
+    private val onError: (String) -> Unit = {},
+    private val onReady: () -> Unit = {},
+) {
+    private val httpFactory = DefaultHttpDataSource.Factory()
+    val player: ExoPlayer = ExoPlayer.Builder(context)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+        .build()
+
+    private var syncJob: Job? = null
+    private var offsetMs: Long = 0
+    private var audioMode: MvAudioMode = MvAudioMode.SONG_AUDIO
+
+    init {
+        player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                onError(error.message ?: "MV 播放失败")
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) onReady()
+            }
+        })
+    }
+
+    val positionMs: Long get() = player.currentPosition.coerceAtLeast(0)
+    val durationMs: Long get() = player.duration.coerceAtLeast(0)
+    val isPlaying: Boolean get() = player.isPlaying
+
+    /**
+     * 加载 MV 并对齐到当前歌曲进度起播。
+     * headers 为插件取链附带请求头（Referer/Cookie 等），注入 HTTP 数据源。
+     */
+    fun load(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        offsetMs: Long = 0,
+        audioMode: MvAudioMode = MvAudioMode.SONG_AUDIO,
+    ) {
+        this.offsetMs = offsetMs
+        this.audioMode = audioMode
+        httpFactory.setDefaultRequestProperties(headers)
+        player.volume = if (audioMode == MvAudioMode.MV_AUDIO) 1f else 0f
+        player.setMediaItem(MediaItem.fromUri(url))
+        player.prepare()
+        val target = songToMvPositionMs(songPositionMs(), offsetMs)
+        if (target > 0) player.seekTo(target)
+        player.play()
+        startSyncLoop()
+    }
+
+    /** 切换音轨形态（剧院接管 <-> 动态背景静音），不重载视频。 */
+    fun setAudioMode(mode: MvAudioMode) {
+        audioMode = mode
+        player.volume = if (mode == MvAudioMode.MV_AUDIO) 1f else 0f
+        if (mode == MvAudioMode.SONG_AUDIO) {
+            // 回到歌曲出声：视频立即对齐歌曲进度并恢复 1x
+            player.setPlaybackSpeed(1f)
+            player.seekTo(songToMvPositionMs(songPositionMs(), offsetMs,
+                durationMs.takeIf { it > 0 }))
+        }
+    }
+
+    fun play() = player.play()
+    fun pause() = player.pause()
+
+    /** 用户在剧院内拖动进度：宿主同步 seek 歌曲队列（接管形态）或仅视频（静音形态由同步循环拉回）。 */
+    fun seekTo(positionMs: Long) = player.seekTo(positionMs)
+
+    fun stop() {
+        syncJob?.cancel()
+        syncJob = null
+        player.stop()
+        player.clearMediaItems()
+    }
+
+    fun release() {
+        stop()
+        player.release()
+    }
+
+    /**
+     * 同步循环：仅静音视频形态校正漂移（接管形态音画同源无漂移）。
+     * 歌曲暂停时视频同步暂停，恢复时对齐后继续。
+     */
+    private fun startSyncLoop() {
+        syncJob?.cancel()
+        syncJob = scope.launch {
+            while (isActive) {
+                delay(500)
+                if (audioMode != MvAudioMode.SONG_AUDIO) continue
+                if (!player.isPlaying) continue
+                when (val action = decideDriftCorrection(
+                    songPositionMs = songPositionMs(),
+                    mvPositionMs = positionMs,
+                    offsetMs = offsetMs,
+                    mvDurationMs = durationMs.takeIf { it > 0 },
+                )) {
+                    DriftAction.None -> if (player.playbackParameters.speed != 1f)
+                        player.setPlaybackSpeed(1f)
+                    is DriftAction.AdjustSpeed -> player.setPlaybackSpeed(action.rate)
+                    is DriftAction.SeekMv -> {
+                        player.setPlaybackSpeed(1f)
+                        player.seekTo(action.targetMs)
+                    }
+                }
+            }
+        }
+    }
+}

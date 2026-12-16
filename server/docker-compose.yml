@@ -1,0 +1,23 @@
+# 家用 NAS 部署。把 /path/to/music 换成 NAS 曲库目录。
+# 构建上下文为仓库根目录，Dockerfile 只拷 server/src 并以 node src/index.ts 直跑（无 build 阶段）。
+services:
+  music-fusion:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    container_name: music-fusion
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      PORT: "8787"
+      DATA_DIR: /data
+      MUSIC_DIR: /music
+      # 可选一期占位认证：设置密码后 Subsonic 校验 u/p 或 t/s，
+      # sync/download 端点要求 POST /api/auth/login 发的 Bearer token；未设置则放行。
+      # SUBSONIC_USER: alice
+      # SUBSONIC_PASSWORD: change-me
+    volumes:
+      - ./data:/data
+      # 曲库卷必须可写（不要加 :ro）：下载入库会写 /music/downloads
+      - /path/to/music:/music
