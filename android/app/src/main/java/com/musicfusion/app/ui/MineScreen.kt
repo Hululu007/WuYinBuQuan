@@ -276,8 +276,9 @@ fun MineScreen(
                     )
                     Text(
                         "勾选哪些来源显示在「发现」界面，默认四类全显示；" +
-                            "「全部」自动绑定勾选的来源做聚合搜索，" +
-                            "只选「在线插件」时只搜索在线曲库",
+                            "「全部」位置固定并自动绑定勾选来源做聚合搜索，" +
+                            "只选「在线插件」时只搜索在线曲库；" +
+                            "其余三个来源可用上移/下移调整位置",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
@@ -999,6 +1000,37 @@ private fun DiscoverSourceEditor(
         ) {
             Text(label, fontSize = tokens.bodySize, modifier = Modifier.weight(1f))
             Switch(checked = checked, onCheckedChange = toggle)
+        }
+    }
+    // 其余三来源调序（全部固定首位）：按当前顺序列出上移/下移
+    val labels = mapOf(
+        "LOCAL" to "本地文件", "NAS" to "NAS曲库", "ONLINE" to "在线插件",
+    )
+    settings.order.forEachIndexed { index, key ->
+        Row(
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                "${index + 1}. ${labels[key] ?: key}",
+                fontSize = tokens.bodySize, modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                enabled = index > 0,
+                onClick = {
+                    val next = settings.order.toMutableList()
+                    next[index - 1] = next[index].also { next[index] = next[index - 1] }
+                    onChange(settings.copy(order = next))
+                },
+            ) { Text("上移", fontSize = tokens.captionSize) }
+            TextButton(
+                enabled = index < settings.order.lastIndex,
+                onClick = {
+                    val next = settings.order.toMutableList()
+                    next[index + 1] = next[index].also { next[index] = next[index + 1] }
+                    onChange(settings.copy(order = next))
+                },
+            ) { Text("下移", fontSize = tokens.captionSize) }
         }
     }
 }

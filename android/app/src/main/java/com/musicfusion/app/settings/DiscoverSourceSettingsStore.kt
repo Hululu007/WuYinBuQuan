@@ -20,6 +20,8 @@ data class DiscoverSourceSettings(
     val showLocal: Boolean = true,
     val showNas: Boolean = true,
     val showOnline: Boolean = true,
+    /** 本地/NAS/在线显示顺序（全部固定首位不参与调序）。 */
+    val order: List<String> = listOf("LOCAL", "NAS", "ONLINE"),
 ) {
     val anyVisible: Boolean
         get() = showAll || showLocal || showNas || showOnline
@@ -44,6 +46,11 @@ class DiscoverSourceSettingsStore(
             showLocal = dao.get(KEY_LOCAL) != "false",
             showNas = dao.get(KEY_NAS) != "false",
             showOnline = dao.get(KEY_ONLINE) != "false",
+            order = dao.get(KEY_ORDER)?.split(",")
+                ?.filter { it in setOf("LOCAL", "NAS", "ONLINE") }
+                ?.distinct()
+                ?.let { it + listOf("LOCAL", "NAS", "ONLINE").filter { k -> k !in it } }
+                ?: listOf("LOCAL", "NAS", "ONLINE"),
         )
         if (!userChanged) {
             _state.value = if (loaded.anyVisible) loaded
@@ -61,6 +68,11 @@ class DiscoverSourceSettingsStore(
         persist(KEY_LOCAL, safe.showLocal)
         persist(KEY_NAS, safe.showNas)
         persist(KEY_ONLINE, safe.showOnline)
+        scope.launch {
+            runCatching {
+                dao.put(AppSettingRow(KEY_ORDER, safe.order.joinToString(",")))
+            }
+        }
     }
 
     private fun persist(key: String, value: Boolean) {
@@ -74,5 +86,6 @@ class DiscoverSourceSettingsStore(
         const val KEY_LOCAL = "discover.show_local"
         const val KEY_NAS = "discover.show_nas"
         const val KEY_ONLINE = "discover.show_online"
+        const val KEY_ORDER = "discover.source_order"
     }
 }

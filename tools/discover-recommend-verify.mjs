@@ -107,6 +107,8 @@ check("最近播放排在榜单前", discover.indexOf('title = "最近播放"') 
 check("来源显示勾选设置", discover.includes("visibleScopes") &&
   discoverVm.includes("onSourceSettingsChange") &&
   discoverVm.includes("sourceSettings.showOnline"));
+check("全部固定其余可调序", discover.includes("全部固定首位不动") &&
+  discoverVm.includes("settings.order"));
 if (failures) {
   console.log(`discover-recommend-verify: ${failures} FAIL`);
   process.exit(1);

@@ -66,8 +66,8 @@ data class DiscoverUiState(
     val keyword: String = "",
     /** 搜索范围（默认全部，独立模式 NAS 项置灰标注未连接）。 */
     val scope: DiscoverScope = DiscoverScope.ALL,
-    /** 设置里勾选显示的来源范围（默认四类全显示）。 */
-    val visibleScopes: Set<DiscoverScope> = DiscoverScope.entries.toSet(),
+    /** 设置里勾选显示的来源范围（全部固定首位，其余按设置顺序）。 */
+    val visibleScopes: List<DiscoverScope> = DiscoverScope.entries,
     /** 可搜索来源（声明 search 的已启用插件名，LX 不在此列）。 */
     val sourceNames: List<String> = emptyList(),
     val selectedSources: Set<String> = emptySet(),
@@ -240,27 +240,44 @@ fun DiscoverScreen(
         // 搜索范围：全部/本地文件/NAS曲库/在线插件常驻显示，
         // 独立模式 NAS 置灰标注未连接（不隐藏，让用户知道有此来源）；
         // 在线插件子勾选只在全部/在线且多插件时显示，单插件不占行
-        LazyRow(
+        // 全部固定首位不动（不随横滚消失），其余三来源按设置顺序横滚
+        Row(
             horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(vertical = tokens.itemSpacing),
         ) {
-            items(DiscoverScope.entries.filter {
-                it in state.visibleScopes
-            }) { scope ->
-                val nasUnavailable = scope == DiscoverScope.NAS &&
-                    !state.serverConnected
+            if (DiscoverScope.ALL in state.visibleScopes) {
                 FilterChip(
-                    selected = state.scope == scope,
-                    onClick = { if (!nasUnavailable) onScopeChange(scope) },
-                    enabled = !nasUnavailable,
+                    selected = state.scope == DiscoverScope.ALL,
+                    onClick = { onScopeChange(DiscoverScope.ALL) },
                     label = {
-                        Text(
-                            if (nasUnavailable) "NAS曲库（未连接）"
-                            else scope.label,
-                            fontSize = tokens.bodySize,
-                        )
+                        Text(DiscoverScope.ALL.label, fontSize = tokens.bodySize)
                     },
                 )
+            }
+            LazyRow(
+                horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing),
+                modifier = Modifier.weight(1f),
+            ) {
+                items(state.visibleScopes.filter {
+                    it != DiscoverScope.ALL
+                }) { scope ->
+                    val nasUnavailable = scope == DiscoverScope.NAS &&
+                        !state.serverConnected
+                    FilterChip(
+                        selected = state.scope == scope,
+                        onClick = { if (!nasUnavailable) onScopeChange(scope) },
+                        enabled = !nasUnavailable,
+                        label = {
+                            Text(
+                                if (nasUnavailable) "NAS曲库（未连接）"
+                                else scope.label,
+                                fontSize = tokens.bodySize,
+                            )
+                        },
+                    )
+                }
             }
         }
         if (state.sourceNames.size > 1 &&

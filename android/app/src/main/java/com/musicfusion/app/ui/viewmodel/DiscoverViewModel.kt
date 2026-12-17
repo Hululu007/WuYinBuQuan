@@ -149,11 +149,19 @@ class DiscoverViewModel(
         settings: com.musicfusion.app.settings.DiscoverSourceSettings,
     ) {
         sourceSettings = settings
-        val visible = buildSet {
+        // 全部固定首位，其余按设置顺序
+        val visible = buildList {
             if (settings.showAll) add(com.musicfusion.app.ui.DiscoverScope.ALL)
-            if (settings.showLocal) add(com.musicfusion.app.ui.DiscoverScope.LOCAL)
-            if (settings.showNas) add(com.musicfusion.app.ui.DiscoverScope.NAS)
-            if (settings.showOnline) add(com.musicfusion.app.ui.DiscoverScope.ONLINE)
+            settings.order.forEach { key ->
+                when (key) {
+                    "LOCAL" -> if (settings.showLocal)
+                        add(com.musicfusion.app.ui.DiscoverScope.LOCAL)
+                    "NAS" -> if (settings.showNas)
+                        add(com.musicfusion.app.ui.DiscoverScope.NAS)
+                    "ONLINE" -> if (settings.showOnline)
+                        add(com.musicfusion.app.ui.DiscoverScope.ONLINE)
+                }
+            }
         }
         _state.update {
             it.copy(
