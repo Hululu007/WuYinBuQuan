@@ -30,6 +30,9 @@ check("每风格浅深两套", ["ClassicDarkTokens", "RoundedTokens",
   "StageLightTokens"]
   .every((n) => theme.includes(n)) &&
   theme.includes("fun tokensFor(style: ThemeStyle, dark: Boolean)"));
+check("主题背景绘制 import 齐全",
+  theme.includes("import androidx.compose.ui.Modifier") &&
+  theme.includes("import androidx.compose.foundation.Canvas"));
 check("原型主题背景光晕与半透明卡片", theme.includes("0xFF0B0E14") &&
   theme.includes("0x47406EBE") && theme.includes("0x3826967D") &&
   theme.includes("0x0EFFFFFF") && theme.includes("0xEB0A0D14") &&
