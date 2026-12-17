@@ -41,6 +41,15 @@ class DiscoverViewModel(
     private val trackIndex = mutableMapOf<String, PluginTrack>()
     fun trackOf(badge: SourceBadgeUi): PluginTrack? = trackIndex[badge.locator]
 
+    /** 最近播放在线来源重播时注册原始歌曲对象（raw_json 恢复）。 */
+    fun registerTrack(locator: String, track: PluginTrack) {
+        trackIndex[locator] = track
+    }
+
+    /** 来源显示勾选（全部聚合绑定勾选项，设置页同步进来）。 */
+    private var sourceSettings =
+        com.musicfusion.app.settings.DiscoverSourceSettings()
+
     /** 榜单已尝试加载的插件名集（避免每次进发现页重复拉榜单）。 */
     private var chartAttemptedFor: Set<String> = emptySet()
 
@@ -67,8 +76,16 @@ class DiscoverViewModel(
             }
         }
         viewModelScope.launch {
-            db.recordings().observeAll().collect { rows ->
-                _state.update { it.copy(localTracks = rows.take(10)) }
+            // 本地歌曲只认 local_file 来源：在线物化行（最近播放）
+            // 与 NAS 行不混入本地分区
+            kotlinx.coroutines.flow.combine(
+                db.recordings().observeAll(),
+                db.sources().observeLocalFiles(),
+            ) { recordings, localFiles ->
+                val localIds = localFiles.map { it.recordingId }.toSet()
+                recordings.filter { it.id in localIds }.take(10)
+            }.collect { rows ->
+                _state.update { it.copy(localTracks = rows) }
             }
         }
     }
@@ -124,39 +141,68 @@ class DiscoverViewModel(
         it.copy(selectedSources = selected)
     }
 
+    fun onScopeChange(scope: com.musicfusion.app.ui.DiscoverScope) =
+        _state.update { it.copy(scope = scope) }
+
+    /** 设置页来源勾选同步：隐藏当前范围时自动回落到首个可见范围。 */
+    fun onSourceSettingsChange(
+        settings: com.musicfusion.app.settings.DiscoverSourceSettings,
+    ) {
+        sourceSettings = settings
+        val visible = buildSet {
+            if (settings.showAll) add(com.musicfusion.app.ui.DiscoverScope.ALL)
+            if (settings.showLocal) add(com.musicfusion.app.ui.DiscoverScope.LOCAL)
+            if (settings.showNas) add(com.musicfusion.app.ui.DiscoverScope.NAS)
+            if (settings.showOnline) add(com.musicfusion.app.ui.DiscoverScope.ONLINE)
+        }
+        _state.update {
+            it.copy(
+                visibleScopes = visible,
+                scope = if (it.scope in visible) it.scope
+                    else visible.firstOrNull()
+                        ?: com.musicfusion.app.ui.DiscoverScope.ALL,
+            )
+        }
+    }
+
     fun onSearch() {
-        // 每次点击都必须有反馈：无关键词/无可搜索插件/来源全取消/
-        // 无结果/插件失败都写 searchMessage，不再静默无反应。
-        // 真机反馈：只装 LX 音源时点搜索毫无反应——LX 协议无
-        // search 能力（只取链），此处明确告知并引导装 MusicFree。
+        // 搜索范围：全部 = 本地文件 + NAS 曲库（已连接时）+ 在线插件；
+        // 本地/NAS 只查本地库（NAS 曲目同步后 sources kind=nas_file），
+        // 在线只查勾选插件。无插件时本地/NAS 范围仍可搜。
         val keyword = _state.value.keyword.trim()
         if (keyword.isEmpty()) {
             _state.update { it.copy(searchMessage = "请输入歌名、歌手或专辑再搜索") }
             return
         }
         refreshSources()
+        val scope = _state.value.scope
+        // 只选在线插件 = 只搜在线曲库；全部 = 勾选来源聚合
+        val wantOnline = scope == com.musicfusion.app.ui.DiscoverScope.ONLINE ||
+            (scope == com.musicfusion.app.ui.DiscoverScope.ALL &&
+                sourceSettings.showOnline)
         val searchable = pluginManager.searchPlugins()
-        if (searchable.isEmpty()) {
+        val plugins = if (wantOnline) searchable
+            .filter { it.manifest.name in _state.value.selectedSources }
+        else emptyList()
+        if (scope == com.musicfusion.app.ui.DiscoverScope.ONLINE &&
+            plugins.isEmpty()
+        ) {
             val linkOnly = _state.value.linkOnlySourceNames
             _state.update {
                 it.copy(
                     searching = false, results = emptyList(), hasSearched = true,
-                    searchMessage = if (linkOnly.isNotEmpty())
-                        "已装的 ${linkOnly.joinToString("、")} 是 LX 音源，" +
-                            "只能取链播放、不能搜索。搜索请到「设置」" +
-                            "导入 MusicFree 插件。"
-                    else
-                        "还没有可搜索的插件。LX 音源只能取链播放，" +
-                            "搜索请到「设置」导入 MusicFree 插件。",
+                    searchMessage = when {
+                        searchable.isNotEmpty() ->
+                            "在线插件都被取消勾选了，请至少勾选一个"
+                        linkOnly.isNotEmpty() ->
+                            "已装的 ${linkOnly.joinToString("、")} 是 LX 音源，" +
+                                "只能取链播放、不能搜索。搜索请到「设置」" +
+                                "导入 MusicFree 插件。"
+                        else ->
+                            "还没有可搜索的插件。LX 音源只能取链播放，" +
+                                "搜索请到「设置」导入 MusicFree 插件。"
+                    },
                 )
-            }
-            return
-        }
-        val plugins = searchable
-            .filter { it.manifest.name in _state.value.selectedSources }
-        if (plugins.isEmpty()) {
-            _state.update {
-                it.copy(searchMessage = "搜索来源都被取消勾选了，请至少勾选一个来源")
             }
             return
         }
@@ -164,6 +210,7 @@ class DiscoverViewModel(
             it.copy(searching = true, searchMessage = null, hasSearched = true)
         }
         viewModelScope.launch {
+            val localResults = searchLocalLibrary(keyword, scope)
             var failed = 0
             val perPlugin = plugins.map { plugin ->
                 async {
@@ -174,14 +221,31 @@ class DiscoverViewModel(
                     page?.tracks.orEmpty().map { plugin to it }
                 }
             }.awaitAll().flatten()
-            val results = merge(perPlugin)
+            val onlineResults = merge(perPlugin)
+            // 本地/NAS 在前；同歌在线来源并入本地条目（换源可用），不重复列
+            val results = localResults.map { local ->
+                val match = onlineResults.firstOrNull {
+                    normalize(it.title) == normalize(local.title) &&
+                        normalize(it.artists.firstOrNull().orEmpty()) ==
+                        normalize(local.artists.firstOrNull().orEmpty())
+                }
+                if (match == null) local
+                else local.copy(sources = local.sources + match.sources)
+            } + onlineResults.filter { online ->
+                localResults.none {
+                    normalize(it.title) == normalize(online.title) &&
+                        normalize(it.artists.firstOrNull().orEmpty()) ==
+                        normalize(online.artists.firstOrNull().orEmpty())
+                }
+            }
             _state.update {
                 it.copy(
                     searching = false, results = results,
                     searchMessage = when {
                         results.isNotEmpty() && failed > 0 ->
                             "有 $failed 个来源搜索失败/超时，结果可能不全"
-                        results.isEmpty() && failed == plugins.size ->
+                        results.isEmpty() && plugins.isNotEmpty() &&
+                            failed == plugins.size ->
                             "全部来源搜索失败/超时，请检查网络或插件是否可用"
                         results.isEmpty() ->
                             "未搜到「$keyword」，换个关键词试试"
@@ -189,6 +253,50 @@ class DiscoverViewModel(
                     },
                 )
             }
+        }
+    }
+
+    /** 本地库搜索：按范围过滤 local_file / nas_file 来源组装结果。 */
+    private suspend fun searchLocalLibrary(
+        keyword: String,
+        scope: com.musicfusion.app.ui.DiscoverScope,
+    ): List<MergedTrackUi> {
+        val db = database ?: return emptyList()
+        val kinds = when (scope) {
+            com.musicfusion.app.ui.DiscoverScope.LOCAL -> setOf("local_file")
+            com.musicfusion.app.ui.DiscoverScope.NAS -> setOf("nas_file")
+            com.musicfusion.app.ui.DiscoverScope.ALL -> buildSet {
+                if (sourceSettings.showLocal) add("local_file")
+                if (sourceSettings.showNas) add("nas_file")
+            }
+            com.musicfusion.app.ui.DiscoverScope.ONLINE -> return emptyList()
+        }
+        val escaped = keyword.replace("\\", "\\\\")
+            .replace("%", "\\%").replace("_", "\\_")
+        val rows = runCatching { db.recordings().search(escaped) }
+            .getOrDefault(emptyList())
+        return rows.mapNotNull { row ->
+            val sources = db.sources().ofRecording(row.id)
+                .filter { it.kind in kinds && it.availability != "unavailable" }
+            if (sources.isEmpty()) return@mapNotNull null
+            val artists = runCatching {
+                val arr = org.json.JSONArray(row.artistsJson)
+                (0 until arr.length()).map { arr.optString(it) }
+            }.getOrDefault(emptyList())
+            MergedTrackUi(
+                title = row.title, artists = artists, album = row.album,
+                durationMs = row.durationMs, coverUrl = row.coverUrl,
+                sources = sources.map { src ->
+                    SourceBadgeUi(
+                        kind = if (src.kind == "nas_file")
+                            BadgeKind.NAS_FILE else BadgeKind.LOCAL_FILE,
+                        label = if (src.kind == "nas_file") "NAS曲库"
+                            else "本地文件",
+                        locator = src.locator, sourceId = src.id,
+                    )
+                },
+                inLibrary = true, recordingId = row.id,
+            )
         }
     }
 

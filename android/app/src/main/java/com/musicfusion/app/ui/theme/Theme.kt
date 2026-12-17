@@ -306,6 +306,8 @@ val LocalThemeStyle = staticCompositionLocalOf { ThemeStyle.CLASSIC }
 fun MusicFusionTheme(
     style: ThemeStyle,
     mode: ThemeMode = ThemeMode.LIGHT,
+    /** 自定义主题强调色（ARGB），null = 用风格默认强调色。 */
+    customAccent: Long? = null,
     content: @Composable () -> Unit,
 ) {
     val dark = when (mode) {
@@ -313,7 +315,11 @@ fun MusicFusionTheme(
         ThemeMode.DARK -> true
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val tokens = tokensFor(style, dark)
+    val baseTokens = tokensFor(style, dark)
+    val tokens = customAccent?.let { argb ->
+        val accent = Color(argb)
+        baseTokens.copy(primary = accent, lyricActive = accent)
+    } ?: baseTokens
     val colorScheme = if (tokens.isDark) {
         darkColorScheme(
             primary = tokens.primary,
@@ -382,6 +388,8 @@ data class ThemeSettings(
     val themeStyle: ThemeStyle = ThemeStyle.CLASSIC,
     val playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
+    /** 自定义主题强调色 ARGB，null = 未启用自定义。 */
+    val customAccent: Long? = null,
 )
 
 /**
@@ -414,8 +422,9 @@ class ThemeStore(
         val themeMode = dao.get(KEY_THEME_MODE)
             ?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } }
             ?: ThemeMode.LIGHT
+        val customAccent = dao.get(KEY_CUSTOM_ACCENT)?.toLongOrNull()
         if (!userChanged) _state.value =
-            ThemeSettings(themeStyle, playerStyle, themeMode)
+            ThemeSettings(themeStyle, playerStyle, themeMode, customAccent)
     }
 
     fun setThemeStyle(style: ThemeStyle) {
@@ -430,6 +439,17 @@ class ThemeStore(
         scope.launch { runCatching { dao.put(AppSettingRow(KEY_THEME_MODE, mode.name)) } }
     }
 
+    /** 自定义主题：选强调色即保存启用，传 null 恢复默认强调色。 */
+    fun setCustomAccent(argb: Long?) {
+        userChanged = true
+        _state.update { it.copy(customAccent = argb) }
+        scope.launch {
+            runCatching {
+                dao.put(AppSettingRow(KEY_CUSTOM_ACCENT, argb?.toString() ?: ""))
+            }
+        }
+    }
+
     fun setPlayerStyle(style: PlayerStyle) {
         userChanged = true
         _state.update { it.copy(playerStyle = style) }
@@ -440,5 +460,6 @@ class ThemeStore(
         const val KEY_THEME_STYLE = "theme.style"
         const val KEY_PLAYER_STYLE = "theme.player_style"
         const val KEY_THEME_MODE = "theme.mode"
+        const val KEY_CUSTOM_ACCENT = "theme.custom_accent"
     }
 }

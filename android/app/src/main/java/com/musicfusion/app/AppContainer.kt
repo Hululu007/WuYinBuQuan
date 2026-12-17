@@ -9,6 +9,7 @@ import com.musicfusion.app.data.db.LyricRow
 import com.musicfusion.app.data.db.PlayHistoryRow
 import com.musicfusion.app.data.db.RecordingRow
 import com.musicfusion.app.data.db.RoomPluginStorage
+import com.musicfusion.app.data.db.SourceRow
 import com.musicfusion.app.sync.ServerConfigStore
 import com.musicfusion.app.sync.PluginManifestSync
 import com.musicfusion.app.sync.SyncManager
@@ -17,6 +18,8 @@ import com.musicfusion.app.download.StorageManager
 import com.musicfusion.app.library.LocalLibraryImporter
 import com.musicfusion.app.settings.NavSettingsStore
 import com.musicfusion.app.settings.PlaybackSettingsStore
+import com.musicfusion.app.settings.VisualizerSettingsStore
+import com.musicfusion.app.settings.DiscoverSourceSettingsStore
 import com.musicfusion.app.ui.viewmodel.PlaylistDetailViewModel
 import com.musicfusion.app.radio.RadioBrowserClient
 import com.musicfusion.app.radio.RadioPlayer
@@ -93,6 +96,14 @@ class AppContainer(context: Context) {
 
     // 底部菜单入口开关：我的/MV/K歌/电台可关（发现/设置常驻），存 app_settings
     val navSettingsStore = NavSettingsStore(database.settings(), appScope)
+
+    // 播放可视化自定制：效果/柱数/增益/峰值/高度/开关，存 app_settings
+    val visualizerSettingsStore =
+        VisualizerSettingsStore(database.settings(), appScope)
+
+    // 发现页搜索来源显示勾选：默认四类全显示，全部聚合绑定勾选项
+    val discoverSourceSettingsStore =
+        DiscoverSourceSettingsStore(database.settings(), appScope)
 
     // 存储管理：下载目录占用统计 + 清理（目录与 downloader 同源）
     val storageManager = StorageManager(
@@ -349,7 +360,8 @@ class AppContainer(context: Context) {
         val tracks = recordings.mapNotNull { row ->
             val candidates = database.sources().ofRecording(row.id)
                 .filter {
-                    (it.kind == "local_file" || it.kind == "nas_file") &&
+                    (it.kind == "local_file" || it.kind == "nas_file" ||
+                        it.kind == "online") &&
                         it.availability != "unavailable"
                 }
             // 绝对路径本地文件查存在性；content:// Uri 无法用
@@ -378,10 +390,33 @@ class AppContainer(context: Context) {
                 title = row.title, artists = artists, album = row.album,
                 durationMs = row.durationMs, coverUrl = row.coverUrl,
                 sources = sources.map { src ->
+                    // 在线来源（最近播放物化）：注册原始歌曲对象供取链，
+                    // 重启后凭 raw_json 恢复，不依赖搜索索引
+                    if (src.kind == "online" && src.rawJson != null) {
+                        discoverViewModel.registerTrack(
+                            src.locator,
+                            com.musicfusion.app.plugin.PluginTrack(
+                                platformSongId = src.locator
+                                    .substringAfter(":", src.locator),
+                                title = row.title, artists = artists,
+                                album = row.album, durationMs = row.durationMs,
+                                coverUrl = row.coverUrl,
+                                rawJson = src.rawJson,
+                            ),
+                        )
+                    }
                     SourceBadgeUi(
-                        kind = if (src.kind == "nas_file") BadgeKind.NAS_FILE
-                            else BadgeKind.LOCAL_FILE,
-                        label = if (src.kind == "nas_file") "NAS" else "本地",
+                        kind = when (src.kind) {
+                            "nas_file" -> BadgeKind.NAS_FILE
+                            "online" -> BadgeKind.ONLINE
+                            else -> BadgeKind.LOCAL_FILE
+                        },
+                        pluginId = src.pluginId,
+                        label = when (src.kind) {
+                            "nas_file" -> "NAS"
+                            "online" -> "在线插件"
+                            else -> "本地"
+                        },
                         locator = src.locator,
                         sourceId = src.id,
                     )
@@ -398,10 +433,41 @@ class AppContainer(context: Context) {
 
     /**
      * 播放历史记录：曲目切换时写 play_history（与服务端同构，同步上行）。
-     * 纯在线未入库曲目无 recordingId，暂跳过（物化 Recording 后再记）。
+     * 纯在线曲目先物化 Recording + online 来源（存原始歌曲对象
+     * raw_json），最近播放列表才能显示且重启后可重播；
+     * 物化行不算本地歌曲（本地分区只认 local_file 来源）。
      */
     private suspend fun recordHistory(track: MergedTrackUi) {
-        val recordingId = track.recordingId ?: return
+        val recordingId = track.recordingId ?: run {
+            val badge = track.sources.firstOrNull {
+                it.kind == BadgeKind.ONLINE
+            } ?: return
+            val pluginTrack = discoverViewModel.trackOf(badge)
+            val now = java.time.Instant.now().toString()
+            val id = "online:" + badge.locator
+            if (database.recordings().byId(id) == null) {
+                database.recordings().upsert(
+                    RecordingRow(
+                        id = id, title = track.title,
+                        artistsJson = org.json.JSONArray(track.artists)
+                            .toString(),
+                        album = track.album, durationMs = track.durationMs,
+                        coverUrl = track.coverUrl,
+                        createdAt = now, updatedAt = now,
+                    ),
+                )
+            }
+            database.sources().upsert(
+                SourceRow(
+                    id = "online-src:" + badge.locator,
+                    recordingId = id, kind = "online",
+                    locator = badge.locator, pluginId = badge.pluginId,
+                    rawJson = pluginTrack?.rawJson,
+                    createdAt = now, updatedAt = now,
+                ),
+            )
+            id
+        }
         database.playHistory().upsert(
             PlayHistoryRow(
                 id = java.util.UUID.randomUUID().toString(),

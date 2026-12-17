@@ -13,6 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.painterResource
+import com.musicfusion.app.R
+import kotlinx.coroutines.delay
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -135,6 +140,9 @@ fun PlayerScreen(
     onCollapse: () -> Unit,
     themeStyle: ThemeStyle = ThemeStyle.CLASSIC,
     themeMode: ThemeMode = ThemeMode.LIGHT,
+    customAccent: Long? = null,
+    visualizerEnabled: Boolean = true,
+    visualizerHeightDp: Int = 72,
     playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
     coverPalette: CoverPalette? = null,
     /** 模式切换回调：MV 宿主驱动 MvState 状态机，K歌点入队列切 tab。 */
@@ -151,7 +159,7 @@ fun PlayerScreen(
     onOpenVisualizer: () -> Unit = {},
 ) {
     val effective = playerStyle.resolve(themeStyle)
-    MusicFusionTheme(style = effective, mode = themeMode) {
+    MusicFusionTheme(style = effective, mode = themeMode, customAccent = customAccent) {
         val tokens = LocalMusicFusionTokens.current
         // MV 剧院全屏优先于经典/舞台布局；动态背景叠加在原布局之下
         if (state.mvState.mode == MvMode.MV_THEATRE && mvPlayer != null) {
@@ -171,13 +179,15 @@ fun PlayerScreen(
                     state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
                     onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
                     onCollapse, onPlayModeSelected, onOpenVisualizer,
+                    visualizerFrameSource, visualizerParams, visualizerDemoMode,
+                    visualizerEnabled, visualizerHeightDp,
                 )
                 ThemeStyle.STAGE -> StagePlayer(
                     state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
                     onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
                     onCollapse, coverPalette, onPlayModeSelected,
                     visualizerFrameSource, visualizerParams, visualizerDemoMode,
-                    onOpenVisualizer,
+                    onOpenVisualizer, visualizerEnabled, visualizerHeightDp,
                 )
             }
             }
@@ -206,6 +216,11 @@ private fun ClassicPlayer(
     onCollapse: () -> Unit,
     onPlayModeSelected: (PlayMode) -> Unit = {},
     onOpenVisualizer: () -> Unit = {},
+    visualizerFrameSource: VisualizerFrameSource? = null,
+    visualizerParams: VisualizerParams = VisualizerParams(),
+    visualizerDemoMode: Boolean = false,
+    visualizerEnabled: Boolean = true,
+    visualizerHeightDp: Int = 72,
 ) {
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected, onOpenVisualizer)
@@ -224,6 +239,18 @@ private fun ClassicPlayer(
         Spacer(Modifier.height(tokens.sectionSpacing))
         CoverImage(state.coverSource, state.title, 220.dp,
             modifier = Modifier.size(220.dp))
+        if (visualizerEnabled &&
+            (visualizerFrameSource != null || visualizerDemoMode)
+        ) {
+            Spacer(Modifier.height(tokens.sectionSpacing))
+            VisualizerView(
+                modifier = Modifier.fillMaxWidth()
+                    .height(visualizerHeightDp.dp),
+                params = visualizerParams,
+                frameSource = visualizerFrameSource,
+                demoMode = visualizerDemoMode,
+            )
+        }
         Spacer(Modifier.height(tokens.sectionSpacing * 2))
         LyricBlock(state, tokens, centered = false)
         Spacer(Modifier.weight(1f))
@@ -257,6 +284,8 @@ private fun StagePlayer(
     visualizerParams: VisualizerParams = VisualizerParams(),
     visualizerDemoMode: Boolean = false,
     onOpenVisualizer: () -> Unit = {},
+    visualizerEnabled: Boolean = true,
+    visualizerHeightDp: Int = 72,
 ) {
     val gradient = coverPalette?.let { stageGradientFrom(it) }
     // 切歌取色到达后渐变平滑过渡（原直接换色跳变；取色未到时保留
@@ -308,10 +337,13 @@ private fun StagePlayer(
             }
             // 可视化频谱条：有真实帧入口或演示模式开启时才占位显示，
             // 默认关时舞台页布局与此前一致（不留空占位条）
-            if (visualizerFrameSource != null || visualizerDemoMode) {
+            if (visualizerEnabled &&
+                (visualizerFrameSource != null || visualizerDemoMode)
+            ) {
                 Spacer(Modifier.height(tokens.sectionSpacing))
                 VisualizerView(
-                    modifier = Modifier.fillMaxWidth().height(72.dp),
+                    modifier = Modifier.fillMaxWidth()
+                        .height(visualizerHeightDp.dp),
                     params = visualizerParams,
                     frameSource = visualizerFrameSource,
                     coverPalette = coverPalette,
@@ -568,6 +600,14 @@ private fun PlayerControls(
     // 250ms 轮询回写与手指打架跳动）；改为松手才 seek 一次，
     // 拖动期间时间标签跟随本地值
     var dragMs by remember { mutableStateOf<Float?>(null) }
+    // 图标按钮点击短暂文字提示：显示 3 秒自动消失
+    var controlHint by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(controlHint) {
+        if (controlHint != null) {
+            delay(3_000)
+            controlHint = null
+        }
+    }
     Column {
         when {
             state.playbackError != null -> Text(
@@ -637,24 +677,66 @@ private fun PlayerControls(
                 fontSize = tokens.captionSize, color = mutedColor,
             )
         }
+        // 提示位固定高度，出现/消失不顶动控件行
+        Box(
+            modifier = Modifier.fillMaxWidth().height(28.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            controlHint?.let { hint ->
+                Text(
+                    hint, fontSize = tokens.captionSize, color = content,
+                    modifier = Modifier.background(
+                        tokens.card.copy(alpha = 0.85f),
+                        RoundedCornerShape(50),
+                    ).padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onPrevious) {
-                Text("上一首", fontSize = tokens.bodySize, color = content)
-            }
-            TextButton(onClick = onTogglePlay) {
-                Text(
-                    if (state.isPlaying) "暂停" else "播放",
-                    fontSize = tokens.sectionTitleSize,
-                    fontWeight = FontWeight.Bold,
-                    color = accentColor.copy(alpha = tokens.controlAlpha),
+            IconButton(onClick = {
+                controlHint = "上一首"
+                onPrevious()
+            }) {
+                Icon(
+                    painterResource(R.drawable.ic_player_prev),
+                    contentDescription = "上一首",
+                    tint = content,
+                    modifier = Modifier.size(32.dp),
                 )
             }
-            TextButton(onClick = onNext) {
-                Text("下一首", fontSize = tokens.bodySize, color = content)
+            IconButton(
+                onClick = {
+                    controlHint = if (state.isPlaying) "暂停" else "播放"
+                    onTogglePlay()
+                },
+                modifier = Modifier.size(64.dp).background(
+                    accentColor.copy(alpha = 0.18f), CircleShape,
+                ),
+            ) {
+                Icon(
+                    painterResource(
+                        if (state.isPlaying) R.drawable.ic_player_pause
+                        else R.drawable.ic_player_play,
+                    ),
+                    contentDescription = if (state.isPlaying) "暂停" else "播放",
+                    tint = accentColor.copy(alpha = tokens.controlAlpha),
+                    modifier = Modifier.size(40.dp),
+                )
+            }
+            IconButton(onClick = {
+                controlHint = "下一首"
+                onNext()
+            }) {
+                Icon(
+                    painterResource(R.drawable.ic_player_next),
+                    contentDescription = "下一首",
+                    tint = content,
+                    modifier = Modifier.size(32.dp),
+                )
             }
         }
         Row(

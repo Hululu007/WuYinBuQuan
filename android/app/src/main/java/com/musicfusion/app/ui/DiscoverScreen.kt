@@ -57,8 +57,17 @@ import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
  * 数据由 ViewModel 提供：多插件并行 search → merge 归并（protocol/src/merge.ts 语义）。
  * 工具页布局两主题共用，间距/圆角/字号/卡片色全读主题令牌。
  */
+/** 发现页搜索范围：全部含本地+NAS+在线；NAS 未连接时置灰。 */
+enum class DiscoverScope(val label: String) {
+    ALL("全部"), LOCAL("本地文件"), NAS("NAS曲库"), ONLINE("在线插件"),
+}
+
 data class DiscoverUiState(
     val keyword: String = "",
+    /** 搜索范围（默认全部，独立模式 NAS 项置灰标注未连接）。 */
+    val scope: DiscoverScope = DiscoverScope.ALL,
+    /** 设置里勾选显示的来源范围（默认四类全显示）。 */
+    val visibleScopes: Set<DiscoverScope> = DiscoverScope.entries.toSet(),
     /** 可搜索来源（声明 search 的已启用插件名，LX 不在此列）。 */
     val sourceNames: List<String> = emptyList(),
     val selectedSources: Set<String> = emptySet(),
@@ -115,6 +124,7 @@ fun DiscoverScreen(
     onKeywordChange: (String) -> Unit,
     onSearch: () -> Unit,
     onToggleSource: (String) -> Unit,
+    onScopeChange: (DiscoverScope) -> Unit = {},
     onPlay: (MergedTrackUi, Int) -> Unit,
     onDownload: (MergedTrackUi, DownloadTarget) -> Unit,
     /** 无可搜索插件时引导去「设置」导入 MusicFree 插件。 */
@@ -227,10 +237,39 @@ fun DiscoverScreen(
             )
         }
 
-        if (state.sourceNames.isNotEmpty()) {
+        // 搜索范围：全部/本地文件/NAS曲库/在线插件常驻显示，
+        // 独立模式 NAS 置灰标注未连接（不隐藏，让用户知道有此来源）；
+        // 在线插件子勾选只在全部/在线且多插件时显示，单插件不占行
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+            modifier = Modifier.padding(vertical = tokens.itemSpacing),
+        ) {
+            items(DiscoverScope.entries.filter {
+                it in state.visibleScopes
+            }) { scope ->
+                val nasUnavailable = scope == DiscoverScope.NAS &&
+                    !state.serverConnected
+                FilterChip(
+                    selected = state.scope == scope,
+                    onClick = { if (!nasUnavailable) onScopeChange(scope) },
+                    enabled = !nasUnavailable,
+                    label = {
+                        Text(
+                            if (nasUnavailable) "NAS曲库（未连接）"
+                            else scope.label,
+                            fontSize = tokens.bodySize,
+                        )
+                    },
+                )
+            }
+        }
+        if (state.sourceNames.size > 1 &&
+            (state.scope == DiscoverScope.ALL ||
+                state.scope == DiscoverScope.ONLINE)
+        ) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
-                modifier = Modifier.padding(vertical = tokens.itemSpacing),
+                modifier = Modifier.padding(bottom = tokens.itemSpacing),
             ) {
                 items(state.sourceNames) { name ->
                     FilterChip(
@@ -328,6 +367,10 @@ fun DiscoverScreen(
                         }
                     }
                 }
+                recommendationSection(
+                    title = "最近播放", rows = state.recentTracks,
+                    onPlayRecording = onPlayRecording,
+                )
                 if (state.chartTracks.isNotEmpty()) {
                     item {
                         DiscoverSectionHeader(
@@ -364,10 +407,6 @@ fun DiscoverScreen(
                         }
                     }
                 }
-                recommendationSection(
-                    title = "最近播放", rows = state.recentTracks,
-                    onPlayRecording = onPlayRecording,
-                )
             } else {
                 itemsIndexed(state.results) { index, track ->
                     DiscoverTrackCard(

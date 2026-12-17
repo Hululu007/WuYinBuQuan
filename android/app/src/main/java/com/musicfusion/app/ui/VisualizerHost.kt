@@ -29,6 +29,7 @@ import com.musicfusion.app.player.AndroidVisualizerFrameSource
 import com.musicfusion.app.player.VisualizerEffect
 import com.musicfusion.app.player.VisualizerFrameSource
 import com.musicfusion.app.player.VisualizerParams
+import com.musicfusion.app.settings.VisualizerSettings
 import com.musicfusion.app.ui.theme.CoverPalette
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 
@@ -102,28 +103,21 @@ fun VisualizerWindowScreen(
     permissionGranted: Boolean,
     onRequestPermission: () -> Unit,
     onExit: () -> Unit,
+    /** 自定制设置（与播放页/设置页共用，改动回写保存）。 */
+    settings: VisualizerSettings = VisualizerSettings(),
+    onSettingsChange: (VisualizerSettings) -> Unit = {},
     coverPalette: CoverPalette? = null,
     title: String? = null,
 ) {
     val tokens = LocalMusicFusionTokens.current
-    var effectName by rememberSaveable {
-        mutableStateOf(VisualizerEffect.BARS.name)
-    }
     var demoMode by rememberSaveable { mutableStateOf(false) }
-    val effect = VisualizerEffect.entries
-        .firstOrNull { it.name == effectName } ?: VisualizerEffect.BARS
-    var params by remember { mutableStateOf(VisualizerParams()) }
-    // 效果选择与 params 同步（rememberSaveable 只存效果名防进程重建丢失）
-    LaunchedEffect(effect) {
-        if (params.effect != effect) params = params.copy(effect = effect)
-    }
+    val params = settings.params
 
     Box(modifier = Modifier.fillMaxSize()) {
         VisualizerStage(
             params = params,
             onParamsChange = { next ->
-                params = next
-                effectName = next.effect.name
+                onSettingsChange(settings.copy(params = next))
             },
             frameSource = frameSource,
             coverPalette = coverPalette,

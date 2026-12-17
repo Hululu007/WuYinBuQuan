@@ -85,6 +85,7 @@ fun AppNav(container: AppContainer) {
     val themeSettings by container.themeStore.state.collectAsState()
     MusicFusionTheme(
         style = themeSettings.themeStyle, mode = themeSettings.themeMode,
+        customAccent = themeSettings.customAccent,
     ) {
         val tokens = LocalMusicFusionTokens.current
         Surface(modifier = Modifier.fillMaxSize(), color = tokens.background) {
@@ -110,6 +111,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val syncStatus by container.syncManager.status.collectAsState()
     val playbackSettings by container.playbackSettingsStore.state.collectAsState()
     val navSettings by container.navSettingsStore.state.collectAsState()
+    val visualizerSettings by
+        container.visualizerSettingsStore.state.collectAsState()
+    val discoverSourceSettings by
+        container.discoverSourceSettingsStore.state.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(discoverSourceSettings) {
+        container.discoverViewModel
+            .onSourceSettingsChange(discoverSourceSettings)
+    }
     // 底部菜单可见入口：发现/我的/设置常驻为主，MV/K歌/电台按开关隐藏
     val visibleTabs = Tab.entries.filter { tab ->
         when (tab) {
@@ -331,6 +340,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     android.Manifest.permission.RECORD_AUDIO)
             },
             onExit = { visualizerOpen = false },
+            settings = visualizerSettings,
+            onSettingsChange = { next ->
+                container.visualizerSettingsStore.setParams(next.params)
+                container.visualizerSettingsStore.setHeightDp(next.heightDp)
+                container.visualizerSettingsStore.setEnabled(next.enabled)
+            },
             coverPalette = coverPalette,
             title = playerState.title.ifBlank { null },
         )
@@ -365,6 +380,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             onCollapse = { playerExpanded = false },
             themeStyle = themeSettings.themeStyle,
             themeMode = themeSettings.themeMode,
+            customAccent = themeSettings.customAccent,
+            visualizerEnabled = visualizerSettings.enabled,
+            visualizerHeightDp = visualizerSettings.heightDp,
+            visualizerParams = visualizerSettings.params,
             playerStyle = themeSettings.playerStyle,
             coverPalette = coverPalette,
             onPlayModeSelected = { mode ->
@@ -401,6 +420,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         MusicFusionTheme(
             style = themeSettings.playerStyle.resolve(themeSettings.themeStyle),
             mode = themeSettings.themeMode,
+            customAccent = themeSettings.customAccent,
         ) {
             MvCandidateListPickerDialog(
                 state = mvPickerState,
@@ -506,6 +526,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     onKeywordChange = container.discoverViewModel::onKeywordChange,
                     onSearch = container.discoverViewModel::onSearch,
                     onToggleSource = container.discoverViewModel::onToggleSource,
+                    onScopeChange = container.discoverViewModel::onScopeChange,
                     onPlay = { _, index ->
                         // 用列表下标定位，不用 indexOf(track) 等值查找：
                         // 同名同歌手条目等值时 indexOf 会定位到第一条，
@@ -991,6 +1012,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             message = mineMessage,
                             themeStyle = themeSettings.themeStyle,
                             themeMode = themeSettings.themeMode,
+                            customAccent = themeSettings.customAccent,
+                            visualizerSettings = visualizerSettings,
+                            discoverSourceSettings = discoverSourceSettings,
                             playerStyle = themeSettings.playerStyle,
                             dataSaver = playbackSettings.dataSaver,
                             manualBitrateKbps = playbackSettings.manualBitrateKbps,
@@ -1131,6 +1155,18 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         },
                         onThemeStyleChange = container.themeStore::setThemeStyle,
                         onThemeModeChange = container.themeStore::setThemeMode,
+                        onCustomAccentChange =
+                            container.themeStore::setCustomAccent,
+                        onDiscoverSourceSettingsChange =
+                            container.discoverSourceSettingsStore::set,
+                        onVisualizerSettingsChange = { next ->
+                            container.visualizerSettingsStore
+                                .setParams(next.params)
+                            container.visualizerSettingsStore
+                                .setHeightDp(next.heightDp)
+                            container.visualizerSettingsStore
+                                .setEnabled(next.enabled)
+                        },
                         onPlayerStyleChange = container.themeStore::setPlayerStyle,
                         onDataSaverChange =
                             container.playbackSettingsStore::setDataSaver,

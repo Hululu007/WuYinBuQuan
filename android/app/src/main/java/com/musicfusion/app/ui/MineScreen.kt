@@ -36,7 +36,12 @@ import androidx.compose.ui.unit.dp
 import com.musicfusion.app.download.StorageStats
 import com.musicfusion.app.player.DataSaverMode
 import com.musicfusion.app.plugin.InstalledPlugin
+import com.musicfusion.app.player.VisualizerEffect
 import com.musicfusion.app.settings.PlaybackSettingsStore
+import com.musicfusion.app.settings.VisualizerSettings
+import com.musicfusion.app.settings.DiscoverSourceSettings
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.clickable
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 import com.musicfusion.app.ui.theme.PlayerStyle
 import com.musicfusion.app.ui.theme.ThemeMode
@@ -68,6 +73,13 @@ data class MineUiState(
     val themeStyle: ThemeStyle = ThemeStyle.CLASSIC,
     /** 白天/黑夜模式（与风格正交）。 */
     val themeMode: ThemeMode = ThemeMode.LIGHT,
+    /** 自定义主题强调色 ARGB，null = 未启用。 */
+    val customAccent: Long? = null,
+    /** 播放可视化自定制设置。 */
+    val visualizerSettings: VisualizerSettings = VisualizerSettings(),
+    /** 发现页搜索来源显示勾选。 */
+    val discoverSourceSettings: DiscoverSourceSettings =
+        DiscoverSourceSettings(),
     /** 播放页独立风格（默认跟随全局）。 */
     val playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
     /** 省流模式（NAS 转码选源，见 TranscodeTier）。 */
@@ -99,6 +111,9 @@ fun MineScreen(
     onSyncNow: () -> Unit = {},
     onThemeStyleChange: (ThemeStyle) -> Unit = {},
     onThemeModeChange: (ThemeMode) -> Unit = {},
+    onCustomAccentChange: (Long?) -> Unit = {},
+    onVisualizerSettingsChange: (VisualizerSettings) -> Unit = {},
+    onDiscoverSourceSettingsChange: (DiscoverSourceSettings) -> Unit = {},
     onPlayerStyleChange: (PlayerStyle) -> Unit = {},
     onDataSaverChange: (DataSaverMode) -> Unit = {},
     onManualBitrateChange: (Int?) -> Unit = {},
@@ -175,11 +190,24 @@ fun MineScreen(
                     RecommendedThemes(
                         selectedStyle = state.themeStyle,
                         selectedMode = state.themeMode,
+                        customAccent = state.customAccent,
                         onPick = { style, mode ->
+                            onCustomAccentChange(null)
                             onThemeStyleChange(style)
                             onThemeModeChange(mode)
                         },
+                        onPickCustom = {
+                            if (state.customAccent == null) {
+                                onCustomAccentChange(0xFF0E7C66)
+                            }
+                        },
                     )
+                    Text(
+                        "自定义主题颜色（选色即保存为「我的主题」，在当前风格与颜色上换强调色）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    CustomAccentRow(state.customAccent, onCustomAccentChange)
                     Text(
                         "风格",
                         fontSize = tokens.bodySize,
@@ -198,6 +226,58 @@ fun MineScreen(
                         color = tokens.onSurfaceMuted,
                     )
                     PlayerStyleChips(state.playerStyle, onPlayerStyleChange)
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "播放可视化", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "播放页与可视化窗口共用，改动即时保存",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    VisualizerSettingsEditor(
+                        settings = state.visualizerSettings,
+                        onChange = onVisualizerSettingsChange,
+                    )
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "发现页搜索来源", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "勾选哪些来源显示在「发现」界面，默认四类全显示；" +
+                            "「全部」自动绑定勾选的来源做聚合搜索，" +
+                            "只选「在线插件」时只搜索在线曲库",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    DiscoverSourceEditor(
+                        settings = state.discoverSourceSettings,
+                        onChange = onDiscoverSourceSettingsChange,
+                    )
                 }
             }
         }
@@ -631,7 +711,9 @@ private val themePresets = listOf(
 private fun RecommendedThemes(
     selectedStyle: ThemeStyle,
     selectedMode: ThemeMode,
+    customAccent: Long?,
     onPick: (ThemeStyle, ThemeMode) -> Unit,
+    onPickCustom: () -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
     Column(verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
@@ -641,7 +723,8 @@ private fun RecommendedThemes(
                     val preview = tokensFor(
                         preset.style, preset.mode == ThemeMode.DARK,
                     )
-                    val selected = preset.style == selectedStyle &&
+                    val selected = customAccent == null &&
+                        preset.style == selectedStyle &&
                         preset.mode == selectedMode
                     Card(
                         onClick = { onPick(preset.style, preset.mode) },
@@ -694,6 +777,196 @@ private fun RecommendedThemes(
                     }
                 }
             }
+        }
+        // 我的主题：自定制强调色，作为推荐方案之一快速启用
+        Card(
+            onClick = onPickCustom,
+            modifier = Modifier.fillMaxWidth().height(64.dp).then(
+                if (customAccent != null) Modifier.border(
+                    2.dp, tokens.primary, RoundedCornerShape(20.dp),
+                ) else Modifier,
+            ),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = tokens.card,
+                contentColor = tokens.onSurface,
+            ),
+        ) {
+            Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            ) {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier.size(28.dp).background(
+                        customAccent?.let { Color(it) } ?: tokens.outline,
+                        CircleShape,
+                    ),
+                )
+                Column(modifier = Modifier.padding(start = 12.dp)) {
+                    Text(
+                        "我的主题", fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        if (customAccent != null) "自定义强调色 · 已启用"
+                        else "自定义强调色 · 点按启用",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 自定义主题强调色色点：选色保存，末尾恢复默认。 */
+@Composable
+private fun CustomAccentRow(
+    customAccent: Long?,
+    onChange: (Long?) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val colors = listOf(
+        0xFF0E7C66L, 0xFF7EE0C3L, 0xFF6D5DF6L, 0xFF3E6AE1L,
+        0xFFE67E22L, 0xFFE91E63L, 0xFF00ACC1L, 0xFF8E24AAL,
+    )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        colors.forEach { argb ->
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.size(30.dp)
+                    .background(Color(argb), CircleShape)
+                    .then(
+                        if (customAccent == argb) Modifier.border(
+                            2.dp, tokens.onBackground, CircleShape,
+                        ) else Modifier,
+                    )
+                    .clickable { onChange(argb) },
+            )
+        }
+    }
+    if (customAccent != null) {
+        TextButton(onClick = { onChange(null) }) {
+            Text("恢复默认强调色", fontSize = tokens.captionSize)
+        }
+    }
+}
+
+/** 播放可视化自定制编辑器：开关/效果/柱数/增益/高度/峰值。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VisualizerSettingsEditor(
+    settings: VisualizerSettings,
+    onChange: (VisualizerSettings) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val params = settings.params
+    Row(
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            "播放页显示可视化", fontSize = tokens.bodySize,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = settings.enabled,
+            onCheckedChange = { onChange(settings.copy(enabled = it)) },
+        )
+    }
+    Text("效果", fontSize = tokens.bodySize, fontWeight = FontWeight.Medium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        VisualizerEffect.entries.forEach { effect ->
+            FilterChip(
+                selected = params.effect == effect,
+                onClick = {
+                    onChange(settings.copy(params = params.copy(effect = effect)))
+                },
+                label = { Text(effect.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Text("柱数", fontSize = tokens.bodySize, fontWeight = FontWeight.Medium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        listOf(24, 48, 72).forEach { bands ->
+            FilterChip(
+                selected = params.bandCount == bands,
+                onClick = {
+                    onChange(settings.copy(params = params.copy(bandCount = bands)))
+                },
+                label = { Text("$bands", fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Text("灵敏度", fontSize = tokens.bodySize, fontWeight = FontWeight.Medium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        listOf(0.7 to "柔和", 1.0 to "标准", 1.4 to "灵敏").forEach { (gain, label) ->
+            FilterChip(
+                selected = params.gain == gain,
+                onClick = {
+                    onChange(settings.copy(params = params.copy(gain = gain)))
+                },
+                label = { Text(label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Text("高度", fontSize = tokens.bodySize, fontWeight = FontWeight.Medium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        listOf(48, 72, 96).forEach { height ->
+            FilterChip(
+                selected = settings.heightDp == height,
+                onClick = { onChange(settings.copy(heightDp = height)) },
+                label = { Text("${height}dp", fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Row(
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            "显示峰值刻度", fontSize = tokens.bodySize,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = params.showPeaks,
+            onCheckedChange = {
+                onChange(settings.copy(params = params.copy(showPeaks = it)))
+            },
+        )
+    }
+}
+
+/** 发现页来源显示勾选：全部/本地/NAS/在线四开关，至少保留一项。 */
+@Composable
+private fun DiscoverSourceEditor(
+    settings: DiscoverSourceSettings,
+    onChange: (DiscoverSourceSettings) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val rows = listOf(
+        Triple("全部", settings.showAll) { v: Boolean ->
+            onChange(settings.copy(showAll = v))
+        },
+        Triple("本地文件", settings.showLocal) { v: Boolean ->
+            onChange(settings.copy(showLocal = v))
+        },
+        Triple("NAS曲库", settings.showNas) { v: Boolean ->
+            onChange(settings.copy(showNas = v))
+        },
+        Triple("在线插件", settings.showOnline) { v: Boolean ->
+            onChange(settings.copy(showOnline = v))
+        },
+    )
+    rows.forEach { (label, checked, toggle) ->
+        Row(
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(label, fontSize = tokens.bodySize, modifier = Modifier.weight(1f))
+            Switch(checked = checked, onCheckedChange = toggle)
         }
     }
 }

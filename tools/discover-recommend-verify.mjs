@@ -93,6 +93,20 @@ check("本地推荐点播接线", nav.includes("onPlayRecording") &&
 check("榜单点播接线", nav.includes("onPlayChart") &&
   nav.includes("discoverState.chartTracks, index"));
 
+check("搜索范围四项常驻", discover.includes("enum class DiscoverScope") &&
+  discover.includes('"本地文件"') && discover.includes('"NAS曲库（未连接）"') &&
+  discover.includes('"在线插件"'));
+check("本地NAS参与搜索", discoverVm.includes("searchLocalLibrary") &&
+  discoverVm.includes('"nas_file"') && discoverVm.includes("onScopeChange"));
+check("在线播放物化最近播放", container.includes('"online:" + badge.locator') &&
+  container.includes("rawJson = pluginTrack?.rawJson"));
+check("本地分区只认local_file", discoverVm.includes("observeLocalFiles"));
+check("最近播放排在榜单前", discover.indexOf('title = "最近播放"') <
+  discover.indexOf('title = "榜单"'));
+
+check("来源显示勾选设置", discover.includes("visibleScopes") &&
+  discoverVm.includes("onSourceSettingsChange") &&
+  discoverVm.includes("sourceSettings.showOnline"));
 if (failures) {
   console.log(`discover-recommend-verify: ${failures} FAIL`);
   process.exit(1);
