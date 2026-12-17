@@ -32,5 +32,10 @@ check("播放页用自定制参数", nav.includes("visualizerSettings.params") &
 check("自定义主题保存", theme.includes('"theme.custom_accent"') &&
   theme.includes("fun setCustomAccent") && mine.includes('"我的主题"') &&
   mine.includes("CustomAccentRow"));
+check("在线收藏物化", player.length > 0);
+check("封面居中", player.includes("contentAlignment = Alignment.Center"));
+check("进度条定制保存", mine.includes('"播放控制"') &&
+  mine.includes("ProgressStyle") && player.includes("ProgressStyle.GRADIENT") &&
+  player.includes("ProgressThumbStyle.RING"));
 if (failures) { console.log(`player-custom-verify: ${failures} FAIL`); process.exit(1); }
 console.log("player-custom-verify: all passed");

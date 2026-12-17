@@ -20,6 +20,7 @@ import com.musicfusion.app.settings.NavSettingsStore
 import com.musicfusion.app.settings.PlaybackSettingsStore
 import com.musicfusion.app.settings.VisualizerSettingsStore
 import com.musicfusion.app.settings.DiscoverSourceSettingsStore
+import com.musicfusion.app.settings.PlayerControlSettingsStore
 import com.musicfusion.app.ui.viewmodel.PlaylistDetailViewModel
 import com.musicfusion.app.radio.RadioBrowserClient
 import com.musicfusion.app.radio.RadioPlayer
@@ -104,6 +105,10 @@ class AppContainer(context: Context) {
     // 发现页搜索来源显示勾选：默认四类全显示，全部聚合绑定勾选项
     val discoverSourceSettingsStore =
         DiscoverSourceSettingsStore(database.settings(), appScope)
+
+    // 播放控制个性化：进度条样式/滑块/时间/提示，存 app_settings
+    val playerControlSettingsStore =
+        PlayerControlSettingsStore(database.settings(), appScope)
 
     // 存储管理：下载目录占用统计 + 清理（目录与 downloader 同源）
     val storageManager = StorageManager(
@@ -264,7 +269,9 @@ class AppContainer(context: Context) {
             queue = playbackQueue,
             pluginManager = pluginManager,
             trackOf = { badge -> discoverViewModel.trackOf(badge) },
-            favoriteStore = LocalFavoriteStore(database),
+            favoriteStore = LocalFavoriteStore(database) { badge ->
+                discoverViewModel.trackOf(badge)
+            },
             lyricCache = LocalLyricCache(database),
             historyRecorder = { track -> recordHistory(track) },
             coverResolver = { track, badge ->
@@ -503,17 +510,56 @@ class LocalLyricCache(private val database: AppDatabase) :
 }
 
 /** 收藏本地存储：独立模式 user_id=local，连接服务端后同步合并。 */
-class LocalFavoriteStore(private val database: AppDatabase) :
-    PlayerViewModel.FavoriteStore {
+class LocalFavoriteStore(
+    private val database: AppDatabase,
+    private val trackOf: (SourceBadgeUi) -> com.musicfusion.app.plugin.PluginTrack? =
+        { null },
+) : PlayerViewModel.FavoriteStore {
+
+    /** 在线曲物化 id（与最近播放同一口径 online:locator）。 */
+    private fun onlineId(track: MergedTrackUi): String? =
+        track.sources.firstOrNull { it.kind == BadgeKind.ONLINE }
+            ?.let { "online:" + it.locator }
+
     override suspend fun isFavorite(track: MergedTrackUi): Boolean {
-        val id = track.recordingId ?: return false
+        val id = track.recordingId ?: onlineId(track) ?: return false
         // Room Flow 永不完成，必须取首值；collect + return@collect 会永久挂起
         // （CI 首跑前审计发现的运行时 bug，非编译错误）
         return database.favorites().observeIsFavorite("local", id).first()
     }
 
     override suspend fun setFavorite(track: MergedTrackUi, favorite: Boolean) {
-        val id = track.recordingId ?: return
+        val id = track.recordingId ?: run {
+            // 在线曲先物化 Recording + online 来源再收藏，
+            // 收藏分区点播凭 raw_json 重播（同最近播放）
+            val badge = track.sources.firstOrNull {
+                it.kind == BadgeKind.ONLINE
+            } ?: return
+            val now = java.time.Instant.now().toString()
+            val onlineId = "online:" + badge.locator
+            if (database.recordings().byId(onlineId) == null) {
+                database.recordings().upsert(
+                    RecordingRow(
+                        id = onlineId, title = track.title,
+                        artistsJson = org.json.JSONArray(track.artists)
+                            .toString(),
+                        album = track.album, durationMs = track.durationMs,
+                        coverUrl = track.coverUrl,
+                        createdAt = now, updatedAt = now,
+                    ),
+                )
+            }
+            database.sources().upsert(
+                SourceRow(
+                    id = "online-src:" + badge.locator,
+                    recordingId = onlineId, kind = "online",
+                    locator = badge.locator, pluginId = badge.pluginId,
+                    rawJson = trackOf(badge)?.rawJson,
+                    createdAt = now, updatedAt = now,
+                ),
+            )
+            onlineId
+        }
         if (favorite) {
             database.favorites().add(
                 com.musicfusion.app.data.db.FavoriteRow(

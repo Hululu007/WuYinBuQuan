@@ -40,6 +40,9 @@ import com.musicfusion.app.player.VisualizerEffect
 import com.musicfusion.app.settings.PlaybackSettingsStore
 import com.musicfusion.app.settings.VisualizerSettings
 import com.musicfusion.app.settings.DiscoverSourceSettings
+import com.musicfusion.app.settings.PlayerControlSettings
+import com.musicfusion.app.settings.ProgressStyle
+import com.musicfusion.app.settings.ProgressThumbStyle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
@@ -80,6 +83,9 @@ data class MineUiState(
     /** 发现页搜索来源显示勾选。 */
     val discoverSourceSettings: DiscoverSourceSettings =
         DiscoverSourceSettings(),
+    /** 播放控制个性化（进度条样式等）。 */
+    val playerControlSettings: PlayerControlSettings =
+        PlayerControlSettings(),
     /** 播放页独立风格（默认跟随全局）。 */
     val playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
     /** 省流模式（NAS 转码选源，见 TranscodeTier）。 */
@@ -114,6 +120,7 @@ fun MineScreen(
     onCustomAccentChange: (Long?) -> Unit = {},
     onVisualizerSettingsChange: (VisualizerSettings) -> Unit = {},
     onDiscoverSourceSettingsChange: (DiscoverSourceSettings) -> Unit = {},
+    onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
     onPlayerStyleChange: (PlayerStyle) -> Unit = {},
     onDataSaverChange: (DataSaverMode) -> Unit = {},
     onManualBitrateChange: (Int?) -> Unit = {},
@@ -277,6 +284,31 @@ fun MineScreen(
                     DiscoverSourceEditor(
                         settings = state.discoverSourceSettings,
                         onChange = onDiscoverSourceSettingsChange,
+                    )
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "播放控制", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "进度条美化与播放页控件个性化，改动即时保存",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    PlayerControlEditor(
+                        settings = state.playerControlSettings,
+                        onChange = onPlayerControlSettingsChange,
                     )
                 }
             }
@@ -968,6 +1000,64 @@ private fun DiscoverSourceEditor(
             Text(label, fontSize = tokens.bodySize, modifier = Modifier.weight(1f))
             Switch(checked = checked, onCheckedChange = toggle)
         }
+    }
+}
+
+/** 播放控制个性化编辑器：进度样式/滑块/时间标签/点击提示。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlayerControlEditor(
+    settings: PlayerControlSettings,
+    onChange: (PlayerControlSettings) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Text("进度条样式", fontSize = tokens.bodySize, fontWeight = FontWeight.Medium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        ProgressStyle.entries.forEach { style ->
+            FilterChip(
+                selected = settings.progressStyle == style,
+                onClick = { onChange(settings.copy(progressStyle = style)) },
+                label = { Text(style.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Text("进度滑块", fontSize = tokens.bodySize, fontWeight = FontWeight.Medium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        ProgressThumbStyle.entries.forEach { thumb ->
+            FilterChip(
+                selected = settings.thumbStyle == thumb,
+                onClick = { onChange(settings.copy(thumbStyle = thumb)) },
+                label = { Text(thumb.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Row(
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            "显示时间标签", fontSize = tokens.bodySize,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = settings.showTimeLabels,
+            onCheckedChange = { onChange(settings.copy(showTimeLabels = it)) },
+        )
+    }
+    Row(
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            "控件点击文字提示（3秒）", fontSize = tokens.bodySize,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = settings.controlHintEnabled,
+            onCheckedChange = {
+                onChange(settings.copy(controlHintEnabled = it))
+            },
+        )
     }
 }
 

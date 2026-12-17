@@ -698,9 +698,8 @@ class PlayerViewModel(
 
     fun toggleFavorite() {
         val track = current ?: return
-        // 未入库在线曲无 recordingId，收藏无处落盘：旧实现照样
-        // 乐观翻转 UI，爱心亮了但曲库收藏里没有，属假反馈。
-        if (track.recordingId == null) return
+        // 在线曲由 favoriteStore 先物化 Recording 再落收藏，
+        // 不再因无 recordingId 静默无反应（真机反馈收藏无效）
         viewModelScope.launch {
             favoriteMutex.withLock {
                 // 以库内真值为准切换，不信 UI 快照：曲库页取消

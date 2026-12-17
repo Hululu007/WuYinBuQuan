@@ -63,6 +63,10 @@ import com.musicfusion.app.player.MvPlayer
 import com.musicfusion.app.player.MvState
 import com.musicfusion.app.player.VisualizerFrameSource
 import com.musicfusion.app.player.VisualizerParams
+import com.musicfusion.app.settings.PlayerControlSettings
+import com.musicfusion.app.settings.ProgressStyle
+import com.musicfusion.app.settings.ProgressThumbStyle
+import androidx.compose.foundation.border
 
 /**
  * 播放页 + 迷你播放条（静态骨架，未编译验证；双主题）：
@@ -143,6 +147,7 @@ fun PlayerScreen(
     customAccent: Long? = null,
     visualizerEnabled: Boolean = true,
     visualizerHeightDp: Int = 72,
+    playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
     playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
     coverPalette: CoverPalette? = null,
     /** 模式切换回调：MV 宿主驱动 MvState 状态机，K歌点入队列切 tab。 */
@@ -181,6 +186,7 @@ fun PlayerScreen(
                     onCollapse, onPlayModeSelected, onOpenVisualizer,
                     visualizerFrameSource, visualizerParams, visualizerDemoMode,
                     visualizerEnabled, visualizerHeightDp,
+                    playerControlSettings,
                 )
                 ThemeStyle.STAGE -> StagePlayer(
                     state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
@@ -188,6 +194,7 @@ fun PlayerScreen(
                     onCollapse, coverPalette, onPlayModeSelected,
                     visualizerFrameSource, visualizerParams, visualizerDemoMode,
                     onOpenVisualizer, visualizerEnabled, visualizerHeightDp,
+                    playerControlSettings,
                 )
             }
             }
@@ -221,6 +228,7 @@ private fun ClassicPlayer(
     visualizerDemoMode: Boolean = false,
     visualizerEnabled: Boolean = true,
     visualizerHeightDp: Int = 72,
+    playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
 ) {
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected, onOpenVisualizer)
@@ -237,8 +245,10 @@ private fun ClassicPlayer(
             color = tokens.onSurfaceMuted,
         )
         Spacer(Modifier.height(tokens.sectionSpacing))
-        CoverImage(state.coverSource, state.title, 220.dp,
-            modifier = Modifier.size(220.dp))
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            CoverImage(state.coverSource, state.title, 220.dp,
+                modifier = Modifier.size(220.dp))
+        }
         if (visualizerEnabled &&
             (visualizerFrameSource != null || visualizerDemoMode)
         ) {
@@ -257,6 +267,7 @@ private fun ClassicPlayer(
         PlayerControls(
             state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
             onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
+            controlSettings = playerControlSettings,
         )
     }
 }
@@ -286,6 +297,7 @@ private fun StagePlayer(
     onOpenVisualizer: () -> Unit = {},
     visualizerEnabled: Boolean = true,
     visualizerHeightDp: Int = 72,
+    playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
 ) {
     val gradient = coverPalette?.let { stageGradientFrom(it) }
     // 切歌取色到达后渐变平滑过渡（原直接换色跳变；取色未到时保留
@@ -363,6 +375,7 @@ private fun StagePlayer(
                 onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
                 accent = gradient?.lyricActive,
                 muted = gradient?.muted,
+                controlSettings = playerControlSettings,
             )
         }
     }
@@ -592,6 +605,7 @@ private fun PlayerControls(
     /** 舞台取色强调色（进度/播放键）；经典页 null 走令牌 primary。 */
     accent: Color? = null,
     muted: Color? = null,
+    controlSettings: PlayerControlSettings = PlayerControlSettings(),
 ) {
     val content = tokens.onBackground.copy(alpha = tokens.controlAlpha)
     val accentColor = accent ?: tokens.primary
@@ -631,10 +645,22 @@ private fun PlayerControls(
                 },
                 valueRange = 0f..state.durationMs.toFloat(),
                 thumb = {
-                    Box(
-                        Modifier.size(16.dp)
-                            .background(accentColor, CircleShape),
-                    )
+                    when (controlSettings.thumbStyle) {
+                        ProgressThumbStyle.DOT -> Box(
+                            Modifier.size(16.dp)
+                                .background(accentColor, CircleShape),
+                        )
+                        ProgressThumbStyle.LARGE -> Box(
+                            Modifier.size(24.dp)
+                                .background(accentColor, CircleShape),
+                        )
+                        ProgressThumbStyle.RING -> Box(
+                            Modifier.size(20.dp)
+                                .background(tokens.background, CircleShape)
+                                .border(3.dp, accentColor, CircleShape),
+                        )
+                        ProgressThumbStyle.HIDDEN -> Box(Modifier.size(4.dp))
+                    }
                 },
                 track = { sliderState ->
                     // material3 1.3.1 (BOM 2024.12.01): track lambda 参数为
@@ -644,14 +670,56 @@ private fun PlayerControls(
                         ((sliderState.value - range.start) /
                             (range.endInclusive - range.start)).coerceIn(0f, 1f)
                     } else 0f
+                    val trackHeight = when (controlSettings.progressStyle) {
+                        ProgressStyle.SLIM -> 4.dp
+                        ProgressStyle.THICK -> 10.dp
+                        ProgressStyle.GRADIENT -> 8.dp
+                        ProgressStyle.SEGMENT -> 8.dp
+                    }
                     Box(
-                        Modifier.fillMaxWidth().height(4.dp)
-                            .background(tokens.outline, RoundedCornerShape(2.dp)),
+                        Modifier.fillMaxWidth().height(trackHeight)
+                            .background(
+                                tokens.outline,
+                                RoundedCornerShape(trackHeight / 2),
+                            ),
                     ) {
                         Box(
-                            Modifier.fillMaxWidth(fraction).height(4.dp)
-                                .background(accentColor, RoundedCornerShape(2.dp)),
+                            Modifier.fillMaxWidth(fraction)
+                                .height(trackHeight)
+                                .background(
+                                    when (controlSettings.progressStyle) {
+                                        ProgressStyle.GRADIENT ->
+                                            Brush.horizontalGradient(
+                                                listOf(
+                                                    accentColor.copy(alpha = 0.45f),
+                                                    accentColor,
+                                                    tokens.secondary,
+                                                ),
+                                            )
+                                        else -> Brush.horizontalGradient(
+                                            listOf(accentColor, accentColor),
+                                        )
+                                    },
+                                    RoundedCornerShape(trackHeight / 2),
+                                ),
                         )
+                        if (controlSettings.progressStyle ==
+                            ProgressStyle.SEGMENT
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .height(trackHeight),
+                                horizontalArrangement =
+                                    Arrangement.SpaceEvenly,
+                            ) {
+                                repeat(19) {
+                                    Box(
+                                        Modifier.size(width = 2.dp, height = trackHeight)
+                                            .background(tokens.background),
+                                    )
+                                }
+                            }
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -664,7 +732,7 @@ private fun PlayerControls(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Row(
+        if (controlSettings.showTimeLabels) Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -682,7 +750,7 @@ private fun PlayerControls(
             modifier = Modifier.fillMaxWidth().height(28.dp),
             contentAlignment = Alignment.Center,
         ) {
-            controlHint?.let { hint ->
+            if (controlSettings.controlHintEnabled) controlHint?.let { hint ->
                 Text(
                     hint, fontSize = tokens.captionSize, color = content,
                     modifier = Modifier.background(

@@ -115,6 +115,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         container.visualizerSettingsStore.state.collectAsState()
     val discoverSourceSettings by
         container.discoverSourceSettingsStore.state.collectAsState()
+    val playerControlSettings by
+        container.playerControlSettingsStore.state.collectAsState()
     androidx.compose.runtime.LaunchedEffect(discoverSourceSettings) {
         container.discoverViewModel
             .onSourceSettingsChange(discoverSourceSettings)
@@ -384,6 +386,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             visualizerEnabled = visualizerSettings.enabled,
             visualizerHeightDp = visualizerSettings.heightDp,
             visualizerParams = visualizerSettings.params,
+            playerControlSettings = playerControlSettings,
             playerStyle = themeSettings.playerStyle,
             coverPalette = coverPalette,
             onPlayModeSelected = { mode ->
@@ -1015,6 +1018,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             customAccent = themeSettings.customAccent,
                             visualizerSettings = visualizerSettings,
                             discoverSourceSettings = discoverSourceSettings,
+                            playerControlSettings = playerControlSettings,
                             playerStyle = themeSettings.playerStyle,
                             dataSaver = playbackSettings.dataSaver,
                             manualBitrateKbps = playbackSettings.manualBitrateKbps,
@@ -1159,6 +1163,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             container.themeStore::setCustomAccent,
                         onDiscoverSourceSettingsChange =
                             container.discoverSourceSettingsStore::set,
+                        onPlayerControlSettingsChange =
+                            container.playerControlSettingsStore::set,
                         onVisualizerSettingsChange = { next ->
                             container.visualizerSettingsStore
                                 .setParams(next.params)
