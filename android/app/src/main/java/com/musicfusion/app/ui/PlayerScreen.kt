@@ -966,6 +966,10 @@ fun MiniPlayerBar(
     /** 桌面悬浮歌词开关（宿主处理悬浮窗权限与喂词）。 */
     desktopLyricOn: Boolean = false,
     onToggleDesktopLyric: () -> Unit = {},
+    /**
+     * 悬浮胶囊（发现页）：胶囊本身圆角实底，胶囊外整行透明，
+     * 下层榜单从两侧/上下透出不被整行遮挡（fix34 澄清）。
+     */
     transparentBackground: Boolean = false,
 ) {
     if (state.title.isEmpty()) return
@@ -977,7 +981,9 @@ fun MiniPlayerBar(
                 vertical = tokens.chipSpacing,
             )
             .background(
-                color = if (transparentBackground) Color.Transparent
+                color = if (transparentBackground)
+                    (tokens.navigationBar ?: tokens.card)
+                        .copy(alpha = 0.94f)
                     else tokens.card,
                 shape = RoundedCornerShape(tokens.miniPlayerRadius),
             )

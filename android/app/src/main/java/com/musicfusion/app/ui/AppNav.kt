@@ -82,11 +82,12 @@ enum class Tab(val label: String, val iconRes: Int) {
     // 矢量图标资源（res/drawable/ic_tab_*.xml，描边风格），
     // 替代早期单字占位（发/曲/M/K/电/我）；TV 左栏共用同一套
     DISCOVER("发现", com.musicfusion.app.R.drawable.ic_tab_discover),
-    LIBRARY("我的", com.musicfusion.app.R.drawable.ic_tab_library),
+    // 行业常规：我的=人物，设置=齿轮（fix34 纠正旧对应）
+    LIBRARY("我的", com.musicfusion.app.R.drawable.ic_tab_mine),
     MV("MV", com.musicfusion.app.R.drawable.ic_tab_mv),
     KARAOKE("K歌", com.musicfusion.app.R.drawable.ic_tab_karaoke),
     RADIO("电台", com.musicfusion.app.R.drawable.ic_tab_radio),
-    MINE("设置", com.musicfusion.app.R.drawable.ic_tab_mine),
+    MINE("设置", com.musicfusion.app.R.drawable.ic_tab_settings),
 }
 
 @Composable
@@ -707,8 +708,11 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             onRename = detailViewModel::rename,
                         )
                     } else {
+                        // 本地歌曲只列 local_file 来源（下载/扫描），
+                        // 在线最近播放物化记录不混入（fix34）
                         val localTracks by container.database.recordings()
-                            .observeAll().collectAsState(initial = emptyList())
+                            .observeLocalRecordings()
+                            .collectAsState(initial = emptyList())
                         val playlists by container.database.playlists()
                             .observeAll().collectAsState(initial = emptyList())
                         val playlistCounts by container.database.playlists()
@@ -730,8 +734,11 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             onConnectServer = { current = Tab.MINE },
                             onPlayLocal = { row ->
                                 scope.launch {
+                                    // 队列含收藏（在线收藏不在本地
+                                    // 列表里，点收藏仍可播）
                                     val started = container.playLocal(
-                                        localTracks, row.id)
+                                        (localTracks + favorites)
+                                            .distinctBy { it.id }, row.id)
                                     if (started) {
                                         playerExpanded = true
                                     } else {

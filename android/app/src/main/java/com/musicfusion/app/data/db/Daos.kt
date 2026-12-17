@@ -17,6 +17,17 @@ interface RecordingDao {
     @Query("SELECT * FROM recordings ORDER BY updated_at DESC")
     fun observeAll(): Flow<List<RecordingRow>>
 
+    /**
+     * 本地歌曲：只列有 local_file 来源（下载到本机/扫描导入）的
+     * 录音。在线播放/收藏物化的 online 记录、NAS 记录不混入。
+     */
+    @Query(
+        "SELECT DISTINCT r.* FROM recordings r " +
+            "JOIN sources s ON s.recording_id = r.id " +
+            "WHERE s.kind = 'local_file' ORDER BY r.updated_at DESC"
+    )
+    fun observeLocalRecordings(): Flow<List<RecordingRow>>
+
     /** 同步 collect 全量（SyncManager 用）。 */
     @Query("SELECT * FROM recordings")
     suspend fun listAll(): List<RecordingRow>

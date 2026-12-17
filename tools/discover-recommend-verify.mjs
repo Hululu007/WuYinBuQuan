@@ -120,8 +120,9 @@ check("为你推荐提示收进上标信息图标", discover.includes("infoText 
   discover.includes('"i", fontSize = 10.sp') &&
   discover.includes("AlertDialog(") &&
   !discover.includes('trailing = if (state.chartTracks.isNotEmpty())'));
-check("发现页播放条全透明悬浮", player.includes("transparentBackground") &&
-  player.includes("Color.Transparent") &&
+check("发现页播放胶囊实底整行外侧透明", player.includes("transparentBackground") &&
+  player.includes("(tokens.navigationBar ?: tokens.card)") &&
+  player.includes("copy(alpha = 0.94f)") &&
   nav.includes("if (current != Tab.DISCOVER) miniPlayerBar(false)") &&
   nav.includes("miniPlayerBar(true)") &&
   discover.includes("PaddingValues(bottom = 76.dp)"));

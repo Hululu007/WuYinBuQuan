@@ -19,6 +19,7 @@ const mine = readFileSync(join(app, "ui/MineScreen.kt"), "utf8");
 const tv = readFileSync(join(app, "ui/tv/TvLayout.kt"), "utf8");
 const store = readFileSync(join(app, "settings/NavSettingsStore.kt"), "utf8");
 const container = readFileSync(join(app, "AppContainer.kt"), "utf8");
+const daos = readFileSync(join(app, "data/db/Daos.kt"), "utf8");
 
 let passed = 0;
 const check = (name, cond) => {
@@ -70,5 +71,18 @@ check("AppNav 开关分发", nav.includes("setLibraryEnabled(enabled)") &&
   nav.includes("setMvEnabled(enabled)") &&
   nav.includes("setKaraokeEnabled(enabled)") &&
   nav.includes("setRadioEnabled(enabled)"));
+
+// 6) 我的=人物图标 / 设置=齿轮图标（行业常规，fix34）
+check("我的人物设置齿轮", nav.includes(
+  'LIBRARY("我的", com.musicfusion.app.R.drawable.ic_tab_mine)') &&
+  nav.includes(
+  'MINE("设置", com.musicfusion.app.R.drawable.ic_tab_settings)') &&
+  !nav.includes("ic_tab_library"));
+
+// 7) 本地歌曲只列 local_file 来源，在线物化记录不混入（fix34）
+check("本地歌曲只列本地文件", daos.includes("observeLocalRecordings") &&
+  daos.includes("s.kind = 'local_file'") &&
+  nav.includes(".observeLocalRecordings()") &&
+  nav.includes("(localTracks + favorites)"));
 
 console.log(`nav-entries-verify: ${passed} checks passed`);
