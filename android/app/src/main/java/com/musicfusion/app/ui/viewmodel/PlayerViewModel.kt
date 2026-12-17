@@ -722,6 +722,24 @@ class PlayerViewModel(
         }
     }
 
+    /** 集合详情页「加入队列」：追加队尾不打断当前曲。 */
+    fun enqueueTracks(tracks: List<MergedTrackUi>) = queue.append(tracks)
+
+    /** 集合详情页行内收藏（非当前曲）：以库内真值切换。 */
+    fun toggleFavoriteTrack(track: MergedTrackUi) {
+        viewModelScope.launch {
+            favoriteMutex.withLock {
+                val before = runCatching {
+                    favoriteStore.isFavorite(track)
+                }.getOrDefault(false)
+                runCatching { favoriteStore.setFavorite(track, !before) }
+                if (current === track) {
+                    _state.update { it.copy(favorite = !before) }
+                }
+            }
+        }
+    }
+
     fun currentTrack(): MergedTrackUi? = current
     fun currentBadge(): SourceBadgeUi? = currentBadge
 

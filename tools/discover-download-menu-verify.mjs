@@ -41,7 +41,7 @@ check("行内「下载 ▾」按钮 + DropdownMenu", discover.includes('"下载 
   discover.includes("DropdownMenu(") &&
   discover.includes("downloadMenuExpanded = true"));
 check("长按卡片同样打开下载菜单", discover.includes("onLongClick = { downloadMenuExpanded = true }"));
-// fix31 起发现页 AlertDialog 只用于为你推荐信息图标提示，
+// fix31 起发现页 AlertDialog 只用于继续听信息图标提示，
 // 旧长按下载弹层仍须不存在（以 downloadFor/旧文案判定）
 check("旧长按下载 AlertDialog 弹层已移除",
   (discover.match(/AlertDialog/g) || []).length === 2 &&
@@ -100,7 +100,7 @@ check("downloadTrack 无错拼 MV 本地块（无未定义变量引用）",
   !downloadTrack.includes("if (local)"));
 check("downloadTrack 无来源/无插件/取链失败均有反馈",
   downloadTrack.includes("该歌曲没有可下载的来源") &&
-  downloadTrack.includes("该来源无在线插件") &&
+  downloadTrack.includes("该来源无在线音乐插件") &&
   downloadTrack.includes("解析下载地址失败") &&
   downloadTrack.includes("下载提交失败"));
 check("downloadTrack 各出口 onFinished 必回调（拦截4+finally）",

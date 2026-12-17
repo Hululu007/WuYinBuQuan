@@ -18,6 +18,7 @@ const engine = read("android/app/src/main/java/com/musicfusion/app/plugin/Plugin
 const adapters = read("android/app/src/main/java/com/musicfusion/app/plugin/Adapters.kt");
 const container = read("android/app/src/main/java/com/musicfusion/app/AppContainer.kt");
 const player = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
+const detail = read("android/app/src/main/java/com/musicfusion/app/ui/CollectionDetailScreen.kt");
 
 let failures = 0;
 function check(name, cond) {
@@ -51,26 +52,28 @@ check("分组归属：NAS+存储在曲库与存储组",
   mine.indexOf('"播放设置"') > mine.indexOf('"播放"'));
 
 // 3) 发现页空载推荐分区与空态引导
-check("推荐集合齐全", discover.includes('"最近播放"') &&
+check("继续听四卡齐全", discover.includes('"最近播放"') &&
   discover.includes('"我的收藏"') && discover.includes('"本地歌曲"') &&
-  discover.includes('"热门榜单"'));
+  discover.includes('"我的歌单"') && discover.includes("playlistCount"));
 check("原型页眉标题", discover.includes('"发现音乐"') &&
   discover.includes('"独立模式"') &&
   !discover.includes("独立模式运行中") &&
   discover.includes("Color(0xFF22C55E)") &&
   discover.includes("RoundedCornerShape(16.dp)"));
-check("为你推荐双列大卡", discover.includes('"为你推荐"') &&
+check("继续听双列大卡", discover.includes('"继续听"') &&
+  !discover.includes('"为你推荐"') &&
   discover.includes("entries.chunked(2)") &&
   discover.includes("height(112.dp)") &&
   discover.includes("RoundedCornerShape(20.dp)"));
-check("榜单双列紧凑小格", discover.includes('title = "榜单"') &&
-  discover.includes("state.chartTracks.chunked(2)") &&
-  discover.includes("height(76.dp)") &&
-  discover.includes('"%02d".format(rank)') &&
-  !discover.includes('"插件榜单"'));
-check("榜单小格动作收进菜单", discover.includes("ChartCell") &&
-  discover.includes('"播放 MV"') && discover.includes('"MV（无）"') &&
-  discover.includes("onLongClick = { menuExpanded = true }"));
+check("榜单只留卡片墙不展开", discover.includes('title = "榜单"') &&
+  discover.includes("state.chartCards.chunked(2)") &&
+  !discover.includes("ChartCell") &&
+  !discover.includes("state.chartTracks"));
+check("集合详情页共用模板", detail.includes("播放全部") &&
+  detail.includes("随机播放") && detail.includes("收藏歌单") &&
+  detail.includes("加入队列") && detail.includes("加载更多歌曲") &&
+  detail.includes('"播放 MV"') && detail.includes('"MV（无）"') &&
+  detail.includes("展开简介"));
 check("空载判定与无数据引导", discover.includes("showRecommendations") &&
   discover.includes("hasRecommendations") &&
   discover.includes("搜一首歌开始听"));
@@ -86,19 +89,22 @@ check("榜单默认空实现（LX 不受影响）",
 check("MusicFree 榜单防御式解析", adapters.includes("getTopLists") &&
   adapters.includes("getTopListDetail") &&
   adapters.includes("override suspend fun chartTracks()"));
-check("榜单超时隔离只拉一次", discoverVm.includes("chartAttemptedFor") &&
-  discoverVm.includes("withTimeoutOrNull(15_000)"));
+check("在线音乐按插件缓存超时隔离", discoverVm.includes("onlineCaches") &&
+  discoverVm.includes("withTimeoutOrNull(15_000)") &&
+  discoverVm.includes("单插件失败只空自己"));
 check("AppContainer 注入 database", container.includes("database = database,"));
 
 // 5) 点播接线：本地分区队列 / 榜单队列
 check("本地推荐点播接线", nav.includes("onPlayRecording") &&
   nav.includes("container.playLocal(rows, row.id)"));
-check("榜单点播接线", nav.includes("onPlayChart") &&
-  nav.includes("discoverState.chartTracks, index"));
+check("卡片进详情不直接播放", nav.includes("onOpenChart") &&
+  nav.includes("onOpenPlaylist") && !nav.includes("onPlayChart") &&
+  discoverVm.includes("fun onOpenChart") &&
+  discoverVm.includes("fun onOpenPlaylist"));
 
 check("搜索范围四项常驻", discover.includes("enum class DiscoverScope") &&
-  discover.includes('"本地文件"') && discover.includes('"NAS曲库（未连接）"') &&
-  discover.includes('"在线插件"'));
+  discover.includes('"本地音乐"') && discover.includes('"NAS曲库（未连接）"') &&
+  discover.includes('"在线音乐"') && !discover.includes('"在线插件"'));
 check("本地NAS参与搜索", discoverVm.includes("searchLocalLibrary") &&
   discoverVm.includes('"nas_file"') && discoverVm.includes("onScopeChange"));
 check("在线播放物化最近播放", container.includes('"online:" + badge.locator') &&
@@ -107,7 +113,8 @@ check("本地分区只认local_file", discoverVm.includes("observeLocalFiles"));
 check("最近播放排在榜单后", discover.indexOf('title = "最近播放", rows') >
   discover.indexOf('title = "榜单"'));
 check("混合卡标全部行动态标记", discover.includes('pill = "全部"') &&
-  discover.includes("recentSourceLabels") && discoverVm.includes("在线插件"));
+  discover.includes("recentSourceLabels") && discoverVm.includes('"在线音乐"') &&
+  discoverVm.includes('"本地音乐"'));
 
 check("来源显示勾选设置", discover.includes("visibleScopes") &&
   discoverVm.includes("onSourceSettingsChange") &&
@@ -115,11 +122,10 @@ check("来源显示勾选设置", discover.includes("visibleScopes") &&
 check("全部固定其余可调序", discover.includes("全部固定首位不动") &&
   discoverVm.includes("settings.order"));
 check("最近播放卡滚动定位", discover.includes("animateScrollToItem"));
-check("为你推荐提示收进上标信息图标", discover.includes("infoText = if") &&
+check("继续听提示收进上标信息图标", discover.includes("infoText =") &&
   discover.includes("infoText: String? = null") &&
   discover.includes('"i", fontSize = 10.sp') &&
-  discover.includes("AlertDialog(") &&
-  !discover.includes('trailing = if (state.chartTracks.isNotEmpty())'));
+  discover.includes("AlertDialog("));
 check("发现页播放胶囊实底整行外侧透明", player.includes("transparentBackground") &&
   player.includes("(tokens.navigationBar ?: tokens.card)") &&
   player.includes("copy(alpha = 0.94f)") &&
@@ -134,6 +140,27 @@ check("搜索态可返回发现态", discover.includes("onClearSearch") &&
 check("删空关键词回发现且清残留提示",
   discoverVm.includes("if (keyword.isBlank())") &&
   discoverVm.includes("searchMessage = null"));
+check("在线音乐插件子分类全量分页", discover.includes('"在线音乐"') &&
+  discover.includes("onSelectOnlinePlugin") &&
+  discover.includes("playlistTags") &&
+  adapters.includes("getRecommendSheetTags") &&
+  adapters.includes("getRecommendSheetsByTag") &&
+  adapters.includes("getMusicSheetInfo") &&
+  engine.includes("PluginPage") &&
+  discoverVm.includes("fun onLoadMorePlaylists") &&
+  discoverVm.includes("fun onLoadMoreDetail") &&
+  !discoverVm.includes(".take(3)") &&
+  !discoverVm.includes(".take(6)") &&
+  !discoverVm.includes(".take(10)") || discoverVm.includes("observeRecent(10)"));
+check("MV推荐横滑无数据隐藏", discover.includes("MV推荐") &&
+  discover.includes("mvRecommendations") &&
+  adapters.includes("getRecommendMv") &&
+  engine.includes("recommendedMvs") &&
+  nav.includes("onPlayMvCard") &&
+  nav.includes("resolveMvCard"));
+check("详情返回保留滚动位置", discover.includes("CollectionDetailScreen(") &&
+  discover.includes("rememberLazyListState") &&
+  nav.includes("discoverState.detail == null"));
 if (failures) {
   console.log(`discover-recommend-verify: ${failures} FAIL`);
   process.exit(1);

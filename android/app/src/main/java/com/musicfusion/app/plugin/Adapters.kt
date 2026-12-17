@@ -406,38 +406,264 @@ class MusicFreeAdapter(
         )
     }
 
+    /** JS 结果 JSON 数组 -> 曲目列表（榜单/歌单详情共用，防御解析）。 */
+    private fun parseTrackArray(json: String?): List<PluginTrack> {
+        val arr = json?.let { runCatching { JSONArray(it) }.getOrNull() }
+            ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.let { musicFreeItemToTrack(it) }
+                ?.takeIf { it.title.isNotBlank() }
+        }
+    }
+
     /**
      * 榜单推荐：getTopLists 取首个榜单，再 getTopListDetail 拉第一页。
      * 两方法均为 MusicFree 可选能力，缺失/结构不符/失败一律返回空
      * （发现页只少一个分区，不报错）；曲目解析复用 search 同口径。
      */
     override suspend fun chartTracks(): List<PluginTrack> {
+        val first = charts().firstOrNull() ?: return emptyList()
+        return chartTracks(first)
+    }
+
+    /** 全部榜单展平（分组 data 展开）；每项保留 rawJson 回传详情。 */
+    override suspend fun charts(): List<PluginChart> {
         val json = runCatching {
             runtime.evalJson(
                 """
                 const p = globalThis.__mfPlugin;
-                if (typeof p.getTopLists !== "function" ||
-                    typeof p.getTopListDetail !== "function") return [];
+                if (typeof p.getTopLists !== "function") return [];
                 const groups = await p.getTopLists();
                 const list = Array.isArray(groups) ? groups : [];
-                let first = null;
+                const out = [];
                 for (const g of list) {
-                  const data = g && Array.isArray(g.data) ? g.data : [];
-                  if (data.length) { first = data[0]; break; }
-                  if (g && g.id != null) { first = g; break; }
+                  const data = g && Array.isArray(g.data) ? g.data : null;
+                  if (data) out.push(...data);
+                  else if (g && g.id != null) out.push(g);
                 }
-                if (!first) return [];
-                const detail = await p.getTopListDetail(first, 1);
-                const music = detail && (detail.musicList || detail.data);
-                return Array.isArray(music) ? music : [];
+                return out;
                 """.trimIndent(),
                 timeoutMs = 15_000,
             )
         }.getOrNull() ?: return emptyList()
         val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
-            arr.optJSONObject(i)?.let { musicFreeItemToTrack(it) }
-                ?.takeIf { it.title.isNotBlank() }
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val title = o.optStringOrNull("title") ?: o.optStringOrNull("name")
+                ?: return@mapNotNull null
+            PluginChart(
+                id = o.opt("id")?.toString() ?: title,
+                title = title,
+                coverUrl = o.coverUrlOrNull(),
+                description = o.optStringOrNull("description")
+                    ?: o.optStringOrNull("desc"),
+                rawJson = o.toString(),
+            )
+        }
+    }
+
+    override suspend fun chartTracks(
+        chart: PluginChart,
+        page: Int,
+    ): PluginPage<PluginTrack> {
+        val json = runCatching {
+            runtime.evalJson(
+                """
+                const p = globalThis.__mfPlugin;
+                if (typeof p.getTopListDetail !== "function")
+                  return { music: [], isEnd: true };
+                const detail = await p.getTopListDetail(${chart.rawJson}, $page);
+                const music = detail && (detail.musicList || detail.data);
+                return { music: Array.isArray(music) ? music : [],
+                  isEnd: !detail || detail.isEnd !== false };
+                """.trimIndent(),
+                timeoutMs = 15_000,
+            )
+        }.getOrNull()
+        return parseTrackPage(json, page)
+    }
+
+    /** 详情分页 JSON {music,isEnd} -> PluginPage（防御解析）。 */
+    private fun parseTrackPage(json: String?, page: Int): PluginPage<PluginTrack> {
+        val root = json?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?: return PluginPage(emptyList(), page, isEnd = true)
+        val items = parseTrackArray(root.optJSONArray("music")?.toString())
+        return PluginPage(
+            items, page,
+            isEnd = root.optBoolean("isEnd", true) || items.isEmpty(),
+        )
+    }
+
+    /** 全部标签分类展平（pinned 在前 + 分组 data），去重保序。 */
+    override suspend fun playlistTags(): List<PluginPlaylistTag> {
+        val json = runCatching {
+            runtime.evalJson(
+                """
+                const p = globalThis.__mfPlugin;
+                if (typeof p.getRecommendSheetTags !== "function") return [];
+                const tags = await p.getRecommendSheetTags();
+                const out = [];
+                const pinned = tags && Array.isArray(tags.pinned)
+                  ? tags.pinned : [];
+                out.push(...pinned);
+                const groups = tags && Array.isArray(tags.data)
+                  ? tags.data : [];
+                for (const g of groups) {
+                  const data = g && Array.isArray(g.data) ? g.data : [];
+                  out.push(...data);
+                }
+                return out;
+                """.trimIndent(),
+                timeoutMs = 15_000,
+            )
+        }.getOrNull() ?: return emptyList()
+        val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val title = o.optStringOrNull("title") ?: o.optStringOrNull("name")
+                ?: return@mapNotNull null
+            PluginPlaylistTag(
+                id = o.opt("id")?.toString() ?: title,
+                title = title,
+                rawJson = o.toString(),
+            )
+        }.distinctBy { it.id }
+    }
+
+    /**
+     * 按标签分页拉推荐歌单；tag 为空时先取首标签（pinned 优先），
+     * 无标签接口以空标签兜底。缺失/失败返回空页，整段隐藏。
+     */
+    override suspend fun recommendedPlaylists(
+        tag: PluginPlaylistTag?,
+        page: Int,
+    ): PluginPage<PluginPlaylist> {
+        val tagJson = tag?.rawJson ?: "null"
+        val json = runCatching {
+            runtime.evalJson(
+                """
+                const p = globalThis.__mfPlugin;
+                if (typeof p.getRecommendSheetsByTag !== "function")
+                  return { data: [], isEnd: true };
+                let tag = $tagJson;
+                if (!tag && typeof p.getRecommendSheetTags === "function") {
+                  try {
+                    const tags = await p.getRecommendSheetTags();
+                    const pinned = tags && Array.isArray(tags.pinned)
+                      ? tags.pinned : [];
+                    const groups = tags && Array.isArray(tags.data)
+                      ? tags.data : [];
+                    tag = pinned[0] || null;
+                    if (!tag) {
+                      for (const g of groups) {
+                        const data = g && Array.isArray(g.data) ? g.data : [];
+                        if (data.length) { tag = data[0]; break; }
+                      }
+                    }
+                  } catch (e) { tag = null; }
+                }
+                let result = null;
+                try { result = await p.getRecommendSheetsByTag(tag, $page); }
+                catch (e) {
+                  if (tag) result = await p.getRecommendSheetsByTag(null, $page);
+                  else throw e;
+                }
+                const data = result && (result.data || result.musicList);
+                return { data: Array.isArray(data) ? data : [],
+                  isEnd: !result || result.isEnd !== false };
+                """.trimIndent(),
+                timeoutMs = 15_000,
+            )
+        }.getOrNull()
+        val root = json?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?: return PluginPage(emptyList(), page, isEnd = true)
+        val arr = root.optJSONArray("data") ?: JSONArray()
+        val items = (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val title = o.optStringOrNull("title") ?: o.optStringOrNull("name")
+                ?: return@mapNotNull null
+            PluginPlaylist(
+                id = o.opt("id")?.toString() ?: title,
+                title = title,
+                coverUrl = o.coverUrlOrNull(),
+                playCountText = o.optStringOrNull("playCountText")
+                    ?: o.optStringOrNull("playCount")
+                    ?: o.optStringOrNull("listenCount"),
+                description = o.optStringOrNull("description")
+                    ?: o.optStringOrNull("desc"),
+                trackCount = o.optInt("trackCount", 0).takeIf { it > 0 }
+                    ?: o.optInt("musicCount", 0).takeIf { it > 0 }
+                    ?: o.optInt("songCount", 0).takeIf { it > 0 },
+                rawJson = o.toString(),
+            )
+        }
+        return PluginPage(
+            items, page,
+            isEnd = root.optBoolean("isEnd", true) || items.isEmpty(),
+        )
+    }
+
+    /** 歌单详情分页：getMusicSheetInfo(page)，集合详情页全量加载。 */
+    override suspend fun playlistTracks(
+        playlist: PluginPlaylist,
+        page: Int,
+    ): PluginPage<PluginTrack> {
+        val json = runCatching {
+            runtime.evalJson(
+                """
+                const p = globalThis.__mfPlugin;
+                if (typeof p.getMusicSheetInfo !== "function")
+                  return { music: [], isEnd: true };
+                const detail = await p.getMusicSheetInfo(
+                  ${playlist.rawJson}, $page);
+                const music = detail && (detail.musicList || detail.data);
+                return { music: Array.isArray(music) ? music : [],
+                  isEnd: !detail || detail.isEnd !== false };
+                """.trimIndent(),
+                timeoutMs = 15_000,
+            )
+        }.getOrNull()
+        return parseTrackPage(json, page)
+    }
+
+    /**
+     * MV 推荐：MusicFree 上游无标准方法，按扩展别名探测
+     * （getRecommendMv/getMvRecommend/recommendMv/getTopMv），
+     * 候选解析与 mvSearch 同口径，取链走 mvUrl 共用通道；
+     * 不支持返回空，发现页整段隐藏。
+     */
+    override suspend fun recommendedMvs(): List<MvCandidate> {
+        val json = runCatching {
+            runtime.evalJson(
+                """
+                const p = globalThis.__mfPlugin;
+                const fn = p.getRecommendMv || p.getMvRecommend ||
+                  p.recommendMv || p.getTopMv;
+                if (typeof fn !== "function") return [];
+                const r = await fn.call(p, 1);
+                const list = Array.isArray(r) ? r
+                  : (r && (r.data || r.musicList)) || [];
+                return Array.isArray(list) ? list : [];
+                """.trimIndent(),
+                timeoutMs = 15_000,
+            )
+        }.getOrNull() ?: return emptyList()
+        val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optString("id", o.optString("platformMvId"))
+                .ifBlank { o.mvIdOrNull().orEmpty() }
+            if (id.isBlank()) return@mapNotNull null
+            MvCandidate(
+                platformMvId = id,
+                title = o.optString("title", o.optString("name")),
+                artists = o.optString("artist").takeIf { it.isNotBlank() }
+                    ?.let { listOf(it) } ?: emptyList(),
+                durationMs = o.optLong("durationMs").takeIf { it > 0 }
+                    ?: o.optLong("duration").takeIf { it > 0 }?.times(1000),
+                coverUrl = o.coverUrlOrNull(),
+                rawJson = o.toString(),
+            )
         }
     }
 

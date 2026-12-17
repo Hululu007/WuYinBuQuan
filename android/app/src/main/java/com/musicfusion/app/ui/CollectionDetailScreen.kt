@@ -1,0 +1,392 @@
+package com.musicfusion.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.musicfusion.app.R
+import com.musicfusion.app.data.DownloadTarget
+import com.musicfusion.app.data.MergedTrackUi
+import com.musicfusion.app.ui.theme.CoverImage
+import com.musicfusion.app.ui.theme.CoverSource
+import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
+
+/**
+ * 集合详情页（已确认原型）：推荐歌单/榜单/我的收藏/本地歌曲/
+ * 我的歌单共用。点卡先进详情由用户决定播放全部还是单曲，
+ * 不默认整单播放。头图/标题/N首·总时长/来源 pill/简介展开，
+ * 播放全部/随机播放/收藏歌单/加入队列，歌曲分页全量加载，
+ * 行溢出菜单：播放/加入队列/收藏/MV/K歌/下载本地或 NAS。
+ * 作为发现页覆盖层渲染，返回保留发现页滚动位置。
+ */
+@Composable
+fun CollectionDetailScreen(
+    detail: CollectionDetailUi,
+    serverConnected: Boolean,
+    downloadingKeys: Set<String>,
+    onBack: () -> Unit,
+    onLoadMore: () -> Unit,
+    onPlay: (Int) -> Unit,
+    onPlayAll: (shuffle: Boolean) -> Unit,
+    onEnqueueAll: () -> Unit,
+    onCollect: () -> Unit,
+    onPlayMv: (Int) -> Unit,
+    onFavorite: (Int) -> Unit,
+    onEnqueueTrack: (Int) -> Unit,
+    onKaraoke: (MergedTrackUi) -> Unit,
+    onDownload: (MergedTrackUi, DownloadTarget) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    BackHandler { onBack() }
+    var descriptionExpanded by remember(detail.title) { mutableStateOf(false) }
+    val totalDurationMs = detail.tracks.sumOf { it.durationMs ?: 0L }
+    val totalText = when {
+        totalDurationMs <= 0 -> ""
+        totalDurationMs >= 3_600_000 ->
+            " · ${totalDurationMs / 3_600_000}小时" +
+                "${(totalDurationMs % 3_600_000) / 60_000}分钟"
+        else -> " · ${totalDurationMs / 60_000}分钟"
+    }
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .background(tokens.background)
+            .padding(horizontal = tokens.screenPadding),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_player_back),
+                    contentDescription = "返回",
+                    tint = tokens.onBackground,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Text(
+                detail.sourceLabel, fontSize = tokens.captionSize,
+                color = tokens.primary,
+                modifier = Modifier.background(
+                    tokens.primary.copy(alpha = 0.14f),
+                    RoundedCornerShape(50),
+                ).padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+        LazyColumn(
+            contentPadding = PaddingValues(bottom = 76.dp),
+            verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item {
+                Row(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CoverImage(
+                        CoverSource(detail.coverUrl), detail.title, 104.dp,
+                        corner = tokens.cardRadius,
+                    )
+                    Column(
+                        verticalArrangement =
+                            Arrangement.spacedBy(tokens.chipSpacing),
+                    ) {
+                        Text(
+                            detail.title,
+                            fontSize = tokens.sectionTitleSize,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.onBackground,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${detail.tracks.size} 首$totalText" +
+                                if (detail.hasMore) " · 可继续加载" else "",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                }
+                detail.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                    Column(
+                        modifier = Modifier.padding(top = tokens.itemSpacing)
+                            .clickable {
+                                descriptionExpanded = !descriptionExpanded
+                            },
+                    ) {
+                        Text(
+                            desc, fontSize = tokens.bodySize,
+                            color = tokens.onSurfaceMuted,
+                            maxLines = if (descriptionExpanded) Int.MAX_VALUE
+                                else 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            if (descriptionExpanded) "收起" else "展开简介",
+                            fontSize = tokens.captionSize,
+                            color = tokens.primary,
+                        )
+                    }
+                }
+                Row(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(tokens.chipSpacing),
+                    modifier = Modifier.padding(top = tokens.itemSpacing),
+                ) {
+                    TextButton(
+                        onClick = { onPlayAll(false) },
+                        enabled = detail.tracks.isNotEmpty(),
+                    ) { Text("▶ 播放全部") }
+                    TextButton(
+                        onClick = { onPlayAll(true) },
+                        enabled = detail.tracks.isNotEmpty(),
+                    ) { Text("随机播放") }
+                    if (detail.collectable) {
+                        TextButton(
+                            onClick = onCollect,
+                            enabled = detail.tracks.isNotEmpty(),
+                        ) { Text("收藏歌单") }
+                    }
+                    TextButton(
+                        onClick = onEnqueueAll,
+                        enabled = detail.tracks.isNotEmpty(),
+                    ) { Text("加入队列") }
+                }
+                detail.message?.let { message ->
+                    Text(
+                        message, fontSize = tokens.bodySize,
+                        color = tokens.secondary,
+                    )
+                }
+                if (detail.loading && detail.tracks.isEmpty()) {
+                    Text(
+                        "正在加载歌曲…", fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                } else if (!detail.loading && detail.tracks.isEmpty()) {
+                    Text(
+                        "这个集合没拉到歌曲，可能插件不支持详情",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+            }
+            itemsIndexed(detail.tracks) { index, track ->
+                DetailTrackRow(
+                    rank = index + 1,
+                    track = track,
+                    serverConnected = serverConnected,
+                    downloadingKeys = downloadingKeys,
+                    onPlay = { onPlay(index) },
+                    onPlayMv = { onPlayMv(index) },
+                    onFavorite = { onFavorite(index) },
+                    onEnqueue = { onEnqueueTrack(index) },
+                    onKaraoke = { onKaraoke(track) },
+                    onDownload = { target -> onDownload(track, target) },
+                )
+            }
+            if (detail.hasMore) {
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        TextButton(
+                            onClick = onLoadMore,
+                            enabled = !detail.loading,
+                        ) {
+                            Text(
+                                if (detail.loading) "加载中…"
+                                else "加载更多歌曲",
+                            )
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(8.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun DetailTrackRow(
+    rank: Int,
+    track: MergedTrackUi,
+    serverConnected: Boolean,
+    downloadingKeys: Set<String>,
+    onPlay: () -> Unit,
+    onPlayMv: () -> Unit,
+    onFavorite: () -> Unit,
+    onEnqueue: () -> Unit,
+    onKaraoke: () -> Unit,
+    onDownload: (DownloadTarget) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    var menuExpanded by remember { mutableStateOf(false) }
+    val hasMv = track.hasMv || track.mvId != null
+    val inFlight = DownloadTarget.entries.filter {
+        discoverDownloadKey(track, it) in downloadingKeys
+    }.toSet()
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { onPlay() },
+        shape = RoundedCornerShape(tokens.cardRadius),
+        colors = CardDefaults.cardColors(
+            containerColor = tokens.card,
+            contentColor = tokens.onSurface,
+        ),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(
+                horizontal = tokens.cardPadding, vertical = 8.dp,
+            ),
+        ) {
+            Text(
+                "%02d".format(rank), fontSize = tokens.bodySize,
+                fontWeight = FontWeight.Bold,
+                color = if (rank <= 3) tokens.primary
+                    else tokens.onSurfaceMuted,
+            )
+            Spacer(Modifier.size(tokens.itemSpacing))
+            CoverImage(
+                CoverSource(track.coverUrl), track.title, 44.dp,
+                corner = tokens.cardRadius / 2,
+            )
+            Column(
+                modifier = Modifier.weight(1f)
+                    .padding(start = tokens.itemSpacing),
+            ) {
+                Text(
+                    track.title, fontSize = tokens.bodySize,
+                    fontWeight = FontWeight.Medium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    listOf(
+                        track.artistText, track.album.orEmpty(),
+                        track.sources.firstOrNull()?.label.orEmpty(),
+                        track.durationText,
+                    ).filter { it.isNotEmpty() }.joinToString(" · "),
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box {
+                TextButton(onClick = { menuExpanded = true }) { Text("⋮") }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("播放") },
+                        onClick = { menuExpanded = false; onPlay() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("加入队列") },
+                        onClick = { menuExpanded = false; onEnqueue() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("收藏/取消收藏") },
+                        onClick = { menuExpanded = false; onFavorite() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (hasMv) "播放 MV" else "MV（无）") },
+                        enabled = hasMv,
+                        onClick = { menuExpanded = false; onPlayMv() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("K歌") },
+                        onClick = { menuExpanded = false; onKaraoke() },
+                    )
+                    DetailDownloadItem(
+                        label = "下载歌曲到本地（离线）",
+                        target = DownloadTarget.DEVICE,
+                        inFlight = inFlight,
+                        serverConnected = serverConnected,
+                        onPick = { menuExpanded = false; onDownload(it) },
+                    )
+                    DetailDownloadItem(
+                        label = if (serverConnected) "下载歌曲到 NAS 服务器"
+                            else "下载歌曲到 NAS 服务器（未连接）",
+                        target = DownloadTarget.NAS,
+                        inFlight = inFlight,
+                        serverConnected = serverConnected,
+                        onPick = { menuExpanded = false; onDownload(it) },
+                    )
+                    DetailDownloadItem(
+                        label = if (hasMv) "下载 MV 到本地（离线）"
+                            else "下载 MV 到本地（无MV音源）",
+                        target = DownloadTarget.MV_LOCAL,
+                        available = hasMv,
+                        inFlight = inFlight,
+                        serverConnected = serverConnected,
+                        onPick = { menuExpanded = false; onDownload(it) },
+                    )
+                    DetailDownloadItem(
+                        label = when {
+                            !hasMv -> "下载 MV 到 NAS 服务器（无MV音源）"
+                            serverConnected -> "下载 MV 到 NAS 服务器"
+                            else -> "下载 MV 到 NAS 服务器（未连接）"
+                        },
+                        target = DownloadTarget.MV,
+                        available = hasMv,
+                        inFlight = inFlight,
+                        serverConnected = serverConnected,
+                        onPick = { menuExpanded = false; onDownload(it) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailDownloadItem(
+    label: String,
+    target: DownloadTarget,
+    inFlight: Set<DownloadTarget>,
+    serverConnected: Boolean,
+    available: Boolean = true,
+    onPick: (DownloadTarget) -> Unit,
+) {
+    val needsServer = target == DownloadTarget.NAS ||
+        target == DownloadTarget.MV
+    val submitting = target in inFlight
+    DropdownMenuItem(
+        text = { Text(if (submitting) "$label（提交中…）" else label) },
+        enabled = available && !submitting &&
+            (!needsServer || serverConnected),
+        onClick = { onPick(target) },
+    )
+}

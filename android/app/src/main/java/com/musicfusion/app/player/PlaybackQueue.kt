@@ -99,6 +99,16 @@ class PlaybackQueue(
         scope.launch { playCurrent(gen) }
     }
 
+    /** 加入播放队列（追加到队尾，不打断当前播放；空队列则直接起播）。 */
+    fun append(tracks: List<MergedTrackUi>) {
+        if (tracks.isEmpty()) return
+        if (queue.isEmpty()) {
+            setQueue(tracks, 0)
+            return
+        }
+        queue = queue + tracks
+    }
+
     fun pause() { player.pause() }
 
     fun togglePlay() {

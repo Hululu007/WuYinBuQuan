@@ -277,7 +277,7 @@ fun MineScreen(
                     Text(
                         "勾选哪些来源显示在「发现」界面，默认四类全显示；" +
                             "「全部」位置固定并自动绑定勾选来源做聚合搜索，" +
-                            "只选「在线插件」时只搜索在线曲库；" +
+                            "只选「在线音乐」时只搜索在线曲库；" +
                             "其余三个来源可用上移/下移调整位置",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
@@ -570,7 +570,7 @@ fun MineScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "省流模式（仅影响 NAS 转码选源；本地文件直放、在线取链不受影响）",
+                        "省流模式（仅影响 NAS 转码选源；本地音乐直放、在线取链不受影响）",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
@@ -988,13 +988,13 @@ private fun DiscoverSourceEditor(
         Triple("全部", settings.showAll) { v: Boolean ->
             onChange(settings.copy(showAll = v))
         },
-        Triple("本地文件", settings.showLocal) { v: Boolean ->
+        Triple("本地音乐", settings.showLocal) { v: Boolean ->
             onChange(settings.copy(showLocal = v))
         },
         Triple("NAS曲库", settings.showNas) { v: Boolean ->
             onChange(settings.copy(showNas = v))
         },
-        Triple("在线插件", settings.showOnline) { v: Boolean ->
+        Triple("在线音乐", settings.showOnline) { v: Boolean ->
             onChange(settings.copy(showOnline = v))
         },
     )
@@ -1009,7 +1009,7 @@ private fun DiscoverSourceEditor(
     }
     // 其余三来源调序（全部固定首位）：按当前顺序列出上移/下移
     val labels = mapOf(
-        "LOCAL" to "本地文件", "NAS" to "NAS曲库", "ONLINE" to "在线插件",
+        "LOCAL" to "本地音乐", "NAS" to "NAS曲库", "ONLINE" to "在线音乐",
     )
     settings.order.forEachIndexed { index, key ->
         Row(

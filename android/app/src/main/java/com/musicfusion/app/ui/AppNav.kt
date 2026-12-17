@@ -207,6 +207,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     // 发现页搜索态系统返回先回发现态（推荐/榜单/最近播放），不退出 App
     BackHandler(
         enabled = current == Tab.DISCOVER && !playerExpanded &&
+            discoverState.detail == null &&
             (discoverState.hasSearched ||
                 discoverState.keyword.isNotBlank() ||
                 discoverState.results.isNotEmpty()),
@@ -655,17 +656,145 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             }
                         }
                     },
-                    // 空载推荐榜单点播/MV：榜单为队列，下标定位
-                    onPlayChart = { index ->
-                        container.playerViewModel.playQueue(
-                            discoverState.chartTracks, index)
-                        playerExpanded = true
+                    // 继续听卡进列表页（收藏/本地/我的歌单集合详情）
+                    onOpenContinue = { kind ->
+                        container.discoverViewModel.onOpenContinue(kind)
                     },
-                    onPlayChartMv = { index ->
-                        container.playerViewModel.playQueue(
-                            discoverState.chartTracks, index)
-                        playerExpanded = true
-                        container.playerViewModel.enterMv()
+                    onSelectOnlinePlugin = { name ->
+                        container.discoverViewModel
+                            .onSelectOnlinePlugin(name)
+                    },
+                    onSelectPlaylistTag =
+                        container.discoverViewModel::onSelectPlaylistTag,
+                    onLoadMorePlaylists =
+                        container.discoverViewModel::onLoadMorePlaylists,
+                    // 推荐歌单/榜单卡进集合详情页，不直接播放
+                    onOpenPlaylist =
+                        container.discoverViewModel::onOpenPlaylist,
+                    onOpenChart = container.discoverViewModel::onOpenChart,
+                    // MV 推荐卡直接播 MV（与 MV 页共用 mvUrl 取链）
+                    onPlayMvCard = { index ->
+                        scope.launch {
+                            val resolved = container.discoverViewModel
+                                .resolveMvCard(index)
+                            if (resolved == null) {
+                                discoverDownloadMessage =
+                                    "这个 MV 没取到播放地址，可能插件不支持 MV 取链"
+                            } else {
+                                val (candidate, result) = resolved
+                                container.playerViewModel.playMvDirect(
+                                    title = candidate.title,
+                                    artistText = candidate.artists
+                                        .joinToString(" / "),
+                                    url = result.url,
+                                    headers = result.headers,
+                                    offsetMs = result.offsetMs ?: 0,
+                                    hasAudioTrack = result.hasAudioTrack,
+                                    alignConfidence =
+                                        result.alignConfidence,
+                                    sourceKey = candidate.platformMvId,
+                                )
+                                playerExpanded = true
+                            }
+                        }
+                    },
+                    onCloseDetail =
+                        container.discoverViewModel::onCloseDetail,
+                    onLoadMoreDetail =
+                        container.discoverViewModel::onLoadMoreDetail,
+                    onDetailPlay = { index ->
+                        val detail = discoverState.detail
+                        val track = detail?.tracks?.getOrNull(index)
+                        if (detail != null && track != null) {
+                            if (detail.rows.isNotEmpty() &&
+                                track.recordingId != null) {
+                                scope.launch {
+                                    val started = container.playLocal(
+                                        detail.rows, track.recordingId)
+                                    if (started) {
+                                        playerExpanded = true
+                                    } else {
+                                        container.discoverViewModel
+                                            .showDetailMessage(
+                                                "「${track.title}」未能播放" +
+                                                    "（文件可能已被删除）")
+                                    }
+                                }
+                            } else {
+                                container.playerViewModel.playQueue(
+                                    detail.tracks, index)
+                                playerExpanded = true
+                            }
+                        }
+                    },
+                    onDetailPlayAll = { shuffle ->
+                        val detail = discoverState.detail
+                        if (detail != null &&
+                            detail.tracks.isNotEmpty()) {
+                            val tracks = if (shuffle)
+                                detail.tracks.shuffled()
+                            else detail.tracks
+                            container.playerViewModel.playQueue(tracks, 0)
+                            playerExpanded = true
+                        }
+                    },
+                    onDetailEnqueueAll = {
+                        val detail = discoverState.detail
+                        if (detail != null &&
+                            detail.tracks.isNotEmpty()) {
+                            container.playerViewModel
+                                .enqueueTracks(detail.tracks)
+                            container.discoverViewModel.showDetailMessage(
+                                "已加入播放队列 ${detail.tracks.size} 首")
+                        }
+                    },
+                    onDetailCollect = {
+                        val detail = discoverState.detail
+                        if (detail != null &&
+                            detail.tracks.isNotEmpty()) {
+                            scope.launch {
+                                val added = runCatching {
+                                    container.collectOnlineCollection(
+                                        detail.title, detail.tracks)
+                                }.getOrDefault(0)
+                                container.discoverViewModel
+                                    .showDetailMessage(
+                                        if (added > 0)
+                                            "已收藏为本地歌单「${detail.title}」" +
+                                                "（$added 首），在「我的」查看"
+                                        else "收藏失败，请重试")
+                            }
+                        }
+                    },
+                    onDetailPlayMv = { index ->
+                        val detail = discoverState.detail
+                        if (detail != null &&
+                            index in detail.tracks.indices) {
+                            container.playerViewModel.playQueue(
+                                detail.tracks, index)
+                            playerExpanded = true
+                            container.playerViewModel.enterMv()
+                        }
+                    },
+                    onDetailFavorite = { index ->
+                        discoverState.detail?.tracks?.getOrNull(index)
+                            ?.let { track ->
+                                container.playerViewModel
+                                    .toggleFavoriteTrack(track)
+                                container.discoverViewModel
+                                    .showDetailMessage(
+                                        "已切换收藏：${track.title}")
+                            }
+                    },
+                    onDetailEnqueueTrack = { index ->
+                        discoverState.detail?.tracks?.getOrNull(index)
+                            ?.let { track ->
+                                container.playerViewModel
+                                    .enqueueTracks(listOf(track))
+                                container.discoverViewModel
+                                    .showDetailMessage(
+                                        "已加入播放队列：${track.title}")
+                            }
                     },
                 )
                 Tab.LIBRARY -> {
@@ -1356,7 +1485,7 @@ private fun downloadTrack(
     val plugin = badge.pluginId?.let { id ->
         container.pluginManager.playPlugins().firstOrNull { it.manifest.id == id }
     } ?: run {
-        onMessage("该来源无在线插件，无法解析下载地址")
+        onMessage("该来源无在线音乐插件，无法解析下载地址")
         onFinished()
         return
     }

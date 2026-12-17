@@ -339,6 +339,60 @@ class AppContainer(context: Context) {
         return id
     }
 
+    /**
+     * 收藏在线歌单/榜单为本地歌单：逐曲物化 Recording + online
+     * 来源（同收藏口径，凭 raw_json 重播）后写入歌单条目。
+     * 返回成功写入首数。
+     */
+    suspend fun collectOnlineCollection(
+        name: String,
+        tracks: List<MergedTrackUi>,
+    ): Int {
+        val playlistId = createPlaylist(name) ?: return 0
+        var added = 0
+        tracks.forEachIndexed { index, track ->
+            val recordingId = track.recordingId ?: run {
+                val badge = track.sources.firstOrNull {
+                    it.kind == BadgeKind.ONLINE
+                } ?: return@forEachIndexed
+                val now = java.time.Instant.now().toString()
+                val onlineId = "online:" + badge.locator
+                if (database.recordings().byId(onlineId) == null) {
+                    database.recordings().upsert(
+                        RecordingRow(
+                            id = onlineId, title = track.title,
+                            artistsJson = org.json.JSONArray(track.artists)
+                                .toString(),
+                            album = track.album,
+                            durationMs = track.durationMs,
+                            coverUrl = track.coverUrl,
+                            createdAt = now, updatedAt = now,
+                        ),
+                    )
+                }
+                database.sources().upsert(
+                    SourceRow(
+                        id = "online-src:" + badge.locator,
+                        recordingId = onlineId, kind = "online",
+                        locator = badge.locator, pluginId = badge.pluginId,
+                        rawJson = discoverViewModel.trackOf(badge)?.rawJson,
+                        createdAt = now, updatedAt = now,
+                    ),
+                )
+                onlineId
+            }
+            database.playlists().upsertItem(
+                com.musicfusion.app.data.db.PlaylistItemRow(
+                    playlistId = playlistId, recordingId = recordingId,
+                    position = index,
+                    addedAt = java.time.Instant.now().toString(),
+                ),
+            )
+            added++
+        }
+        return added
+    }
+
     /** 删除歌单：条目经 FK 级联删除，本地文件/曲库记录不受影响。 */
     suspend fun deletePlaylist(playlistId: String) {
         database.playlists().deleteById(playlistId)
@@ -421,7 +475,7 @@ class AppContainer(context: Context) {
                         pluginId = src.pluginId,
                         label = when (src.kind) {
                             "nas_file" -> "NAS"
-                            "online" -> "在线插件"
+                            "online" -> "在线音乐"
                             else -> "本地"
                         },
                         locator = src.locator,

@@ -144,6 +144,40 @@ data class SearchPage(
     val hasMore: Boolean,
 )
 
+/** 插件榜单（MusicFree getTopLists 的一个榜）；rawJson 原样回传取详情。 */
+data class PluginChart(
+    val id: String,
+    val title: String,
+    val coverUrl: String? = null,
+    val description: String? = null,
+    val rawJson: String,
+)
+
+/** 插件推荐歌单（MusicFree getRecommendSheetsByTag）；rawJson 回传取歌单详情。 */
+data class PluginPlaylist(
+    val id: String,
+    val title: String,
+    val coverUrl: String? = null,
+    val playCountText: String? = null,
+    val description: String? = null,
+    val trackCount: Int? = null,
+    val rawJson: String,
+)
+
+/** 推荐歌单标签分类（MusicFree getRecommendSheetTags）；rawJson 回传按标签拉歌单。 */
+data class PluginPlaylistTag(
+    val id: String,
+    val title: String,
+    val rawJson: String,
+)
+
+/** 插件分页结果：全量拉取靠 page 递增 + isEnd 判定，不截断。 */
+data class PluginPage<T>(
+    val items: List<T>,
+    val page: Int,
+    val isEnd: Boolean,
+)
+
 /** 宿主网络代理：插件唯一网络通道，统一超时/UA/Cookie 注入与日志。 */
 interface HostNetwork {
     suspend fun request(
@@ -204,6 +238,49 @@ interface LoadedPlugin {
      * 未实现/不支持返回空，宿主只展示本地推荐，不报错不伪造。
      */
     suspend fun chartTracks(): List<PluginTrack> = emptyList()
+
+    /** 插件全部榜单（发现页在线音乐榜单卡片墙）；不支持返回空。 */
+    suspend fun charts(): List<PluginChart> = emptyList()
+
+    /** 指定榜单歌曲分页（集合详情页全量加载）；不支持/失败返回空页。 */
+    suspend fun chartTracks(
+        chart: PluginChart,
+        page: Int,
+    ): PluginPage<PluginTrack> = PluginPage(emptyList(), page, isEnd = true)
+
+    suspend fun chartTracks(chart: PluginChart): List<PluginTrack> =
+        chartTracks(chart, 1).items
+
+    /** 推荐歌单全部标签分类（单插件全量模式）；不支持返回空。 */
+    suspend fun playlistTags(): List<PluginPlaylistTag> = emptyList()
+
+    /**
+     * 按标签分页拉推荐歌单（tag=null 为默认/全部）；全量靠分页，
+     * 不支持返回空页，整段隐藏。
+     */
+    suspend fun recommendedPlaylists(
+        tag: PluginPlaylistTag?,
+        page: Int,
+    ): PluginPage<PluginPlaylist> = PluginPage(emptyList(), page, isEnd = true)
+
+    suspend fun recommendedPlaylists(): List<PluginPlaylist> =
+        recommendedPlaylists(null, 1).items
+
+    /** 推荐歌单详情歌曲分页（集合详情页）；不支持/失败返回空页。 */
+    suspend fun playlistTracks(
+        playlist: PluginPlaylist,
+        page: Int,
+    ): PluginPage<PluginTrack> = PluginPage(emptyList(), page, isEnd = true)
+
+    suspend fun playlistTracks(playlist: PluginPlaylist): List<PluginTrack> =
+        playlistTracks(playlist, 1).items
+
+    /**
+     * MV 推荐（发现页横滑预览，与 MV 页共用候选取链通道）。
+     * MusicFree 上游无标准 MV 推荐方法，适配层按扩展别名探测，
+     * 插件不支持返回空，整段隐藏，不造假。
+     */
+    suspend fun recommendedMvs(): List<MvCandidate> = emptyList()
 
     fun close()
 }

@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -51,16 +52,13 @@ class DiscoverViewModel(
     private var sourceSettings =
         com.musicfusion.app.settings.DiscoverSourceSettings()
 
-    /** 榜单已尝试加载的插件名集（避免每次进发现页重复拉榜单）。 */
-    private var chartAttemptedFor: Set<String> = emptySet()
-
     /** 在途搜索任务：返回发现/清空关键词时取消，防迟到结果回填。 */
     private var searchJob: Job? = null
 
     init {
         refreshSources()
         observeLocalRecommendations()
-        loadChartRecommendations()
+        loadOnlineSection()
     }
 
     /**
@@ -95,6 +93,11 @@ class DiscoverViewModel(
                 _state.update { it.copy(localTracks = rows) }
             }
         }
+        viewModelScope.launch {
+            db.playlists().observeAll().collect { playlists ->
+                _state.update { it.copy(playlistCount = playlists.size) }
+            }
+        }
     }
 
     /**
@@ -102,37 +105,535 @@ class DiscoverViewModel(
      * 不支持 getTopLists 的插件返回空自动跳过），归并后取前 10。
      * 同一批插件只拉一次；插件增减后 refreshSources 触发重拉。
      */
-    /** 单曲真实来源标记：本地文件优先，次 NAS，再在线插件。 */
+    /** 单曲真实来源标记：本地音乐优先，次 NAS，再在线音乐。 */
     private suspend fun sourceLabel(
         db: AppDatabase,
         row: com.musicfusion.app.data.db.RecordingRow,
     ): String {
         val kinds = db.sources().ofRecording(row.id).map { it.kind }
         return when {
-            "local_file" in kinds -> "本地文件"
+            "local_file" in kinds -> "本地音乐"
             "nas_file" in kinds -> "NAS曲库"
-            else -> "在线插件"
+            else -> "在线音乐"
         }
     }
 
-    fun loadChartRecommendations() {
+    // ---- 在线音乐（插件子分类：全部交错预览 / 单插件全量）----
+    // 按插件缓存：切回不重拉；单插件失败只空自己，不拖垮整段。
+
+    private class OnlineCache {
+        var charts: List<com.musicfusion.app.plugin.PluginChart>? = null
+        var tags: List<com.musicfusion.app.plugin.PluginPlaylistTag>? = null
+        var mvs: List<com.musicfusion.app.plugin.MvCandidate>? = null
+        /** tagId（null 键为 "") -> 已累积歌单 + 下一页 + 是否到底。 */
+        val playlistsByTag = mutableMapOf<String, PlaylistAccum>()
+    }
+
+    private class PlaylistAccum(
+        val items: MutableList<com.musicfusion.app.plugin.PluginPlaylist>,
+        var nextPage: Int,
+        var isEnd: Boolean,
+    )
+
+    private val onlineCaches = mutableMapOf<String, OnlineCache>()
+    private fun cacheOf(plugin: LoadedPlugin): OnlineCache =
+        onlineCaches.getOrPut(plugin.manifest.id) { OnlineCache() }
+
+    /** 当前展示的卡片来源索引（与 state 列表下标对齐）。 */
+    private var playlistSources: List<Pair<LoadedPlugin,
+        com.musicfusion.app.plugin.PluginPlaylist>> = emptyList()
+    private var chartSources: List<Pair<LoadedPlugin,
+        com.musicfusion.app.plugin.PluginChart>> = emptyList()
+    private var mvSources: List<Pair<LoadedPlugin,
+        com.musicfusion.app.plugin.MvCandidate>> = emptyList()
+
+    /** 详情分页上下文（在线歌单/榜单）；本地集合为 null。 */
+    private var detailLoader: (suspend (Int) ->
+        com.musicfusion.app.plugin.PluginPage<PluginTrack>)? = null
+    private var detailPlugin: LoadedPlugin? = null
+    private var detailPage: Int = 1
+    private var detailGeneration: Int = 0
+
+    /**
+     * 在线音乐区加载：全部 = 各插件交错混排预览（每卡标插件名）；
+     * 单插件 = 全部榜单 + 标签分类 + 当前标签歌单分页 + MV 推荐。
+     * 不截取上限：榜单全量、歌单/详情靠分页拉完。
+     */
+    fun loadOnlineSection() {
         val plugins = pluginManager.searchPlugins()
-        val names = plugins.map { it.manifest.name }.toSet()
-        if (names.isEmpty() || names == chartAttemptedFor) return
-        chartAttemptedFor = names
-        viewModelScope.launch {
-            val perPlugin = plugins.map { plugin ->
-                async {
-                    val tracks = withTimeoutOrNull(15_000) {
-                        runCatching { plugin.chartTracks() }.getOrNull()
-                    }.orEmpty()
-                    tracks.map { plugin to it }
-                }
-            }.awaitAll().flatten()
-            if (perPlugin.isEmpty()) return@launch
-            val chart = merge(perPlugin).take(10)
-            _state.update { it.copy(chartTracks = chart) }
+        val selectedName = _state.value.selectedOnlinePlugin
+        val selected = plugins.firstOrNull { it.manifest.name == selectedName }
+        _state.update {
+            it.copy(
+                onlinePlugins = plugins.map { p -> p.manifest.name },
+                selectedOnlinePlugin = selected?.manifest?.name,
+                playlistsLoading = true,
+            )
         }
+        viewModelScope.launch {
+            if (selected == null) {
+                // 全部：各插件首榜起交错、推荐歌单首页面交错、MV 交错
+                val perCharts = plugins.map { plugin ->
+                    async { plugin to fetchCharts(plugin) }
+                }.awaitAll()
+                chartSources = interleave(perCharts.map { (plugin, charts) ->
+                    charts.map { plugin to it }
+                })
+                val perPlaylists = plugins.map { plugin ->
+                    async {
+                        plugin to fetchPlaylists(plugin, null).items
+                    }
+                }.awaitAll()
+                playlistSources = interleave(perPlaylists.map {
+                        (plugin, sheets) -> sheets.map { plugin to it } })
+                val perMvs = plugins.map { plugin ->
+                    async { plugin to fetchMvs(plugin) }
+                }.awaitAll()
+                mvSources = interleave(perMvs.map { (plugin, mvs) ->
+                    mvs.map { plugin to it }
+                })
+                if (_state.value.selectedOnlinePlugin != null) return@launch
+                _state.update {
+                    it.copy(
+                        playlistTags = emptyList(), selectedTagIndex = -1,
+                        playlistsHasMore = false, playlistsLoading = false,
+                        chartCards = chartSources.mapIndexed { i, (p, c) ->
+                            chartCardUi(i, p, c)
+                        },
+                        recommendedPlaylists =
+                            playlistSources.mapIndexed { i, (p, s) ->
+                                playlistCardUi(i, p, s)
+                            },
+                        mvRecommendations = mvSources.mapIndexed { i, (p, m) ->
+                            mvCardUi(i, p, m)
+                        },
+                    )
+                }
+            } else {
+                val charts = fetchCharts(selected)
+                val tags = fetchTags(selected)
+                val tagIndex = _state.value.selectedTagIndex
+                    .takeIf { it in tags.indices } ?: if (tags.isEmpty()) -1 else 0
+                val tag = tags.getOrNull(tagIndex)
+                val accum = fetchPlaylists(selected, tag)
+                val mvs = fetchMvs(selected)
+                if (_state.value.selectedOnlinePlugin !=
+                    selected.manifest.name) return@launch
+                chartSources = charts.map { selected to it }
+                playlistSources = accum.items.map { selected to it }
+                mvSources = mvs.map { selected to it }
+                _state.update {
+                    it.copy(
+                        playlistTags = tags.map { t -> t.title },
+                        selectedTagIndex = tagIndex,
+                        playlistsHasMore = !accum.isEnd,
+                        playlistsLoading = false,
+                        chartCards = chartSources.mapIndexed { i, (p, c) ->
+                            chartCardUi(i, p, c)
+                        },
+                        recommendedPlaylists =
+                            playlistSources.mapIndexed { i, (p, s) ->
+                                playlistCardUi(i, p, s)
+                            },
+                        mvRecommendations = mvSources.mapIndexed { i, (p, m) ->
+                            mvCardUi(i, p, m)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun <T> interleave(lists: List<List<T>>): List<T> {
+        val out = mutableListOf<T>()
+        var round = 0
+        while (true) {
+            var added = false
+            for (list in lists) {
+                list.getOrNull(round)?.let { out.add(it); added = true }
+            }
+            if (!added) break
+            round++
+        }
+        return out
+    }
+
+    private suspend fun fetchCharts(
+        plugin: LoadedPlugin,
+    ): List<com.musicfusion.app.plugin.PluginChart> {
+        val cache = cacheOf(plugin)
+        cache.charts?.let { return it }
+        val charts = withTimeoutOrNull(15_000) {
+            runCatching { plugin.charts() }.getOrNull()
+        }.orEmpty()
+        cache.charts = charts
+        return charts
+    }
+
+    private suspend fun fetchTags(
+        plugin: LoadedPlugin,
+    ): List<com.musicfusion.app.plugin.PluginPlaylistTag> {
+        val cache = cacheOf(plugin)
+        cache.tags?.let { return it }
+        val tags = withTimeoutOrNull(15_000) {
+            runCatching { plugin.playlistTags() }.getOrNull()
+        }.orEmpty()
+        cache.tags = tags
+        return tags
+    }
+
+    private suspend fun fetchMvs(
+        plugin: LoadedPlugin,
+    ): List<com.musicfusion.app.plugin.MvCandidate> {
+        val cache = cacheOf(plugin)
+        cache.mvs?.let { return it }
+        val mvs = withTimeoutOrNull(15_000) {
+            runCatching { plugin.recommendedMvs() }.getOrNull()
+        }.orEmpty()
+        cache.mvs = mvs
+        return mvs
+    }
+
+    /** 取（或首拉）某标签已累积歌单；失败只空该插件该标签。 */
+    private suspend fun fetchPlaylists(
+        plugin: LoadedPlugin,
+        tag: com.musicfusion.app.plugin.PluginPlaylistTag?,
+    ): PlaylistAccum {
+        val cache = cacheOf(plugin)
+        val key = tag?.id.orEmpty()
+        cache.playlistsByTag[key]?.let { return it }
+        val page = withTimeoutOrNull(15_000) {
+            runCatching { plugin.recommendedPlaylists(tag, 1) }.getOrNull()
+        }
+        val accum = PlaylistAccum(
+            items = page?.items.orEmpty().toMutableList(),
+            nextPage = 2,
+            isEnd = page?.isEnd ?: true,
+        )
+        cache.playlistsByTag[key] = accum
+        return accum
+    }
+
+    fun onSelectOnlinePlugin(name: String?) {
+        if (name == _state.value.selectedOnlinePlugin) return
+        _state.update {
+            it.copy(
+                selectedOnlinePlugin = name, selectedTagIndex = -1,
+                playlistTags = emptyList(),
+            )
+        }
+        loadOnlineSection()
+    }
+
+    fun onSelectPlaylistTag(index: Int) {
+        if (index == _state.value.selectedTagIndex) return
+        _state.update { it.copy(selectedTagIndex = index) }
+        loadOnlineSection()
+    }
+
+    /** 单插件全量：推荐歌单分页加载更多（累积不截断）。 */
+    fun onLoadMorePlaylists() {
+        val selectedName = _state.value.selectedOnlinePlugin ?: return
+        if (_state.value.playlistsLoading ||
+            !_state.value.playlistsHasMore) return
+        val plugin = pluginManager.searchPlugins()
+            .firstOrNull { it.manifest.name == selectedName } ?: return
+        _state.update { it.copy(playlistsLoading = true) }
+        viewModelScope.launch {
+            val tags = fetchTags(plugin)
+            val tag = tags.getOrNull(_state.value.selectedTagIndex)
+            val accum = fetchPlaylists(plugin, tag)
+            if (!accum.isEnd) {
+                val page = withTimeoutOrNull(15_000) {
+                    runCatching {
+                        plugin.recommendedPlaylists(tag, accum.nextPage)
+                    }.getOrNull()
+                }
+                if (page == null || page.items.isEmpty()) {
+                    accum.isEnd = true
+                } else {
+                    val known = accum.items.map { it.id }.toSet()
+                    accum.items += page.items.filter { it.id !in known }
+                    accum.nextPage++
+                    accum.isEnd = page.isEnd
+                }
+            }
+            if (_state.value.selectedOnlinePlugin != selectedName) {
+                return@launch
+            }
+            playlistSources = accum.items.map { plugin to it }
+            _state.update {
+                it.copy(
+                    playlistsLoading = false,
+                    playlistsHasMore = !accum.isEnd,
+                    recommendedPlaylists =
+                        playlistSources.mapIndexed { i, (p, s) ->
+                            playlistCardUi(i, p, s)
+                        },
+                )
+            }
+        }
+    }
+
+    private fun chartCardUi(
+        index: Int,
+        plugin: LoadedPlugin,
+        chart: com.musicfusion.app.plugin.PluginChart,
+    ) = com.musicfusion.app.ui.ChartCardUi(
+        key = "$index:${plugin.manifest.id}:${chart.id}",
+        pluginName = plugin.manifest.name,
+        chartTitle = chart.title,
+        coverUrl = chart.coverUrl,
+    )
+
+    private fun playlistCardUi(
+        index: Int,
+        plugin: LoadedPlugin,
+        sheet: com.musicfusion.app.plugin.PluginPlaylist,
+    ) = com.musicfusion.app.ui.PlaylistCardUi(
+        key = "$index:${plugin.manifest.id}:${sheet.id}",
+        pluginName = plugin.manifest.name,
+        title = sheet.title,
+        coverUrl = sheet.coverUrl,
+        playCountText = sheet.playCountText,
+    )
+
+    private fun mvCardUi(
+        index: Int,
+        plugin: LoadedPlugin,
+        mv: com.musicfusion.app.plugin.MvCandidate,
+    ) = com.musicfusion.app.ui.MvCardUi(
+        key = "$index:${plugin.manifest.id}:${mv.platformMvId}",
+        pluginName = plugin.manifest.name,
+        title = mv.title,
+        artistText = mv.artists.joinToString(" / "),
+        coverUrl = mv.coverUrl,
+        durationText = mv.durationMs?.let { ms ->
+            "%d:%02d".format(ms / 60_000, (ms % 60_000) / 1000)
+        } ?: "",
+    )
+
+    /** MV 推荐卡取链（与 MV 页共用 mvUrl 通道）；失败返回 null。 */
+    suspend fun resolveMvCard(
+        index: Int,
+    ): Pair<com.musicfusion.app.plugin.MvCandidate,
+        com.musicfusion.app.plugin.MvUrlResult>? {
+        val (plugin, candidate) = mvSources.getOrNull(index) ?: return null
+        val result = withTimeoutOrNull(15_000) {
+            runCatching { plugin.mvUrl(candidate) }.getOrNull()
+        } ?: return null
+        return candidate to result
+    }
+
+    // ---- 集合详情页 ----
+
+    fun onOpenPlaylist(index: Int) {
+        val (plugin, sheet) = playlistSources.getOrNull(index) ?: return
+        openOnlineDetail(
+            title = sheet.title, coverUrl = sheet.coverUrl,
+            sourceLabel = plugin.manifest.name,
+            description = sheet.description, plugin = plugin,
+        ) { page -> plugin.playlistTracks(sheet, page) }
+    }
+
+    fun onOpenChart(index: Int) {
+        val (plugin, chart) = chartSources.getOrNull(index) ?: return
+        openOnlineDetail(
+            title = chart.title, coverUrl = chart.coverUrl,
+            sourceLabel = plugin.manifest.name,
+            description = chart.description, plugin = plugin,
+        ) { page -> plugin.chartTracks(chart, page) }
+    }
+
+    private fun openOnlineDetail(
+        title: String,
+        coverUrl: String?,
+        sourceLabel: String,
+        description: String?,
+        plugin: LoadedPlugin,
+        loader: suspend (Int) ->
+            com.musicfusion.app.plugin.PluginPage<PluginTrack>,
+    ) {
+        val generation = ++detailGeneration
+        detailLoader = loader
+        detailPlugin = plugin
+        detailPage = 1
+        _state.update {
+            it.copy(
+                detail = com.musicfusion.app.ui.CollectionDetailUi(
+                    title = title, coverUrl = coverUrl,
+                    sourceLabel = sourceLabel, description = description,
+                    loading = true, collectable = true,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val page = withTimeoutOrNull(15_000) {
+                runCatching { loader(1) }.getOrNull()
+            }
+            if (generation != detailGeneration) return@launch
+            val tracks = merge(
+                page?.items.orEmpty().map { plugin to it })
+            detailPage = 2
+            _state.update { state ->
+                val detail = state.detail ?: return@update state
+                state.copy(
+                    detail = detail.copy(
+                        tracks = tracks, loading = false,
+                        hasMore = page != null && !page.isEnd &&
+                            tracks.isNotEmpty(),
+                        message = if (tracks.isEmpty())
+                            "这个集合没拉到歌曲，可能插件不支持详情"
+                        else null,
+                    ),
+                )
+            }
+        }
+    }
+
+    /** 详情歌曲分页加载更多（全量，不截 10 首）。 */
+    fun onLoadMoreDetail() {
+        val loader = detailLoader ?: return
+        val plugin = detailPlugin ?: return
+        val detail = _state.value.detail ?: return
+        if (detail.loading || !detail.hasMore) return
+        val generation = detailGeneration
+        val pageToLoad = detailPage
+        _state.update {
+            it.copy(detail = it.detail?.copy(loading = true))
+        }
+        viewModelScope.launch {
+            val page = withTimeoutOrNull(15_000) {
+                runCatching { loader(pageToLoad) }.getOrNull()
+            }
+            if (generation != detailGeneration) return@launch
+            val more = merge(page?.items.orEmpty().map { plugin to it })
+            if (more.isNotEmpty()) detailPage = pageToLoad + 1
+            _state.update { state ->
+                val current = state.detail ?: return@update state
+                val known = current.tracks.map { track ->
+                    track.sources.map { it.locator }.joinToString(",")
+                }.toSet()
+                val fresh = more.filter { track ->
+                    track.sources.map { it.locator }
+                        .joinToString(",") !in known
+                }
+                state.copy(
+                    detail = current.copy(
+                        tracks = current.tracks + fresh,
+                        loading = false,
+                        hasMore = page != null && !page.isEnd &&
+                            fresh.isNotEmpty(),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun onCloseDetail() {
+        detailGeneration++
+        detailLoader = null
+        detailPlugin = null
+        _state.update { it.copy(detail = null) }
+    }
+
+    fun showDetailMessage(message: String) = _state.update {
+        it.copy(detail = it.detail?.copy(message = message))
+    }
+
+    /**
+     * 继续听卡进列表页：favorite/local 用本地集合详情；
+     * playlists 汇总我的歌单全部曲目（管理仍在「我的」页）。
+     */
+    fun onOpenContinue(kind: String) {
+        val db = database ?: return
+        val generation = ++detailGeneration
+        detailLoader = null
+        detailPlugin = null
+        val title = when (kind) {
+            "favorite" -> "我的收藏"
+            "local" -> "本地歌曲"
+            else -> "我的歌单"
+        }
+        _state.update {
+            it.copy(
+                detail = com.musicfusion.app.ui.CollectionDetailUi(
+                    title = title, coverUrl = null,
+                    sourceLabel = if (kind == "local") "本地音乐" else "全部",
+                    description = null, loading = true,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val rows = runCatching {
+                when (kind) {
+                    "favorite" -> db.favorites()
+                        .observeFavorites("local").firstOrEmpty()
+                    "local" -> db.recordings().observeLocalRecordings()
+                        .firstOrEmpty()
+                    else -> {
+                        val playlists = db.playlists().listAll()
+                        playlists.flatMap { playlist ->
+                            db.playlists().itemsOf(playlist.id)
+                                .mapNotNull { item ->
+                                    db.recordings().byId(item.recordingId)
+                                }
+                        }.distinctBy { it.id }
+                    }
+                }
+            }.getOrDefault(emptyList())
+            val tracks = rows.map { row -> recordingToTrack(db, row) }
+            if (generation != detailGeneration) return@launch
+            _state.update { state ->
+                val detail = state.detail ?: return@update state
+                state.copy(
+                    detail = detail.copy(
+                        tracks = tracks, rows = rows, loading = false,
+                        coverUrl = rows.firstOrNull()?.coverUrl,
+                        message = if (tracks.isEmpty()) "暂无歌曲" else null,
+                    ),
+                )
+            }
+        }
+    }
+
+    private suspend fun <T> kotlinx.coroutines.flow.Flow<List<T>>
+        .firstOrEmpty(): List<T> =
+        withTimeoutOrNull(3_000) { first() } ?: emptyList()
+
+    /** RecordingRow -> 详情行（来源标签去技术味：本地音乐/在线音乐）。 */
+    private suspend fun recordingToTrack(
+        db: AppDatabase,
+        row: com.musicfusion.app.data.db.RecordingRow,
+    ): MergedTrackUi {
+        val artists = runCatching {
+            val arr = org.json.JSONArray(row.artistsJson)
+            (0 until arr.length()).map { arr.optString(it) }
+                .filter { it.isNotBlank() }
+        }.getOrDefault(emptyList())
+        val sources = db.sources().ofRecording(row.id)
+            .filter { it.availability != "unavailable" }
+            .map { src ->
+                SourceBadgeUi(
+                    kind = when (src.kind) {
+                        "nas_file" -> BadgeKind.NAS_FILE
+                        "online" -> BadgeKind.ONLINE
+                        else -> BadgeKind.LOCAL_FILE
+                    },
+                    label = when (src.kind) {
+                        "nas_file" -> "NAS曲库"
+                        "online" -> "在线音乐"
+                        else -> "本地音乐"
+                    },
+                    locator = src.locator, sourceId = src.id,
+                    pluginId = src.pluginId,
+                )
+            }
+        return MergedTrackUi(
+            title = row.title, artists = artists, album = row.album,
+            durationMs = row.durationMs, coverUrl = row.coverUrl,
+            sources = sources, inLibrary = true, recordingId = row.id,
+        )
     }
 
     fun refreshSources() {
@@ -149,11 +650,11 @@ class DiscoverViewModel(
                 serverConnected = serverConnected(),
             )
         }
-        loadChartRecommendations()
+        loadOnlineSection()
     }
 
     /**
-     * 同一发现页两态：未搜索显示为你推荐/榜单/最近播放，搜索后
+     * 同一发现页两态：未搜索显示继续听/榜单/最近播放，搜索后
      * 显示结果。关键词删空即回到发现态；输入新词清掉旧提示，
      * 避免截图中已有关键词仍显示「请输入…」的残留文案。
      */
@@ -216,7 +717,7 @@ class DiscoverViewModel(
     }
 
     fun onSearch() {
-        // 搜索范围：全部 = 本地文件 + NAS 曲库（已连接时）+ 在线插件；
+        // 搜索范围：全部 = 本地音乐 + NAS 曲库（已连接时）+ 在线音乐；
         // 本地/NAS 只查本地库（NAS 曲目同步后 sources kind=nas_file），
         // 在线只查勾选插件。无插件时本地/NAS 范围仍可搜。
         val keyword = _state.value.keyword.trim()
@@ -226,7 +727,7 @@ class DiscoverViewModel(
         }
         refreshSources()
         val scope = _state.value.scope
-        // 只选在线插件 = 只搜在线曲库；全部 = 勾选来源聚合
+        // 只选在线音乐 = 只搜在线曲库；全部 = 勾选来源聚合
         val wantOnline = scope == com.musicfusion.app.ui.DiscoverScope.ONLINE ||
             (scope == com.musicfusion.app.ui.DiscoverScope.ALL &&
                 sourceSettings.showOnline)
@@ -243,7 +744,7 @@ class DiscoverViewModel(
                     searching = false, results = emptyList(), hasSearched = true,
                     searchMessage = when {
                         searchable.isNotEmpty() ->
-                            "在线插件都被取消勾选了，请至少勾选一个"
+                            "在线音乐都被取消勾选了，请至少勾选一个"
                         linkOnly.isNotEmpty() ->
                             "已装的 ${linkOnly.joinToString("、")} 是 LX 音源，" +
                                 "只能取链播放、不能搜索。搜索请到「设置」" +
@@ -342,7 +843,7 @@ class DiscoverViewModel(
                         kind = if (src.kind == "nas_file")
                             BadgeKind.NAS_FILE else BadgeKind.LOCAL_FILE,
                         label = if (src.kind == "nas_file") "NAS曲库"
-                            else "本地文件",
+                            else "本地音乐",
                         locator = src.locator, sourceId = src.id,
                     )
                 },

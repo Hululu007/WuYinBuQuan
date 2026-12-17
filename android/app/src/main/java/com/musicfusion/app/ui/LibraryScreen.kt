@@ -104,7 +104,7 @@ fun LibraryScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            "在线插件与本地文件可直接使用；连接 NAS 服务端后管理本地音源文件并同步数据",
+                            "在线音乐与本地音乐可直接使用；连接 NAS 服务端后管理本地音源文件并同步数据",
                             fontSize = tokens.bodySize,
                             color = tokens.onSurfaceMuted,
                         )
