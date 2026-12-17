@@ -101,14 +101,17 @@ check("本地NAS参与搜索", discoverVm.includes("searchLocalLibrary") &&
 check("在线播放物化最近播放", container.includes('"online:" + badge.locator') &&
   container.includes("rawJson = pluginTrack?.rawJson"));
 check("本地分区只认local_file", discoverVm.includes("observeLocalFiles"));
-check("最近播放排在榜单前", discover.indexOf('title = "最近播放"') <
+check("最近播放排在榜单后", discover.indexOf('title = "最近播放", rows') >
   discover.indexOf('title = "榜单"'));
+check("混合卡标全部行动态标记", discover.includes('pill = "全部"') &&
+  discover.includes("recentSourceLabels") && discoverVm.includes("在线插件"));
 
 check("来源显示勾选设置", discover.includes("visibleScopes") &&
   discoverVm.includes("onSourceSettingsChange") &&
   discoverVm.includes("sourceSettings.showOnline"));
 check("全部固定其余可调序", discover.includes("全部固定首位不动") &&
   discoverVm.includes("settings.order"));
+check("最近播放卡滚动定位", discover.includes("animateScrollToItem"));
 if (failures) {
   console.log(`discover-recommend-verify: ${failures} FAIL`);
   process.exit(1);

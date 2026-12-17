@@ -16,6 +16,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.AssistChip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChipDefaults
@@ -92,6 +95,8 @@ data class DiscoverUiState(
     val favoriteTracks: List<RecordingRow> = emptyList(),
     /** 空载推荐：本地歌曲（曲库前 10）。 */
     val localTracks: List<RecordingRow> = emptyList(),
+    /** 最近播放每首真实来源标记（recordingId -> 在线插件/本地文件/NAS曲库）。 */
+    val recentSourceLabels: Map<String, String> = emptyMap(),
     /** 空载推荐：插件榜单归并结果（不支持榜单的插件自动跳过）。 */
     val chartTracks: List<MergedTrackUi> = emptyList(),
 ) {
@@ -311,7 +316,22 @@ fun DiscoverScreen(
         val showRecommendations = state.results.isEmpty() &&
             !state.searching &&
             (!state.hasSearched || state.keyword.isBlank())
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
+        // 最近播放卡片点击滚动到页底「最近播放」标题：按分区行数算索引
+        val listState = rememberLazyListState()
+        val scrollScope = rememberCoroutineScope()
+        val recommendEntryCount = listOf(
+            state.recentTracks, state.favoriteTracks,
+            state.localTracks, state.chartTracks,
+        ).count { it.isNotEmpty() }
+        val recentSectionIndex =
+            (if (state.hasRecommendations)
+                1 + (recommendEntryCount + 1) / 2 else 1) +
+                (if (state.chartTracks.isNotEmpty())
+                    1 + (state.chartTracks.size + 1) / 2 else 0)
+        LazyColumn(
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+        ) {
             if (showRecommendations) {
                 if (!state.hasRecommendations) {
                     item {
@@ -326,17 +346,23 @@ fun DiscoverScreen(
                     val entries = buildList {
                         if (state.recentTracks.isNotEmpty()) add(
                             RecommendEntry(
-                                pill = "本地", title = "最近播放",
+                                // 混合集合（在线/本地/NAS）卡片层标全部，
+                                // 单曲来源在底部列表行动态标记
+                                pill = "全部",
+                                title = "最近播放",
                                 subtitle = "${state.recentTracks.size} 首 · 继续听",
                             ) {
-                                onPlayRecording(
-                                    state.recentTracks, state.recentTracks.first(),
-                                )
+                                scrollScope.launch {
+                                    listState.animateScrollToItem(
+                                        recentSectionIndex,
+                                    )
+                                }
                             },
                         )
                         if (state.favoriteTracks.isNotEmpty()) add(
                             RecommendEntry(
-                                pill = "本地", title = "我的收藏",
+                                pill = "全部",
+                                title = "我的收藏",
                                 subtitle = "${state.favoriteTracks.size} 首 · 喜欢的歌",
                             ) {
                                 onPlayRecording(
@@ -346,7 +372,7 @@ fun DiscoverScreen(
                         )
                         if (state.localTracks.isNotEmpty()) add(
                             RecommendEntry(
-                                pill = "本地", title = "本地歌曲",
+                                pill = "本地文件", title = "本地歌曲",
                                 subtitle = "${state.localTracks.size} 首 · 离线可听",
                             ) {
                                 onPlayRecording(
@@ -384,10 +410,6 @@ fun DiscoverScreen(
                         }
                     }
                 }
-                recommendationSection(
-                    title = "最近播放", rows = state.recentTracks,
-                    onPlayRecording = onPlayRecording,
-                )
                 if (state.chartTracks.isNotEmpty()) {
                     item {
                         DiscoverSectionHeader(
@@ -424,6 +446,11 @@ fun DiscoverScreen(
                         }
                     }
                 }
+                recommendationSection(
+                    title = "最近播放", rows = state.recentTracks,
+                    sourceLabels = state.recentSourceLabels,
+                    onPlayRecording = onPlayRecording,
+                )
             } else {
                 itemsIndexed(state.results) { index, track ->
                     DiscoverTrackCard(
@@ -875,6 +902,7 @@ private fun ChartCell(
 private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection(
     title: String,
     rows: List<RecordingRow>,
+    sourceLabels: Map<String, String> = emptyMap(),
     onPlayRecording: (List<RecordingRow>, RecordingRow) -> Unit,
 ) {
     if (rows.isEmpty()) return
@@ -906,8 +934,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
                     }
                 }.getOrDefault(emptyList())
                 Text(
-                    listOf(artists.joinToString(" / "), row.album.orEmpty())
-                        .filter { it.isNotEmpty() }.joinToString(" · "),
+                    listOf(
+                        artists.joinToString(" / "), row.album.orEmpty(),
+                        sourceLabels[row.id].orEmpty(),
+                    ).filter { it.isNotEmpty() }.joinToString(" · "),
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
                 )

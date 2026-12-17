@@ -67,7 +67,10 @@ class DiscoverViewModel(
         val db = database ?: return
         viewModelScope.launch {
             db.playHistory().observeRecent(10).collect { rows ->
-                _state.update { it.copy(recentTracks = rows) }
+                val labels = rows.associate { it.id to sourceLabel(db, it) }
+                _state.update {
+                    it.copy(recentTracks = rows, recentSourceLabels = labels)
+                }
             }
         }
         viewModelScope.launch {
@@ -95,6 +98,19 @@ class DiscoverViewModel(
      * 不支持 getTopLists 的插件返回空自动跳过），归并后取前 10。
      * 同一批插件只拉一次；插件增减后 refreshSources 触发重拉。
      */
+    /** 单曲真实来源标记：本地文件优先，次 NAS，再在线插件。 */
+    private suspend fun sourceLabel(
+        db: AppDatabase,
+        row: com.musicfusion.app.data.db.RecordingRow,
+    ): String {
+        val kinds = db.sources().ofRecording(row.id).map { it.kind }
+        return when {
+            "local_file" in kinds -> "本地文件"
+            "nas_file" in kinds -> "NAS曲库"
+            else -> "在线插件"
+        }
+    }
+
     fun loadChartRecommendations() {
         val plugins = pluginManager.searchPlugins()
         val names = plugins.map { it.manifest.name }.toSet()
