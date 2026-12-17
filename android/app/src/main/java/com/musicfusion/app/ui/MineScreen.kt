@@ -7,6 +7,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,7 +39,9 @@ import com.musicfusion.app.plugin.InstalledPlugin
 import com.musicfusion.app.settings.PlaybackSettingsStore
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 import com.musicfusion.app.ui.theme.PlayerStyle
+import com.musicfusion.app.ui.theme.ThemeMode
 import com.musicfusion.app.ui.theme.ThemeStyle
+import com.musicfusion.app.ui.theme.tokensFor
 import com.musicfusion.app.ui.viewmodel.SleepTimerState
 
 /**
@@ -57,8 +64,10 @@ data class MineUiState(
     val syncLabel: String? = null,
     /** 操作结果回显：插件导入成功/失败、连接/同步结果等。 */
     val message: String? = null,
-    /** 全局界面风格（经典/歌词舞台）。 */
+    /** 全局界面风格（经典/圆角/歌词舞台）。 */
     val themeStyle: ThemeStyle = ThemeStyle.CLASSIC,
+    /** 白天/黑夜模式（与风格正交）。 */
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
     /** 播放页独立风格（默认跟随全局）。 */
     val playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
     /** 省流模式（NAS 转码选源，见 TranscodeTier）。 */
@@ -89,6 +98,7 @@ fun MineScreen(
     onDisconnectServer: () -> Unit,
     onSyncNow: () -> Unit = {},
     onThemeStyleChange: (ThemeStyle) -> Unit = {},
+    onThemeModeChange: (ThemeMode) -> Unit = {},
     onPlayerStyleChange: (PlayerStyle) -> Unit = {},
     onDataSaverChange: (DataSaverMode) -> Unit = {},
     onManualBitrateChange: (Int?) -> Unit = {},
@@ -158,11 +168,30 @@ fun MineScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "全局界面风格（发现/我的/电台/设置共用布局，仅换配色与密度）",
+                        "推荐主题一键搭配，或在下方自由组合风格与颜色",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
+                    RecommendedThemes(
+                        selectedStyle = state.themeStyle,
+                        selectedMode = state.themeMode,
+                        onPick = { style, mode ->
+                            onThemeStyleChange(style)
+                            onThemeModeChange(mode)
+                        },
+                    )
+                    Text(
+                        "风格",
+                        fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Medium,
+                    )
                     ThemeStyleChips(state.themeStyle, onThemeStyleChange)
+                    Text(
+                        "颜色",
+                        fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    ThemeModeChips(state.themeMode, onThemeModeChange)
                     Text(
                         "播放页风格（可独立于全局，迷你播放条仍随全局）",
                         fontSize = tokens.captionSize,
@@ -579,6 +608,96 @@ private fun NavTabToggleRow(
     }
 }
 
+/** 推荐主题预设：风格+颜色搭配好，一键快速选择。 */
+private data class ThemePreset(
+    val name: String,
+    val description: String,
+    val style: ThemeStyle,
+    val mode: ThemeMode,
+)
+
+private val themePresets = listOf(
+    ThemePreset("原型暗黑", "圆角 · 黑夜", ThemeStyle.ROUNDED, ThemeMode.DARK),
+    ThemePreset("清新白天", "圆角 · 白天", ThemeStyle.ROUNDED, ThemeMode.LIGHT),
+    ThemePreset("经典浅色", "经典 · 白天", ThemeStyle.CLASSIC, ThemeMode.LIGHT),
+    ThemePreset("舞台沉浸", "歌词舞台 · 黑夜", ThemeStyle.STAGE, ThemeMode.DARK),
+)
+
+/**
+ * 推荐主题双列预览卡：卡面直接用该预设的底色/强调色预览，
+ * 选中态描边；点按同时写入风格与颜色模式。
+ */
+@Composable
+private fun RecommendedThemes(
+    selectedStyle: ThemeStyle,
+    selectedMode: ThemeMode,
+    onPick: (ThemeStyle, ThemeMode) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Column(verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
+        themePresets.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
+                pair.forEach { preset ->
+                    val preview = tokensFor(
+                        preset.style, preset.mode == ThemeMode.DARK,
+                    )
+                    val selected = preset.style == selectedStyle &&
+                        preset.mode == selectedMode
+                    Card(
+                        onClick = { onPick(preset.style, preset.mode) },
+                        modifier = Modifier.weight(1f).height(84.dp).then(
+                            if (selected) Modifier.border(
+                                2.dp, tokens.primary,
+                                RoundedCornerShape(preview.cardRadius),
+                            ) else Modifier,
+                        ),
+                        shape = RoundedCornerShape(preview.cardRadius),
+                        colors = CardDefaults.cardColors(
+                            containerColor = preview.background,
+                            contentColor = preview.onBackground,
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(12.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(tokens.chipSpacing),
+                            ) {
+                                listOf(
+                                    preview.primary, preview.secondary,
+                                    preview.card,
+                                ).forEach { color ->
+                                    androidx.compose.foundation.layout.Box(
+                                        modifier = Modifier.size(14.dp)
+                                            .background(color, CircleShape)
+                                            .border(
+                                                1.dp, preview.outline, CircleShape,
+                                            ),
+                                    )
+                                }
+                            }
+                            Column {
+                                Text(
+                                    preset.name, fontSize = tokens.bodySize,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = preview.onBackground, maxLines = 1,
+                                )
+                                Text(
+                                    preset.description,
+                                    fontSize = tokens.captionSize,
+                                    color = preview.onSurfaceMuted, maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** 全局风格单选 chips：经典（MusicFree 风）/ 歌词舞台（Folia 风）。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -604,7 +723,26 @@ private fun ThemeStyleChips(
     }
 }
 
-/** 播放页风格单选 chips：跟随全局 / 经典 / 歌词舞台。 */
+/** 白天/黑夜模式单选 chips：白天 / 黑夜 / 跟随系统。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ThemeModeChips(
+    selected: ThemeMode,
+    onChange: (ThemeMode) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        ThemeMode.entries.forEach { mode ->
+            FilterChip(
+                selected = mode == selected,
+                onClick = { onChange(mode) },
+                label = { Text(mode.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+}
+
+/** 播放页风格单选 chips：跟随全局 / 经典 / 圆角 / 歌词舞台。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerStyleChips(

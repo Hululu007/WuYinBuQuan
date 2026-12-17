@@ -83,7 +83,9 @@ enum class Tab(val label: String, val iconRes: Int) {
 @Composable
 fun AppNav(container: AppContainer) {
     val themeSettings by container.themeStore.state.collectAsState()
-    MusicFusionTheme(style = themeSettings.themeStyle) {
+    MusicFusionTheme(
+        style = themeSettings.themeStyle, mode = themeSettings.themeMode,
+    ) {
         val tokens = LocalMusicFusionTokens.current
         Surface(modifier = Modifier.fillMaxSize(), color = tokens.background) {
             AppNavContent(container, themeSettings)
@@ -362,6 +364,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             onOpenQueue = { /* 队列页一期后续步 */ },
             onCollapse = { playerExpanded = false },
             themeStyle = themeSettings.themeStyle,
+            themeMode = themeSettings.themeMode,
             playerStyle = themeSettings.playerStyle,
             coverPalette = coverPalette,
             onPlayModeSelected = { mode ->
@@ -397,6 +400,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         // MV 多候选列表弹层：以播放页生效风格包裹，与播放页同双主题令牌
         MusicFusionTheme(
             style = themeSettings.playerStyle.resolve(themeSettings.themeStyle),
+            mode = themeSettings.themeMode,
         ) {
             MvCandidateListPickerDialog(
                 state = mvPickerState,
@@ -986,6 +990,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 ?: serverConfig?.lastSyncAt?.let { "上次同步 $it" },
                             message = mineMessage,
                             themeStyle = themeSettings.themeStyle,
+                            themeMode = themeSettings.themeMode,
                             playerStyle = themeSettings.playerStyle,
                             dataSaver = playbackSettings.dataSaver,
                             manualBitrateKbps = playbackSettings.manualBitrateKbps,
@@ -1125,6 +1130,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             }
                         },
                         onThemeStyleChange = container.themeStore::setThemeStyle,
+                        onThemeModeChange = container.themeStore::setThemeMode,
                         onPlayerStyleChange = container.themeStore::setPlayerStyle,
                         onDataSaverChange =
                             container.playbackSettingsStore::setDataSaver,

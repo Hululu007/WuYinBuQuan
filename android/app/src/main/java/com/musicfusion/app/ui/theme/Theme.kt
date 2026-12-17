@@ -1,5 +1,6 @@
 package com.musicfusion.app.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -26,25 +27,35 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * 双界面主题（一期主题步，静态代码未编译验证）：
- * - 经典（MusicFree 风）：浅色、高密度、小圆角，工具页信息优先；
- * - 歌词舞台（Folia 风）：深色沉浸、大字、大圆角，歌词优先。
- * 工具页（发现/曲库/电台/我的）共用同一套布局，只随全局风格换
- * 配色/密度/字号；播放页可独立选风格（[PlayerStyle]），不跟随全局。
- * 封面取色氛围后续步接入：届时以封面调色板覆盖 stageGradient*
- * 与 lyricActive 即可，令牌结构不变。
+ * 界面主题 = 风格 × 白天/黑夜模式（fix25）：
+ * - 经典（MusicFree 风）：高密度、小圆角，工具页信息优先；
+ * - 圆角（原型风）：大圆角卡片与播放条，黑夜配色取设计原型
+ *   暗黑主题（底 #0D1119、强调 #7EE0C3）；
+ * - 歌词舞台（Folia 风）：大字、大圆角、宽间距，歌词优先。
+ * 白天/黑夜与风格正交：每种风格都有浅/深两套令牌，模式可
+ * 白天、黑夜或跟随系统。工具页共用布局，只换令牌；播放页可
+ * 独立选风格（[PlayerStyle]），模式仍随全局。
  */
 
 /** 全局界面风格。name 即 app_settings 落盘值，勿改名。 */
 enum class ThemeStyle(val label: String, val description: String) {
-    CLASSIC("经典", "MusicFree 风 · 浅色高密度"),
-    STAGE("歌词舞台", "Folia 风 · 深色沉浸大字"),
+    CLASSIC("经典", "MusicFree 风 · 高密度小圆角"),
+    ROUNDED("圆角", "原型风 · 大圆角卡片与播放条"),
+    STAGE("歌词舞台", "Folia 风 · 大字沉浸"),
+}
+
+/** 白天/黑夜模式，与风格正交；默认白天（旧版本观感不变）。 */
+enum class ThemeMode(val label: String) {
+    LIGHT("白天"),
+    DARK("黑夜"),
+    SYSTEM("跟随系统"),
 }
 
 /** 播放页独立风格：默认跟随全局，也可单独固定一种。 */
 enum class PlayerStyle(val label: String) {
     FOLLOW_GLOBAL("跟随全局"),
     CLASSIC("经典"),
+    ROUNDED("圆角"),
     STAGE("歌词舞台"),
     ;
 
@@ -52,6 +63,7 @@ enum class PlayerStyle(val label: String) {
     fun resolve(global: ThemeStyle): ThemeStyle = when (this) {
         FOLLOW_GLOBAL -> global
         CLASSIC -> ThemeStyle.CLASSIC
+        ROUNDED -> ThemeStyle.ROUNDED
         STAGE -> ThemeStyle.STAGE
     }
 }
@@ -201,10 +213,83 @@ val StageTokens = MusicFusionTokens(
     queueListMaxHeight = 420.dp,
 )
 
-fun tokensFor(style: ThemeStyle): MusicFusionTokens = when (style) {
-    ThemeStyle.CLASSIC -> ClassicTokens
-    ThemeStyle.STAGE -> StageTokens
-}
+/** 经典黑夜：经典密度/圆角 + 深色配色。 */
+val ClassicDarkTokens = ClassicTokens.copy(
+    isDark = true,
+    background = Color(0xFF101418),
+    surface = Color(0xFF171C22),
+    card = Color(0xFF1B2129),
+    onBackground = Color(0xFFE8ECEF),
+    onSurface = Color(0xFFE8ECEF),
+    onSurfaceMuted = Color(0xFF9AA5B1),
+    primary = Color(0xFF2FBF9B),
+    onPrimary = Color(0xFF04241B),
+    secondary = Color(0xFF7AA2FF),
+    outline = Color(0xFF2A323C),
+    lyricActive = Color(0xFF2FBF9B),
+    lyricInactive = Color(0xFF6E7A86),
+    stageGradientStart = Color(0xFF12332B),
+    stageGradientMid = Color(0xFF101418),
+    stageGradientEnd = Color(0xFF0B0E11),
+)
+
+/** 圆角白天：原型大圆角（卡片 20dp、播放条 24dp）+ 浅色配色。 */
+val RoundedTokens = ClassicTokens.copy(
+    style = ThemeStyle.ROUNDED,
+    background = Color(0xFFF2F5F4),
+    itemSpacing = 10.dp,
+    cardPadding = 14.dp,
+    cardRadius = 20.dp,
+    buttonRadius = 14.dp,
+    miniPlayerRadius = 24.dp,
+)
+
+/** 圆角黑夜：设计原型暗黑主题色（底 #0D1119、强调 #7EE0C3）。 */
+val RoundedDarkTokens = RoundedTokens.copy(
+    isDark = true,
+    background = Color(0xFF0D1119),
+    surface = Color(0xFF151B26),
+    card = Color(0xFF18202E),
+    onBackground = Color(0xFFEEF3F2),
+    onSurface = Color(0xFFEEF3F2),
+    onSurfaceMuted = Color(0xFF93A1B3),
+    primary = Color(0xFF7EE0C3),
+    onPrimary = Color(0xFF06231A),
+    secondary = Color(0xFF8AB4FF),
+    outline = Color(0xFF26303F),
+    lyricActive = Color(0xFF7EE0C3),
+    lyricInactive = Color(0xFF5F6E82),
+    stageGradientStart = Color(0xFF123B30),
+    stageGradientMid = Color(0xFF0D1119),
+    stageGradientEnd = Color(0xFF080B10),
+)
+
+/** 歌词舞台白天：舞台大字/宽间距 + 浅色配色。 */
+val StageLightTokens = StageTokens.copy(
+    isDark = false,
+    background = Color(0xFFF4F2FF),
+    surface = Color(0xFFFFFFFF),
+    card = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF1B1830),
+    onSurface = Color(0xFF1B1830),
+    onSurfaceMuted = Color(0xFF6B6785),
+    primary = Color(0xFF6D5DF6),
+    onPrimary = Color(0xFFFFFFFF),
+    secondary = Color(0xFF0E9BB5),
+    outline = Color(0xFFDAD5F2),
+    lyricActive = Color(0xFF6D5DF6),
+    lyricInactive = Color(0xFFA49EC4),
+    stageGradientStart = Color(0xFFE3DEFF),
+    stageGradientMid = Color(0xFFF4F2FF),
+    stageGradientEnd = Color(0xFFFFFFFF),
+)
+
+fun tokensFor(style: ThemeStyle, dark: Boolean): MusicFusionTokens =
+    when (style) {
+        ThemeStyle.CLASSIC -> if (dark) ClassicDarkTokens else ClassicTokens
+        ThemeStyle.ROUNDED -> if (dark) RoundedDarkTokens else RoundedTokens
+        ThemeStyle.STAGE -> if (dark) StageTokens else StageLightTokens
+    }
 
 /** 当前生效令牌；无主题包裹时回落经典（预览/兜底）。 */
 val LocalMusicFusionTokens = staticCompositionLocalOf { ClassicTokens }
@@ -220,9 +305,15 @@ val LocalThemeStyle = staticCompositionLocalOf { ThemeStyle.CLASSIC }
 @Composable
 fun MusicFusionTheme(
     style: ThemeStyle,
+    mode: ThemeMode = ThemeMode.LIGHT,
     content: @Composable () -> Unit,
 ) {
-    val tokens = tokensFor(style)
+    val dark = when (mode) {
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+    val tokens = tokensFor(style, dark)
     val colorScheme = if (tokens.isDark) {
         darkColorScheme(
             primary = tokens.primary,
@@ -290,6 +381,7 @@ fun MusicFusionTheme(
 data class ThemeSettings(
     val themeStyle: ThemeStyle = ThemeStyle.CLASSIC,
     val playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
 )
 
 /**
@@ -319,13 +411,23 @@ class ThemeStore(
         val playerStyle = dao.get(KEY_PLAYER_STYLE)
             ?.let { name -> PlayerStyle.entries.firstOrNull { it.name == name } }
             ?: PlayerStyle.FOLLOW_GLOBAL
-        if (!userChanged) _state.value = ThemeSettings(themeStyle, playerStyle)
+        val themeMode = dao.get(KEY_THEME_MODE)
+            ?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } }
+            ?: ThemeMode.LIGHT
+        if (!userChanged) _state.value =
+            ThemeSettings(themeStyle, playerStyle, themeMode)
     }
 
     fun setThemeStyle(style: ThemeStyle) {
         userChanged = true
         _state.update { it.copy(themeStyle = style) }
         scope.launch { runCatching { dao.put(AppSettingRow(KEY_THEME_STYLE, style.name)) } }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        userChanged = true
+        _state.update { it.copy(themeMode = mode) }
+        scope.launch { runCatching { dao.put(AppSettingRow(KEY_THEME_MODE, mode.name)) } }
     }
 
     fun setPlayerStyle(style: PlayerStyle) {
@@ -337,5 +439,6 @@ class ThemeStore(
     companion object {
         const val KEY_THEME_STYLE = "theme.style"
         const val KEY_PLAYER_STYLE = "theme.player_style"
+        const val KEY_THEME_MODE = "theme.mode"
     }
 }

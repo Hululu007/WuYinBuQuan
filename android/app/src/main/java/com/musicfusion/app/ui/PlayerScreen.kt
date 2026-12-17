@@ -51,6 +51,7 @@ import com.musicfusion.app.ui.theme.CoverSource
 import androidx.compose.foundation.layout.size
 import com.musicfusion.app.ui.theme.PlayerStyle
 import com.musicfusion.app.ui.theme.stageGradientFrom
+import com.musicfusion.app.ui.theme.ThemeMode
 import com.musicfusion.app.ui.theme.ThemeStyle
 import com.musicfusion.app.player.MvMode
 import com.musicfusion.app.player.MvPlayer
@@ -133,6 +134,7 @@ fun PlayerScreen(
     onOpenQueue: () -> Unit,
     onCollapse: () -> Unit,
     themeStyle: ThemeStyle = ThemeStyle.CLASSIC,
+    themeMode: ThemeMode = ThemeMode.LIGHT,
     playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
     coverPalette: CoverPalette? = null,
     /** 模式切换回调：MV 宿主驱动 MvState 状态机，K歌点入队列切 tab。 */
@@ -149,7 +151,7 @@ fun PlayerScreen(
     onOpenVisualizer: () -> Unit = {},
 ) {
     val effective = playerStyle.resolve(themeStyle)
-    MusicFusionTheme(style = effective) {
+    MusicFusionTheme(style = effective, mode = themeMode) {
         val tokens = LocalMusicFusionTokens.current
         // MV 剧院全屏优先于经典/舞台布局；动态背景叠加在原布局之下
         if (state.mvState.mode == MvMode.MV_THEATRE && mvPlayer != null) {
@@ -164,7 +166,8 @@ fun PlayerScreen(
         Surface(modifier = Modifier.fillMaxSize(), color = tokens.background) {
             val content: @Composable () -> Unit = {
             when (effective) {
-                ThemeStyle.CLASSIC -> ClassicPlayer(
+                // 圆角风格播放页用经典布局，靠令牌大圆角/配色区分
+                ThemeStyle.CLASSIC, ThemeStyle.ROUNDED -> ClassicPlayer(
                     state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
                     onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
                     onCollapse, onPlayModeSelected, onOpenVisualizer,
