@@ -40,7 +40,10 @@ check("进度条定制保存", mine.includes('"播放控制"') &&
 check("收起改返回图标", existsSync(join(root,
   "android/app/src/main/res/drawable/ic_player_back.xml")) &&
   player.includes("R.drawable.ic_player_back") &&
-  !player.includes('Text("收起"'));
+  !player.includes('Text("收起"') &&
+  // AppCompat attr 在无 appcompat 主题下 AAPT 链接失败（fix31 CI 实证）
+  !read("android/app/src/main/res/drawable/ic_player_back.xml")
+    .includes("colorControlNormal"));
 check("点歌词进全屏歌词页", player.includes("FullscreenLyricPlayer") &&
   player.includes("lyricFullscreen") &&
   player.includes("clickable { onOpenLyrics() }") &&
