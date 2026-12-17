@@ -47,7 +47,7 @@ check("分组归属：主题+底部菜单在界面组",
   mine.indexOf('"界面"') < mine.indexOf('"主题"') &&
   mine.indexOf('"底部菜单"') < mine.indexOf('"插件与音源"'));
 check("分组归属：NAS+存储在曲库与存储组",
-  mine.indexOf('"曲库与存储"') < mine.indexOf('"NAS 服务端"') &&
+  mine.indexOf('"曲库与存储"') < mine.indexOf('"NAS服务器"') &&
   mine.indexOf('"存储管理"') < mine.indexOf('"播放"') &&
   mine.indexOf('"播放设置"') > mine.indexOf('"播放"'));
 
@@ -56,9 +56,9 @@ check("继续听四卡齐全", discover.includes('"最近播放"') &&
   discover.includes('"我的收藏"') && discover.includes('"本地歌曲"') &&
   discover.includes('"我的歌单"') && discover.includes("playlistCount"));
 check("原型页眉标题", discover.includes('"发现音乐"') &&
-  discover.includes('"独立模式"') &&
-  !discover.includes("独立模式运行中") &&
-  discover.includes("Color(0xFF22C55E)") &&
+  // fix36：页眉 NAS 三态替代独立模式文案
+  discover.includes("NasStatusRow(state.nasState") &&
+  !discover.includes('"独立模式"') &&
   discover.includes("RoundedCornerShape(16.dp)"));
 check("继续听双列大卡", discover.includes('"继续听"') &&
   !discover.includes('"为你推荐"') &&

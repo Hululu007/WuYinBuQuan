@@ -286,7 +286,7 @@ fun MvChannelScreen(
             when {
                 !state.serverConnected -> item {
                     Text(
-                        "未连接服务端（独立模式）：连接 NAS 后这里显示已入库 MV；" +
+                        "NAS服务器未连接：连接后这里显示已入库 MV；" +
                             "在线候选搜索不受影响。",
                         fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
                     )

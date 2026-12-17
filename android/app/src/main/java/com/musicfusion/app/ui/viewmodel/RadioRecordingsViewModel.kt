@@ -127,7 +127,7 @@ class RadioRecordingsViewModel(
         val client = clientProvider() ?: run {
             _state.update {
                 it.copy(serverConnected = false,
-                    message = "未连接服务端，电台录制不可用（独立模式无本机录制）")
+                    message = "NAS服务器未连接，电台录制不可用（无本机录制）")
             }
             return
         }
@@ -266,7 +266,7 @@ class RadioRecordingsViewModel(
                 (detail?.let { "（$it）" } ?: "")
             400 -> "参数不合法" + (detail?.let { "：$it" } ?: "")
             else -> when (server?.kind) {
-                ServerErrorKind.UNREACHABLE -> "服务端不可达（独立模式功能不受影响）"
+                ServerErrorKind.UNREACHABLE -> "NAS服务器已断开（本地功能不受影响）"
                 ServerErrorKind.AUTH -> "认证失败，请重新登录"
                 else -> detail ?: "未知错误"
             }

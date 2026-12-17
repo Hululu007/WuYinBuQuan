@@ -126,7 +126,7 @@ class PluginManifestSync(
      */
     suspend fun syncNow(): PluginSyncResult {
         val client = clientProvider()
-            ?: return PluginSyncResult.Offline("未连接服务端（独立模式）")
+            ?: return PluginSyncResult.Offline("NAS服务器未配置")
         val remote = try {
             client.listPlugins()
         } catch (e: ServerException) {

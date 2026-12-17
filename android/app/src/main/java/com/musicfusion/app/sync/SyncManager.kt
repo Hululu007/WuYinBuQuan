@@ -57,6 +57,25 @@ class SyncManager(
 
     val isConnected: Boolean get() = configStore.isConnected
 
+    private val _nasState =
+        MutableStateFlow(NasConnectionState.UNCONFIGURED)
+    /** NAS 三态（未配置灰/已连接绿/已断开红），UI 状态行据此渲染。 */
+    val nasState: StateFlow<NasConnectionState> = _nasState
+
+    /**
+     * 启动恢复配置后健康检查定三态：无配置=未配置；
+     * 有配置且 /health 通=已连接，不通=已断开。
+     */
+    suspend fun refreshNasState() {
+        val config = configStore.current
+        _nasState.value = when {
+            config == null -> NasConnectionState.UNCONFIGURED
+            ServerClient(config.serverUrl, config.token).health() ->
+                NasConnectionState.CONNECTED
+            else -> NasConnectionState.DISCONNECTED
+        }
+    }
+
     fun client(): ServerClient? = configStore.current?.let {
         ServerClient(it.serverUrl, it.token)
     }
@@ -69,14 +88,14 @@ class SyncManager(
         val normalized = url.trim().trimEnd('/')
         val anonymous = ServerClient(normalized)
         if (!anonymous.health()) {
-            _status.value = "连接失败：服务端不可达（独立模式可用）"
+            _status.value = "连接失败：服务端不可达（在线与本地音乐可直接使用）"
             return SyncResult.Offline("GET /health 不通：$normalized")
         }
         val login = try {
             anonymous.login(username, password)
         } catch (e: ServerException) {
             _status.value = when (e.kind) {
-                ServerErrorKind.UNREACHABLE -> "连接失败：服务端不可达（独立模式可用）"
+                ServerErrorKind.UNREACHABLE -> "连接失败：服务端不可达（在线与本地音乐可直接使用）"
                 ServerErrorKind.AUTH -> "连接失败：账号或密码不正确"
                 ServerErrorKind.SERVER -> "连接失败：${e.message}"
             }
@@ -91,13 +110,15 @@ class SyncManager(
                 token = login.token),
         )
         _status.value = "已连接，正在同步…"
+        _nasState.value = NasConnectionState.CONNECTED
         return syncNow()
     }
 
-    /** 断开：清配置（含 token），本地数据与插件保留，回到独立模式。 */
+    /** 断开：清配置（含 token），本地数据与插件保留，回到未配置态。 */
     suspend fun disconnect() {
         configStore.clear()
         _status.value = null
+        _nasState.value = NasConnectionState.UNCONFIGURED
     }
 
     /**
@@ -107,7 +128,7 @@ class SyncManager(
      */
     suspend fun syncNow(): SyncResult {
         val config = configStore.current
-            ?: return SyncResult.Offline("未连接服务端（独立模式）")
+            ?: return SyncResult.Offline("NAS服务器未配置")
         val client = ServerClient(config.serverUrl, config.token)
         return try {
             val push = collectPush(config.cursor)
@@ -118,6 +139,7 @@ class SyncManager(
             response.optString("cursor").takeIf { it.isNotBlank() }?.let { cursor ->
                 configStore.updateSyncMark(cursor, syncedAt)
             }
+            _nasState.value = NasConnectionState.CONNECTED
             _status.value = "上次同步 $syncedAt" +
                 if (merge.pendingMatches > 0)
                     " · ${merge.pendingMatches} 条待人工确认匹配" else ""
@@ -128,10 +150,12 @@ class SyncManager(
         } catch (e: ServerException) {
             when (e.kind) {
                 ServerErrorKind.UNREACHABLE -> {
-                    _status.value = "服务端不可达，已降级独立模式（本地功能不受影响）"
+                    _nasState.value = NasConnectionState.DISCONNECTED
+                    _status.value = "NAS服务器已断开（本地功能不受影响）"
                     SyncResult.Offline(e.message ?: "不可达")
                 }
                 ServerErrorKind.AUTH -> {
+                    _nasState.value = NasConnectionState.DISCONNECTED
                     _status.value = "登录已失效，请重新连接服务端"
                     SyncResult.AuthFailed(e.message ?: "认证失败")
                 }

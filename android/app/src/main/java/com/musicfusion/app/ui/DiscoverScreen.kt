@@ -79,7 +79,7 @@ enum class DiscoverScope(val label: String) {
 
 data class DiscoverUiState(
     val keyword: String = "",
-    /** 搜索范围（默认全部，独立模式 NAS 项置灰标注未连接）。 */
+    /** 搜索范围（默认全部，NAS 未连接时置灰标注）。 */
     val scope: DiscoverScope = DiscoverScope.ALL,
     /** 设置里勾选显示的来源范围（全部固定首位，其余按设置顺序）。 */
     val visibleScopes: List<DiscoverScope> = DiscoverScope.entries,
@@ -96,6 +96,9 @@ data class DiscoverUiState(
     val searchMessage: String? = null,
     val hasSearched: Boolean = false,
     val serverConnected: Boolean = false,
+    /** NAS 三态（页眉状态行，AppNav 注入 SyncManager 状态）。 */
+    val nasState: com.musicfusion.app.sync.NasConnectionState =
+        com.musicfusion.app.sync.NasConnectionState.UNCONFIGURED,
     val lastDownloadTarget: DownloadTarget = DownloadTarget.DEVICE,
     /** 下载提交反馈（提交中/成功/失败），发现页内展示，null = 无提示。 */
     val downloadMessage: String? = null,
@@ -213,6 +216,8 @@ fun DiscoverScreen(
     onDownload: (MergedTrackUi, DownloadTarget) -> Unit,
     /** 无可搜索插件时引导去「设置」导入 MusicFree 插件。 */
     onGoMine: () -> Unit = {},
+    /** 页眉 NAS 三态点按：跳设置曲库与存储配置位置并高亮。 */
+    onNasStatusClick: () -> Unit = {},
     /** 行内 MV 快捷：播放该曲并进 MV（无 MV 音源时按钮置灰不触发）。 */
     onPlayMv: (MergedTrackUi, Int) -> Unit = { _, _ -> },
     /** 行内 K歌快捷：该曲点入 K 歌队列并切到 K歌页。 */
@@ -267,16 +272,11 @@ fun DiscoverScreen(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                greeting + " · " +
-                    if (state.serverConnected) "已连接 NAS" else "独立模式",
+                "$greeting · ",
                 fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
             )
-            Spacer(Modifier.size(6.dp))
-            // 绿灯表示当前模式正常运行（独立模式不依赖服务端）
-            Box(
-                modifier = Modifier.size(8.dp)
-                    .background(Color(0xFF22C55E), CircleShape),
-            )
+            // NAS 三态（未配置灰/已连接绿/已断开红），三态均可点跳配置
+            NasStatusRow(state.nasState, onNasStatusClick)
         }
         Text(
             "发现音乐", fontSize = (tokens.titleSize.value + 5).sp,

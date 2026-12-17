@@ -134,6 +134,18 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val mvPickerState by container.playerViewModel.mvPicker.collectAsState()
     val serverConfig by container.serverConfigStore.state.collectAsState()
     val syncStatus by container.syncManager.status.collectAsState()
+    val nasState by container.syncManager.nasState.collectAsState()
+    /** NAS 状态点按直达设置配置：nonce 触发 MineScreen 滚动高亮。 */
+    var highlightNasNonce by rememberSaveable { mutableStateOf(0) }
+    val onNasStatusClick: () -> Unit = {
+        current = Tab.MINE
+        highlightNasNonce++
+    }
+    /** 继续听卡直达「我的」对应选项卡请求。 */
+    var libraryTabRequest by rememberSaveable {
+        mutableStateOf<LibraryTab?>(null)
+    }
+    var libraryTabNonce by rememberSaveable { mutableStateOf(0) }
     val playbackSettings by container.playbackSettingsStore.state.collectAsState()
     val navSettings by container.navSettingsStore.state.collectAsState()
     val visualizerSettings by
@@ -587,6 +599,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     state = discoverState.copy(
                         downloadMessage = discoverDownloadMessage,
                         downloadingKeys = discoverDownloadingKeys,
+                        nasState = nasState,
                     ),
                     onKeywordChange = container.discoverViewModel::onKeywordChange,
                     onSearch = container.discoverViewModel::onSearch,
@@ -630,6 +643,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         }
                     },
                     onGoMine = { current = Tab.MINE },
+                    onNasStatusClick = onNasStatusClick,
                     // 行内 MV 快捷：乐观切到该曲（current 同步更新）
                     // 后进 MV 候选/剧院，与播放页 MV 入口同链路
                     onPlayMv = { _, index ->
@@ -656,9 +670,16 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             }
                         }
                     },
-                    // 继续听卡进列表页（收藏/本地/我的歌单集合详情）
+                    // 继续听卡直达「我的」对应选项卡（fix36 原型）
                     onOpenContinue = { kind ->
-                        container.discoverViewModel.onOpenContinue(kind)
+                        libraryTabRequest = when (kind) {
+                            "favorite" -> LibraryTab.FAVORITES
+                            "local" -> LibraryTab.LOCAL
+                            else -> LibraryTab.PLAYLISTS
+                        }
+                        libraryTabNonce++
+                        openPlaylistId = null
+                        current = Tab.LIBRARY
                     },
                     onSelectOnlinePlugin = { name ->
                         container.discoverViewModel
@@ -853,6 +874,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             .collectAsState(initial = emptyList())
                         LibraryScreen(
                             state = LibraryUiState(
+                                nasState = nasState,
+                                serverLabel = serverConfig?.serverUrl,
                                 localTracks = localTracks, playlists = playlists,
                                 playlistCounts = playlistCounts.associate {
                                     it.playlistId to it.trackCount
@@ -860,7 +883,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 favorites = favorites, downloads = downloads,
                                 message = libraryMessage,
                             ),
-                            onConnectServer = { current = Tab.MINE },
+                            onNasStatusClick = onNasStatusClick,
+                            tabRequest = libraryTabRequest,
+                            tabRequestNonce = libraryTabNonce,
                             onPlayLocal = { row ->
                                 scope.launch {
                                     // 队列含收藏（在线收藏不在本地
@@ -1206,6 +1231,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     MineScreen(
                         state = MineUiState(
                             serverConnected = serverConfig != null,
+                            nasState = nasState,
                             serverUrl = serverConfig?.serverUrl ?: "",
                             syncLabel = syncStatus
                                 ?: serverConfig?.lastSyncAt?.let { "上次同步 $it" },
@@ -1343,7 +1369,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         onDisconnectServer = {
                             scope.launch {
                                 container.syncManager.disconnect()
-                                mineMessage = "已断开服务端（独立模式，本地数据保留）"
+                                mineMessage = "已断开 NAS 服务器（本地数据保留）"
                                 container.discoverViewModel.refreshSources()
                             }
                         },
@@ -1381,6 +1407,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             if (minutes != null)
                                 container.radioPlayer.setSleepTimer(null)
                         },
+                        highlightNasNonce = highlightNasNonce,
                         onNavTabToggle = { tab, enabled ->
                             when (tab) {
                                 Tab.LIBRARY -> container.navSettingsStore
@@ -1472,7 +1499,7 @@ private fun downloadTrack(
     }
     if (target == DownloadTarget.NAS && !container.syncManager.isConnected) {
         onMessage("未连接服务端，无法下载歌曲到 NAS 服务器" +
-            "（独立模式可下载到本地离线）")
+            "（未配置 NAS 服务器也可下载到本地离线）")
         onFinished()
         return
     }
@@ -1550,7 +1577,7 @@ private fun downloadTrackMv(
 ) {
     if (!local && !container.syncManager.isConnected) {
         onMessage("未连接服务端，无法下载 MV 到 NAS 服务器" +
-            "（独立模式可下载 MV 到本地离线）")
+            "（未配置 NAS 服务器也可下载 MV 到本地离线）")
         onFinished()
         return
     }
@@ -1844,7 +1871,7 @@ private fun syncResultMessage(result: SyncResult): String = when (result) {
             (if (result.skipped > 0) "，跳过未知引用 ${result.skipped} 条" else "") +
             (if (result.pendingMatches > 0)
                 "，${result.pendingMatches} 条待人工确认匹配" else "")
-    is SyncResult.Offline -> "服务端不可达，已降级独立模式（本地功能不受影响）"
+    is SyncResult.Offline -> "NAS服务器已断开（本地功能不受影响）"
     is SyncResult.AuthFailed -> "认证失败：${result.reason}"
     is SyncResult.Failed -> "同步失败：${result.reason}"
 }

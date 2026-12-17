@@ -309,6 +309,7 @@ class AppContainer(context: Context) {
             // 回收进程被杀留下的僵尸下载任务（标 failed 可重试）
             runCatching { downloader.reconcileStaleTasks() }
             serverConfigStore.load() // 恢复连接配置（不自动同步，用户触发/连接时同步）
+            syncManager.refreshNasState() // 健康检查定 NAS 三态（未配置/已连接/已断开）
             pluginManager.restoreEnabled()
             discoverViewModel.refreshSources()
         }

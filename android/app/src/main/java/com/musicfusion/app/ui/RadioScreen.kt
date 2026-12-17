@@ -556,8 +556,8 @@ private fun RadioRecordingsSection(
         }
         if (!connected) {
             Text(
-                "未连接服务端：录制由服务端拉流保存，需在「设置」连接" +
-                    "服务端后使用；独立模式无本机录制。",
+                "NAS服务器未连接：录制由服务端拉流保存，需在「设置」连接" +
+                    "NAS服务器后使用；无本机录制。",
                 fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
             )
         }

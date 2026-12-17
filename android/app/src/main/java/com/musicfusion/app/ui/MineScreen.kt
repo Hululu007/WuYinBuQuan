@@ -68,6 +68,9 @@ import com.musicfusion.app.ui.viewmodel.SleepTimerState
 data class MineUiState(
     val plugins: List<InstalledPlugin> = emptyList(),
     val serverConnected: Boolean = false,
+    /** NAS 三态（曲库与存储卡状态行）。 */
+    val nasState: com.musicfusion.app.sync.NasConnectionState =
+        com.musicfusion.app.sync.NasConnectionState.UNCONFIGURED,
     val serverUrl: String = "",
     val syncLabel: String? = null,
     /** 操作结果回显：插件导入成功/失败、连接/同步结果等。 */
@@ -136,6 +139,8 @@ fun MineScreen(
     onImportPluginBackup: () -> Unit = {},
     /** 底部菜单入口开关切换（仅我的/MV/K歌/电台，发现/设置常驻）。 */
     onNavTabToggle: (Tab, Boolean) -> Unit = { _, _ -> },
+    /** NAS 状态点按直达：nonce 变化时滚动到曲库与存储 NAS 卡并高亮。 */
+    highlightNasNonce: Int = 0,
 ) {
     val tokens = LocalMusicFusionTokens.current
     val cardShape = RoundedCornerShape(tokens.cardRadius)
@@ -147,7 +152,25 @@ fun MineScreen(
     var pendingRemove by remember { mutableStateOf<InstalledPlugin?>(null) }
     var confirmClearCompleted by remember { mutableStateOf(false) }
     var confirmClearFailed by remember { mutableStateOf(false) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var nasHighlighted by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(highlightNasNonce) {
+        if (highlightNasNonce > 0) {
+            // NAS 卡索引：标题/message/界面组/插件组动态项之后，
+            // 按当前 state 计数（与下方 item 顺序一一对应）
+            val nasIndex = 1 + (if (state.message != null) 1 else 0) +
+                1 + 5 + 1 + 1 + 1 +
+                (if (state.serverConnected) 1 else 0) +
+                state.pluginSyncHints.size + state.plugins.size +
+                (if (state.plugins.isEmpty()) 1 else 0) + 1
+            listState.animateScrollToItem(nasIndex)
+            nasHighlighted = true
+            kotlinx.coroutines.delay(3000)
+            nasHighlighted = false
+        }
+    }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().padding(tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
     ) {
@@ -468,7 +491,7 @@ fun MineScreen(
             item {
                 Text(
                     "暂无插件：搜索歌曲请导入 MusicFree 插件；" +
-                        "LX 音源只能取链播放、不能搜索（独立模式，无需服务端）",
+                        "LX 音源只能取链播放、不能搜索（无需 NAS 服务器）",
                     fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
                 )
             }
@@ -481,14 +504,21 @@ fun MineScreen(
         }
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(
+                    if (nasHighlighted) Modifier.border(
+                        2.dp, tokens.primary, cardShape,
+                    ) else Modifier,
+                ),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(modifier = Modifier.padding(tokens.cardPadding)) {
                     Text(
-                        "NAS 服务端", fontSize = tokens.sectionTitleSize,
+                        "NAS服务器", fontSize = tokens.sectionTitleSize,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    NasStatusRow(state.nasState, onClick = {
+                        if (!state.serverConnected) showConnect = true
+                    })
                     if (state.serverConnected) {
                         Text("已连接：${state.serverUrl}")
                         state.syncLabel?.let { Text(it) }
@@ -497,8 +527,17 @@ fun MineScreen(
                             TextButton(onClick = onDisconnectServer) { Text("断开连接") }
                         }
                     } else {
-                        Text("未连接（独立模式）。连接后可管理 NAS 本地音源文件、下载入库并同步歌单收藏")
-                        TextButton(onClick = { showConnect = true }) { Text("配置连接") }
+                        Text(
+                            if (state.nasState ==
+                                com.musicfusion.app.sync
+                                    .NasConnectionState.DISCONNECTED
+                            ) "已配置但当前连不上。检查服务端地址与网络后重新连接"
+                            else "还没配置 NAS 服务器，在线音乐与本地音乐可直接使用；" +
+                                "配置后可管理 NAS 曲库、下载入库并同步歌单收藏",
+                        )
+                        TextButton(onClick = { showConnect = true }) {
+                            Text("配置NAS服务器")
+                        }
                     }
                 }
             }
