@@ -1,15 +1,19 @@
 package com.musicfusion.app.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,7 +23,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
@@ -39,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +55,7 @@ import com.musicfusion.app.data.DownloadTarget
 import com.musicfusion.app.data.MergedTrackUi
 import com.musicfusion.app.data.db.RecordingRow
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
+import com.musicfusion.app.ui.theme.ThemeStyle
 
 /**
  * 发现页（静态骨架，未编译验证；按已确认原型）：
@@ -128,6 +137,8 @@ fun DiscoverScreen(
     state: DiscoverUiState,
     onKeywordChange: (String) -> Unit,
     onSearch: () -> Unit,
+    /** 返回发现态（清搜索，恢复为你推荐/榜单/最近播放）。 */
+    onClearSearch: () -> Unit = {},
     onToggleSource: (String) -> Unit,
     onScopeChange: (DiscoverScope) -> Unit = {},
     onPlay: (MergedTrackUi, Int) -> Unit,
@@ -146,6 +157,15 @@ fun DiscoverScreen(
     onPlayChartMv: (Int) -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
+    val listState = rememberLazyListState()
+    val scrollScope = rememberCoroutineScope()
+    // 同一发现页两态：搜索态显示结果，发现态显示推荐/榜单/最近播放
+    val inSearchState = state.hasSearched || state.keyword.isNotBlank() ||
+        state.results.isNotEmpty() || state.searching
+    val clearSearchAndScrollTop: () -> Unit = {
+        onClearSearch()
+        scrollScope.launch { listState.scrollToItem(0) }
+    }
 
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         // 原型页眉：问候小字行 +「发现音乐」大标题（结构对齐原型，
@@ -160,11 +180,19 @@ fun DiscoverScreen(
             hour < 18 -> "下午好"
             else -> "晚上好"
         }
-        Text(
-            greeting + " · " +
-                if (state.serverConnected) "已连接 NAS" else "独立模式运行中",
-            fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                greeting + " · " +
+                    if (state.serverConnected) "已连接 NAS" else "独立模式",
+                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+            )
+            Spacer(Modifier.size(6.dp))
+            // 绿灯表示当前模式正常运行（独立模式不依赖服务端）
+            Box(
+                modifier = Modifier.size(8.dp)
+                    .background(Color(0xFF22C55E), CircleShape),
+            )
+        }
         Text(
             "发现音乐", fontSize = (tokens.titleSize.value + 5).sp,
             fontWeight = FontWeight.ExtraBold, color = tokens.onBackground,
@@ -185,7 +213,25 @@ fun DiscoverScreen(
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(
                 onSearch = { onSearch() },
             ),
-            trailingIcon = { TextButton(onClick = onSearch) { Text("搜索") } },
+            // 搜索态左箭头返回发现态；右 × 一键清空，系统返回键同效
+            leadingIcon = if (inSearchState) {
+                {
+                    TextButton(onClick = clearSearchAndScrollTop) {
+                        Text("‹", fontSize = 24.sp, color = tokens.primary)
+                    }
+                }
+            } else null,
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (state.keyword.isNotEmpty()) {
+                        TextButton(onClick = clearSearchAndScrollTop) {
+                            Text("×", fontSize = 20.sp,
+                                color = tokens.onSurfaceMuted)
+                        }
+                    }
+                    TextButton(onClick = onSearch) { Text("搜索") }
+                }
+            },
         )
 
         // 无可搜索插件常驻提示：只装 LX 时搜索必然无结果，
@@ -317,8 +363,6 @@ fun DiscoverScreen(
             !state.searching &&
             (!state.hasSearched || state.keyword.isBlank())
         // 最近播放卡片点击滚动到页底「最近播放」标题：按分区行数算索引
-        val listState = rememberLazyListState()
-        val scrollScope = rememberCoroutineScope()
         val recommendEntryCount = listOf(
             state.recentTracks, state.favoriteTracks,
             state.localTracks, state.chartTracks,
@@ -330,6 +374,8 @@ fun DiscoverScreen(
                     1 + (state.chartTracks.size + 1) / 2 else 0)
         LazyColumn(
             state = listState,
+            // 底部留出透明播放条高度，末尾内容可滚动到播放条上方完整点按
+            contentPadding = PaddingValues(bottom = 76.dp),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
         ) {
             if (showRecommendations) {
@@ -390,7 +436,8 @@ fun DiscoverScreen(
                     item {
                         DiscoverSectionHeader(
                             title = "为你推荐",
-                            trailing = if (state.chartTracks.isNotEmpty())
+                            trailing = "",
+                            infoText = if (state.chartTracks.isNotEmpty())
                                 "来自已启用插件与你的曲库" else "来自你的曲库",
                         )
                     }
@@ -693,10 +740,19 @@ private data class RecommendEntry(
     val onClick: () -> Unit,
 )
 
-/** 发现页分区标题行：左标题、右小字注明来源（原型规格）。 */
+/**
+ * 发现页分区标题行：左标题、右小字注明来源（原型规格）。
+ * [infoText] 非空时不在右侧常驻显示文字，改为标题右上角上标大小的
+ * ⓘ 图标（圆圈内字母 i），点按才弹窗显示提示。
+ */
 @Composable
-private fun DiscoverSectionHeader(title: String, trailing: String) {
+private fun DiscoverSectionHeader(
+    title: String,
+    trailing: String,
+    infoText: String? = null,
+) {
     val tokens = LocalMusicFusionTokens.current
+    var showInfo by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
@@ -705,12 +761,45 @@ private fun DiscoverSectionHeader(title: String, trailing: String) {
         Text(
             title, fontSize = tokens.sectionTitleSize,
             fontWeight = FontWeight.SemiBold, color = tokens.onBackground,
-            modifier = Modifier.weight(1f),
         )
+        if (infoText != null) {
+            // 上标位小图标，保留 28dp 点按热区避免太难点击
+            Box(
+                modifier = Modifier.size(28.dp)
+                    .clickable { showInfo = true },
+                contentAlignment = Alignment.TopStart,
+            ) {
+                Box(
+                    modifier = Modifier.padding(start = 2.dp, top = 1.dp)
+                        .size(15.dp)
+                        .border(1.dp, tokens.onSurfaceMuted, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "i", fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
         if (trailing.isNotEmpty()) Text(
             trailing, fontSize = tokens.captionSize,
             color = tokens.onSurfaceMuted, maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+    if (showInfo && infoText != null) {
+        AlertDialog(
+            onDismissRequest = { showInfo = false },
+            title = { Text(title) },
+            text = { Text(infoText) },
+            confirmButton = {
+                TextButton(onClick = { showInfo = false }) {
+                    Text("知道了")
+                }
+            },
         )
     }
 }
@@ -727,26 +816,52 @@ private fun RecommendCard(
 ) {
     val tokens = LocalMusicFusionTokens.current
     val tints = listOf(tokens.primary, tokens.secondary)
+    val isPrototype = tokens.style == ThemeStyle.PROTOTYPE && tokens.isDark
+    // 原型推荐卡四色 140deg 对角渐变（蓝/青绿/紫/棕循环）
+    val prototypeGradients = listOf(
+        Color(0xFF274B73) to Color(0xFF13263F),
+        Color(0xFF1E6E5C) to Color(0xFF0F3A30),
+        Color(0xFF6E4A8A) to Color(0xFF37224D),
+        Color(0xFF8A5A2B) to Color(0xFF4A2E12),
+    )
+    val gradient = prototypeGradients[tintIndex % prototypeGradients.size]
     Card(
         onClick = entry.onClick,
         modifier = modifier.height(112.dp),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = tints[tintIndex % tints.size].copy(alpha = 0.16f),
+            containerColor = if (isPrototype) Color.Transparent
+                else tints[tintIndex % tints.size].copy(alpha = 0.16f),
             contentColor = tokens.onSurface,
         ),
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
+            modifier = Modifier.fillMaxSize()
+                .then(
+                    if (isPrototype) Modifier.background(
+                        Brush.linearGradient(
+                            listOf(gradient.first, gradient.second),
+                        ),
+                    ) else Modifier,
+                )
+                .padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
                 entry.pill, fontSize = tokens.captionSize,
-                color = tokens.primary, maxLines = 1,
-                modifier = Modifier.border(
-                    1.dp, tokens.primary.copy(alpha = 0.5f),
-                    RoundedCornerShape(50),
-                ).padding(horizontal = 8.dp, vertical = 2.dp),
+                color = if (isPrototype) tokens.onSurface else tokens.primary,
+                maxLines = 1,
+                modifier = Modifier
+                    .then(
+                        if (isPrototype) Modifier.background(
+                            Color.Black.copy(alpha = 0.32f),
+                            RoundedCornerShape(50),
+                        ) else Modifier.border(
+                            1.dp, tokens.primary.copy(alpha = 0.5f),
+                            RoundedCornerShape(50),
+                        ),
+                    )
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
             )
             Column {
                 Text(
@@ -756,7 +871,10 @@ private fun RecommendCard(
                 )
                 Text(
                     entry.subtitle, fontSize = tokens.captionSize,
-                    color = tokens.onSurfaceMuted, maxLines = 1,
+                    color = if (isPrototype)
+                        tokens.onSurface.copy(alpha = 0.85f)
+                    else tokens.onSurfaceMuted,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

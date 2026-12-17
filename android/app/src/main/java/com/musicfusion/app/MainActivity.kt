@@ -3,6 +3,7 @@ package com.musicfusion.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.remember
 import com.musicfusion.app.ui.AppNav
 
@@ -15,6 +16,9 @@ import com.musicfusion.app.ui.AppNav
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 全屏沉浸：内容延伸到状态栏/导航栏后，底部菜单背景贴到
+        // 屏幕最底边（消除系统导航区白边），安全区由 Compose insets 处理
+        enableEdgeToEdge()
         setContent {
             val container = remember { AppContainer(applicationContext) }
             AppNav(container)

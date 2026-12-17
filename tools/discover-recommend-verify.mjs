@@ -17,6 +17,7 @@ const discoverVm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmo
 const engine = read("android/app/src/main/java/com/musicfusion/app/plugin/PluginEngine.kt");
 const adapters = read("android/app/src/main/java/com/musicfusion/app/plugin/Adapters.kt");
 const container = read("android/app/src/main/java/com/musicfusion/app/AppContainer.kt");
+const player = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 
 let failures = 0;
 function check(name, cond) {
@@ -54,7 +55,9 @@ check("推荐集合齐全", discover.includes('"最近播放"') &&
   discover.includes('"我的收藏"') && discover.includes('"本地歌曲"') &&
   discover.includes('"热门榜单"'));
 check("原型页眉标题", discover.includes('"发现音乐"') &&
-  discover.includes("独立模式运行中") &&
+  discover.includes('"独立模式"') &&
+  !discover.includes("独立模式运行中") &&
+  discover.includes("Color(0xFF22C55E)") &&
   discover.includes("RoundedCornerShape(16.dp)"));
 check("为你推荐双列大卡", discover.includes('"为你推荐"') &&
   discover.includes("entries.chunked(2)") &&
@@ -112,6 +115,24 @@ check("来源显示勾选设置", discover.includes("visibleScopes") &&
 check("全部固定其余可调序", discover.includes("全部固定首位不动") &&
   discoverVm.includes("settings.order"));
 check("最近播放卡滚动定位", discover.includes("animateScrollToItem"));
+check("为你推荐提示收进上标信息图标", discover.includes("infoText = if") &&
+  discover.includes("infoText: String? = null") &&
+  discover.includes('"i", fontSize = 10.sp') &&
+  discover.includes("AlertDialog(") &&
+  !discover.includes('trailing = if (state.chartTracks.isNotEmpty())'));
+check("发现页播放条全透明悬浮", player.includes("transparentBackground") &&
+  player.includes("Color.Transparent") &&
+  nav.includes("if (current != Tab.DISCOVER) miniPlayerBar(false)") &&
+  nav.includes("miniPlayerBar(true)") &&
+  discover.includes("PaddingValues(bottom = 76.dp)"));
+check("搜索态可返回发现态", discover.includes("onClearSearch") &&
+  discover.includes("clearSearchAndScrollTop") &&
+  discoverVm.includes("fun clearSearch()") &&
+  discoverVm.includes("searchJob?.cancel()") &&
+  nav.includes("container.discoverViewModel.clearSearch()"));
+check("删空关键词回发现且清残留提示",
+  discoverVm.includes("if (keyword.isBlank())") &&
+  discoverVm.includes("searchMessage = null"));
 if (failures) {
   console.log(`discover-recommend-verify: ${failures} FAIL`);
   process.exit(1);

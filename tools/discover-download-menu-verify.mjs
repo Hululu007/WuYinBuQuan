@@ -41,7 +41,11 @@ check("行内「下载 ▾」按钮 + DropdownMenu", discover.includes('"下载 
   discover.includes("DropdownMenu(") &&
   discover.includes("downloadMenuExpanded = true"));
 check("长按卡片同样打开下载菜单", discover.includes("onLongClick = { downloadMenuExpanded = true }"));
-check("旧长按下载 AlertDialog 弹层已移除", !discover.includes("AlertDialog") &&
+// fix31 起发现页 AlertDialog 只用于为你推荐信息图标提示，
+// 旧长按下载弹层仍须不存在（以 downloadFor/旧文案判定）
+check("旧长按下载 AlertDialog 弹层已移除",
+  (discover.match(/AlertDialog/g) || []).length === 2 &&
+  discover.includes("showInfo") &&
   !discover.includes("downloadFor") &&
   !discover.includes('"存本机"') && !discover.includes('"存 NAS'));
 check("歌曲分组两项：本地离线 / NAS 服务器", discover.includes('"下载歌曲到本地（离线）"') &&

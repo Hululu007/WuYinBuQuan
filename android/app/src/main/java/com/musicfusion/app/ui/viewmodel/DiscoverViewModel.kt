@@ -11,6 +11,7 @@ import com.musicfusion.app.plugin.PluginManager
 import com.musicfusion.app.plugin.PluginTrack
 import com.musicfusion.app.data.db.AppDatabase
 import com.musicfusion.app.ui.DiscoverUiState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +53,9 @@ class DiscoverViewModel(
 
     /** 榜单已尝试加载的插件名集（避免每次进发现页重复拉榜单）。 */
     private var chartAttemptedFor: Set<String> = emptySet()
+
+    /** 在途搜索任务：返回发现/清空关键词时取消，防迟到结果回填。 */
+    private var searchJob: Job? = null
 
     init {
         refreshSources()
@@ -148,8 +152,30 @@ class DiscoverViewModel(
         loadChartRecommendations()
     }
 
-    fun onKeywordChange(keyword: String) =
-        _state.update { it.copy(keyword = keyword) }
+    /**
+     * 同一发现页两态：未搜索显示为你推荐/榜单/最近播放，搜索后
+     * 显示结果。关键词删空即回到发现态；输入新词清掉旧提示，
+     * 避免截图中已有关键词仍显示「请输入…」的残留文案。
+     */
+    fun onKeywordChange(keyword: String) {
+        if (keyword.isBlank()) {
+            clearSearch()
+        } else {
+            _state.update { it.copy(keyword = keyword, searchMessage = null) }
+        }
+    }
+
+    /** 返回发现态：清关键词/结果/提示并取消在途搜索。 */
+    fun clearSearch() {
+        searchJob?.cancel()
+        searchJob = null
+        _state.update {
+            it.copy(
+                keyword = "", results = emptyList(), searching = false,
+                hasSearched = false, searchMessage = null,
+            )
+        }
+    }
 
     fun onToggleSource(name: String) = _state.update {
         val selected = it.selectedSources.toMutableSet()
@@ -233,7 +259,8 @@ class DiscoverViewModel(
         _state.update {
             it.copy(searching = true, searchMessage = null, hasSearched = true)
         }
-        viewModelScope.launch {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
             val localResults = searchLocalLibrary(keyword, scope)
             var failed = 0
             val perPlugin = plugins.map { plugin ->

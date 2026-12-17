@@ -37,5 +37,14 @@ check("封面居中", player.includes("contentAlignment = Alignment.Center"));
 check("进度条定制保存", mine.includes('"播放控制"') &&
   mine.includes("ProgressStyle") && player.includes("ProgressStyle.GRADIENT") &&
   player.includes("ProgressThumbStyle.RING"));
+check("收起改返回图标", existsSync(join(root,
+  "android/app/src/main/res/drawable/ic_player_back.xml")) &&
+  player.includes("R.drawable.ic_player_back") &&
+  !player.includes('Text("收起"'));
+check("点歌词进全屏歌词页", player.includes("FullscreenLyricPlayer") &&
+  player.includes("lyricFullscreen") &&
+  player.includes("clickable { onOpenLyrics() }") &&
+  player.includes("expanded = true") &&
+  player.includes("showActions = false"));
 if (failures) { console.log(`player-custom-verify: ${failures} FAIL`); process.exit(1); }
 console.log("player-custom-verify: all passed");

@@ -3,9 +3,12 @@ package com.musicfusion.app.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -16,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -24,7 +28,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowInsetsControllerCompat
 import com.musicfusion.app.AppContainer
 import com.musicfusion.app.data.DownloadTarget
 import com.musicfusion.app.download.DownloadRequest
@@ -35,6 +43,7 @@ import com.musicfusion.app.sync.SyncResult
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 import com.musicfusion.app.ui.theme.MusicFusionTheme
 import com.musicfusion.app.ui.theme.ThemeSettings
+import com.musicfusion.app.ui.theme.ThemeStyle
 import com.musicfusion.app.ui.tv.TvAmbientScreen
 import com.musicfusion.app.ui.tv.TvNavRail
 import com.musicfusion.app.ui.tv.rememberIsTvDevice
@@ -86,9 +95,24 @@ fun AppNav(container: AppContainer) {
     MusicFusionTheme(
         style = themeSettings.themeStyle, mode = themeSettings.themeMode,
         customAccent = themeSettings.customAccent,
+        drawBackground = true,
     ) {
         val tokens = LocalMusicFusionTokens.current
-        Surface(modifier = Modifier.fillMaxSize(), color = tokens.background) {
+        val view = LocalView.current
+        // 全屏沉浸下系统栏透明，图标明暗随 App 主题（而非系统主题）；
+        // 底部菜单背景由此延伸到屏幕最底边，不再留白边
+        SideEffect {
+            val window = (view.context as? android.app.Activity)?.window
+            if (window != null) {
+                window.statusBarColor = Color.Transparent.toArgb()
+                window.navigationBarColor = Color.Transparent.toArgb()
+                WindowInsetsControllerCompat(window, view).apply {
+                    isAppearanceLightStatusBars = !tokens.isDark
+                    isAppearanceLightNavigationBars = !tokens.isDark
+                }
+            }
+        }
+        Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
             AppNavContent(container, themeSettings)
         }
     }
@@ -177,6 +201,16 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     // 此处仅在详情可见且播放页未展开时启用）
     BackHandler(enabled = openPlaylistId != null && !playerExpanded) {
         openPlaylistId = null
+    }
+
+    // 发现页搜索态系统返回先回发现态（推荐/榜单/最近播放），不退出 App
+    BackHandler(
+        enabled = current == Tab.DISCOVER && !playerExpanded &&
+            (discoverState.hasSearched ||
+                discoverState.keyword.isNotBlank() ||
+                discoverState.results.isNotEmpty()),
+    ) {
+        container.discoverViewModel.clearSearch()
     }
 
     // 插件文件导入：OpenDocument 宽松 mime（.js 在各文件管理器类型不一）
@@ -450,26 +484,37 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         return
     }
 
+    // 迷你播放条同一接线两处复用：发现页透明悬浮（不遮挡榜单），
+    // 其余页面保持底部占位卡片，避免覆盖各页底部控件
+    val miniPlayerBar: @Composable (Boolean) -> Unit = { transparent ->
+        MiniPlayerBar(
+            state = playerState,
+            onTogglePlay = { container.playerViewModel.togglePlay() },
+            onExpand = { playerExpanded = true },
+            desktopLyricOn = desktopLyricOn,
+            onToggleDesktopLyric = {
+                // 电视端无悬浮窗体系，环境模式大字歌词替代
+                if (isTv) {
+                    mineMessage = "电视端请用环境模式大字歌词"
+                } else {
+                    desktopLyricOn = !desktopLyricOn
+                }
+            },
+            transparentBackground = transparent,
+        )
+    }
+
     Scaffold(
-        containerColor = tokens.background,
+        // 透明让主题背景（含原型光晕）透出，底部菜单自带底色贴底
+        containerColor = Color.Transparent,
         bottomBar = {
             Column {
-                MiniPlayerBar(
-                    state = playerState,
-                    onTogglePlay = { container.playerViewModel.togglePlay() },
-                    onExpand = { playerExpanded = true },
-                    desktopLyricOn = desktopLyricOn,
-                    onToggleDesktopLyric = {
-                        // 电视端无悬浮窗体系，环境模式大字歌词替代
-                        if (isTv) {
-                            mineMessage = "电视端请用环境模式大字歌词"
-                        } else {
-                            desktopLyricOn = !desktopLyricOn
-                        }
-                    },
-                )
+                if (current != Tab.DISCOVER) miniPlayerBar(false)
+                if (!isTv && tokens.style == ThemeStyle.PROTOTYPE) {
+                    HorizontalDivider(thickness = 1.dp, color = tokens.outline)
+                }
                 if (!isTv) NavigationBar(
-                    containerColor = tokens.surface,
+                    containerColor = tokens.navigationBar ?: tokens.surface,
                     contentColor = tokens.onSurface,
                 ) {
                     visibleTabs.forEach { tab ->
@@ -493,6 +538,21 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 { Text(tab.label) }
                             } else null,
                             alwaysShowLabel = false,
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = tokens.primary,
+                                selectedTextColor = tokens.primary,
+                                // 原型选中态无胶囊底色，仅图标/文字变强调色
+                                indicatorColor =
+                                    if (tokens.style == ThemeStyle.PROTOTYPE)
+                                        Color.Transparent
+                                    else tokens.primary.copy(alpha = 0.16f),
+                                unselectedIconColor =
+                                    tokens.navigationUnselected
+                                        ?: tokens.onSurfaceMuted,
+                                unselectedTextColor =
+                                    tokens.navigationUnselected
+                                        ?: tokens.onSurfaceMuted,
+                            ),
                         )
                     }
                 }
@@ -528,6 +588,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     ),
                     onKeywordChange = container.discoverViewModel::onKeywordChange,
                     onSearch = container.discoverViewModel::onSearch,
+                    onClearSearch = container.discoverViewModel::clearSearch,
                     onToggleSource = container.discoverViewModel::onToggleSource,
                     onScopeChange = container.discoverViewModel::onScopeChange,
                     onPlay = { _, index ->
@@ -1228,6 +1289,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             }
                         },
                     )
+                }
+            }
+            if (current == Tab.DISCOVER) {
+                Box(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth(),
+                ) {
+                    miniPlayerBar(true)
                 }
             }
             }

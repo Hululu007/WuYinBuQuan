@@ -1,7 +1,12 @@
 package com.musicfusion.app.ui.theme
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -10,6 +15,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -27,10 +34,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * 界面主题 = 风格 × 白天/黑夜模式（fix25）：
+ * 界面主题 = 风格 × 白天/黑夜模式（fix25，fix31 增原型）：
  * - 经典（MusicFree 风）：高密度、小圆角，工具页信息优先；
- * - 圆角（原型风）：大圆角卡片与播放条，黑夜配色取设计原型
- *   暗黑主题（底 #0D1119、强调 #7EE0C3）；
+ * - 圆角：大圆角卡片与播放条，黑夜为当前版暗黑搭配；
+ * - 原型：按设计原型原样配色，黑夜带蓝/青绿双光晕背景、
+ *   半透明卡片与贴底底部菜单；
  * - 歌词舞台（Folia 风）：大字、大圆角、宽间距，歌词优先。
  * 白天/黑夜与风格正交：每种风格都有浅/深两套令牌，模式可
  * 白天、黑夜或跟随系统。工具页共用布局，只换令牌；播放页可
@@ -40,7 +48,8 @@ import kotlinx.coroutines.launch
 /** 全局界面风格。name 即 app_settings 落盘值，勿改名。 */
 enum class ThemeStyle(val label: String, val description: String) {
     CLASSIC("经典", "MusicFree 风 · 高密度小圆角"),
-    ROUNDED("圆角", "原型风 · 大圆角卡片与播放条"),
+    ROUNDED("圆角", "大圆角卡片与播放条"),
+    PROTOTYPE("原型", "原型原样 · 背景光晕与半透明卡片"),
     STAGE("歌词舞台", "Folia 风 · 大字沉浸"),
 }
 
@@ -56,6 +65,7 @@ enum class PlayerStyle(val label: String) {
     FOLLOW_GLOBAL("跟随全局"),
     CLASSIC("经典"),
     ROUNDED("圆角"),
+    PROTOTYPE("原型"),
     STAGE("歌词舞台"),
     ;
 
@@ -64,6 +74,7 @@ enum class PlayerStyle(val label: String) {
         FOLLOW_GLOBAL -> global
         CLASSIC -> ThemeStyle.CLASSIC
         ROUNDED -> ThemeStyle.ROUNDED
+        PROTOTYPE -> ThemeStyle.PROTOTYPE
         STAGE -> ThemeStyle.STAGE
     }
 }
@@ -90,6 +101,14 @@ data class MusicFusionTokens(
     val onPrimary: Color,
     val secondary: Color,
     val outline: Color,
+    /** 背景右上光晕（原型主题蓝光，其余透明）。 */
+    val backgroundGlowTop: Color = Color.Transparent,
+    /** 背景左下光晕（原型主题青绿光，其余透明）。 */
+    val backgroundGlowBottom: Color = Color.Transparent,
+    /** 底部菜单底色，null = 用 surface。 */
+    val navigationBar: Color? = null,
+    /** 底部菜单未选中色，null = 用 onSurfaceMuted。 */
+    val navigationUnselected: Color? = null,
     /** 歌词已唱部分 / 当前行。 */
     val lyricActive: Color,
     /** 歌词未唱部分 / 上下行弱化。 */
@@ -244,7 +263,7 @@ val RoundedTokens = ClassicTokens.copy(
     miniPlayerRadius = 24.dp,
 )
 
-/** 圆角黑夜：设计原型暗黑主题色（底 #0D1119、强调 #7EE0C3）。 */
+/** 圆角黑夜：当前版暗黑搭配（底 #0D1119、强调 #7EE0C3），保留与原型主题对比。 */
 val RoundedDarkTokens = RoundedTokens.copy(
     isDark = true,
     background = Color(0xFF0D1119),
@@ -262,6 +281,71 @@ val RoundedDarkTokens = RoundedTokens.copy(
     stageGradientStart = Color(0xFF123B30),
     stageGradientMid = Color(0xFF0D1119),
     stageGradientEnd = Color(0xFF080B10),
+)
+
+/**
+ * 原型黑夜：按设计原型 CSS 原样移植。底 #0B0E14 + 右上蓝光晕
+ * rgba(64,110,190,.28) + 左下青绿光晕 rgba(38,150,125,.22)；
+ * 卡片白 5.5% alpha、边框白 9% alpha、强调 #7EE0C3；
+ * 底部菜单 rgba(10,13,20,.92) 贴底延伸进安全区。
+ */
+val PrototypeTokens = RoundedDarkTokens.copy(
+    style = ThemeStyle.PROTOTYPE,
+    background = Color(0xFF0B0E14),
+    surface = Color(0x0EFFFFFF),
+    card = Color(0x0EFFFFFF),
+    onBackground = Color(0xFFEEF2F8),
+    onSurface = Color(0xFFEEF2F8),
+    onSurfaceMuted = Color(0xFF9AA7BA),
+    primary = Color(0xFF7EE0C3),
+    onPrimary = Color(0xFF0B1410),
+    secondary = Color(0xFF8AB8FF),
+    outline = Color(0x17FFFFFF),
+    backgroundGlowTop = Color(0x47406EBE),
+    backgroundGlowBottom = Color(0x3826967D),
+    navigationBar = Color(0xEB0A0D14),
+    navigationUnselected = Color(0xFF7D8AA0),
+    lyricActive = Color(0xFF7EE0C3),
+    lyricInactive = Color(0xFF7D8AA0),
+    stageGradientStart = Color(0xFF123B30),
+    stageGradientMid = Color(0xFF0D1119),
+    stageGradientEnd = Color(0xFF0B0F16),
+    screenPadding = 18.dp,
+    itemSpacing = 12.dp,
+    cardPadding = 16.dp,
+    chipSpacing = 8.dp,
+    cardRadius = 20.dp,
+    buttonRadius = 15.dp,
+    miniPlayerRadius = 18.dp,
+    titleSize = 20.sp,
+    sectionTitleSize = 17.sp,
+    itemTitleSize = 15.sp,
+    bodySize = 14.sp,
+    captionSize = 12.sp,
+)
+
+/** 原型白天：原型布局/光晕的浅色对应（推荐预设仍用黑夜原样）。 */
+val PrototypeLightTokens = PrototypeTokens.copy(
+    isDark = false,
+    background = Color(0xFFF2F7F5),
+    surface = Color(0xB8FFFFFF),
+    card = Color(0xB8FFFFFF),
+    onBackground = Color(0xFF14201C),
+    onSurface = Color(0xFF14201C),
+    onSurfaceMuted = Color(0xFF60736C),
+    primary = Color(0xFF0B8F6E),
+    onPrimary = Color(0xFFFFFFFF),
+    secondary = Color(0xFF3E6AE1),
+    outline = Color(0x1A14201C),
+    backgroundGlowTop = Color(0x2E406EBE),
+    backgroundGlowBottom = Color(0x2E26967D),
+    navigationBar = Color(0xEBFFFFFF),
+    navigationUnselected = Color(0xFF71827B),
+    lyricActive = Color(0xFF0B8F6E),
+    lyricInactive = Color(0xFF93A69E),
+    stageGradientStart = Color(0xFFD8F2E8),
+    stageGradientMid = Color(0xFFF2F7F5),
+    stageGradientEnd = Color(0xFFFFFFFF),
 )
 
 /** 歌词舞台白天：舞台大字/宽间距 + 浅色配色。 */
@@ -288,6 +372,8 @@ fun tokensFor(style: ThemeStyle, dark: Boolean): MusicFusionTokens =
     when (style) {
         ThemeStyle.CLASSIC -> if (dark) ClassicDarkTokens else ClassicTokens
         ThemeStyle.ROUNDED -> if (dark) RoundedDarkTokens else RoundedTokens
+        ThemeStyle.PROTOTYPE ->
+            if (dark) PrototypeTokens else PrototypeLightTokens
         ThemeStyle.STAGE -> if (dark) StageTokens else StageLightTokens
     }
 
@@ -308,6 +394,8 @@ fun MusicFusionTheme(
     mode: ThemeMode = ThemeMode.LIGHT,
     /** 自定义主题强调色（ARGB），null = 用风格默认强调色。 */
     customAccent: Long? = null,
+    /** 全屏页绘制主题背景（含原型双光晕）；弹层包裹时关闭避免占满屏。 */
+    drawBackground: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = when (mode) {
@@ -373,13 +461,59 @@ fun MusicFusionTheme(
     CompositionLocalProvider(
         LocalMusicFusionTokens provides tokens,
         LocalThemeStyle provides style,
+        // 背景由主题层绘制、页面 Surface/Scaffold 透明时，
+        // 默认文字色仍跟主题，避免黑夜下回落黑色
+        LocalContentColor provides tokens.onBackground,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography,
             shapes = shapes,
-            content = content,
-        )
+        ) {
+            if (drawBackground) {
+                Box(
+                    modifier = Modifier.fillMaxSize()
+                        .background(tokens.background),
+                ) {
+                    if (tokens.backgroundGlowTop != Color.Transparent ||
+                        tokens.backgroundGlowBottom != Color.Transparent
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val radius = maxOf(size.width, size.height) * 1.15f
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        tokens.backgroundGlowTop,
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(
+                                        size.width * 0.85f,
+                                        -size.height * 0.10f,
+                                    ),
+                                    radius = radius,
+                                ),
+                            )
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        tokens.backgroundGlowBottom,
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(
+                                        -size.width * 0.10f,
+                                        size.height * 1.10f,
+                                    ),
+                                    radius = radius,
+                                ),
+                            )
+                        }
+                    }
+                    content()
+                }
+            } else {
+                content()
+            }
+        }
     }
 }
 

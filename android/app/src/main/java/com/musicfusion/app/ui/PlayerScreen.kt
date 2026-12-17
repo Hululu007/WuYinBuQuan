@@ -1,6 +1,8 @@
 package com.musicfusion.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,11 +35,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -164,7 +168,12 @@ fun PlayerScreen(
     onOpenVisualizer: () -> Unit = {},
 ) {
     val effective = playerStyle.resolve(themeStyle)
-    MusicFusionTheme(style = effective, mode = themeMode, customAccent = customAccent) {
+    // 两个播放界面：带封面的播放详情页 / 点歌词进入的全屏歌词页
+    var lyricFullscreen by rememberSaveable { mutableStateOf(false) }
+    MusicFusionTheme(
+        style = effective, mode = themeMode, customAccent = customAccent,
+        drawBackground = true,
+    ) {
         val tokens = LocalMusicFusionTokens.current
         // MV 剧院全屏优先于经典/舞台布局；动态背景叠加在原布局之下
         if (state.mvState.mode == MvMode.MV_THEATRE && mvPlayer != null) {
@@ -176,17 +185,30 @@ fun PlayerScreen(
             )
             return@MusicFusionTheme
         }
-        Surface(modifier = Modifier.fillMaxSize(), color = tokens.background) {
+        Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
+            // 全屏歌词页系统返回先回封面详情页，详情页再返回才收起播放页
+            BackHandler {
+                if (lyricFullscreen) lyricFullscreen = false else onCollapse()
+            }
             val content: @Composable () -> Unit = {
-            when (effective) {
-                // 圆角风格播放页用经典布局，靠令牌大圆角/配色区分
-                ThemeStyle.CLASSIC, ThemeStyle.ROUNDED -> ClassicPlayer(
+            if (lyricFullscreen) {
+                FullscreenLyricPlayer(
+                    state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
+                    onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
+                    onBack = { lyricFullscreen = false },
+                    playerControlSettings = playerControlSettings,
+                )
+            } else when (effective) {
+                // 圆角/原型风格播放页用经典布局，靠令牌大圆角/配色区分
+                ThemeStyle.CLASSIC, ThemeStyle.ROUNDED,
+                ThemeStyle.PROTOTYPE -> ClassicPlayer(
                     state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
                     onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
                     onCollapse, onPlayModeSelected, onOpenVisualizer,
                     visualizerFrameSource, visualizerParams, visualizerDemoMode,
                     visualizerEnabled, visualizerHeightDp,
                     playerControlSettings,
+                    onOpenLyrics = { lyricFullscreen = true },
                 )
                 ThemeStyle.STAGE -> StagePlayer(
                     state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
@@ -195,6 +217,7 @@ fun PlayerScreen(
                     visualizerFrameSource, visualizerParams, visualizerDemoMode,
                     onOpenVisualizer, visualizerEnabled, visualizerHeightDp,
                     playerControlSettings,
+                    onOpenLyrics = { lyricFullscreen = true },
                 )
             }
             }
@@ -229,6 +252,7 @@ private fun ClassicPlayer(
     visualizerEnabled: Boolean = true,
     visualizerHeightDp: Int = 72,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
+    onOpenLyrics: () -> Unit = {},
 ) {
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected, onOpenVisualizer)
@@ -262,7 +286,10 @@ private fun ClassicPlayer(
             )
         }
         Spacer(Modifier.height(tokens.sectionSpacing * 2))
-        LyricBlock(state, tokens, centered = false)
+        // 点歌词进入独立全屏歌词页（与带封面详情页区分）
+        Box(modifier = Modifier.fillMaxWidth().clickable { onOpenLyrics() }) {
+            LyricBlock(state, tokens, centered = false)
+        }
         Spacer(Modifier.weight(1f))
         PlayerControls(
             state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
@@ -298,6 +325,7 @@ private fun StagePlayer(
     visualizerEnabled: Boolean = true,
     visualizerHeightDp: Int = 72,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
+    onOpenLyrics: () -> Unit = {},
 ) {
     val gradient = coverPalette?.let { stageGradientFrom(it) }
     // 切歌取色到达后渐变平滑过渡（原直接换色跳变；取色未到时保留
@@ -363,12 +391,14 @@ private fun StagePlayer(
                 )
             }
             Spacer(Modifier.weight(1f))
-            LyricBlock(
-                state, tokens, centered = true,
-                lyricActive = gradient?.lyricActive,
-                lyricInactive = gradient?.lyricInactive,
-                muted = gradient?.muted,
-            )
+            Box(modifier = Modifier.fillMaxWidth().clickable { onOpenLyrics() }) {
+                LyricBlock(
+                    state, tokens, centered = true,
+                    lyricActive = gradient?.lyricActive,
+                    lyricInactive = gradient?.lyricInactive,
+                    muted = gradient?.muted,
+                )
+            }
             Spacer(Modifier.weight(1f))
             PlayerControls(
                 state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
@@ -381,7 +411,73 @@ private fun StagePlayer(
     }
 }
 
-/** 顶栏：收起 + 模式切换（听歌|MV|K歌，两风格共用）。MV 当前曲有来源时可用。 */
+/**
+ * 全屏歌词页：与带封面的播放详情页是两个界面。无封面/可视化/
+ * 操作行，歌词占满中部大字逐字滚动，底部只留进度与播放控件；
+ * 左上返回图标或系统返回回详情页。
+ */
+@Composable
+private fun FullscreenLyricPlayer(
+    state: PlayerUiState,
+    tokens: MusicFusionTokens,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onToggleFavorite: () -> Unit,
+    onSwitchSource: () -> Unit,
+    onDownload: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onBack: () -> Unit,
+    playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
+) {
+    Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    painterResource(R.drawable.ic_player_back),
+                    contentDescription = "返回播放详情",
+                    tint = tokens.onBackground,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    state.title,
+                    fontSize = tokens.bodySize,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${state.artistText} · ${state.sourceLabel}",
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            LyricBlock(state, tokens, centered = true, expanded = true)
+        }
+        PlayerControls(
+            state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
+            onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
+            controlSettings = playerControlSettings,
+            showActions = false,
+        )
+    }
+}
+
+/** 顶栏：返回图标 + 模式切换（听歌|MV|K歌，两风格共用）。MV 当前曲有来源时可用。 */
 @Composable
 private fun PlayerTopBar(
     tokens: MusicFusionTokens,
@@ -400,8 +496,13 @@ private fun PlayerTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextButton(onClick = onCollapse) {
-            Text("收起", fontSize = tokens.bodySize, color = content)
+        IconButton(onClick = onCollapse) {
+            Icon(
+                painterResource(R.drawable.ic_player_back),
+                contentDescription = "返回",
+                tint = content,
+                modifier = Modifier.size(26.dp),
+            )
         }
         Row {
             PlayMode.entries.forEach { mode ->
@@ -472,6 +573,8 @@ private fun LyricBlock(
     lyricActive: Color? = null,
     lyricInactive: Color? = null,
     muted: Color? = null,
+    /** 全屏歌词页：字号放大、前后行更多，与详情页歌词块区分。 */
+    expanded: Boolean = false,
 ) {
     val activeColor = lyricActive ?: tokens.lyricActive
     val inactiveColor = lyricInactive ?: tokens.lyricInactive
@@ -495,10 +598,16 @@ private fun LyricBlock(
     }
     val posMs = if (state.isPlaying) framePosMs else state.positionMs
     val align = if (centered) TextAlign.Center else TextAlign.Start
+    val currentSize = if (expanded)
+        (tokens.lyricCurrentSize.value + 8).sp else tokens.lyricCurrentSize
+    val nextSize = if (expanded)
+        (tokens.lyricNextSize.value + 3).sp else tokens.lyricNextSize
     val lineModifier = Modifier.fillMaxWidth()
     Column(
         modifier = lineModifier,
-        verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+        verticalArrangement = Arrangement.spacedBy(
+            if (expanded) tokens.itemSpacing * 2 else tokens.itemSpacing,
+        ),
         horizontalAlignment = if (centered)
             Alignment.CenterHorizontally else Alignment.Start,
     ) {
@@ -518,21 +627,26 @@ private fun LyricBlock(
         }
         val currentIndex = state.lyricLines
             .indexOfLast { it.startMs <= posMs }
-        if (currentIndex > 0) {
-            Text(
-                state.lyricLines[currentIndex - 1].text,
-                fontSize = tokens.lyricNextSize,
-                color = inactiveColor,
-                textAlign = align,
-                modifier = lineModifier,
+        state.lyricLines
+            .subList(
+                maxOf(0, currentIndex - if (expanded) 2 else 1),
+                maxOf(0, currentIndex),
             )
-        }
+            .forEach { line ->
+                Text(
+                    line.text,
+                    fontSize = nextSize,
+                    color = inactiveColor,
+                    textAlign = align,
+                    modifier = lineModifier,
+                )
+            }
         val current = state.lyricLines.getOrNull(currentIndex)
         if (current != null) {
             if (current.words.isEmpty()) {
                 Text(
                     current.text,
-                    fontSize = tokens.lyricCurrentSize,
+                    fontSize = currentSize,
                     fontWeight = FontWeight.Bold,
                     color = activeColor,
                     textAlign = align,
@@ -556,7 +670,7 @@ private fun LyricBlock(
                             ) { append(word.text) }
                         }
                     },
-                    fontSize = tokens.lyricCurrentSize,
+                    fontSize = currentSize,
                     textAlign = align,
                     modifier = lineModifier,
                 )
@@ -575,11 +689,11 @@ private fun LyricBlock(
         }
         state.lyricLines
             .drop(currentIndex + 1)
-            .take(2)
+            .take(if (expanded) 5 else 2)
             .forEach { line ->
                 Text(
                     line.text,
-                    fontSize = tokens.lyricNextSize,
+                    fontSize = nextSize,
                     color = inactiveColor,
                     textAlign = align,
                     modifier = lineModifier,
@@ -606,6 +720,8 @@ private fun PlayerControls(
     accent: Color? = null,
     muted: Color? = null,
     controlSettings: PlayerControlSettings = PlayerControlSettings(),
+    /** 全屏歌词页只留进度与播放控件，隐藏收藏/换源/下载/队列行。 */
+    showActions: Boolean = true,
 ) {
     val content = tokens.onBackground.copy(alpha = tokens.controlAlpha)
     val accentColor = accent ?: tokens.primary
@@ -807,7 +923,7 @@ private fun PlayerControls(
                 )
             }
         }
-        Row(
+        if (showActions) Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
@@ -836,7 +952,12 @@ private fun formatMs(ms: Long): String {
     return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
 
-/** 迷你播放条：其他页面底部常驻，随全局风格（不随播放页独立风格）。 */
+/**
+ * 迷你播放条：其他页面底部常驻，随全局风格（不随播放页独立风格）。
+ * [transparentBackground] 时背景 100% 透明且不绘制卡片面，宿主以
+ * 悬浮层叠在页面内容之上（发现页用，避免遮挡榜单内容）；其余页面
+ * 保持原卡片底色与占位布局。
+ */
 @Composable
 fun MiniPlayerBar(
     state: PlayerUiState,
@@ -845,50 +966,53 @@ fun MiniPlayerBar(
     /** 桌面悬浮歌词开关（宿主处理悬浮窗权限与喂词）。 */
     desktopLyricOn: Boolean = false,
     onToggleDesktopLyric: () -> Unit = {},
+    transparentBackground: Boolean = false,
 ) {
     if (state.title.isEmpty()) return
     val tokens = LocalMusicFusionTokens.current
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(
-            horizontal = tokens.itemSpacing, vertical = tokens.chipSpacing,
-        ),
-        shape = RoundedCornerShape(tokens.miniPlayerRadius),
-        colors = CardDefaults.cardColors(
-            containerColor = tokens.card,
-            contentColor = tokens.onSurface,
-        ),
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .padding(
+                horizontal = tokens.itemSpacing,
+                vertical = tokens.chipSpacing,
+            )
+            .background(
+                color = if (transparentBackground) Color.Transparent
+                    else tokens.card,
+                shape = RoundedCornerShape(tokens.miniPlayerRadius),
+            )
+            .padding(horizontal = tokens.cardPadding),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .padding(horizontal = tokens.cardPadding),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = onExpand, modifier = Modifier.weight(1f)) {
-                Text(
-                    "${state.title} · ${state.artistText}",
-                    fontSize = tokens.bodySize,
-                    color = tokens.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            TextButton(onClick = onToggleDesktopLyric) {
-                Text(
-                    if (desktopLyricOn) "关桌面歌词" else "桌面歌词",
-                    fontSize = tokens.bodySize,
-                    color = if (desktopLyricOn) tokens.primary
-                        else tokens.onSurfaceMuted,
-                )
-            }
-            TextButton(onClick = onTogglePlay) {
-                Text(
-                    if (state.isPlaying) "暂停" else "播放",
-                    fontSize = tokens.bodySize,
-                    color = tokens.primary,
-                )
-            }
+        TextButton(onClick = onExpand, modifier = Modifier.weight(1f)) {
+            Text(
+                "${state.title} · ${state.artistText}",
+                fontSize = tokens.bodySize,
+                fontWeight = if (transparentBackground) FontWeight.Medium
+                    else FontWeight.Normal,
+                color = tokens.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        TextButton(onClick = onToggleDesktopLyric) {
+            Text(
+                if (desktopLyricOn) "关桌面歌词" else "桌面歌词",
+                fontSize = tokens.bodySize,
+                color = if (desktopLyricOn) tokens.primary
+                    else tokens.onSurfaceMuted,
+            )
+        }
+        TextButton(onClick = onTogglePlay) {
+            Text(
+                if (state.isPlaying) "暂停" else "播放",
+                fontSize = tokens.bodySize,
+                fontWeight = if (transparentBackground) FontWeight.Medium
+                    else FontWeight.Normal,
+                color = tokens.primary,
+            )
         }
     }
 }

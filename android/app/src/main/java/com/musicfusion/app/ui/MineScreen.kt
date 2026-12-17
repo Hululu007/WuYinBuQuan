@@ -730,7 +730,9 @@ private data class ThemePreset(
 )
 
 private val themePresets = listOf(
-    ThemePreset("原型暗黑", "圆角 · 黑夜", ThemeStyle.ROUNDED, ThemeMode.DARK),
+    // 真正的原型主题与当前版圆角暗黑并列，方便切换对比
+    ThemePreset("原型主题", "原型 · 背景光晕", ThemeStyle.PROTOTYPE, ThemeMode.DARK),
+    ThemePreset("圆角暗黑", "当前版 · 圆角黑夜", ThemeStyle.ROUNDED, ThemeMode.DARK),
     ThemePreset("清新白天", "圆角 · 白天", ThemeStyle.ROUNDED, ThemeMode.LIGHT),
     ThemePreset("经典浅色", "经典 · 白天", ThemeStyle.CLASSIC, ThemeMode.LIGHT),
     ThemePreset("舞台沉浸", "歌词舞台 · 黑夜", ThemeStyle.STAGE, ThemeMode.DARK),
@@ -783,7 +785,10 @@ private fun RecommendedThemes(
                             ) {
                                 listOf(
                                     preview.primary, preview.secondary,
-                                    preview.card,
+                                    // 原型卡片为半透明白，预览改显背景光晕色
+                                    if (preview.style == ThemeStyle.PROTOTYPE)
+                                        preview.backgroundGlowTop
+                                    else preview.card,
                                 ).forEach { color ->
                                     androidx.compose.foundation.layout.Box(
                                         modifier = Modifier.size(14.dp)
