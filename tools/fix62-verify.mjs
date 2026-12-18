@@ -1,0 +1,20 @@
+#!/usr/bin/env node
+import assert from "node:assert";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const here = dirname(fileURLToPath(import.meta.url));
+const app = join(here, "..", "android/app/src/main/java/com/musicfusion/app");
+const a = readFileSync(join(app, "plugin/Adapters.kt"), "utf8");
+const q = readFileSync(join(app, "player/PlaybackQueue.kt"), "utf8");
+let n=0; const check=(name,c)=>{assert(c,name);n++;console.log(`ok - ${name}`)};
+check("CDN默认头helper", a.includes("fun withCdnHeaders"));
+check("QQ Referer", a.includes("qqmusic.qq.com") && a.includes("https://y.qq.com/"));
+check("网易/酷狗/酷我/咪咕/B站Referer", ["music.163.com","kugou.com","kuwo.cn","migu.cn","bilibili.com"].every(x=>a.includes(x)));
+check("浏览器UA", a.includes("Mozilla/5.0") && a.includes("User-Agent"));
+check("插件头优先不覆盖", a.includes("present") && a.includes("filterKeys"));
+check("MusicFree取链补头", a.includes("withCdnHeaders(\n                playUrl"));
+check("LX取链补头", a.includes("withCdnHeaders(playUrl, emptyMap())"));
+check("MV/伴奏补头", (a.match(/withCdnHeaders/g)||[]).length >= 6);
+check("ExoPlayer注入headers", q.includes("httpFactory.setDefaultRequestProperties(headers)"));
+console.log(`fix62 verify ${n} checks passed`);

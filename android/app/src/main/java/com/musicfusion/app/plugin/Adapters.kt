@@ -107,6 +107,44 @@ internal fun JSONObject.mvIdOrNull(): String? {
     }
 }
 
+
+/**
+ * CDN 默认请求头（fix62）：主流插件 getMediaSource 多只回 {url}
+ * 不带 headers，而 QQ/网易/酷狗等 CDN 按 Referer/UA 防盗链，
+ * ExoPlayer 默认 UA 直连被回 403（ERROR_CODE_IO_BAD_HTTP_STATUS，
+ * 界面「所有来源均不可用」——空壳问题非插件取链失败，链是好的）。
+ * 按 URL host 补 Referer + 浏览器 UA；插件自带 headers 优先
+ * （同名不覆盖，大小写不敏感比对）。未知 host 只补 UA。
+ */
+internal fun withCdnHeaders(
+    url: String,
+    headers: Map<String, String>,
+): Map<String, String> {
+    val host = runCatching { java.net.URI(url).host?.lowercase() }
+        .getOrNull().orEmpty()
+    val referer = when {
+        host.endsWith("qqmusic.qq.com") || host.endsWith("music.tc.qq.com") ||
+            host.endsWith("qq.com") -> "https://y.qq.com/"
+        host.endsWith("music.126.net") || host.endsWith("163.com") ->
+            "https://music.163.com/"
+        host.endsWith("kugou.com") -> "https://www.kugou.com/"
+        host.endsWith("kuwo.cn") -> "https://www.kuwo.cn/"
+        host.endsWith("migu.cn") || host.endsWith("miguvideo.com") ->
+            "https://music.migu.cn/"
+        host.endsWith("bilibili.com") || host.endsWith("bilivideo.com") ||
+            host.endsWith("hdslb.com") -> "https://www.bilibili.com/"
+        else -> null
+    }
+    val defaults = mutableMapOf(
+        "User-Agent" to "Mozilla/5.0 (Linux; Android 13) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/120.0.0.0 Mobile Safari/537.36",
+    )
+    if (referer != null) defaults["Referer"] = referer
+    val present = headers.keys.map { it.lowercase() }.toSet()
+    return defaults.filterKeys { it.lowercase() !in present } + headers
+}
+
 private fun parseHeaders(obj: JSONObject?): Map<String, String> {
     if (obj == null) return emptyMap()
     val out = mutableMapOf<String, String>()
@@ -178,13 +216,15 @@ class MusicFreeAdapter(
             ?: throw PluginCallException("${manifest.name} 取链无 url")
         val maxAge = if (root.has("maxAge") && !root.isNull("maxAge"))
             root.optLong("maxAge") else null
+        val playUrl = if (url.startsWith("http://"))
+            "https://" + url.removePrefix("http://") else url
         return PlayUrlResult(
             // http 直链会被系统 cleartext 策略拦截（ExoPlayer 直接
             // 报错、界面只剩「所有来源均不可用」）；主流 CDN 均支持
             // https，与封面 normalizeCoverUrl 同口径升级。
-            url = if (url.startsWith("http://"))
-                "https://" + url.removePrefix("http://") else url,
-            headers = parseHeaders(root.optJSONObject("headers")),
+            url = playUrl,
+            headers = withCdnHeaders(
+                playUrl, parseHeaders(root.optJSONObject("headers"))),
             quality = quality,
             expiresAtMs = when {
                 maxAge == null || maxAge < 0 -> null
@@ -305,7 +345,8 @@ class MusicFreeAdapter(
         val url = o.optStringOrNull("url") ?: return null
         return MvUrlResult(
             url = url,
-            headers = parseHeaders(o.optJSONObject("headers")),
+            headers = withCdnHeaders(
+                url, parseHeaders(o.optJSONObject("headers"))),
             quality = o.optStringOrNull("quality"),
             hasAudioTrack = if (o.has("hasAudioTrack")) o.optBoolean("hasAudioTrack")
                 else candidate.hasAudioTrack,
@@ -419,9 +460,14 @@ class MusicFreeAdapter(
             o.optLong("maxAge") else null
         return AccompanimentUrlResult(
             url = url,
-            headers = parseHeaders(o.optJSONObject("headers")),
+            headers = withCdnHeaders(
+                url, parseHeaders(o.optJSONObject("headers"))),
             vocalUrl = vocalUrl,
-            vocalHeaders = parseHeaders(
+            vocalHeaders = vocalUrl?.let {
+                withCdnHeaders(it, parseHeaders(
+                    o.optJSONObject("vocalHeaders")
+                        ?: vocalObj?.optJSONObject("headers")))
+            } ?: parseHeaders(
                 o.optJSONObject("vocalHeaders")
                     ?: vocalObj?.optJSONObject("headers")),
             tier = AccompanimentTier.fromWire(o.optStringOrNull("tier"))
@@ -915,7 +961,13 @@ class LxAdapter(
         val url = runCatching { JSONObject(json).optStringOrNull("url") }.getOrNull()
             ?: json.trim().removeSurrounding("\"").ifBlank { null }
             ?: throw PluginCallException("${manifest.name} 取链返回空")
-        return PlayUrlResult(url = if (url.startsWith("http://")) "https://" + url.removePrefix("http://") else url, quality = quality)
+        val playUrl = if (url.startsWith("http://"))
+            "https://" + url.removePrefix("http://") else url
+        // LX musicUrl 无 headers 通道，CDN 防盗链头全靠宿主补（fix62）
+        return PlayUrlResult(
+            url = playUrl,
+            headers = withCdnHeaders(playUrl, emptyMap()),
+            quality = quality)
     }
 
     override suspend fun lyricJson(track: PluginTrack): String? {
