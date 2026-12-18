@@ -478,8 +478,7 @@ fun DiscoverScreen(
         val hasOnlineSection = state.onlinePlugins.isNotEmpty()
         // 最近播放卡点击滚动到页底标题：按各分区 item 数算索引
         val recentSectionIndex =
-            (if (continueEntryCount > 0)
-                1 + (continueEntryCount + 1) / 2
+            (if (continueEntryCount > 0) 2
             else if (!state.hasRecommendations) 1 else 0) +
                 (if (hasOnlineSection) 1 else 0) +
                 (if (state.recommendedPlaylists.isNotEmpty() ||
@@ -512,7 +511,7 @@ fun DiscoverScreen(
                             RecommendEntry(
                                 // 混合集合（在线/本地/NAS）卡片层标全部，
                                 // 单曲来源在底部列表行动态标记
-                                pill = "全部",
+                                pill = "全部", icon = "◷",
                                 title = "最近播放",
                                 subtitle = "${state.recentTracks.size} 首 · 继续听",
                             ) {
@@ -525,20 +524,20 @@ fun DiscoverScreen(
                         )
                         if (state.favoriteTracks.isNotEmpty()) add(
                             RecommendEntry(
-                                pill = "全部",
+                                pill = "全部", icon = "♥",
                                 title = "我的收藏",
                                 subtitle = "${state.favoriteTracks.size} 首 · 喜欢的歌",
                             ) { onOpenContinue("favorite") },
                         )
                         if (state.localTracks.isNotEmpty()) add(
                             RecommendEntry(
-                                pill = "本地音乐", title = "本地歌曲",
+                                pill = "本地音乐", icon = "♪", title = "本地歌曲",
                                 subtitle = "${state.localTracks.size} 首 · 离线可听",
                             ) { onOpenContinue("local") },
                         )
                         if (state.playlistCount > 0) add(
                             RecommendEntry(
-                                pill = "全部", title = "我的歌单",
+                                pill = "全部", icon = "☰", title = "我的歌单",
                                 subtitle = "${state.playlistCount} 个歌单 · 我建的",
                             ) { onOpenContinue("playlists") },
                         )
@@ -552,19 +551,19 @@ fun DiscoverScreen(
                                 "「推荐歌单」不同",
                         )
                     }
-                    itemsIndexed(entries.chunked(2)) { rowIndex, pair ->
-                        Row(
-                            horizontalArrangement =
-                                Arrangement.spacedBy(tokens.itemSpacing),
+                    // 继续听一行四小卡横滑（fix40）：132x76dp，
+                    // 省出整段给推荐歌单/榜单；无数据卡不显示。
+                    item {
+                        LazyRow(
+                            horizontalArrangement = Arrangement
+                                .spacedBy(tokens.itemSpacing),
                         ) {
-                            pair.forEachIndexed { col, entry ->
+                            itemsIndexed(entries) { index, entry ->
                                 RecommendCard(
                                     entry = entry,
-                                    tintIndex = rowIndex * 2 + col,
-                                    modifier = Modifier.weight(1f),
+                                    tintIndex = index,
                                 )
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -994,6 +993,7 @@ private fun DownloadMenuItem(
 /** 继续听卡数据（真实集合：最近/收藏/本地/榜单）。 */
 private data class RecommendEntry(
     val pill: String,
+    val icon: String,
     val title: String,
     val subtitle: String,
     val onClick: () -> Unit,
@@ -1064,8 +1064,9 @@ private fun DiscoverSectionHeader(
 }
 
 /**
- * 继续听双列大卡（原型规格：圆角 20dp、高 112dp、来源小药丸+
- * 歌单名+「N 首 · 描述」）；点按以该集合为队列播放。
+ * 继续听小卡（fix40：一行四卡横滑，132x76dp、圆角 16dp、
+ * 图标+标题+首数、右上角来源印戳、四色渐变保留）；
+ * 点按行为不变（最近滚动底部、其余直达我的对应选项卡）。
  */
 @Composable
 private fun RecommendCard(
@@ -1086,8 +1087,8 @@ private fun RecommendCard(
     val gradient = prototypeGradients[tintIndex % prototypeGradients.size]
     Card(
         onClick = entry.onClick,
-        modifier = modifier.height(112.dp),
-        shape = RoundedCornerShape(20.dp),
+        modifier = modifier.width(132.dp).height(76.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isPrototype) Color.Transparent
                 else tints[tintIndex % tints.size].copy(alpha = 0.16f),
@@ -1103,25 +1104,22 @@ private fun RecommendCard(
                         ),
                     ) else Modifier,
                 )
-                .padding(16.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                entry.pill, fontSize = tokens.captionSize,
-                color = if (isPrototype) tokens.onSurface else tokens.primary,
-                maxLines = 1,
-                modifier = Modifier
-                    .then(
-                        if (isPrototype) Modifier.background(
-                            Color.Black.copy(alpha = 0.32f),
-                            RoundedCornerShape(50),
-                        ) else Modifier.border(
-                            1.dp, tokens.primary.copy(alpha = 0.5f),
-                            RoundedCornerShape(50),
-                        ),
-                    )
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    entry.icon, fontSize = tokens.itemTitleSize,
+                    color = if (isPrototype) tokens.onSurface
+                        else tokens.primary,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.weight(1f))
+                SourceStampCard(entry.pill)
+            }
             Column {
                 Text(
                     entry.title, fontSize = tokens.itemTitleSize,

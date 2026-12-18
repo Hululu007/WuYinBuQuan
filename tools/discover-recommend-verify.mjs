@@ -67,11 +67,13 @@ check("原型页眉标题", discover.includes('"发现音乐"') &&
   discover.includes("nasState = state.nasState") &&
   !discover.includes('"独立模式"') &&
   discover.includes("RoundedCornerShape(16.dp)"));
-check("继续听双列大卡", discover.includes('"继续听"') &&
+check("继续听一行四小卡横滑（fix40）", discover.includes('"继续听"') &&
   !discover.includes('"为你推荐"') &&
-  discover.includes("entries.chunked(2)") &&
-  discover.includes("height(112.dp)") &&
-  discover.includes("RoundedCornerShape(20.dp)"));
+  !discover.includes("entries.chunked(2)") &&
+  discover.includes("itemsIndexed(entries)") &&
+  discover.includes("width(132.dp).height(76.dp)") &&
+  discover.includes("SourceStampCard(entry.pill)") &&
+  discover.includes("entry.icon"));
 check("榜单只留卡片墙不展开", discover.includes('title = "榜单"') &&
   discover.includes("state.chartCards.chunked(2)") &&
   !discover.includes("ChartCell") &&

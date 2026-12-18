@@ -2822,7 +2822,7 @@ const ADMIN_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>音乐融合管理后台</title>
+<title>五音不全 · 管理后台</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #f6f7f9; color: #1c2330; }
@@ -2854,25 +2854,18 @@ const ADMIN_HTML = `<!doctype html>
 </head>
 <body data-admin-page="music-fusion">
 <header>
-  <h1>音乐融合管理后台</h1>
+  <h1>五音不全 · 管理后台</h1>
   <a href="/player" style="color:#9db8e8">Web 播放</a>
   <a href="/mini" style="color:#9db8e8">迷你播放 / 桌面歌词</a>
   <button id="scan-btn" type="button">扫描曲库</button>
   <button id="refresh-btn" type="button" class="secondary">刷新</button>
+  <span id="current-user" class="muted" style="color:#c7d2e0"></span>
   <button id="logout-btn" type="button" class="secondary" hidden>退出登录</button>
 </header>
 <main>
   <section id="auth-section">
-    <h2>登录状态</h2>
+    <h2>当前用户</h2>
     <p id="auth-status" class="muted">加载中…</p>
-    <form id="login-form" hidden>
-      <div class="row">
-        <input id="login-username" name="username" placeholder="用户名" autocomplete="username">
-        <input id="login-password" name="password" type="password" placeholder="密码" autocomplete="current-password">
-        <button id="login-btn" type="submit">登录</button>
-      </div>
-      <p class="muted">服务端设置了 SUBSONIC_PASSWORD 时，下载任务与同步统计需要登录；token 保存在本浏览器 localStorage。</p>
-    </form>
     <p id="action-status" class="muted"></p>
   </section>
   <section>
@@ -2965,16 +2958,29 @@ const ADMIN_HTML = `<!doctype html>
     updateAuthUi();
   }
   function updateAuthUi() {
-    var has = !!getToken();
-    $('logout-btn').hidden = !has;
-    if (has) {
-      $('login-form').hidden = true;
-      $('auth-status').textContent = '已登录（token 已保存，可查看下载任务与同步统计）。';
-    }
+    $('logout-btn').hidden = !getToken();
   }
-  function showLogin(message) {
-    $('login-form').hidden = false;
-    $('auth-status').innerHTML = '<span class="error">' + esc(message || '未授权，请登录后查看下载任务与同步统计。') + '</span>';
+  function redirectLogin() {
+    try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
+    document.cookie = 'mf_token=; Path=/; Max-Age=0; SameSite=Lax';
+    location.href = '/login?next=' + encodeURIComponent(location.pathname);
+  }
+  function loadMe() {
+    return api('/api/auth/me').then(function (data) {
+      var u = data.user || {};
+      var roleLabel = u.role === 'admin' ? '管理员' : '普通用户';
+      $('current-user').textContent = u.username ? (u.username + '（' + roleLabel + '）') : '';
+      $('auth-status').textContent = data.authRequired
+        ? ('已登录：' + u.username + '（' + roleLabel + '）' +
+           (u.role === 'admin' ? '，可管理用户与曲库。' : '，仅可见自己的同步与下载。'))
+        : '服务端未设置密码（开放模式），管理数据直接可见；创建管理员账号后将要求登录。';
+      $('logout-btn').hidden = !data.authRequired;
+      var isAdmin = !data.authRequired || u.role === 'admin';
+      $('users-section').hidden = !isAdmin;
+      $('health-section').hidden = !isAdmin;
+      $('match-section').hidden = !isAdmin;
+      $('scan-btn').hidden = !isAdmin;
+    }).catch(function () { /* 401 已由 api() 跳登录页 */ });
   }
   function setAction(message, isError) {
     $('action-status').innerHTML = isError
@@ -2997,7 +3003,7 @@ const ADMIN_HTML = `<!doctype html>
             // token 已失效/过期：清掉本地残留，避免界面仍显示「已登录」
             // 且每轮轮询都拿坏 token 重试。
             if (token) setToken('');
-            showLogin('未授权（401）：请登录后重试。');
+            redirectLogin();
             var err401 = new Error('unauthorized');
             err401.status = 401;
             throw err401;
@@ -3013,7 +3019,7 @@ const ADMIN_HTML = `<!doctype html>
       });
   }
   function errorHtml(err) {
-    if (err && err.status === 401) return '<span class="error">未授权，请先登录。</span>';
+    if (err && err.status === 401) return '<span class="error">登录已过期，正在跳转登录页…</span>';
     return '<span class="error">加载失败：' + esc(err && err.message ? err.message : err) + '</span>';
   }
   function stat(label, value) {
@@ -3031,12 +3037,6 @@ const ADMIN_HTML = `<!doctype html>
     return api('/api/admin/overview').then(function (data) {
       var o = data.overview;
       var d = o.downloads.byStatus;
-      if (!o.authRequired && !getToken()) {
-        $('login-form').hidden = true;
-        $('auth-status').textContent = '服务端未设置密码，管理数据直接可见（设置 SUBSONIC_PASSWORD 后需登录）。';
-      } else if (getToken()) {
-        updateAuthUi();
-      }
       var isAdmin = !o.authRequired || o.currentRole === 'admin';
       $('users-section').hidden = !isAdmin;
       $('health-section').hidden = !isAdmin;
@@ -3055,7 +3055,13 @@ const ADMIN_HTML = `<!doctype html>
         ' · 收藏 ' + esc(o.sync.counts.favorites) + ' · 历史 ' + esc(o.sync.counts.history) +
         '；当前用户 ' + esc(o.currentUser) + '；鉴权 ' + (o.authRequired ? '已开启' : '未开启') +
         '；生成时间 ' + esc(o.generatedAt) + '</p>';
-    }).catch(function (err) { $('overview-info').innerHTML = errorHtml(err); });
+    }).catch(function (err) {
+      if (err && err.status === 403) {
+        $('overview-info').innerHTML = '<span class="muted">普通用户仅可见自己的同步与下载（见下方下载任务与曲库）。</span>';
+        return;
+      }
+      $('overview-info').innerHTML = errorHtml(err);
+    });
   }
 
   function loadUsers() {
@@ -3268,7 +3274,7 @@ const ADMIN_HTML = `<!doctype html>
     }
     loadAllInFlight = true;
     $('refresh-btn').disabled = true;
-    return Promise.all([loadHealth(), loadOverview(), loadUsers(), loadHealthStats(), loadMatchQueue(), loadPlugins(), loadDownloads(), loadLibrary()])
+    return Promise.all([loadMe(), loadHealth(), loadOverview(), loadUsers(), loadHealthStats(), loadMatchQueue(), loadPlugins(), loadDownloads(), loadLibrary()])
       .then(function () {
         loadAllInFlight = false;
         $('refresh-btn').disabled = false;
@@ -3280,11 +3286,7 @@ const ADMIN_HTML = `<!doctype html>
   }
 
   $('refresh-btn').addEventListener('click', function () { loadAll(); });
-  $('logout-btn').addEventListener('click', function () {
-    setToken('');
-    showLogin('已退出登录。');
-    loadAll();
-  });
+  $('logout-btn').addEventListener('click', function () { redirectLogin(); });
   $('scan-btn').addEventListener('click', function () {
     var btn = $('scan-btn');
     btn.disabled = true;
@@ -3299,33 +3301,6 @@ const ADMIN_HTML = `<!doctype html>
     }).catch(function (err) {
       setAction('扫描失败：' + (err && err.message ? err.message : err), true);
     }).then(function () { btn.disabled = false; });
-  });
-  $('login-form').addEventListener('submit', function (event) {
-    event.preventDefault();
-    if ($('login-btn').disabled) return;
-    var username = $('login-username').value.trim();
-    var password = $('login-password').value;
-    $('login-btn').disabled = true;
-    fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: username, password: password })
-    }).then(function (res) {
-      return res.text().then(function (text) {
-        var data = null;
-        try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
-        if (!res.ok || !data || !data.token) {
-          throw new Error(data && data.error && data.error.message
-            ? data.error.message : '登录失败（HTTP ' + res.status + '）');
-        }
-        setToken(data.token);
-        $('login-password').value = '';
-        setAction('登录成功。');
-        return loadAll();
-      });
-    }).catch(function (err) {
-      showLogin('登录失败：' + (err && err.message ? err.message : err));
-    }).then(function () { $('login-btn').disabled = false; });
   });
   $('downloads-list').addEventListener('click', function (event) {
     var id = event.target && event.target.getAttribute ? event.target.getAttribute('data-retry-id') : null;
@@ -3522,6 +3497,86 @@ const ADMIN_HTML = `<!doctype html>
 </html>
 `;
 
+
+
+// ---------------------------------------------------------------------------
+// 独立登录页（fix39）：鉴权模式下未登录访问后台页面（/、/admin、/player、
+// /mini）先 302 到 /login，不展示后台内容；登录成功写 mf_token cookie
+// （页面门禁）+ localStorage（API Bearer），跳回 next。API 鉴权不变，
+// App 连接不受影响；/karaoke/join、/karaoke/mic 扫码 token 机制不变。
+// ---------------------------------------------------------------------------
+const LOGIN_HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>五音不全 · 登录</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b0e14; color: #e6edf3; padding: 16px; }
+  .card { width: 100%; max-width: 360px; background: #151b26; border: 1px solid #263142; border-radius: 16px; padding: 28px 24px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .sub { color: #93a4b8; font-size: 13px; margin: 0 0 20px; }
+  label { display: block; font-size: 13px; color: #93a4b8; margin: 12px 0 6px; }
+  input { width: 100%; padding: 11px 12px; border: 1px solid #334155; border-radius: 8px; background: #0f141d; color: #e6edf3; font-size: 15px; }
+  button { width: 100%; margin-top: 20px; background: #1e6e5c; color: #fff; border: 0; border-radius: 8px; padding: 12px; font-size: 15px; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  .error { color: #f87171; font-size: 13px; min-height: 18px; margin: 12px 0 0; }
+</style>
+</head>
+<body data-login-page="music-fusion">
+<form class="card" id="login-form">
+  <h1>五音不全</h1>
+  <p class="sub">搜 · 听 · 看 · 演 · 唱 · 存 — 登录后进入管理后台</p>
+  <label for="login-username">账号</label>
+  <input id="login-username" name="username" autocomplete="username" required>
+  <label for="login-password">密码</label>
+  <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+  <button id="login-btn" type="submit">登录</button>
+  <p class="error" id="login-error"></p>
+</form>
+<script>
+(function () {
+  'use strict';
+  var TOKEN_KEY = 'music-fusion-admin-token';
+  function $(id) { return document.getElementById(id); }
+  $('login-form').addEventListener('submit', function (event) {
+    event.preventDefault();
+    if ($('login-btn').disabled) return;
+    $('login-btn').disabled = true;
+    $('login-error').textContent = '';
+    fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        username: $('login-username').value.trim(),
+        password: $('login-password').value
+      })
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+        if (!res.ok || !data || !data.token) {
+          throw new Error(data && data.error && data.error.message
+            ? '账号或密码不正确' : '登录失败（HTTP ' + res.status + '）');
+        }
+        try { localStorage.setItem(TOKEN_KEY, data.token); } catch (e) {}
+        document.cookie = 'mf_token=' + encodeURIComponent(data.token) +
+          '; Path=/; Max-Age=' + (30 * 24 * 3600) + '; SameSite=Lax';
+        var next = new URLSearchParams(location.search).get('next') || '/';
+        if (next.charAt(0) !== '/' || next.charAt(1) === '/') next = '/';
+        location.href = next;
+      });
+    }).catch(function (err) {
+      $('login-error').textContent = err && err.message ? err.message : '登录失败';
+      $('login-btn').disabled = false;
+    });
+  });
+})();
+</script>
+</body>
+</html>
+`;
 
 // ---------------------------------------------------------------------------
 // Web 播放子集（最小版）：内嵌单页，零依赖、无外部资源。
@@ -4301,6 +4356,32 @@ function sendHtmlPage(
   res.end(req.method === "HEAD" ? undefined : html);
 }
 
+
+/** 页面门禁：cookie 中的 mf_token → 用户；开放模式返回 default 行。 */
+function pageUser(req: IncomingMessage): UserView | null {
+  if (!authRequired()) {
+    const row = getUserById(db, "default");
+    return row ? userView(row) : null;
+  }
+  const cookie = req.headers.cookie ?? "";
+  const match = /(?:^|;\s*)mf_token=([^;]+)/.exec(cookie);
+  if (!match) return null;
+  let token = match[1];
+  try { token = decodeURIComponent(token); } catch { /* 原样验签 */ }
+  const username = verifyToken(token);
+  if (!username) return null;
+  const row = getUserByUsername(db, username);
+  return row ? userView(row) : null;
+}
+
+function redirectLogin(res: ServerResponse, next: string): void {
+  res.writeHead(302, {
+    location: `/login?next=${encodeURIComponent(next)}`,
+    "cache-control": "no-store",
+  });
+  res.end();
+}
+
 const server = createServer((req, res) => {
   void (async () => {
     try {
@@ -4313,20 +4394,34 @@ const server = createServer((req, res) => {
         return;
       }
 
-      // ---- Web 管理后台（页面壳公开，数据接口各自鉴权） ----
+      // ---- 独立登录页（fix39）：已登录/开放模式直接进后台 ----
+      if (path === "/login" && (method === "GET" || method === "HEAD")) {
+        if (pageUser(req)) {
+          res.writeHead(302, { location: "/", "cache-control": "no-store" });
+          res.end();
+          return;
+        }
+        sendHtmlPage(req, res, LOGIN_HTML);
+        return;
+      }
+
+      // ---- Web 管理后台（鉴权模式未登录先跳登录页，不展示内容） ----
       if ((path === "/" || path === "/admin") && (method === "GET" || method === "HEAD")) {
+        if (!pageUser(req)) { redirectLogin(res, path); return; }
         sendAdminPage(req, res);
         return;
       }
 
-      // ---- Web 播放子集（页面壳公开，数据接口各自鉴权/放行） ----
+      // ---- Web 播放子集（同后台门禁） ----
       if (path === "/player" && (method === "GET" || method === "HEAD")) {
+        if (!pageUser(req)) { redirectLogin(res, path); return; }
         sendHtmlPage(req, res, PLAYER_HTML);
         return;
       }
 
-      // ---- Web 迷你播放 + 桌面歌词（页面壳公开，接口同 /player） ----
+      // ---- Web 迷你播放 + 桌面歌词（同后台门禁） ----
       if (path === "/mini" && (method === "GET" || method === "HEAD")) {
+        if (!pageUser(req)) { redirectLogin(res, path); return; }
         sendHtmlPage(req, res, MINI_PLAYER_HTML);
         return;
       }

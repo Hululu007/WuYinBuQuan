@@ -685,7 +685,10 @@ try {
   });
 
   // 后台页插件区块
-  const page = await req(base, "/admin");
+  const pageRes = await fetch(`${base}/admin`, {
+    headers: { cookie: `mf_token=${encodeURIComponent(adminToken)}` },
+  });
+  const page = { status: pageRes.status, text: await pageRes.text() };
   check("管理后台页含插件清单区块与接线", () => {
     assert.equal(page.status, 200);
     for (const marker of [

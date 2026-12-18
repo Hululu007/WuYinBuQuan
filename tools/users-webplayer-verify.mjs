@@ -295,7 +295,7 @@ try {
   });
 
   // ---------- Web 播放子集 ----------
-  const playerRes = await fetch(`${base}/player`);
+  const playerRes = await fetch(`${base}/player`, { headers: { cookie: `mf_token=${encodeURIComponent(alice)}` } });
   const playerHtml = await playerRes.text();
   check("GET /player 200 内嵌播放页标记齐全、无外部资源", () => {
     assert.equal(playerRes.status, 200);
@@ -306,7 +306,7 @@ try {
     assert.ok(!/href="https?:\/\//.test(playerHtml), "external link");
   });
 
-  const playerHead = await fetch(`${base}/player`, { method: "HEAD" });
+  const playerHead = await fetch(`${base}/player`, { method: "HEAD", headers: { cookie: `mf_token=${encodeURIComponent(alice)}` } });
   const playerHeadText = await playerHead.text();
   check("HEAD /player → 200 空体", () => {
     assert.equal(playerHead.status, 200);

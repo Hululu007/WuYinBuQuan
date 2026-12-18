@@ -263,7 +263,10 @@ try {
   });
 
   // 后台页三区标记
-  const page = await req(base, "/admin");
+  const pageRes = await fetch(`${base}/admin`, {
+    headers: { cookie: `mf_token=${encodeURIComponent(adminToken)}` },
+  });
+  const page = { status: pageRes.status, text: await pageRes.text() };
   check("管理后台页三区接线标记", () => {
     assert.equal(page.status, 200);
     for (const marker of [

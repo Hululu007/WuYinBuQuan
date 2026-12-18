@@ -90,24 +90,25 @@ async function stopServer(child) {
 
 const PAGE_MARKERS = [
   'data-admin-page="music-fusion"',
-  "<title>音乐融合管理后台</title>",
+  "<title>五音不全 · 管理后台</title>",
   'id="scan-btn"',
-  'id="login-form"',
-  'id="login-username"',
-  'id="login-password"',
+  'id="current-user"',
+  'id="logout-btn"',
   'id="health-info"',
   'id="overview-info"',
   'id="downloads-list"',
   'id="library-list"',
   "music-fusion-admin-token",
   "localStorage",
-  "/api/auth/login",
+  "/api/auth/me",
+  "redirectLogin",
+  "mf_token",
   "/api/admin/overview",
   "/api/downloads",
   "/api/library",
   "/api/scan",
   "/health",
-  "未授权",
+  "普通用户仅可见自己的同步与下载",
   // 打磨断言：轮询防重叠排队、401 清坏 token、403 才隐藏用户区、
   // 匹配队列轮询保留已输入目标、按钮防重复提交、长串换行
   "loadAllInFlight",
@@ -115,7 +116,6 @@ const PAGE_MARKERS = [
   "if (token) setToken('')",
   "err.status === 403",
   "typedTargets",
-  "$('login-btn').disabled = true",
   "$('create-user-btn').disabled = true",
   "$('register-plugin-btn').disabled = true",
   "overflow-wrap: anywhere",
@@ -222,12 +222,30 @@ try {
   server = await startServer({ SUBSONIC_USER: "alice", SUBSONIC_PASSWORD: "s3cret" });
   const authBase = server.base;
 
-  const authPageRes = await fetch(`${authBase}/admin`);
-  const authPageHtml = await authPageRes.text();
-  check("设密码后 GET /admin 页面壳仍 200（登录表单在页内）", () => {
-    assert.equal(authPageRes.status, 200);
-    assert.ok(authPageHtml.includes('id="login-form"'));
+  const authPageRes = await fetch(`${authBase}/admin`, { redirect: "manual" });
+  check("fix39 设密码后未登录 GET /admin → 302 跳独立登录页，不展示后台内容", () => {
+    assert.equal(authPageRes.status, 302);
+    assert.match(authPageRes.headers.get("location"), /^\/login\?next=/);
   });
+  const loginPageRes = await fetch(`${authBase}/login`);
+  const loginPageHtml = await loginPageRes.text();
+  check("fix39 GET /login → 200 独立登录页（品牌五音不全+账号密码+登录按钮）", () => {
+    assert.equal(loginPageRes.status, 200);
+    assert.ok(loginPageHtml.includes("五音不全"));
+    assert.ok(loginPageHtml.includes('id="login-form"'));
+    assert.ok(loginPageHtml.includes('id="login-username"'));
+    assert.ok(loginPageHtml.includes('id="login-password"'));
+    assert.ok(loginPageHtml.includes('id="login-btn"'));
+    assert.ok(!loginPageHtml.includes('id="users-section"'));
+  });
+  for (const gated of ["/", "/player", "/mini"]) {
+    const r = await fetch(`${authBase}${gated}`, { redirect: "manual" });
+    check(`fix39 未登录 GET ${gated} → 302 登录页`, () => assert.equal(r.status, 302));
+  }
+  for (const open of ["/karaoke/join", "/karaoke/mic"]) {
+    const r = await fetch(`${authBase}${open}`);
+    check(`fix39 扫码页 ${open} 不受门禁影响 → 200`, () => assert.equal(r.status, 200));
+  }
 
   const noTokenOverview = await fetch(`${authBase}/api/admin/overview`);
   const noTokenOverviewBody = await noTokenOverview.json();
@@ -264,6 +282,15 @@ try {
   const authedOverviewRes = await fetch(`${authBase}/api/admin/overview`, { headers: bearer });
   const authedOverview = (await authedOverviewRes.json()).overview;
   const authedDownloads = await fetch(`${authBase}/api/downloads`, { headers: bearer });
+  const cookiePageRes = await fetch(`${authBase}/admin`, {
+    headers: { cookie: `mf_token=${encodeURIComponent(rightLogin.token)}` },
+  });
+  const cookiePageHtml = await cookiePageRes.text();
+  check("fix39 登录 cookie 访问 /admin → 200 后台（含当前用户与退出登录）", () => {
+    assert.equal(cookiePageRes.status, 200);
+    assert.ok(cookiePageHtml.includes('id="current-user"'));
+    assert.ok(cookiePageHtml.includes("退出登录"));
+  });
   check("login 正确发 token，Bearer 访问 overview/downloads → 200 且 authRequired=true", () => {
     assert.ok(rightLogin.token);
     assert.equal(authedOverviewRes.status, 200);
