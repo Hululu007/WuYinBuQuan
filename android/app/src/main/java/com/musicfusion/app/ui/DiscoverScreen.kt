@@ -93,6 +93,13 @@ data class DiscoverUiState(
     /** 搜索反馈文案（无插件/无结果/失败等），null = 无提示。 */
     val searchMessage: String? = null,
     val hasSearched: Boolean = false,
+    /** 搜索结果单独页是否打开（fix41，覆盖层，返回保留发现页滚动）。 */
+    val searchPageOpen: Boolean = false,
+    /** 搜索结果还有下一页（任一插件 hasMore）。 */
+    val searchHasMore: Boolean = false,
+    val searchLoadingMore: Boolean = false,
+    /** 全部榜单单独页是否打开（fix41，单平台超过六个时）。 */
+    val allChartsOpen: Boolean = false,
     val serverConnected: Boolean = false,
     /** NAS 三态（页眉状态行，AppNav 注入 SyncManager 状态）。 */
     val nasState: com.musicfusion.app.sync.NasConnectionState =
@@ -144,6 +151,8 @@ data class ChartCardUi(
     val pluginName: String,
     val chartTitle: String,
     val coverUrl: String? = null,
+    /** 副行（插件给的榜单简介；无首数/更新数据时不造假，为 null 不显示）。 */
+    val subtitle: String? = null,
 )
 
 /** MV 推荐卡（点卡直接播 MV，与 MV 页共用候选取链）。 */
@@ -235,6 +244,11 @@ fun DiscoverScreen(
     /** 推荐歌单/榜单卡点按进集合详情页（不直接播放）。 */
     onOpenPlaylist: (Int) -> Unit = {},
     onOpenChart: (Int) -> Unit = {},
+    /** 查看全部榜单（单平台超过六个）进单独页 / 返回。 */
+    onOpenAllCharts: () -> Unit = {},
+    onCloseAllCharts: () -> Unit = {},
+    /** 搜索结果页加载更多（分页）。 */
+    onLoadMoreSearch: () -> Unit = {},
     /** MV 推荐卡点按直接播 MV。 */
     onPlayMvCard: (Int) -> Unit = {},
     // 集合详情页动作（AppNav 接线播放/队列/下载/K歌/收藏）
@@ -251,9 +265,8 @@ fun DiscoverScreen(
     val tokens = LocalMusicFusionTokens.current
     val listState = rememberLazyListState()
     val scrollScope = rememberCoroutineScope()
-    // 同一发现页两态：搜索态显示结果，发现态显示推荐/榜单/最近播放
-    val inSearchState = state.hasSearched || state.keyword.isNotBlank() ||
-        state.results.isNotEmpty() || state.searching
+    // fix41：搜索结果单独页覆盖层，发现页始终显示推荐内容，
+    // 返回时 LazyColumn 滚动位置原样保留
     val clearSearchAndScrollTop: () -> Unit = {
         onClearSearch()
         scrollScope.launch { listState.scrollToItem(0) }
@@ -321,14 +334,6 @@ fun DiscoverScreen(
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(
                 onSearch = { onSearch() },
             ),
-            // 搜索态左箭头返回发现态；右 × 一键清空，系统返回键同效
-            leadingIcon = if (inSearchState) {
-                {
-                    TextButton(onClick = clearSearchAndScrollTop) {
-                        Text("‹", fontSize = 24.sp, color = tokens.primary)
-                    }
-                }
-            } else null,
             trailingIcon = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (state.keyword.isNotEmpty()) {
@@ -396,97 +401,35 @@ fun DiscoverScreen(
             )
         }
 
-        // 搜索范围：全部/本地音乐/NAS曲库/在线音乐常驻显示，
-        // 独立模式 NAS 置灰标注未连接（不隐藏，让用户知道有此来源）；
-        // 在线音乐子勾选只在全部/在线且多插件时显示，单插件不占行
-        // 全部固定首位不动（不随横滚消失），其余三来源按设置顺序横滚
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(vertical = tokens.itemSpacing),
-        ) {
-            if (DiscoverScope.ALL in state.visibleScopes) {
-                FilterChip(
-                    selected = state.scope == DiscoverScope.ALL,
-                    onClick = { onScopeChange(DiscoverScope.ALL) },
-                    label = {
-                        Text(DiscoverScope.ALL.label, fontSize = tokens.bodySize)
-                    },
-                )
-            }
-            LazyRow(
-                horizontalArrangement =
-                    Arrangement.spacedBy(tokens.chipSpacing),
-                modifier = Modifier.weight(1f),
-            ) {
-                items(state.visibleScopes.filter {
-                    it != DiscoverScope.ALL
-                }) { scope ->
-                    val nasUnavailable = scope == DiscoverScope.NAS &&
-                        !state.serverConnected
-                    FilterChip(
-                        selected = state.scope == scope,
-                        onClick = { if (!nasUnavailable) onScopeChange(scope) },
-                        enabled = !nasUnavailable,
-                        label = {
-                            Text(
-                                if (nasUnavailable) "NAS曲库（未连接）"
-                                else scope.label,
-                                fontSize = tokens.bodySize,
-                            )
-                        },
-                    )
-                }
-            }
-        }
-        if (state.sourceNames.size > 1 &&
-            (state.scope == DiscoverScope.ALL ||
-                state.scope == DiscoverScope.ONLINE)
-        ) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
-                modifier = Modifier.padding(bottom = tokens.itemSpacing),
-            ) {
-                items(state.sourceNames) { name ->
-                    FilterChip(
-                        selected = name in state.selectedSources,
-                        onClick = { onToggleSource(name) },
-                        label = { Text(name, fontSize = tokens.bodySize) },
-                    )
-                }
-            }
-        }
+        DiscoverScopeChips(state, onScopeChange, onToggleSource)
 
-        if (state.searching) Text(
-            "正在聚合搜索…", fontSize = tokens.bodySize,
-            color = tokens.onSurfaceMuted,
-        )
-
-        // 发现态（已确认原型）：继续听（个人快捷）→ 在线音乐
-        // （插件子分类：全部交错预览 / 单插件全量）→ 推荐歌单横滑 →
-        // MV 推荐横滑 → 榜单卡片墙（不展开歌曲）→ 最近播放。
+        // 发现页（fix41 原型）：继续听 → 推荐歌单 → MV推荐 → 榜单
+        // → 最近播放；三处标题右侧插件下拉同步过滤，搜索结果单独页。
         // 卡片只用真实数据，无数据整段隐藏，不编造。
-        val showRecommendations = state.results.isEmpty() &&
-            !state.searching &&
-            (!state.hasSearched || state.keyword.isBlank())
+        val showRecommendations = true
+        // 榜单可见卡：全部=每插件一个代表榜（VM 已取），
+        // 单平台最多三排六个，超过出「查看全部榜单」按钮
+        val visibleChartCards = if (state.selectedOnlinePlugin == null)
+            state.chartCards else state.chartCards.take(6)
+        val showAllChartsButton = state.selectedOnlinePlugin != null &&
+            state.chartCards.size > 6
         val continueEntryCount = listOf(
             state.recentTracks.isNotEmpty(),
             state.favoriteTracks.isNotEmpty(),
             state.localTracks.isNotEmpty(),
             state.playlistCount > 0,
         ).count { it }
-        val hasOnlineSection = state.onlinePlugins.isNotEmpty()
         // 最近播放卡点击滚动到页底标题：按各分区 item 数算索引
         val recentSectionIndex =
             (if (continueEntryCount > 0) 2
             else if (!state.hasRecommendations) 1 else 0) +
-                (if (hasOnlineSection) 1 else 0) +
                 (if (state.recommendedPlaylists.isNotEmpty() ||
                     state.playlistTags.isNotEmpty()) 1 else 0) +
                 (if (mvPreviewEnabled &&
                     state.mvRecommendations.isNotEmpty()) 1 else 0) +
-                (if (state.chartCards.isNotEmpty())
-                    1 + (state.chartCards.size + 1) / 2 else 0)
+                (if (visibleChartCards.isNotEmpty())
+                    1 + (visibleChartCards.size + 1) / 2 +
+                        (if (showAllChartsButton) 1 else 0) else 0)
         Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -567,60 +510,15 @@ fun DiscoverScreen(
                         }
                     }
                 }
-                if (hasOnlineSection) {
-                    item {
-                        Column {
-                            DiscoverSectionHeader(
-                                title = "在线音乐",
-                                trailing = state.selectedOnlinePlugin
-                                    ?: "全部插件",
-                            )
-                            // 插件子分类：全部交错混排预览，
-                            // 单插件全量（标签分类+分页/全部榜单）
-                            LazyRow(
-                                horizontalArrangement = Arrangement
-                                    .spacedBy(tokens.chipSpacing),
-                                modifier = Modifier.padding(
-                                    top = tokens.chipSpacing),
-                            ) {
-                                item {
-                                    FilterChip(
-                                        selected =
-                                            state.selectedOnlinePlugin == null,
-                                        onClick = {
-                                            onSelectOnlinePlugin(null)
-                                        },
-                                        label = {
-                                            Text("全部",
-                                                fontSize = tokens.bodySize)
-                                        },
-                                    )
-                                }
-                                items(state.onlinePlugins) { name ->
-                                    FilterChip(
-                                        selected =
-                                            state.selectedOnlinePlugin == name,
-                                        onClick = {
-                                            onSelectOnlinePlugin(name)
-                                        },
-                                        label = {
-                                            Text(name,
-                                                fontSize = tokens.bodySize)
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
                 if (state.recommendedPlaylists.isNotEmpty() ||
                     state.playlistTags.isNotEmpty()) {
                     item {
                         Column {
-                            DiscoverSectionHeader(
+                            OnlineSectionHeader(
                                 title = "推荐歌单",
-                                trailing = state.selectedOnlinePlugin
-                                    ?: "在线音乐",
+                                plugins = state.onlinePlugins,
+                                selected = state.selectedOnlinePlugin,
+                                onSelect = onSelectOnlinePlugin,
                             )
                             if (state.playlistTags.isNotEmpty()) {
                                 LazyRow(
@@ -698,10 +596,11 @@ fun DiscoverScreen(
                     state.mvRecommendations.isNotEmpty()) {
                     item {
                         Column {
-                            DiscoverSectionHeader(
+                            OnlineSectionHeader(
                                 title = "MV推荐",
-                                trailing = state.selectedOnlinePlugin
-                                    ?: "在线音乐",
+                                plugins = state.onlinePlugins,
+                                selected = state.selectedOnlinePlugin,
+                                onSelect = onSelectOnlinePlugin,
                             )
                             LazyRow(
                                 horizontalArrangement = Arrangement
@@ -722,14 +621,15 @@ fun DiscoverScreen(
                 }
                 if (state.chartCards.isNotEmpty()) {
                     item {
-                        DiscoverSectionHeader(
+                        OnlineSectionHeader(
                             title = "榜单",
-                            trailing = state.selectedOnlinePlugin
-                                ?: "在线音乐",
+                            plugins = state.onlinePlugins,
+                            selected = state.selectedOnlinePlugin,
+                            onSelect = onSelectOnlinePlugin,
                         )
                     }
                     // 榜单卡片墙：点卡进集合详情页，发现页不展开歌曲
-                    itemsIndexed(state.chartCards.chunked(2)) {
+                    itemsIndexed(visibleChartCards.chunked(2)) {
                             rowIndex, pair ->
                         Row(
                             horizontalArrangement =
@@ -747,25 +647,51 @@ fun DiscoverScreen(
                             if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
+                    if (showAllChartsButton) {
+                        item {
+                            TextButton(
+                                onClick = onOpenAllCharts,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    "查看全部榜单（共 " +
+                                        "${state.chartCards.size} 个）›",
+                                )
+                            }
+                        }
+                    }
                 }
                 recommendationSection(
                     title = "最近播放", rows = state.recentTracks,
                     sourceLabels = state.recentSourceLabels,
                     onPlayRecording = onPlayRecording,
                 )
-            } else {
-                itemsIndexed(state.results) { index, track ->
-                    DiscoverTrackCard(
-                        track = track,
-                        serverConnected = state.serverConnected,
-                        downloadingKeys = state.downloadingKeys,
-                        onPlay = { onPlay(track, index) },
-                        onPlayMv = { onPlayMv(track, index) },
-                        onKaraoke = { onKaraoke(track) },
-                        onDownload = { target -> onDownload(track, target) },
-                    )
-                }
             }
+        }
+        // 全部榜单单独页（fix41）：详情覆盖在其上，返回先回本页
+        if (state.allChartsOpen) {
+            AllChartsPage(
+                pluginName = state.selectedOnlinePlugin.orEmpty(),
+                cards = state.chartCards,
+                onBack = onCloseAllCharts,
+                onOpenChart = onOpenChart,
+            )
+        }
+        // 搜索结果单独页（fix41）：返回清搜索，发现页滚动保留
+        if (state.searchPageOpen) {
+            SearchResultsPage(
+                state = state,
+                onBack = onClearSearch,
+                onKeywordChange = onKeywordChange,
+                onSearch = onSearch,
+                onScopeChange = onScopeChange,
+                onToggleSource = onToggleSource,
+                onLoadMore = onLoadMoreSearch,
+                onPlay = onPlay,
+                onPlayMv = onPlayMv,
+                onKaraoke = onKaraoke,
+                onDownload = onDownload,
+            )
         }
         // 集合详情覆盖层：发现页 LazyColumn 保持组合，
         // 返回时滚动位置原样保留
@@ -1230,7 +1156,10 @@ private fun MvRecommendCard(card: MvCardUi, onClick: () -> Unit) {
     }
 }
 
-/** 榜单卡：榜名 + 插件名，点按进详情页。 */
+/**
+ * 榜单大卡（fix41 原型版式）：左侧色块封面 + 右上角插件印戳 +
+ * 榜名 + 副行（插件简介，无首数/更新数据不造假），点按进详情。
+ */
 @Composable
 private fun ChartCard(
     card: ChartCardUi,
@@ -1250,24 +1179,58 @@ private fun ChartCard(
         shape = RoundedCornerShape(tokens.cardRadius),
         colors = CardDefaults.cardColors(containerColor = tokens.card),
     ) {
-        Column(
-            modifier = Modifier.padding(tokens.cardPadding),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+        Box {
             Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.padding(tokens.cardPadding),
+                horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    card.chartTitle, fontSize = tokens.itemTitleSize,
-                    fontWeight = FontWeight.Bold, color = tokens.onSurface,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                // 卡片印戳回正水平（fix37）：插件名在卡右上角
-                SourceStampCard(card.pluginName)
+                // 左侧色块封面：有封面图用图，无图用榜名首字色块
+                if (!card.coverUrl.isNullOrBlank()) {
+                    CoverImage(
+                        CoverSource(card.coverUrl), card.chartTitle, 52.dp,
+                        corner = tokens.cardRadius,
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.size(52.dp)
+                            .background(
+                                tokens.primary.copy(alpha = 0.22f),
+                                RoundedCornerShape(tokens.cardRadius),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            card.chartTitle.take(2),
+                            fontSize = tokens.captionSize,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.primary, maxLines = 1,
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        card.chartTitle, fontSize = tokens.itemTitleSize,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.onSurface,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    card.subtitle?.let { subtitle ->
+                        Text(
+                            subtitle, fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
+            // 卡片印戳回正水平：插件名在卡右上角
+            SourceStampCard(
+                card.pluginName,
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+            )
         }
     }
 }
@@ -1324,6 +1287,293 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
                     color = tokens.onSurfaceMuted,
                 )
             }
+            }
+        }
+    }
+}
+
+/** 搜索范围 chips（发现页与搜索结果页共用）：全部固定首位。 */
+@Composable
+private fun DiscoverScopeChips(
+    state: DiscoverUiState,
+    onScopeChange: (DiscoverScope) -> Unit,
+    onToggleSource: (String) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(vertical = tokens.itemSpacing),
+    ) {
+        if (DiscoverScope.ALL in state.visibleScopes) {
+            FilterChip(
+                selected = state.scope == DiscoverScope.ALL,
+                onClick = { onScopeChange(DiscoverScope.ALL) },
+                label = {
+                    Text(DiscoverScope.ALL.label, fontSize = tokens.bodySize)
+                },
+            )
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+            modifier = Modifier.weight(1f),
+        ) {
+            items(state.visibleScopes.filter {
+                it != DiscoverScope.ALL
+            }) { scope ->
+                val nasUnavailable = scope == DiscoverScope.NAS &&
+                    !state.serverConnected
+                FilterChip(
+                    selected = state.scope == scope,
+                    onClick = { if (!nasUnavailable) onScopeChange(scope) },
+                    enabled = !nasUnavailable,
+                    label = {
+                        Text(
+                            if (nasUnavailable) "NAS曲库（未连接）"
+                            else scope.label,
+                            fontSize = tokens.bodySize,
+                        )
+                    },
+                )
+            }
+        }
+    }
+    if (state.sourceNames.size > 1 &&
+        (state.scope == DiscoverScope.ALL ||
+            state.scope == DiscoverScope.ONLINE)
+    ) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+            modifier = Modifier.padding(bottom = tokens.itemSpacing),
+        ) {
+            items(state.sourceNames) { name ->
+                FilterChip(
+                    selected = name in state.selectedSources,
+                    onClick = { onToggleSource(name) },
+                    label = { Text(name, fontSize = tokens.bodySize) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 在线分区标题行（fix41）：标题 +「在线音乐」小字灰色不加粗紧跟，
+ * 最右侧插件下拉过滤（默认全部，三处共用同一选择状态）。
+ */
+@Composable
+private fun OnlineSectionHeader(
+    title: String,
+    plugins: List<String>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+            .padding(top = tokens.itemSpacing),
+    ) {
+        Text(
+            title, fontSize = tokens.sectionTitleSize,
+            fontWeight = FontWeight.SemiBold, color = tokens.onBackground,
+        )
+        Text(
+            "在线音乐", fontSize = tokens.captionSize,
+            color = tokens.onSurfaceMuted, maxLines = 1,
+            modifier = Modifier.padding(start = 6.dp),
+        )
+        Spacer(Modifier.weight(1f))
+        if (plugins.isNotEmpty()) {
+            Box {
+                Card(
+                    onClick = { expanded = true },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = tokens.card,
+                        contentColor = tokens.onSurface,
+                    ),
+                ) {
+                    Text(
+                        "${selected ?: "全部"} ▾",
+                        fontSize = tokens.bodySize, maxLines = 1,
+                        modifier = Modifier.padding(
+                            horizontal = tokens.cardPadding,
+                            vertical = tokens.chipSpacing,
+                        ),
+                    )
+                }
+                DropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("全部") },
+                        onClick = { expanded = false; onSelect(null) },
+                    )
+                    plugins.forEach { name ->
+                        DropdownMenuItem(
+                            text = { Text(name) },
+                            onClick = { expanded = false; onSelect(name) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 全部榜单单独页（fix41）：全列单平台榜单，点卡进详情。 */
+@Composable
+private fun AllChartsPage(
+    pluginName: String,
+    cards: List<ChartCardUi>,
+    onBack: () -> Unit,
+    onOpenChart: (Int) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .background(tokens.background)
+            .padding(tokens.screenPadding),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) {
+                Text("‹ 返回", fontSize = tokens.bodySize)
+            }
+            Text(
+                "全部榜单", fontSize = tokens.sectionTitleSize,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.onBackground,
+            )
+            if (pluginName.isNotEmpty()) Text(
+                pluginName, fontSize = tokens.captionSize,
+                color = tokens.onSurfaceMuted,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
+        LazyColumn(
+            contentPadding = PaddingValues(bottom = 76.dp),
+            verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+            modifier = Modifier.padding(top = tokens.itemSpacing),
+        ) {
+            itemsIndexed(cards.chunked(2)) { rowIndex, pair ->
+                Row(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    pair.forEachIndexed { col, card ->
+                        ChartCard(
+                            card = card, selected = false,
+                            onClick = { onOpenChart(rowIndex * 2 + col) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 搜索结果单独页（fix41）：关键词标题 + 可改词再搜 + 来源范围
+ * chips + 印戳结果行 + 分页加载更多；返回保留发现页滚动位置。
+ */
+@Composable
+private fun SearchResultsPage(
+    state: DiscoverUiState,
+    onBack: () -> Unit,
+    onKeywordChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onScopeChange: (DiscoverScope) -> Unit,
+    onToggleSource: (String) -> Unit,
+    onLoadMore: () -> Unit,
+    onPlay: (MergedTrackUi, Int) -> Unit,
+    onPlayMv: (MergedTrackUi, Int) -> Unit,
+    onKaraoke: (MergedTrackUi) -> Unit,
+    onDownload: (MergedTrackUi, DownloadTarget) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .background(tokens.background)
+            .padding(tokens.screenPadding),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) {
+                Text("‹ 返回", fontSize = tokens.bodySize)
+            }
+            Text(
+                "「${state.keyword.trim()}」搜索结果",
+                fontSize = tokens.sectionTitleSize,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.onBackground, maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        OutlinedTextField(
+            value = state.keyword,
+            onValueChange = onKeywordChange,
+            placeholder = { Text("搜索歌曲、歌手、歌单") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+                .padding(top = tokens.itemSpacing),
+            keyboardOptions =
+                androidx.compose.foundation.text.KeyboardOptions(
+                    imeAction =
+                        androidx.compose.ui.text.input.ImeAction.Search,
+                ),
+            keyboardActions =
+                androidx.compose.foundation.text.KeyboardActions(
+                    onSearch = { onSearch() },
+                ),
+            trailingIcon = {
+                TextButton(onClick = onSearch) { Text("搜索") }
+            },
+        )
+        DiscoverScopeChips(state, onScopeChange, onToggleSource)
+        state.searchMessage?.let { message ->
+            Text(
+                message, fontSize = tokens.bodySize,
+                color = tokens.secondary,
+                modifier = Modifier.padding(bottom = tokens.itemSpacing),
+            )
+        }
+        if (state.searching) Text(
+            "正在聚合搜索…", fontSize = tokens.bodySize,
+            color = tokens.onSurfaceMuted,
+        )
+        LazyColumn(
+            contentPadding = PaddingValues(bottom = 76.dp),
+            verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+        ) {
+            itemsIndexed(state.results) { index, track ->
+                DiscoverTrackCard(
+                    track = track,
+                    serverConnected = state.serverConnected,
+                    downloadingKeys = state.downloadingKeys,
+                    onPlay = { onPlay(track, index) },
+                    onPlayMv = { onPlayMv(track, index) },
+                    onKaraoke = { onKaraoke(track) },
+                    onDownload = { target -> onDownload(track, target) },
+                )
+            }
+            if (state.searchHasMore && state.results.isNotEmpty()) {
+                item {
+                    TextButton(
+                        onClick = onLoadMore,
+                        enabled = !state.searchLoadingMore,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (state.searchLoadingMore) "加载中…"
+                            else "加载更多结果",
+                        )
+                    }
+                }
             }
         }
     }

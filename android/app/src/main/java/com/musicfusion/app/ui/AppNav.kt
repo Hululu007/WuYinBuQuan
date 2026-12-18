@@ -225,13 +225,17 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         openPlaylistId = null
     }
 
-    // 发现页搜索态系统返回先回发现态（推荐/榜单/最近播放），不退出 App
+    // fix41 返回层级：详情页由其自身返回；全部榜单页/搜索结果页
+    // 系统返回先回发现页（保留滚动与所选平台），不退出 App
     BackHandler(
         enabled = current == Tab.DISCOVER && !playerExpanded &&
-            discoverState.detail == null &&
-            (discoverState.hasSearched ||
-                discoverState.keyword.isNotBlank() ||
-                discoverState.results.isNotEmpty()),
+            discoverState.detail == null && discoverState.allChartsOpen,
+    ) {
+        container.discoverViewModel.onCloseAllCharts()
+    }
+    BackHandler(
+        enabled = current == Tab.DISCOVER && !playerExpanded &&
+            discoverState.detail == null && discoverState.searchPageOpen,
     ) {
         container.discoverViewModel.clearSearch()
     }
@@ -759,6 +763,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     onOpenPlaylist =
                         container.discoverViewModel::onOpenPlaylist,
                     onOpenChart = container.discoverViewModel::onOpenChart,
+                    onOpenAllCharts =
+                        container.discoverViewModel::onOpenAllCharts,
+                    onCloseAllCharts =
+                        container.discoverViewModel::onCloseAllCharts,
+                    onLoadMoreSearch =
+                        container.discoverViewModel::onLoadMoreSearch,
                     // MV 推荐卡直接播 MV（与 MV 页共用 mvUrl 取链）
                     onPlayMvCard = { index ->
                         scope.launch {

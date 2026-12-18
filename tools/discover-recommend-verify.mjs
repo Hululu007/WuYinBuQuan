@@ -75,7 +75,7 @@ check("继续听一行四小卡横滑（fix40）", discover.includes('"继续听
   discover.includes("SourceStampCard(entry.pill)") &&
   discover.includes("entry.icon"));
 check("榜单只留卡片墙不展开", discover.includes('title = "榜单"') &&
-  discover.includes("state.chartCards.chunked(2)") &&
+  discover.includes("visibleChartCards.chunked(2)") &&
   !discover.includes("ChartCell") &&
   !discover.includes("state.chartTracks"));
 check("集合详情页共用模板", detail.includes("播放全部") &&
@@ -86,7 +86,7 @@ check("集合详情页共用模板", detail.includes("播放全部") &&
 check("空载判定与无数据引导", discover.includes("showRecommendations") &&
   discover.includes("hasRecommendations") &&
   discover.includes("搜一首歌开始听"));
-check("搜索结果不被推荐遮挡", discover.includes("state.results.isEmpty()") &&
+check("搜索结果单独页不被推荐遮挡", discover.includes("state.searchPageOpen") &&
   discover.includes("itemsIndexed(state.results)"));
 
 // 4) 本地推荐数据源 Flow + 榜单通道
@@ -128,7 +128,7 @@ check("混合卡标全部行动态标记", discover.includes('pill = "全部"') 
 check("来源显示勾选设置", discover.includes("visibleScopes") &&
   discoverVm.includes("onSourceSettingsChange") &&
   discoverVm.includes("sourceSettings.showOnline"));
-check("全部固定其余可调序", discover.includes("全部固定首位不动") &&
+check("全部固定其余可调序", discover.includes("全部固定首位") &&
   discoverVm.includes("settings.order"));
 check("最近播放卡滚动定位", discover.includes("animateScrollToItem"));
 check("继续听提示收进上标信息图标", discover.includes("infoText =") &&
@@ -170,6 +170,20 @@ check("MV推荐横滑无数据隐藏", discover.includes("MV推荐") &&
 check("详情返回保留滚动位置", discover.includes("CollectionDetailScreen(") &&
   discover.includes("rememberLazyListState") &&
   nav.includes("discoverState.detail == null"));
+// fix41 发现页改版
+check("删在线音乐标题行与子分类chips", !discover.includes('title = "在线音乐"') &&
+  discover.includes("OnlineSectionHeader("));
+check("三标题下拉同步过滤", (discover.match(/OnlineSectionHeader\(/g) || []).length >= 4 &&
+  discover.includes('selected ?: "全部"') &&
+  discover.includes("onSelectOnlinePlugin"));
+check("在线音乐小字灰色紧跟标题", discover.includes('"在线音乐", fontSize = tokens.captionSize'));
+check("全部每插件一个代表榜", discoverVm.includes("charts.firstOrNull()"));
+check("单平台六个封顶加查看全部", discover.includes("state.chartCards.take(6)") &&
+  discover.includes("查看全部榜单") && discover.includes("AllChartsPage("));
+check("搜索结果单独页加分页", discover.includes("SearchResultsPage(") &&
+  discover.includes("加载更多结果") && discoverVm.includes("onLoadMoreSearch"));
+check("榜单大卡色块封面印戳", discover.includes("card.chartTitle.take(2)") &&
+  discover.includes("SourceStampCard("));
 if (failures) {
   console.log(`discover-recommend-verify: ${failures} FAIL`);
   process.exit(1);

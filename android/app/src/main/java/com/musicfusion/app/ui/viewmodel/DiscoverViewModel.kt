@@ -54,6 +54,10 @@ class DiscoverViewModel(
 
     /** 在途搜索任务：返回发现/清空关键词时取消，防迟到结果回填。 */
     private var searchJob: Job? = null
+    /** 搜索分页上下文（fix41 结果页加载更多）。 */
+    private var searchKeyword: String = ""
+    private var searchPageNum: Int = 1
+    private var searchPluginsUsed: List<LoadedPlugin> = emptyList()
 
     init {
         refreshSources()
@@ -176,9 +180,10 @@ class DiscoverViewModel(
                 val perCharts = plugins.map { plugin ->
                     async { plugin to fetchCharts(plugin) }
                 }.awaitAll()
-                chartSources = interleave(perCharts.map { (plugin, charts) ->
-                    charts.map { plugin to it }
-                })
+                // fix41：全部时每插件只列一个代表榜，所有平台列出
+                chartSources = perCharts.mapNotNull { (plugin, charts) ->
+                    charts.firstOrNull()?.let { plugin to it }
+                }
                 val perPlaylists = plugins.map { plugin ->
                     async {
                         plugin to fetchPlaylists(plugin, null).items
@@ -314,12 +319,17 @@ class DiscoverViewModel(
         return accum
     }
 
+    fun onOpenAllCharts() = _state.update { it.copy(allChartsOpen = true) }
+
+    fun onCloseAllCharts() =
+        _state.update { it.copy(allChartsOpen = false) }
+
     fun onSelectOnlinePlugin(name: String?) {
         if (name == _state.value.selectedOnlinePlugin) return
         _state.update {
             it.copy(
                 selectedOnlinePlugin = name, selectedTagIndex = -1,
-                playlistTags = emptyList(),
+                playlistTags = emptyList(), allChartsOpen = false,
             )
         }
         loadOnlineSection()
@@ -384,6 +394,7 @@ class DiscoverViewModel(
         pluginName = plugin.manifest.name,
         chartTitle = chart.title,
         coverUrl = chart.coverUrl,
+        subtitle = chart.description?.takeIf { it.isNotBlank() },
     )
 
     private fun playlistCardUi(
@@ -674,6 +685,8 @@ class DiscoverViewModel(
             it.copy(
                 keyword = "", results = emptyList(), searching = false,
                 hasSearched = false, searchMessage = null,
+                searchPageOpen = false, searchHasMore = false,
+                searchLoadingMore = false,
             )
         }
     }
@@ -742,6 +755,7 @@ class DiscoverViewModel(
             _state.update {
                 it.copy(
                     searching = false, results = emptyList(), hasSearched = true,
+                    searchPageOpen = true, searchHasMore = false,
                     searchMessage = when {
                         searchable.isNotEmpty() ->
                             "在线音乐都被取消勾选了，请至少勾选一个"
@@ -758,18 +772,26 @@ class DiscoverViewModel(
             return
         }
         _state.update {
-            it.copy(searching = true, searchMessage = null, hasSearched = true)
+            it.copy(
+                searching = true, searchMessage = null, hasSearched = true,
+                searchPageOpen = true, searchHasMore = false,
+            )
         }
+        searchKeyword = keyword
+        searchPageNum = 1
+        searchPluginsUsed = plugins
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             val localResults = searchLocalLibrary(keyword, scope)
             var failed = 0
+            var anyHasMore = false
             val perPlugin = plugins.map { plugin ->
                 async {
                     val page = withTimeoutOrNull(15_000) {
                         runCatching { plugin.search(keyword) }.getOrNull()
                     }
                     if (page == null) failed++
+                    if (page?.hasMore == true) anyHasMore = true
                     page?.tracks.orEmpty().map { plugin to it }
                 }
             }.awaitAll().flatten()
@@ -793,6 +815,7 @@ class DiscoverViewModel(
             _state.update {
                 it.copy(
                     searching = false, results = results,
+                    searchHasMore = anyHasMore,
                     searchMessage = when {
                         results.isNotEmpty() && failed > 0 ->
                             "有 $failed 个来源搜索失败/超时，结果可能不全"
@@ -802,6 +825,48 @@ class DiscoverViewModel(
                         results.isEmpty() ->
                             "未搜到「$keyword」，换个关键词试试"
                         else -> null
+                    },
+                )
+            }
+        }
+    }
+
+    /** 搜索结果页分页加载更多：下一页在线结果归并追加去重。 */
+    fun onLoadMoreSearch() {
+        val st = _state.value
+        if (st.searching || st.searchLoadingMore || !st.searchHasMore) return
+        val keyword = searchKeyword
+        val plugins = searchPluginsUsed
+        if (keyword.isEmpty() || plugins.isEmpty()) return
+        _state.update { it.copy(searchLoadingMore = true) }
+        searchJob = viewModelScope.launch {
+            val nextPage = searchPageNum + 1
+            var anyHasMore = false
+            val perPlugin = plugins.map { plugin ->
+                async {
+                    val page = withTimeoutOrNull(15_000) {
+                        runCatching {
+                            plugin.search(keyword, nextPage)
+                        }.getOrNull()
+                    }
+                    if (page?.hasMore == true) anyHasMore = true
+                    page?.tracks.orEmpty().map { plugin to it }
+                }
+            }.awaitAll().flatten()
+            searchPageNum = nextPage
+            val more = merge(perPlugin)
+            _state.update { state ->
+                val known = state.results.map {
+                    normalize(it.title) + "|" +
+                        normalize(it.artists.firstOrNull().orEmpty())
+                }.toSet()
+                state.copy(
+                    searchLoadingMore = false,
+                    searchHasMore = anyHasMore,
+                    results = state.results + more.filter {
+                        normalize(it.title) + "|" +
+                            normalize(it.artists.firstOrNull().orEmpty()) !in
+                            known
                     },
                 )
             }
