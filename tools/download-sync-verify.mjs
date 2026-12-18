@@ -469,9 +469,24 @@ try {
     assert.equal(syncEmpty.body.cursor, syncRound.body.cursor);
   });
 
-  // ISRC 匹配：同 ISRC 再下载挂到已有 Recording，不新建、不改标题
+  // fix48 去重：同 ISRC 再下载先被判重拦截（不建任务不下载）；
+  // force 强制下载同内容文件，入库哈希判重删新文件指向既有。
+  const dupCreated = await postJson("/api/downloads", {
+    target: "nas",
+    url: `${mockBase}/song.mp3`,
+    headers: { "x-plugin-token": "tok-123" },
+    title: "山海现场版",
+    artists: ["林小满"],
+    isrc: "ISRC-SHANHAI-001",
+  });
+  check("下载前判重：同ISRC回duplicate不建任务", () => {
+    assert.equal(dupCreated.body.duplicate, true);
+    assert.equal(dupCreated.body.task, null);
+    assert.equal(dupCreated.body.existing.recordingId, shanhai.id);
+  });
   const isrcCreated = await postJson("/api/downloads", {
     target: "nas",
+    force: true,
     url: `${mockBase}/song.mp3`,
     headers: { "x-plugin-token": "tok-123" },
     title: "山海现场版",
@@ -482,13 +497,19 @@ try {
   const rescan2 = (await postJson("/api/scan", {})).body;
   const library6 = (await getJson("/api/library")).body;
   const shanhaiAfter = library6.recordings.find((r) => r.id === shanhai.id);
-  check("ISRC 匹配挂 source 到已有 Recording，复扫不重复不抢归属", () => {
+  check("force同内容哈希判重：done指向既有、不重复存、复扫不重复", () => {
     assert.equal(isrcDone.status, "done", JSON.stringify(isrcDone));
     assert.equal(isrcDone.recordingId, shanhai.id);
     assert.equal(shanhaiAfter.title, "山海");
-    assert.equal(shanhaiAfter.sources.filter((s) => s.kind === "nas_file").length, 2);
+    assert.equal(shanhaiAfter.sources.filter((s) => s.kind === "nas_file").length, 1);
     assert.equal(rescan2.totalRecordings, 4);
-    assert.equal(library6.recordings.find((r) => r.id === shanhai.id).sources.length, 2);
+  });
+  const cleanupDry = await postJson("/api/admin/dedup-cleanup", {});
+  check("存量重复清理dryRun只报告不删", () => {
+    assert.equal(cleanupDry.body.ok, true);
+    assert.equal(cleanupDry.body.dryRun, true);
+    assert.equal(cleanupDry.body.removedFiles, 0);
+    assert.ok(Array.isArray(cleanupDry.body.groups));
   });
 
   await stopServer(server.child);

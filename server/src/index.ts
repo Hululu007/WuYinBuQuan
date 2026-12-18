@@ -99,6 +99,8 @@ import { DatabaseSync } from "node:sqlite";
 // .ts 扩展名 import：Node type stripping 直跑必需；tsc build 靠
 // tsconfig 的 rewriteRelativeImportExtensions 改写为 .js。
 import { handleTranscode, pruneTranscodeCache } from "./transcode.ts";
+import { hashFile, matchDuplicate } from "./dedup.ts";
+import type { DedupCandidate } from "./dedup.ts";
 import { handleGetLyrics, handlePutLyrics, plainLyricsFor } from "./lyrics.ts";
 import {
   countAdmins,
@@ -295,6 +297,8 @@ ensureColumns("sources", {
   duration_ms: "INTEGER",
   offset_ms: "INTEGER",
   align_confidence: "REAL",
+  // fix48 内容哈希去重列（旧库补列；新库 schema.sql 已含）
+  content_hash: "TEXT",
 });
 // MV 下载入库列（旧库补列；存量任务 target 回落 'nas'）
 ensureColumns("download_tasks", {
@@ -1971,6 +1975,112 @@ async function ingestMvDownload(
   return { recordingId, sourceId };
 }
 
+/** NAS 曲库已有 nas_file 来源的 Recording 候选（fix48 下载前判重）。 */
+function nasDedupCandidates(): DedupCandidate[] {
+  const rows = db.prepare(
+    `SELECT DISTINCT r.id, r.title, r.artists_json, r.duration_ms, r.isrc
+     FROM recordings r JOIN sources s ON s.recording_id = r.id
+     WHERE r.deleted = 0 AND s.kind = 'nas_file' AND s.deleted = 0
+       AND s.availability = 'available'`,
+  ).all() as Row[];
+  return rows.map((r) => ({
+    id: String(r.id),
+    title: String(r.title),
+    artists: (() => {
+      try {
+        const parsed = JSON.parse(String(r.artists_json ?? "[]")) as unknown;
+        return Array.isArray(parsed) ? parsed.map(String) : [];
+      } catch { return []; }
+    })(),
+    durationMs: r.duration_ms == null ? null : Number(r.duration_ms),
+    isrc: r.isrc == null ? null : String(r.isrc),
+  }));
+}
+
+/**
+ * 存量重复清理（fix48，admin）：先回填 nas_file 内容哈希，
+ * 按哈希分组，完全相同文件保留最早一首、其余删文件+来源行
+ * （Recording 无存活来源则墓碑）；dryRun 只报告不删。
+ * 歌名+歌手+时长疑似重复只报告不自动删（防不同版本误杀）。
+ */
+async function dedupCleanup(dryRun: boolean): Promise<{
+  groups: Array<{ hash: string; keep: string; duplicates: string[] }>;
+  removedFiles: number;
+  suspected: Array<{ title: string; recordingIds: string[] }>;
+}> {
+  const rows = db.prepare(
+    `SELECT s.id, s.recording_id, s.locator, s.content_hash, s.created_at,
+            r.title, r.artists_json, r.duration_ms
+     FROM sources s JOIN recordings r ON r.id = s.recording_id
+     WHERE s.kind = 'nas_file' AND s.deleted = 0 AND r.deleted = 0
+     ORDER BY s.created_at ASC, s.locator ASC`,
+  ).all() as Row[];
+  for (const row of rows) {
+    if (row.content_hash) continue;
+    const full = join(musicDir, String(row.locator));
+    if (!existsSync(full)) continue;
+    const hash = await hashFile(full).catch(() => null);
+    if (!hash) continue;
+    row.content_hash = hash;
+    if (!dryRun) {
+      db.prepare("UPDATE sources SET content_hash = ? WHERE id = ?")
+        .run(hash, String(row.id));
+    }
+  }
+  const byHash = new Map<string, Row[]>();
+  for (const row of rows) {
+    if (!row.content_hash) continue;
+    const key = String(row.content_hash);
+    byHash.set(key, [...(byHash.get(key) ?? []), row]);
+  }
+  const groups: Array<{ hash: string; keep: string; duplicates: string[] }> = [];
+  let removedFiles = 0;
+  for (const [hash, group] of byHash) {
+    if (group.length < 2) continue;
+    const [keep, ...dups] = group;
+    groups.push({
+      hash,
+      keep: String(keep.locator),
+      duplicates: dups.map((d) => String(d.locator)),
+    });
+    if (dryRun) continue;
+    for (const dup of dups) {
+      rmSync(join(musicDir, String(dup.locator)), { force: true });
+      removedFiles++;
+      const ts = nowIso();
+      db.prepare(
+        `UPDATE sources SET deleted = 1, availability = 'unavailable',
+           updated_at = ?, sync_seq = ? WHERE id = ?`,
+      ).run(ts, nextSyncSeq(), String(dup.id));
+      const refs = db.prepare(
+        "SELECT COUNT(*) AS n FROM sources WHERE recording_id = ? AND deleted = 0",
+      ).get(String(dup.recording_id)) as Row;
+      if (Number(refs.n) === 0) {
+        db.prepare(
+          `UPDATE recordings SET deleted = 1, updated_at = ?, sync_seq = ?
+           WHERE id = ? AND deleted = 0`,
+        ).run(ts, nextSyncSeq(), String(dup.recording_id));
+      }
+    }
+  }
+  // 疑似重复（歌名+歌手+时长±3s，不同 Recording）：只报告
+  const candidates = nasDedupCandidates();
+  const suspected: Array<{ title: string; recordingIds: string[] }> = [];
+  const seenPair = new Set<string>();
+  for (const c of candidates) {
+    const hit = matchDuplicate(
+      { title: c.title, artists: c.artists, durationMs: c.durationMs },
+      candidates.filter((o) => o.id !== c.id),
+    );
+    if (!hit) continue;
+    const key = [c.id, hit.candidate.id].sort().join("|");
+    if (seenPair.has(key)) continue;
+    seenPair.add(key);
+    suspected.push({ title: c.title, recordingIds: [c.id, hit.candidate.id] });
+  }
+  return { groups, removedFiles, suspected };
+}
+
 async function runDownloadTask(id: string): Promise<void> {
   const task = getDownloadTask(id);
   if (!task || String(task.status) === "done") return;
@@ -2044,6 +2154,32 @@ async function runDownloadTask(id: string): Promise<void> {
     }
     renameSync(tempPath, finalPath);
 
+    // fix48 内容哈希兜底判重：下载文件与库内已有 nas_file 完全
+    // 相同则删新文件、任务直接 done 指向既有 Recording，不重复存。
+    let contentHash: string | null = null;
+    if (String(task.target ?? "nas") !== "mv") {
+      contentHash = await hashFile(finalPath).catch(() => null);
+      if (contentHash) {
+        const existing = db.prepare(
+          `SELECT s.id, s.recording_id FROM sources s
+           JOIN recordings r ON r.id = s.recording_id
+           WHERE s.kind = 'nas_file' AND s.deleted = 0 AND r.deleted = 0
+             AND s.content_hash = ? ORDER BY s.created_at ASC LIMIT 1`,
+        ).get(contentHash) as Row | undefined;
+        if (existing) {
+          rmSync(finalPath, { force: true });
+          finalPath = null;
+          updateDownloadTask(id, {
+            status: "done", progress: 1,
+            recording_id: String(existing.recording_id),
+            source_id: String(existing.id),
+            error: "曲库已存在相同文件，已跳过重复下载",
+          });
+          return;
+        }
+      }
+    }
+
     // MV 入库（二期）：落 Source(kind='mv')，ffprobe 探测喂元数据/offset
     if (String(task.target ?? "nas") === "mv") {
       updateDownloadTask(id, { status: "ingesting", progress: 0.99 });
@@ -2111,10 +2247,11 @@ async function runDownloadTask(id: string): Promise<void> {
         );
       }
       db.prepare(
-        `INSERT INTO sources (id, recording_id, kind, locator, format, size_bytes, availability, created_at, updated_at, sync_seq)
-         VALUES (?, ?, 'nas_file', ?, ?, ?, 'available', ?, ?, ?)
+        `INSERT INTO sources (id, recording_id, kind, locator, format, size_bytes, content_hash, availability, created_at, updated_at, sync_seq)
+         VALUES (?, ?, 'nas_file', ?, ?, ?, ?, 'available', ?, ?, ?)
          ON CONFLICT(kind, locator) DO UPDATE SET recording_id = excluded.recording_id,
            format = excluded.format, size_bytes = excluded.size_bytes,
+           content_hash = COALESCE(excluded.content_hash, sources.content_hash),
            availability = 'available', deleted = 0,
            updated_at = excluded.updated_at, sync_seq = excluded.sync_seq`,
       ).run(
@@ -2123,6 +2260,7 @@ async function runDownloadTask(id: string): Promise<void> {
         relPath,
         extension,
         size,
+        contentHash,
         ts,
         ts,
         nextSyncSeq(),
@@ -4531,6 +4669,18 @@ const server = createServer((req, res) => {
         return;
       }
 
+      // fix48 存量重复清理（admin）：默认 dryRun 只报告；
+      // dryRun=false 删内容哈希完全相同的重复文件保留一首，
+      // 疑似重复（歌名+歌手+时长）只报告不自动删。
+      if (path === "/api/admin/dedup-cleanup" && method === "POST") {
+        if (!requireAdmin(req, res)) return;
+        const body = await readJsonBody(req, 64 * 1024).catch(() => ({}));
+        const dryRun = !(isRecord(body) && body.dryRun === false);
+        const result = await dedupCleanup(dryRun);
+        sendJson(res, 200, { ok: true, dryRun, ...result });
+        return;
+      }
+
       if (path === "/api/library" && method === "GET") {
         sendJson(res, 200, { ok: true, recordings: listLibrary() });
         return;
@@ -5507,6 +5657,35 @@ const server = createServer((req, res) => {
               ? { songDurationMs: body.songDurationMs } : {}),
             mv: mvMeta,
           });
+        }
+        // fix48 下载前判重：NAS 已有同曲（ISRC 或歌名+歌手+时长±3s）
+        // 直接回 duplicate 不建任务不下载；force=true 才强制再下。
+        if (target === "nas" && body.force !== true) {
+          const dup = matchDuplicate(
+            {
+              title,
+              artists,
+              durationMs: typeof body.durationMs === "number" &&
+                  Number.isFinite(body.durationMs)
+                ? body.durationMs : null,
+              isrc: strOrNull(body.isrc),
+            },
+            nasDedupCandidates(),
+          );
+          if (dup) {
+            sendJson(res, 200, {
+              ok: true,
+              duplicate: true,
+              matchType: dup.matchType,
+              existing: {
+                recordingId: dup.candidate.id,
+                title: dup.candidate.title,
+                artists: dup.candidate.artists,
+              },
+              task: null,
+            });
+            return;
+          }
         }
         const id = "dl_" + randomUUID();
         const ts = nowIso();

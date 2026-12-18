@@ -276,6 +276,8 @@ class ServerClient(
         isrc?.let { body.put("isrc", it) }
         recordingId?.let { body.put("recordingId", it) }
         songDurationMs?.let { body.put("songDurationMs", it) }
+        // fix48 下载前判重时长（歌名+歌手+时长±3s）
+        songDurationMs?.let { body.put("durationMs", it) }
         mvMeta?.let { body.put("mv", it) }
         return request("POST", "/api/downloads", body, auth = true)
     }

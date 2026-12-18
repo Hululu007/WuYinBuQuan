@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Media3 播放队列与换源逻辑（静态骨架，未编译验证）。
@@ -162,7 +163,14 @@ class PlaybackQueue(
         while (sourceIndex <= track.sources.lastIndex) {
             if (gen != generation) return // 已有更新的点击，旧取链作废
             val badge = track.sources[sourceIndex]
-            val attempt = runCatching { resolveUrl(track, badge) }
+            // fix48：单来源取链总超时封顶，界面不无限停在
+            // 「正在取链播放…」0:00；超时按取链失败换源/报错。
+            val attempt = runCatching {
+                withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
+                    resolveUrl(track, badge)
+                } ?: throw IllegalStateException(
+                    "${badge.label} 取链超时，请重试或换源")
+            }
             if (gen != generation) return
             val resolved = attempt.getOrNull()
             if (resolved == null) {
@@ -240,6 +248,11 @@ class PlaybackQueue(
         val recordingId = track.recordingId ?: return null
         val id = java.net.URLEncoder.encode(recordingId, "UTF-8")
         return "$base/api/stream/$id" to headers
+    }
+
+    companion object {
+        /** 单来源取链总超时（插件 playUrl 执行超时 20s + 排队余量）。 */
+        const val RESOLVE_TIMEOUT_MS = 25_000L
     }
 
     /** 音质标签 → kbps 估算（flac 按 1000，解析不出返回 null 不参与比较）。 */

@@ -1709,9 +1709,15 @@ private fun downloadTrack(
                     url = resolved.url, headers = resolved.headers,
                     title = track.title, artists = track.artists,
                     album = track.album, coverUrl = track.coverUrl,
+                    songDurationMs = track.durationMs,
                 ).fold(
-                    onSuccess = {
-                        onMessage("已提交 NAS 下载入库：${track.title}")
+                    onSuccess = { result ->
+                        if (result.startsWith("duplicate:")) {
+                            onMessage("NAS 曲库已存在，未重复下载：" +
+                                result.removePrefix("duplicate:"))
+                        } else {
+                            onMessage("已提交 NAS 下载入库：${track.title}")
+                        }
                     },
                     onFailure = {
                         onMessage("NAS 下载提交失败：${it.message}")

@@ -352,6 +352,12 @@ class SyncManager(
                 target = target, recordingId = recordingId,
                 songDurationMs = songDurationMs, mvMeta = mvMeta,
             )
+            // fix48 服务端判重命中：不建任务不下载，回显已存在
+            if (task.optBoolean("duplicate")) {
+                val existingTitle = task.optJSONObject("existing")
+                    ?.optString("title")?.ifBlank { null } ?: title
+                return@runCatching "duplicate:$existingTitle"
+            }
             val taskObj = task.optJSONObject("task") ?: task
             val serverId = taskObj.optString("id").ifBlank { null }
             if (serverId != null) {

@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS sources (
   align_confidence  REAL,
   format        TEXT,
   size_bytes    INTEGER,
+  -- 内容哈希 sha256（fix48 去重：下载入库/清理时回填，旧库 ensureColumns 补列）
+  content_hash  TEXT,
   availability  TEXT NOT NULL DEFAULT 'unknown' CHECK (availability IN ('available','unavailable','unknown')),
   created_at    TEXT NOT NULL,
   updated_at    TEXT NOT NULL,

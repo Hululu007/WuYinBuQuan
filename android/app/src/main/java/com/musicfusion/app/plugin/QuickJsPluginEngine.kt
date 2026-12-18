@@ -12,6 +12,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -564,39 +565,50 @@ class QuickJsRuntime(
             "pending";
         """.trimIndent()
         // 排队等待不计入执行超时：歌词/搜索先占上下文时，取链若把
-        // 等锁时间算进 10s 会未执行先超时（真机 plugin eval timeout）。
-        // 先等锁（上限执行超时+20s），拿到锁后再计执行超时。
+        // 等锁时间算进执行超时会未执行先超时（真机 plugin eval
+        // timeout）。先等锁再计执行超时；但等锁上限封顶 10s——
+        // fix48 真机回归：一次取链挂起后后续搜索/歌单详情/播放
+        // 全部排队干等（等锁 40s+执行 22s），界面停在「正在取链」
+        // 一分钟无反馈。封顶后快速失败报错，用户可重试/换源。
         try {
-            withTimeout(timeoutMs + 20_000) { evalMutex.lock() }
+            withTimeout(minOf(timeoutMs + 20_000, 10_000)) {
+                evalMutex.lock()
+            }
         } catch (e: TimeoutCancellationException) {
             evalResults.remove(id)
-            throw PluginTimeoutException("plugin eval queue timeout")
+            throw PluginTimeoutException(
+                "plugin eval queue timeout（插件忙，稍后重试）")
         }
         var handedOff = false
+        // 超时/取消后锁移交后台，但等待必须有界：残留 JS 永不回调
+        // （网络挂起/忙循环）时旧实现锁永占，整个插件上下文永久
+        // 卡死，之后每首歌都停在取链（fix48 根因）。宽限 10s 内
+        // 回调到达正常放锁；超宽限强制放锁并注销登记，迟到回调
+        // 因登记已除被忽略（结果按 id 路由，不串话）。残留求值与
+        // 下一 evaluate 理论交错面小于整插件永久卡死，取舍记录于此。
+        fun handOffLock() {
+            handedOff = true
+            CoroutineScope(Dispatchers.Default).launch {
+                withTimeoutOrNull(10_000) {
+                    runCatching { deferred.await() }
+                }
+                evalResults.remove(id)
+                deferred.complete(
+                    Result.failure(
+                        PluginTimeoutException("plugin eval abandoned")))
+                evalMutex.unlock()
+            }
+        }
         return try {
             withTimeout(timeoutMs + 2_000) {
                 quickJs.evaluate<String>(wrapped)
                 deferred.await().getOrThrow()
             }
         } catch (e: TimeoutCancellationException) {
-            // 超时后 JS 可能仍在跑（网络 await）：绝不能立刻放锁，
-            // 否则下一 evaluate 与残留求值同上下文交错、连环超时。
-            // 锁移交后台：残留回调到达后才清理登记并放锁；
-            // 调用方先收到超时。忙循环永不回调则锁永占（已知 DoS 面）。
-            handedOff = true
-            CoroutineScope(Dispatchers.Default).launch {
-                runCatching { deferred.await() }
-                evalResults.remove(id)
-                evalMutex.unlock()
-            }
+            handOffLock()
             throw PluginTimeoutException("plugin eval timeout ${timeoutMs}ms")
         } catch (e: CancellationException) {
-            handedOff = true
-            CoroutineScope(Dispatchers.Default).launch {
-                runCatching { deferred.await() }
-                evalResults.remove(id)
-                evalMutex.unlock()
-            }
+            handOffLock()
             throw e
         } catch (e: Exception) {
             evalResults.remove(id)
