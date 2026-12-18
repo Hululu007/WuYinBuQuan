@@ -121,7 +121,13 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.musicfusion.app"
+        // 包名定版（2026-12-18 用户拍板）：手机版 .android.mobile，
+        // 以后电视 .android.tv / 平板 .android.tablet 区分多版本。
+        // namespace 保持 com.musicfusion.app（代码包名，用户无感知，
+        // 改它全仓 Kotlin 包与 R 类大 churn 无收益）；Manifest
+        // .MainActivity 相对名靠 namespace 解析，不受 applicationId
+        // 影响。改 applicationId = 新应用，旧版数据不迁移。
+        applicationId = "com.wuyinbuquan.music.android.mobile"
         minSdk = 26
         targetSdk = 35
         // 缺省 1 / "0.1.0"（本地与 debug CI）；发布由 CI 注入，见文件头策略注释

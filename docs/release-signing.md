@@ -158,7 +158,7 @@ keytool -genkeypair -v \
   -keystore wuyinbuquan-release.p12 -storetype PKCS12 \
   -alias wuyinbuquan-release \
   -keyalg RSA -keysize 4096 -validity 10000 \
-  -dname "CN=<你的名字或标识>, O=<组织或留空>, C=CN"
+  -dname "CN=WuYinBuQuan, O=shanmuxin86, C=CN"
 ```
 
 - 密码：keystore 密码与 key 密码**设成同一个**强密码（PKCS12 现代
@@ -219,7 +219,7 @@ keystore 即可，命令见上「注入方式」（keystore 格式缺省 PKCS12�
 ### 签名一致性与覆盖升级
 
 Android 覆盖升级（保留数据）三条件：**applicationId 相同
-（`com.musicfusion.app`）+ 签名证书相同 + 新 versionCode >= 已装**。
+（`com.wuyinbuquan.music.android.mobile`，2026-12-18 定版；namespace 代码包名仍 com.musicfusion.app）+ 签名证书相同 + 新 versionCode >= 已装**。
 
 - **release → release**：同一把钥匙 + versionCode 递增，覆盖升级
   保留插件、歌单、下载等全部数据。这是正式分发的主路径。
