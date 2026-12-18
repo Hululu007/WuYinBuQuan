@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+import assert from "node:assert";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const here = dirname(fileURLToPath(import.meta.url));
+const app = join(here, "..", "android/app/src/main/java/com/musicfusion/app");
+const read = (p) => readFileSync(join(app, p), "utf8");
+const screen = read("ui/DiscoverScreen.kt");
+const vm = read("ui/viewmodel/DiscoverViewModel.kt");
+const nav = read("ui/AppNav.kt");
+let n=0; const check=(name,c)=>{assert(c,name);n++;console.log(`ok - ${name}`)};
+check("状态含子分类过滤", screen.includes("val searchPluginFilter: String? = null"));
+check("仅在线范围显示子分类行", screen.includes("state.scope == DiscoverScope.ONLINE") && screen.includes("全部插件"));
+check("子分类按结果实际在线来源生成", screen.includes("filter { it.kind == BadgeKind.ONLINE }") && screen.includes(".map { it.label }.distinct()"));
+check("横滑一行", screen.includes("onlinePluginNames") && screen.includes("items(onlinePluginNames)"));
+check("过滤只看该插件", screen.includes("src.label == state.searchPluginFilter"));
+check("保留原下标防串歌", screen.includes("state.results.withIndex().filter") && screen.includes("onPlay(track, index)"));
+check("VM点选与重置", vm.includes("fun onSearchPluginFilterChange") && vm.includes("searchPluginFilter = null"));
+check("AppNav接线", nav.includes("onSearchPluginFilterChange"));
+console.log(`fix61 verify ${n} checks passed`);

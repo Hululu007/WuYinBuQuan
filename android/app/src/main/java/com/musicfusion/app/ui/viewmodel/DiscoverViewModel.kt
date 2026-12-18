@@ -808,7 +808,7 @@ class DiscoverViewModel(
                 keyword = "", results = emptyList(), searching = false,
                 hasSearched = false, searchMessage = null,
                 searchPageOpen = false, searchHasMore = false,
-                searchLoadingMore = false,
+                searchLoadingMore = false, searchPluginFilter = null,
             )
         }
     }
@@ -820,7 +820,19 @@ class DiscoverViewModel(
     }
 
     fun onScopeChange(scope: com.musicfusion.app.ui.DiscoverScope) =
-        _state.update { it.copy(scope = scope) }
+        _state.update {
+            it.copy(
+                scope = scope,
+                // 离开在线音乐范围清子分类，避免回来时还过滤着
+                searchPluginFilter =
+                    if (scope == com.musicfusion.app.ui.DiscoverScope.ONLINE)
+                        it.searchPluginFilter else null,
+            )
+        }
+
+    /** 搜索结果在线插件子分类点选（null = 全部插件）。 */
+    fun onSearchPluginFilterChange(name: String?) =
+        _state.update { it.copy(searchPluginFilter = name) }
 
     /** 设置页来源勾选同步：隐藏当前范围时自动回落到首个可见范围。 */
     fun onSourceSettingsChange(
@@ -897,6 +909,7 @@ class DiscoverViewModel(
             it.copy(
                 searching = true, searchMessage = null, hasSearched = true,
                 searchPageOpen = true, searchHasMore = false,
+                searchPluginFilter = null,
             )
         }
         searchKeyword = keyword

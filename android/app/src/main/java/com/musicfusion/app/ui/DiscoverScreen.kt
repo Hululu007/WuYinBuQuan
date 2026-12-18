@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
+import com.musicfusion.app.data.BadgeKind
 import com.musicfusion.app.data.DownloadTarget
 import com.musicfusion.app.data.MergedTrackUi
 import com.musicfusion.app.data.db.RecordingRow
@@ -105,6 +106,8 @@ data class DiscoverUiState(
     /** 搜索结果还有下一页（任一插件 hasMore）。 */
     val searchHasMore: Boolean = false,
     val searchLoadingMore: Boolean = false,
+    /** 搜索结果在线插件子分类过滤（null = 全部插件，仅在线音乐范围显示）。 */
+    val searchPluginFilter: String? = null,
     /** 全部榜单单独页是否打开（fix41，单平台超过六个时）。 */
     val allChartsOpen: Boolean = false,
     val serverConnected: Boolean = false,
@@ -226,6 +229,8 @@ fun DiscoverScreen(
     onClearSearch: () -> Unit = {},
     onToggleSource: (String) -> Unit,
     onScopeChange: (DiscoverScope) -> Unit = {},
+    /** 搜索结果在线插件子分类点选（null = 全部插件）。 */
+    onSearchPluginFilterChange: (String?) -> Unit = {},
     onPlay: (MergedTrackUi, Int) -> Unit,
     onDownload: (MergedTrackUi, DownloadTarget) -> Unit,
     /** 无可搜索插件时引导去「设置」导入 MusicFree 插件。 */
@@ -764,6 +769,7 @@ fun DiscoverScreen(
             onKeywordChange = onKeywordChange,
             onSearch = onSearch,
             onScopeChange = onScopeChange,
+            onSearchPluginFilterChange = onSearchPluginFilterChange,
             onToggleSource = onToggleSource,
             onLoadMore = onLoadMoreSearch,
             onPlay = onPlay,
@@ -1530,6 +1536,7 @@ private fun SearchResultsPage(
     onKeywordChange: (String) -> Unit,
     onSearch: () -> Unit,
     onScopeChange: (DiscoverScope) -> Unit,
+    onSearchPluginFilterChange: (String?) -> Unit,
     onToggleSource: (String) -> Unit,
     onLoadMore: () -> Unit,
     onPlay: (MergedTrackUi, Int) -> Unit,
@@ -1579,6 +1586,39 @@ private fun SearchResultsPage(
             },
         )
         DiscoverScopeChips(state, onScopeChange)
+        // 在线插件子分类（用户2026-12-18拍板，作废fix42搜索页无插件行）：
+        // 仅选中「在线音乐」时下方横滑一行，全部插件 + 结果实际来源
+        // （网易云音乐/汽水音乐等），点选只看该插件结果。
+        val onlinePluginNames = state.results
+            .flatMap { it.sources }
+            .filter { it.kind == BadgeKind.ONLINE }
+            .map { it.label }.distinct()
+        if (state.scope == DiscoverScope.ONLINE &&
+            onlinePluginNames.isNotEmpty()
+        ) {
+            LazyRow(
+                horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing),
+                modifier = Modifier.padding(bottom = tokens.itemSpacing),
+            ) {
+                item {
+                    FilterChip(
+                        selected = state.searchPluginFilter == null,
+                        onClick = { onSearchPluginFilterChange(null) },
+                        label = {
+                            Text("全部插件", fontSize = tokens.bodySize)
+                        },
+                    )
+                }
+                items(onlinePluginNames) { name ->
+                    FilterChip(
+                        selected = state.searchPluginFilter == name,
+                        onClick = { onSearchPluginFilterChange(name) },
+                        label = { Text(name, fontSize = tokens.bodySize) },
+                    )
+                }
+            }
+        }
         state.searchMessage?.let { message ->
             Text(
                 message, fontSize = tokens.bodySize,
@@ -1594,7 +1634,29 @@ private fun SearchResultsPage(
             contentPadding = PaddingValues(bottom = 76.dp),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
         ) {
-            itemsIndexed(state.results) { index, track ->
+            // 在线范围只列在线来源；选了子分类只列该插件。
+            // 保留原列表下标传 onPlay，队列定位不串歌。
+            val visibleResults = state.results.withIndex().filter {
+                (_, track) ->
+                state.scope != DiscoverScope.ONLINE ||
+                    track.sources.any { src ->
+                        src.kind == BadgeKind.ONLINE &&
+                            (state.searchPluginFilter == null ||
+                                src.label == state.searchPluginFilter)
+                    }
+            }
+            if (visibleResults.isEmpty() && state.results.isNotEmpty() &&
+                !state.searching
+            ) {
+                item {
+                    Text(
+                        "该插件暂无结果，换「全部插件」看看",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+            }
+            items(visibleResults) { (index, track) ->
                 DiscoverTrackCard(
                     track = track,
                     serverConnected = state.serverConnected,

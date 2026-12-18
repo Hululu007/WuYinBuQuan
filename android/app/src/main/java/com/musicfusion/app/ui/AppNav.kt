@@ -704,6 +704,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     onClearSearch = container.discoverViewModel::clearSearch,
                     onToggleSource = container.discoverViewModel::onToggleSource,
                     onScopeChange = container.discoverViewModel::onScopeChange,
+                    onSearchPluginFilterChange =
+                        container.discoverViewModel::onSearchPluginFilterChange,
                     onPlay = { _, index ->
                         // 用列表下标定位，不用 indexOf(track) 等值查找：
                         // 同名同歌手条目等值时 indexOf 会定位到第一条，

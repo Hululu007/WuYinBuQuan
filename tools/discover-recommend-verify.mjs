@@ -90,7 +90,7 @@ check("空载判定与无数据引导", discover.includes("showRecommendations")
   discover.includes("hasRecommendations") &&
   discover.includes("搜一首歌开始听"));
 check("搜索结果单独页不被推荐遮挡", discover.includes("state.searchPageOpen") &&
-  discover.includes("itemsIndexed(state.results)"));
+  discover.includes("items(visibleResults)"));
 
 // 4) 本地推荐数据源 Flow + 榜单通道
 check("本地推荐三 Flow", discoverVm.includes("observeRecent(10)") &&
