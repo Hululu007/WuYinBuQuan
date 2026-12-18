@@ -253,7 +253,7 @@ class PlaybackQueue(
 
     companion object {
         /** 单来源取链总超时（插件 playUrl 排队上限 30s + 执行 22s + 余量；外层不得小于内层总和，否则误杀正常取链并触发锁移交毒化下一来源）。 */
-        const val RESOLVE_TIMEOUT_MS = 55_000L
+        const val RESOLVE_TIMEOUT_MS = 70_000L
     }
 
     /** 音质标签 → kbps 估算（flac 按 1000，解析不出返回 null 不参与比较）。 */

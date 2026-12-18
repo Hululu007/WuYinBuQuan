@@ -31,7 +31,7 @@ check("点击乐观切歌+加载态", vm.includes("isLoading = true, playbackErr
 check("发现页用下标定位不用 indexOf 等值查找",
   nav.includes("onPlay = { _, index ->") && !nav.includes("results.indexOf(track)"));
 check("trackIndex 不再随搜索清空", !discoverVm.includes("trackIndex.clear()"));
-check("QuickJS 求值串行化", engine.includes("evalMutex.lock()"));
+check("QuickJS 求值串行化", engine.includes("evalLock(priority)"));
 
 // 纯逻辑模型（镜像新语义）
 class Model {

@@ -16,10 +16,10 @@ let passed = 0;
 const check = (n, c) => { assert(c, n); passed++; console.log(`ok - ${n}`); };
 check("锁移交宽限3s不毒化下一来源", engine.includes("withTimeoutOrNull(3_000)"));
 check("超宽限强制放锁", engine.includes("plugin eval abandoned") &&
-  engine.includes("evalMutex.unlock()"));
+  engine.includes("evalUnlock()"));
 check("等锁上限30s不误杀慢网络取链", engine.includes("minOf(timeoutMs + 20_000, 30_000)"));
 check("无无限等锁旧写法", !engine.includes("withTimeout(timeoutMs + 20_000) { evalMutex.lock() }"));
-check("单来源取链总超时55s大于内层总和", queue.includes("RESOLVE_TIMEOUT_MS = 55_000L") &&
+check("单来源取链总超时55s大于内层总和", queue.includes("RESOLVE_TIMEOUT_MS = 70_000L") &&
   queue.includes("withTimeoutOrNull(RESOLVE_TIMEOUT_MS)"));
 check("取链超时有可见报错", queue.includes("取链超时，请重试或换源"));
 check("取链失败仍上报不静默跳歌", queue.includes("onAllSourcesFailed"));
@@ -42,3 +42,8 @@ const adapters = read("plugin/Adapters.kt");
 check("播放直链http升https防cleartext拦截", adapters.includes('"https://" + url.removePrefix("http://")'));
 check("播放器错误详情透传不吞", queue.includes("errorCodeName"));
 console.log(`playback fix48 verify ${passed} checks passed`);
+// fix54 取链优先级
+check("取链eval高优先级插队", adapters.includes("priority = 10") && engine.includes("evalLock(priority)"));
+check("歌词eval低优先级不抢锁", adapters.includes("priority = -10"));
+check("取链超时30s容插件多次请求", adapters.includes("timeoutMs = 30_000, priority = 10"));
+check("外层取链70s大于内层", queue.includes("RESOLVE_TIMEOUT_MS = 70_000L"));

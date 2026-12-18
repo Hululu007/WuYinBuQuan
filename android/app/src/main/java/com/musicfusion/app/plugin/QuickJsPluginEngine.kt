@@ -15,7 +15,6 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
@@ -204,7 +203,8 @@ class QuickJsPluginEngine(
         val head = source.take(8192)
         val out = mutableMapOf<String, String>()
         Regex("""@(\w+)\s+([^
-*]+)""").findAll(head).forEach { m ->
+
+*]+)""").findAll(head).forEach { m ->
             val key = m.groupValues[1].lowercase()
             if (key in setOf("name", "version", "author", "description")) {
                 out.putIfAbsent(key, m.groupValues[2].trim())
@@ -362,7 +362,39 @@ class QuickJsRuntime(
     // 同一 QuickJS 上下文串行求值：搜索/歌词/取链并发 evaluate
     // 会在同一 native 上下文交错（真机取链偶发失败嫌疑面），
     // 以 Mutex 串行化，单次求值内部的异步绑定不受影响。
-    private val evalMutex = Mutex()
+    // 优先级串行锁：取链(priority=10)插队到后台刷新/歌词之前，
+    // 否则发现页歌单/榜单多路 eval 各占 15s，点歌排队超时。
+    private class EvalWaiter(val priority: Int, val seq: Long) {
+        val gate = CompletableDeferred<Unit>()
+    }
+    private val evalLockState = Any()
+    private var evalLocked = false
+    private val evalWaiters = mutableListOf<EvalWaiter>()
+    private suspend fun evalLock(priority: Int) {
+        val waiter: EvalWaiter
+        synchronized(evalLockState) {
+            if (!evalLocked) { evalLocked = true; return }
+            waiter = EvalWaiter(priority, evalSeq.incrementAndGet())
+            evalWaiters.add(waiter)
+        }
+        try { waiter.gate.await() } catch (e: CancellationException) {
+            val granted = synchronized(evalLockState) {
+                if (evalWaiters.remove(waiter)) false
+                else true // 已被唤醒授予锁，转交下一位
+            }
+            if (granted) evalUnlock()
+            throw e
+        }
+    }
+    private fun evalUnlock() {
+        synchronized(evalLockState) {
+            val next = evalWaiters.maxWithOrNull(
+                compareBy<EvalWaiter> { it.priority }.thenBy { -it.seq })
+            if (next == null) { evalLocked = false; return }
+            evalWaiters.remove(next)
+            next.gate.complete(Unit) // 锁直接转交，evalLocked 保持 true
+        }
+    }
     private val evalSeq = AtomicLong(0)
 
     init {
@@ -574,7 +606,7 @@ class QuickJsRuntime(
         }
     }
 
-    override suspend fun evalJson(script: String, timeoutMs: Long): String {
+    override suspend fun evalJson(script: String, timeoutMs: Long, priority: Int): String {
         check(!closed) { "plugin runtime closed" }
         // alpha13 无 evaluationTimeoutMillis/interruptEvaluation：
         // 超时只靠下方 withTimeout 约束等待，打不断忙循环 JS（见类注释）。
@@ -618,7 +650,7 @@ class QuickJsRuntime(
         // 一分钟无反馈。封顶后快速失败报错，用户可重试/换源。
         try {
             withTimeout(minOf(timeoutMs + 20_000, 30_000)) {
-                evalMutex.lock()
+                evalLock(priority)
             }
         } catch (e: TimeoutCancellationException) {
             evalResults.remove(id)
@@ -642,7 +674,7 @@ class QuickJsRuntime(
                 deferred.complete(
                     Result.failure(
                         PluginTimeoutException("plugin eval abandoned")))
-                evalMutex.unlock()
+                evalUnlock()
             }
         }
         return try {
@@ -660,7 +692,7 @@ class QuickJsRuntime(
             evalResults.remove(id)
             throw e
         } finally {
-            if (!handedOff) evalMutex.unlock()
+            if (!handedOff) evalUnlock()
         }
     }
 

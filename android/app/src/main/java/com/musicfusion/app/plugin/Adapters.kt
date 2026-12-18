@@ -14,7 +14,7 @@ import org.json.JSONObject
 
 interface JsRuntime {
     /** 在独立上下文执行带 return 的脚本块，返回 JSON 字符串；超时抛 PluginTimeoutException。 */
-    suspend fun evalJson(script: String, timeoutMs: Long): String
+    suspend fun evalJson(script: String, timeoutMs: Long, priority: Int = 0): String
     fun close()
 }
 
@@ -170,7 +170,7 @@ class MusicFreeAdapter(
             if (item.url) return { url: item.url };
             return null;
             """.trimIndent(),
-            timeoutMs = 20_000,
+            timeoutMs = 30_000, priority = 10,
         )
         if (json == "null") throw PluginCallException("${manifest.name} 取链返回空")
         val root = JSONObject(json)
@@ -198,7 +198,7 @@ class MusicFreeAdapter(
         if (PluginCapability.LYRIC !in manifest.capabilities) return null
         val json = runtime.evalJson(
             "return await globalThis.__mfPlugin.getLyric(${track.rawJson});",
-            timeoutMs = 10_000,
+            timeoutMs = 10_000, priority = -10,
         )
         if (json == "null") return null
         return musicFreeLyricToLinesJson(JSONObject(json))
@@ -849,7 +849,7 @@ class LxAdapter(
             )
         val json = runtime.evalJson(
             "return await globalThis.__mfLxHandler($payload);",
-            timeoutMs = 10_000,
+            timeoutMs = 20_000, priority = 10,
         )
         val url = runCatching { JSONObject(json).optStringOrNull("url") }.getOrNull()
             ?: json.trim().removeSurrounding("\"").ifBlank { null }
