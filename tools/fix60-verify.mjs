@@ -1,0 +1,12 @@
+import { readFileSync } from "node:fs";
+const q=readFileSync("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt","utf8");
+const vm=readFileSync("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt","utf8");
+const c=readFileSync("android/app/src/main/java/com/musicfusion/app/AppContainer.kt","utf8");
+let n=0; const ck=(c2,m)=>{if(!c2){console.log("FAIL",m);process.exitCode=1}else{n++;console.log("ok",m)}};
+ck(q.includes("stopCurrentImmediately()")&&q.includes("player.clearMediaItems()"),"切歌立即停旧声清媒体项");
+ck((q.match(/stopCurrentImmediately\(\)/g)||[]).length>=4,"setQueue/next/prev/换源都停旧声");
+ck(q.includes("onTrackLoading")&&vm.includes("fun onTrackLoading"),"乐观切UI回调");
+ck(c.includes("onTrackLoading = { track ->"),"AppContainer装配乐观回调");
+ck(c.includes('src.kind == "online") {')&&c.includes('.put("id", songId)'),"存量收藏无rawJson合成重播");
+ck(c.includes("freshRaw")&&c.includes("补存在线来源原始信息"),"收藏补存原始信息");
+console.log(`fix60 ${n} checks`);

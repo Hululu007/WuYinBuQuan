@@ -45,6 +45,8 @@ class PlaybackQueue(
     /** locator → 原始 PluginTrack（rawJson 透传），本地/NAS 来源返回 null。 */
     private val trackOf: (SourceBadgeUi) -> PluginTrack?,
     private val onTrackChanged: (MergedTrackUi, SourceBadgeUi) -> Unit = { _, _ -> },
+    /** 切歌乐观通知：点新歌立即切 UI（不等取链），旧声同步停掉。 */
+    private val onTrackLoading: (MergedTrackUi) -> Unit = {},
     private val onAllSourcesFailed: (MergedTrackUi, String) -> Unit = { _, _ -> },
     /** 服务端地址/token（NAS 来源拼 stream/transcode URL；独立模式为 null）。 */
     private val serverBaseUrl: () -> String? = { null },
@@ -97,7 +99,18 @@ class PlaybackQueue(
         index = startIndex.coerceIn(0, maxOf(0, tracks.lastIndex))
         sourceIndex = 0
         val gen = ++generation
+        // 切歌立即停旧声：取链要数秒，旧实现旧曲一直播到新链
+        // 就绪才被 setMediaItem 顶掉，听感/详情页都延续上一首
+        stopCurrentImmediately()
+        queue.getOrNull(index)?.let(onTrackLoading)
         scope.launch { playCurrent(gen) }
+    }
+
+    /** 立即停掉当前声音并清媒体项（进度归零，轮询不再回显旧曲）。 */
+    private fun stopCurrentImmediately() {
+        player.pause()
+        player.stop()
+        player.clearMediaItems()
     }
 
     /** 加入播放队列（追加到队尾，不打断当前播放；空队列则直接起播）。 */
@@ -118,13 +131,19 @@ class PlaybackQueue(
 
     suspend fun next() {
         if (index < queue.lastIndex) {
-            index++; sourceIndex = 0; playCurrent(++generation)
+            index++; sourceIndex = 0
+            stopCurrentImmediately()
+            queue.getOrNull(index)?.let(onTrackLoading)
+            playCurrent(++generation)
         }
     }
 
     suspend fun previous() {
         if (index > 0) {
-            index--; sourceIndex = 0; playCurrent(++generation)
+            index--; sourceIndex = 0
+            stopCurrentImmediately()
+            queue.getOrNull(index)?.let(onTrackLoading)
+            playCurrent(++generation)
         }
     }
 
@@ -141,6 +160,7 @@ class PlaybackQueue(
         sourceIndex = pos
         val resumeMs = positionMs
         val gen = ++generation
+        stopCurrentImmediately()
         scope.launch { playCurrent(gen, resumeMs) }
     }
 

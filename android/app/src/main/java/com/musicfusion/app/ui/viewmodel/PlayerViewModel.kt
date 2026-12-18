@@ -629,6 +629,35 @@ class PlayerViewModel(
         queue.setQueue(tracks, startIndex)
     }
 
+    /** 切歌乐观更新（队列 onTrackLoading）：立即切标题/封面/歌词态。 */
+    fun onTrackLoading(track: MergedTrackUi) {
+        if (current === track && _state.value.isLoading) return
+        current = track
+        currentBadge = track.sources.firstOrNull()
+        closeMvPicker()
+        if (_state.value.mvState.mode != MvMode.AUDIO) {
+            mvPlayer?.stop()
+            applyMvEvent(MvEvent.TrackChanged)
+        }
+        _state.update {
+            it.copy(
+                title = track.title, artistText = track.artistText,
+                sourceLabel = track.sources.firstOrNull()?.label ?: "",
+                isPlaying = false, positionMs = 0,
+                durationMs = track.durationMs ?: 0,
+                lyricLines = emptyList(),
+                lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADING,
+                coverSource = track.sources.firstOrNull()
+                    ?.let { badge -> coverResolver(track, badge) }
+                    ?: it.coverSource,
+                hasMv = track.hasMv ||
+                    track.sources.any { s -> s.kind == BadgeKind.MV } ||
+                    pluginManager.mvPlugins().isNotEmpty(),
+                isLoading = true, playbackError = null,
+            )
+        }
+    }
+
     /** 队列全部来源失败回调：把原因显示到播放页，不再静默。 */
     fun onPlaybackFailed(track: MergedTrackUi, message: String) {
         if (current !== track && current?.title != track.title) return

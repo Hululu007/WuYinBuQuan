@@ -213,6 +213,10 @@ class AppContainer(context: Context) {
             if (::playerViewModel.isInitialized)
                 playerViewModel.onTrackChanged(track, badge)
         },
+        onTrackLoading = { track ->
+            if (::playerViewModel.isInitialized)
+                playerViewModel.onTrackLoading(track)
+        },
         onAllSourcesFailed = { track, message ->
             if (::playerViewModel.isInitialized)
                 playerViewModel.onPlaybackFailed(track, message)
@@ -461,16 +465,31 @@ class AppContainer(context: Context) {
                 sources = sources.map { src ->
                     // 在线来源（最近播放物化）：注册原始歌曲对象供取链，
                     // 重启后凭 raw_json 恢复，不依赖搜索索引
-                    if (src.kind == "online" && src.rawJson != null) {
+                    if (src.kind == "online") {
+                        // 存量收藏/历史可能没存 raw_json（旧版物化
+                        // 缺口）：用 locator 的平台歌曲 id + 元数据
+                        // 合成原始对象兜底重播，不再报缺少原始信息
+                        val songId = src.locator
+                            .substringAfter(":", src.locator)
+                        val raw = src.rawJson?.takeIf {
+                            it.isNotBlank() && it != "{}"
+                        } ?: org.json.JSONObject()
+                            .put("id", songId)
+                            .put("platform", src.pluginId ?: "")
+                            .put("title", row.title)
+                            .put("artist", artists.joinToString("/"))
+                            .put("album", row.album ?: "")
+                            .put("duration", (row.durationMs ?: 0) / 1000)
+                            .put("artwork", row.coverUrl ?: "")
+                            .toString()
                         discoverViewModel.registerTrack(
                             src.locator,
                             com.musicfusion.app.plugin.PluginTrack(
-                                platformSongId = src.locator
-                                    .substringAfter(":", src.locator),
+                                platformSongId = songId,
                                 title = row.title, artists = artists,
                                 album = row.album, durationMs = row.durationMs,
                                 coverUrl = row.coverUrl,
-                                rawJson = src.rawJson,
+                                rawJson = raw,
                             ),
                         )
                     }
@@ -591,6 +610,29 @@ class LocalFavoriteStore(
     }
 
     override suspend fun setFavorite(track: MergedTrackUi, favorite: Boolean) {
+        // 已有 recordingId 也要补存在线来源原始信息：历史物化/
+        // 同步下行的行可能缺 raw_json，收藏重播会报缺少原始信息。
+        // 仅在手头有真 rawJson 时覆盖，避免空值冲掉已存好的。
+        val onlineBadge = track.sources.firstOrNull {
+            it.kind == BadgeKind.ONLINE
+        }
+        val freshRaw = onlineBadge?.let { trackOf(it)?.rawJson }
+            ?.takeIf { it.isNotBlank() && it != "{}" }
+        if (favorite && track.recordingId != null &&
+            onlineBadge != null && freshRaw != null
+        ) {
+            database.sources().upsert(
+                SourceRow(
+                    id = "online-src:" + onlineBadge.locator,
+                    recordingId = track.recordingId, kind = "online",
+                    locator = onlineBadge.locator,
+                    pluginId = onlineBadge.pluginId,
+                    rawJson = freshRaw,
+                    createdAt = java.time.Instant.now().toString(),
+                    updatedAt = java.time.Instant.now().toString(),
+                ),
+            )
+        }
         val id = track.recordingId ?: run {
             // 在线曲先物化 Recording + online 来源再收藏，
             // 收藏分区点播凭 raw_json 重播（同最近播放）
