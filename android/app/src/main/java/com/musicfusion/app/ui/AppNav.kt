@@ -267,6 +267,28 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         }
     }
 
+    // 第三方文件管理器选插件（fix45）：ACTION_GET_CONTENT +
+    // 系统弹窗列出 MT/MP 等文件管理器，不只系统 DocumentsUI；
+    // 类型全放行，读回 uri 内容走同一导入流程
+    val pluginFileExternalLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val uri = result.data?.data
+            ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            mineMessage = "正在导入插件…"
+            mineMessage = runCatching {
+                val text = withContext(Dispatchers.IO) {
+                    readPluginText(context, uri)
+                }
+                val plugin = container.pluginManager.importFromText(text)
+                container.pluginManifestSync.pushManifest(plugin)
+                container.discoverViewModel.refreshSources()
+                "已导入插件：${plugin.name} ${plugin.version}"
+            }.getOrElse { "插件导入失败：${it.message ?: "未知错误"}" }
+        }
+    }
+
     // 插件备份导出：CreateDocument 选保存位置后写入已组装的
     // 备份 JSON（不含 plugin_kv 的 Cookie/账号配置）。
     // 用户取消选择时清掉待写备份并明示，不静默无事发生。
@@ -961,8 +983,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         val downloads by container.downloader.tasks
                             .collectAsState(initial = emptyList())
                         // fix43：进「我的」刷新 NAS 下载状态并恢复轮询
+                        // fix45：同时刷 NAS 曲库镜像（服务端入库曲目）
                         LaunchedEffect(Unit) {
                             container.syncManager.refreshNasDownloads()
+                            container.syncManager.refreshNasLibrary()
                         }
                         LibraryScreen(
                             state = LibraryUiState(
@@ -977,6 +1001,11 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 message = libraryMessage,
                             ),
                             onNasStatusClick = onNasStatusClick,
+                            onNasTabShown = {
+                                scope.launch {
+                                    container.syncManager.refreshNasLibrary()
+                                }
+                            },
                             tabRequest = libraryTabRequest,
                             tabRequestNonce = libraryTabNonce,
                             onPlayLocal = { row ->
@@ -1404,12 +1433,23 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             }
                         },
                         onImportPluginFile = {
-                            pluginFileLauncher.launch(
-                                arrayOf(
-                                    "text/javascript", "application/javascript",
-                                    "text/plain", "application/octet-stream", "*/*",
-                                ),
-                            )
+                            // 只传全放行类型（fix45）：混传具体 MIME 时部分
+                            // OEM 文件选择器按交集过滤，.js 的 MIME
+                            // 不规范（text/javascript 等各家不一）被
+                            // 滤掉看不见；全放行后靠格式探测校验
+                            pluginFileLauncher.launch(arrayOf("*/*"))
+                        },
+                        onImportPluginFileExternal = {
+                            val intent = android.content.Intent(
+                                android.content.Intent.ACTION_GET_CONTENT,
+                            ).apply {
+                                type = "*/*"
+                                addCategory(
+                                    android.content.Intent.CATEGORY_OPENABLE)
+                            }
+                            pluginFileExternalLauncher.launch(
+                                android.content.Intent.createChooser(
+                                    intent, "选择插件文件"))
                         },
                         onTogglePlugin = { plugin, enabled ->
                             scope.launch {
@@ -1464,10 +1504,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             }
                         },
                         onImportPluginBackup = {
+                            // 同插件导入：只传全放行类型防 OEM 交集过滤
                             pluginBackupImportLauncher.launch(
-                                arrayOf(
-                                    "application/json", "text/plain", "*/*",
-                                ),
+                                arrayOf("*/*"),
                             )
                         },
                         onRemovePlugin = { plugin ->
@@ -2030,8 +2069,13 @@ private fun readTextLimited(
     maxBytes: Int,
     label: String,
 ): String {
-    val input = context.contentResolver.openInputStream(uri)
-        ?: throw IllegalStateException("无法打开所选文件")
+    // 第三方文件管理器可能回 file:// uri（fix45），
+    // ContentResolver 打不开时按文件路径直读
+    val input = runCatching {
+        context.contentResolver.openInputStream(uri)
+    }.getOrNull() ?: uri.path?.let { path ->
+        runCatching { java.io.FileInputStream(path) }.getOrNull()
+    } ?: throw IllegalStateException("无法打开所选文件")
     input.use { stream ->
         val buffer = ByteArray(64 * 1024)
         val out = java.io.ByteArrayOutputStream()

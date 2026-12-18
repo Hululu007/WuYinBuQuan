@@ -147,6 +147,8 @@ class SyncManager(
                 configStore.updateSyncMark(cursor, syncedAt)
             }
             _nasState.value = NasConnectionState.CONNECTED
+            // 同步后刷 NAS 曲库镜像（下载入库曲目进 NAS 页，fix45）
+            refreshNasLibrary()
             _status.value = "上次同步 $syncedAt" +
                 if (merge.pendingMatches > 0)
                     " · ${merge.pendingMatches} 条待人工确认匹配" else ""
@@ -195,6 +197,74 @@ class SyncManager(
         }
 
     /** 拉服务端任务列表合并进本地镜像行（无镜像行的服务端任务不入列）。 */
+    /**
+     * NAS 曲库镜像刷新（fix45）：拉 GET /api/library，把带
+     * nas_file 来源的 Recording+Source 落本地表，NAS 页总数/
+     * 列表、搜索 NAS 范围、playLocal 播放同源受益。
+     * 此前只靠 sync 下行，服务端下载入库的曲目本地无镜像，
+     * NAS 页误显 0 首。失败静默（保留旧镜像），返回是否成功。
+     * 本地已有更新的 Recording 不被旧数据覆盖（LWW 同 mergePull）。
+     */
+    suspend fun refreshNasLibrary(): Boolean {
+        val client = client() ?: return false
+        val recordings = runCatching { client.listLibrary() }
+            .getOrNull() ?: return false
+        val now = Instant.now().toString()
+        for (rec in recordings) {
+            val id = rec.optString("id")
+            if (id.isBlank()) continue
+            val sourcesArr = rec.optJSONArray("sources") ?: continue
+            val nasSources = (0 until sourcesArr.length())
+                .mapNotNull { sourcesArr.optJSONObject(it) }
+                .filter { it.optString("kind") == "nas_file" }
+            if (nasSources.isEmpty()) continue
+            val updatedAt = rec.optString("updatedAt", now)
+            val local = database.recordings().byId(id)
+            if (local == null || isNewer(updatedAt, local.updatedAt)) {
+                database.recordings().upsert(
+                    RecordingRow(
+                        id = id,
+                        title = rec.optString("title"),
+                        artistsJson = rec.optJSONArray("artists")
+                            ?.toString() ?: "[]",
+                        album = rec.optStringOrNull("album"),
+                        durationMs = rec.optLongOrNull("durationMs"),
+                        isrc = rec.optStringOrNull("isrc"),
+                        fingerprint = rec.optStringOrNull("fingerprint"),
+                        coverUrl = rec.optStringOrNull("coverUrl"),
+                        lyricId = rec.optStringOrNull("lyricId"),
+                        createdAt = rec.optString("createdAt", updatedAt),
+                        updatedAt = updatedAt,
+                    ),
+                )
+            }
+            for (src in nasSources) {
+                val srcId = src.optString("id")
+                val locator = src.optString("locator")
+                if (srcId.isBlank() || locator.isBlank()) continue
+                val clash = database.sources()
+                    .byKindLocator("nas_file", locator)
+                if (clash != null && clash.id != srcId) continue
+                val localSrc = database.sources().byId(srcId)
+                database.sources().upsert(
+                    SourceRow(
+                        id = srcId, recordingId = id, kind = "nas_file",
+                        locator = locator,
+                        format = src.optStringOrNull("format"),
+                        sizeBytes = src.optLongOrNull("sizeBytes"),
+                        availability = src.optString(
+                            "availability", "available"),
+                        rawJson = localSrc?.rawJson,
+                        createdAt = localSrc?.createdAt ?: now,
+                        updatedAt = now,
+                    ),
+                )
+            }
+        }
+        _nasState.value = NasConnectionState.CONNECTED
+        return true
+    }
+
     suspend fun refreshNasDownloads(): Boolean {
         val client = client() ?: return false
         val mirrors = database.downloadTasks().listAll()
@@ -217,6 +287,10 @@ class SyncManager(
                     status = status, progress = progress, error = error,
                     updatedAt = Instant.now().toString(),
                 ))
+                // 入库完成即刷 NAS 曲库镜像，NAS 页立刻有这首（fix45）
+                if (status == "done" && row.status != "done") {
+                    refreshNasLibrary()
+                }
             }
         }
         ensureNasPolling()

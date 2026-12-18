@@ -119,6 +119,8 @@ fun MineScreen(
     state: MineUiState,
     onImportPluginUrl: (String) -> Unit,
     onImportPluginFile: () -> Unit,
+    /** 第三方文件管理器选插件（fix45 ACTION_GET_CONTENT 弹窗）。 */
+    onImportPluginFileExternal: () -> Unit = {},
     onTogglePlugin: (InstalledPlugin, Boolean) -> Unit,
     onRemovePlugin: (InstalledPlugin) -> Unit,
     onConnectServer: (url: String, username: String, password: String) -> Unit,
@@ -154,6 +156,7 @@ fun MineScreen(
         containerColor = tokens.card, contentColor = tokens.onSurface,
     )
     var showImport by remember { mutableStateOf(false) }
+    var showImportFileChooser by remember { mutableStateOf(false) }
     var showConnect by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<InstalledPlugin?>(null) }
     var confirmClearCompleted by remember { mutableStateOf(false) }
@@ -606,7 +609,7 @@ fun MineScreen(
                     fontWeight = FontWeight.SemiBold, color = tokens.onBackground,
                 )
                 Row {
-                    TextButton(onClick = onImportPluginFile) { Text("导入文件") }
+                    TextButton(onClick = { showImportFileChooser = true }) { Text("导入文件") }
                     TextButton(onClick = { showImport = true }) { Text("导入 URL") }
                 }
             }
@@ -985,6 +988,32 @@ fun MineScreen(
             )
         }
         }
+    }
+    if (showImportFileChooser) {
+        // 导入方式选择（fix45）：系统选择器看不到 .js 时
+        // 可改用 MT/MP 等第三方文件管理器打开目录选文件
+        AlertDialog(
+            onDismissRequest = { showImportFileChooser = false },
+            title = { Text("导入插件文件") },
+            text = {
+                Column {
+                    TextButton(onClick = {
+                        showImportFileChooser = false
+                        onImportPluginFile()
+                    }) { Text("系统文件选择器") }
+                    TextButton(onClick = {
+                        showImportFileChooser = false
+                        onImportPluginFileExternal()
+                    }) { Text("其他文件管理器（MT/MP等）") }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showImportFileChooser = false }) {
+                    Text("取消")
+                }
+            },
+        )
     }
     if (showImport) {
         var url by remember { mutableStateOf("") }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -83,6 +82,8 @@ fun LibraryScreen(
     onCreatePlaylist: (String) -> Unit = {},
     onDeletePlaylist: (PlaylistRow) -> Unit = {},
     onRemoveFavorite: (RecordingRow) -> Unit = {},
+    /** NAS 选项卡显示时回调（fix45 拉服务端曲库刷新镜像）。 */
+    onNasTabShown: () -> Unit = {},
     /** 继续听卡直达选项卡请求（nonce 变化时切到该页）。 */
     tabRequest: LibraryTab? = null,
     tabRequestNonce: Int = 0,
@@ -95,6 +96,12 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     LaunchedEffect(tabRequestNonce) {
         tabRequest?.let { pagerState.animateScrollToPage(it.ordinal) }
+    }
+    // 进 NAS 选项卡拉服务端曲库（fix45，本地镜像为空不显 0）
+    LaunchedEffect(pagerState.currentPage) {
+        if (LibraryTab.entries[pagerState.currentPage] == LibraryTab.NAS) {
+            onNasTabShown()
+        }
     }
     val activeDownloads = state.downloads.count {
         it.status in setOf("pending", "downloading", "tagging")
@@ -169,7 +176,10 @@ fun LibraryScreen(
                         scope.launch { pagerState.animateScrollToPage(index) }
                     },
                     text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        // 五项横排角标挤没（fix45）：统计数放文字
+                        // 下方一行，两行排名称/数字；下载进行中
+                        // 高亮口径不变（只数进行中、完成清零）
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 tab.label, fontSize = tokens.bodySize,
                                 fontWeight = if (pagerState.currentPage == index)
@@ -177,23 +187,16 @@ fun LibraryScreen(
                                 color = if (pagerState.currentPage == index)
                                     tokens.primary else tokens.onSurfaceMuted,
                             )
-                            Box(
-                                modifier = Modifier.padding(start = 4.dp)
-                                    .size(18.dp)
-                                    .background(
-                                        if (tab == LibraryTab.DOWNLOADS &&
-                                            badges[index] > 0
-                                        ) tokens.primary else tokens.outline,
-                                        CircleShape,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    "${badges[index]}",
-                                    fontSize = tokens.captionSize,
-                                    color = tokens.background,
-                                )
-                            }
+                            Text(
+                                "${badges[index]}",
+                                fontSize = tokens.captionSize,
+                                fontWeight = if (tab == LibraryTab.DOWNLOADS &&
+                                    badges[index] > 0
+                                ) FontWeight.Bold else FontWeight.Normal,
+                                color = if (tab == LibraryTab.DOWNLOADS &&
+                                    badges[index] > 0
+                                ) tokens.primary else tokens.onSurfaceMuted,
+                            )
                         }
                     },
                 )

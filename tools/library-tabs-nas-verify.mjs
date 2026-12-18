@@ -141,9 +141,31 @@ check("封面别名扩酷狗汽水", adapters.includes('"imgurl"') &&
   adapters.includes('"cover_img"') && adapters.includes('"songimg"') &&
   adapters.includes('"album_img"'));
 check("封面{size}模板替换", adapters.includes('replace("{size}", "400")'));
-check("网易封面param升大图", adapters.includes('"500y500"') &&
+check("网易封面param升大图", adapters.includes('"800y800"') &&
   adapters.includes("param="));
 check("酷狗封面尺寸段升大图", adapters.includes('kugou.com') &&
   adapters.includes('"/400/"'));
+
+// 12) fix45 NAS 曲库服务端镜像 + 角标下置
+check("NAS曲库拉服务端接口", serverClient.includes("listLibrary()") &&
+  serverClient.includes('"/api/library"'));
+check("NAS镜像落nas_file本地表", sync.includes("refreshNasLibrary()") &&
+  sync.includes('it.optString("kind") == "nas_file"') &&
+  sync.includes("database.sources().upsert("));
+check("同步与下载完成刷NAS镜像", (sync.match(/refreshNasLibrary\(\)/g) || []).length >= 3);
+check("进NAS选项卡拉曲库", library.includes("onNasTabShown") &&
+  nav.includes("refreshNasLibrary()"));
+check("五选项卡统计数文字下方", library.includes("统计数放文字") &&
+  library.includes("Column(horizontalAlignment = Alignment.CenterHorizontally)"));
+
+check("网易无param补大图", adapters.includes("music.126.net") &&
+  adapters.includes("param=800y800"));
+check("插件选择器只传全放行", (nav.match(/arrayOf\("\*\/\*"\)/g) || []).length >= 2 &&
+  !nav.includes('"text/javascript", "application/javascript"'));
+
+check("第三方文件管理器选插件", nav.includes("ACTION_GET_CONTENT") &&
+  nav.includes("createChooser") && nav.includes("CATEGORY_OPENABLE") &&
+  mine.includes("其他文件管理器（MT/MP等）") &&
+  mine.includes("系统文件选择器"));
 
 console.log(`library-tabs-nas-verify: ${passed} checks passed`);

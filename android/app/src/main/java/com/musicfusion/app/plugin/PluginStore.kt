@@ -199,16 +199,27 @@ class PluginManager(
         storage.remove(pluginId)
     }
 
+    /**
+     * 启动恢复是否已完成（fix45）：完成前发现页显示加载态，
+     * 不误报「没有可搜索的插件」；真无插件在完成后才提示。
+     */
+    @Volatile var pluginsRestored: Boolean = false
+        private set
+
     /** 启动时恢复：只加载 enabled 的插件，单个失败不阻塞其余与 App 启动。 */
     suspend fun restoreEnabled(): List<InstalledPlugin> {
-        val all = storage.list()
-        for (record in all.filter { it.enabled }) {
-            runCatching {
-                val script = storage.readScript(record.id) ?: return@runCatching
-                engine.loadPlugin(script, record.format)
+        try {
+            val all = storage.list()
+            for (record in all.filter { it.enabled }) {
+                runCatching {
+                    val script = storage.readScript(record.id) ?: return@runCatching
+                    engine.loadPlugin(script, record.format)
+                }
             }
+            return all
+        } finally {
+            pluginsRestored = true
         }
-        return all
     }
 
     /** 搜索来源：只有声明 search 的已启用插件（LX 无 search，不出现在此）。 */

@@ -19,6 +19,9 @@ const adapters = read("android/app/src/main/java/com/musicfusion/app/plugin/Adap
 const container = read("android/app/src/main/java/com/musicfusion/app/AppContainer.kt");
 const player = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 const detail = read("android/app/src/main/java/com/musicfusion/app/ui/CollectionDetailScreen.kt");
+const pluginStore = read("android/app/src/main/java/com/musicfusion/app/plugin/PluginStore.kt");
+const mainActivity = read("android/app/src/main/java/com/musicfusion/app/MainActivity.kt");
+const coverImage = read("android/app/src/main/java/com/musicfusion/app/ui/theme/CoverImage.kt");
 
 let failures = 0;
 function check(name, cond) {
@@ -191,6 +194,18 @@ check("fix43搜索结果全屏覆盖页眉", discover.includes(
   discover.indexOf("if (state.searchPageOpen)") >
     discover.indexOf("PageHeader(") &&
   (discover.match(/SearchResultsPage\(/g) || []).length === 2);
+check("fix45插件加载中不误报无插件", discover.includes("pluginsLoading") &&
+  discover.includes("正在加载插件") &&
+  discover.includes("!state.pluginsLoading && state.sourceNames.isEmpty()") &&
+  pluginStore.includes("pluginsRestored") &&
+  discoverVm.includes("pluginsLoading = !pluginManager.pluginsRestored"));
+check("fix45发现页缓存先展示后刷新", discoverVm.includes("restoreOnlineCache()") &&
+  discoverVm.includes("persistOnlineCache()") &&
+  discoverVm.includes("discover.online_cache") &&
+  discoverVm.includes("freshCharts.ifEmpty { it.chartCards }"));
+check("fix45封面磁盘缓存", mainActivity.includes("cover_cache") &&
+  mainActivity.includes("DiskCache.Builder()") &&
+  coverImage.includes("diskCachePolicy"));
 if (failures) {
   console.log(`discover-recommend-verify: ${failures} FAIL`);
   process.exit(1);

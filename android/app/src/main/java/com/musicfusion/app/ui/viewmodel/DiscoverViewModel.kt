@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 发现页 ViewModel（静态代码，未编译验证）：
@@ -60,9 +62,116 @@ class DiscoverViewModel(
     private var searchPluginsUsed: List<LoadedPlugin> = emptyList()
 
     init {
+        restoreOnlineCache()
         refreshSources()
         observeLocalRecommendations()
         loadOnlineSection()
+    }
+
+    /**
+     * 发现页在线区本地缓存（fix45）：上次「全部」模式的
+     * 推荐歌单/榜单/MV 卡片存 app_settings，启动先展示、
+     * 后台刷新替换，避免打开 App 逐步加载的跳变。
+     * 缓存卡在刷新完成前点按无源对象、自然无动作（不造假）。
+     */
+    private fun restoreOnlineCache() {
+        val db = database ?: return
+        viewModelScope.launch {
+            val raw = runCatching {
+                db.settings().get(ONLINE_CACHE_KEY)
+            }.getOrNull() ?: return@launch
+            val root = runCatching { JSONObject(raw) }.getOrNull()
+                ?: return@launch
+            fun cards(key: String): List<JSONObject> {
+                val arr = root.optJSONArray(key) ?: return emptyList()
+                return (0 until arr.length()).mapNotNull {
+                    arr.optJSONObject(it)
+                }
+            }
+            fun str(o: JSONObject, k: String): String? =
+                o.optString(k).takeIf { it.isNotBlank() }
+            val playlists = cards("playlists").mapIndexed { i, o ->
+                com.musicfusion.app.ui.PlaylistCardUi(
+                    key = "cache-pl-$i",
+                    pluginName = o.optString("plugin"),
+                    title = o.optString("title"),
+                    coverUrl = str(o, "cover"),
+                    playCountText = str(o, "play"),
+                )
+            }
+            val charts = cards("charts").mapIndexed { i, o ->
+                com.musicfusion.app.ui.ChartCardUi(
+                    key = "cache-ch-$i",
+                    pluginName = o.optString("plugin"),
+                    chartTitle = o.optString("title"),
+                    coverUrl = str(o, "cover"),
+                    subtitle = str(o, "subtitle"),
+                )
+            }
+            val mvs = cards("mvs").mapIndexed { i, o ->
+                com.musicfusion.app.ui.MvCardUi(
+                    key = "cache-mv-$i",
+                    pluginName = o.optString("plugin"),
+                    title = o.optString("title"),
+                    artistText = o.optString("artist"),
+                    coverUrl = str(o, "cover"),
+                    durationText = o.optString("duration"),
+                )
+            }
+            if (playlists.isEmpty() && charts.isEmpty() && mvs.isEmpty())
+                return@launch
+            _state.update {
+                // 刷新已先完成时不回退到旧缓存
+                if (it.recommendedPlaylists.isNotEmpty() ||
+                    it.chartCards.isNotEmpty()) it
+                else it.copy(
+                    recommendedPlaylists = playlists,
+                    chartCards = charts, mvRecommendations = mvs,
+                )
+            }
+        }
+    }
+
+    /** 「全部」模式刷新成功后落缓存（限量，防设置表膨胀）。 */
+    private fun persistOnlineCache() {
+        val db = database ?: return
+        val st = _state.value
+        if (st.recommendedPlaylists.isEmpty() &&
+            st.chartCards.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                fun arr(items: List<JSONObject>): JSONArray =
+                    JSONArray().apply { items.forEach { put(it) } }
+                val root = JSONObject()
+                    .put("playlists", arr(
+                        st.recommendedPlaylists.take(30).map {
+                            JSONObject().put("plugin", it.pluginName)
+                                .put("title", it.title)
+                                .put("cover", it.coverUrl ?: "")
+                                .put("play", it.playCountText ?: "")
+                        }))
+                    .put("charts", arr(st.chartCards.take(20).map {
+                        JSONObject().put("plugin", it.pluginName)
+                            .put("title", it.chartTitle)
+                            .put("cover", it.coverUrl ?: "")
+                            .put("subtitle", it.subtitle ?: "")
+                    }))
+                    .put("mvs", arr(st.mvRecommendations.take(20).map {
+                        JSONObject().put("plugin", it.pluginName)
+                            .put("title", it.title)
+                            .put("artist", it.artistText)
+                            .put("cover", it.coverUrl ?: "")
+                            .put("duration", it.durationText)
+                    }))
+                db.settings().put(
+                    com.musicfusion.app.data.db.AppSettingRow(
+                        ONLINE_CACHE_KEY, root.toString()))
+            }
+        }
+    }
+
+    private companion object {
+        const val ONLINE_CACHE_KEY = "discover.online_cache"
     }
 
     /**
@@ -199,21 +308,31 @@ class DiscoverViewModel(
                 })
                 if (_state.value.selectedOnlinePlugin != null) return@launch
                 _state.update {
+                    // 刷新全空（插件未就绪/全失败）保留缓存展示，
+                    // 不把已展示内容闪没（fix45）
+                    val freshCharts = chartSources.mapIndexed { i, (p, c) ->
+                        chartCardUi(i, p, c)
+                    }
+                    val freshPlaylists =
+                        playlistSources.mapIndexed { i, (p, s) ->
+                            playlistCardUi(i, p, s)
+                        }
+                    val freshMvs = mvSources.mapIndexed { i, (p, m) ->
+                        mvCardUi(i, p, m)
+                    }
                     it.copy(
                         playlistTags = emptyList(), selectedTagIndex = -1,
                         playlistsHasMore = false, playlistsLoading = false,
-                        chartCards = chartSources.mapIndexed { i, (p, c) ->
-                            chartCardUi(i, p, c)
-                        },
+                        chartCards = freshCharts.ifEmpty { it.chartCards },
                         recommendedPlaylists =
-                            playlistSources.mapIndexed { i, (p, s) ->
-                                playlistCardUi(i, p, s)
+                            freshPlaylists.ifEmpty {
+                                it.recommendedPlaylists
                             },
-                        mvRecommendations = mvSources.mapIndexed { i, (p, m) ->
-                            mvCardUi(i, p, m)
-                        },
+                        mvRecommendations =
+                            freshMvs.ifEmpty { it.mvRecommendations },
                     )
                 }
+                persistOnlineCache()
             } else {
                 val charts = fetchCharts(selected)
                 val tags = fetchTags(selected)
@@ -652,6 +771,7 @@ class DiscoverViewModel(
         val linkOnly = pluginManager.linkOnlyPlugins().map { it.manifest.name }
         _state.update {
             it.copy(
+                pluginsLoading = !pluginManager.pluginsRestored,
                 sourceNames = names,
                 // 保留用户已取消勾选的来源，仅新出现的来源默认勾选
                 selectedSources = (it.selectedSources intersect names.toSet()) +

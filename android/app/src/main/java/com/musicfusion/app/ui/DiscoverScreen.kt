@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -83,6 +84,11 @@ data class DiscoverUiState(
     val visibleScopes: List<DiscoverScope> = DiscoverScope.entries,
     /** 可搜索来源（声明 search 的已启用插件名，LX 不在此列）。 */
     val sourceNames: List<String> = emptyList(),
+    /**
+     * 插件启动恢复中（fix45）：为 true 时显示加载态，
+     * 不误报无插件；恢复完成且真无可搜索插件才提示导入。
+     */
+    val pluginsLoading: Boolean = true,
     val selectedSources: Set<String> = emptySet(),
     /** 上次刷新见过的来源名（区分新来源与用户主动取消勾选）。 */
     val knownSources: Set<String> = emptySet(),
@@ -350,9 +356,30 @@ fun DiscoverScreen(
             },
         )
 
+        // 插件加载中（fix45）：骨架加载态，不误报无插件错误；
+        // 缓存的歌单/榜单已先展示，后台刷新后替换
+        if (state.pluginsLoading && state.sourceNames.isEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(top = tokens.itemSpacing),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = tokens.primary, strokeWidth = 2.dp,
+                )
+                Text(
+                    "正在加载插件…",
+                    fontSize = tokens.bodySize,
+                    color = tokens.onSurfaceMuted,
+                )
+            }
+        }
         // 无可搜索插件常驻提示：只装 LX 时搜索必然无结果，
-        // 先说清 LX 只能取链、搜索需 MusicFree，并给直达入口
-        if (state.sourceNames.isEmpty()) {
+        // 先说清 LX 只能取链、搜索需 MusicFree，并给直达入口。
+        // 插件恢复完成（pluginsLoading=false）后才判定真无插件。
+        if (!state.pluginsLoading && state.sourceNames.isEmpty()) {
             Card(
                 modifier = Modifier.fillMaxWidth()
                     .padding(top = tokens.itemSpacing),
@@ -441,7 +468,29 @@ fun DiscoverScreen(
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
         ) {
             if (showRecommendations) {
-                if (!state.hasRecommendations) {
+                if (!state.hasRecommendations &&
+                    (state.pluginsLoading || state.playlistsLoading)) {
+                    // 在线区骨架占位（fix45）：缓存未命中且数据在途时
+                    // 先占位，避免空白后整段跳出
+                    item {
+                        Column(
+                            verticalArrangement = Arrangement
+                                .spacedBy(tokens.itemSpacing),
+                        ) {
+                            repeat(2) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .height(96.dp)
+                                        .background(
+                                            tokens.card,
+                                            RoundedCornerShape(
+                                                tokens.cardRadius),
+                                        ),
+                                )
+                            }
+                        }
+                    }
+                } else if (!state.hasRecommendations) {
                     item {
                         Text(
                             "搜一首歌开始听，或到「我的」扫描本地歌曲、" +

@@ -32,12 +32,29 @@ for (const [dir, exts] of [["android", [".kt", ".kts"]]]) {
   if (!existsSync(base)) continue;
   let bad = 0;
   for (const file of walk(base, exts)) {
-    const text = readFileSync(file, "utf8")
-      .replace(/"""[\s\S]*?"""/g, "")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/"(?:\\.|[^"\\])*"/g, '""')
-      .replace(/'(?:\\.|[^'\\])*'/g, "''")
-      .replace(/\/\/.*$/gm, "");
+    // 单趟扫描剥字符串/字符/注释（fix45）：字符串里的 /*（如全放行
+    // MIME）不能误判为块注释起点，先剥注释的旧顺序会吃掉整段代码
+    const raw = readFileSync(file, "utf8");
+    let text = "";
+    for (let i = 0; i < raw.length; i++) {
+      const c = raw[i], n = raw[i + 1] ?? "";
+      if (raw.startsWith('"""', i)) {
+        const end = raw.indexOf('"""', i + 3);
+        i = end < 0 ? raw.length : end + 2;
+      } else if (c === "/" && n === "*") {
+        const end = raw.indexOf("*/", i + 2);
+        i = end < 0 ? raw.length : end + 1;
+      } else if (c === "/" && n === "/") {
+        const end = raw.indexOf("\n", i);
+        i = end < 0 ? raw.length : end - 1;
+      } else if (c === '"' || c === "'") {
+        i++;
+        while (i < raw.length && raw[i] !== c) {
+          if (raw[i] === "\\") i++;
+          i++;
+        }
+      } else text += c;
+    }
     for (const [open, close] of [["{", "}"], ["(", ")"], ["[", "]"]]) {
       const o = text.split(open).length - 1;
       const c = text.split(close).length - 1;

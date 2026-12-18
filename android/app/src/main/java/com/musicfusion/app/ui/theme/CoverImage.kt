@@ -146,6 +146,9 @@ fun CoverImage(
                         .apply {
                             source.headers.forEach { (k, v) -> setHeader(k, v) }
                         }
+                        // 封面走磁盘缓存（fix45 全局 loader 配置）
+                        .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                        .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
                         .crossfade(true)
                         .build(),
                     contentDescription = "封面：$title",

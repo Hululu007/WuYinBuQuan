@@ -297,6 +297,17 @@ class ServerClient(
             body = JSONObject(), auth = true,
         )
 
+    /**
+     * NAS 曲库全量（GET /api/library，fix45）：recordings 附 sources，
+     * 客户端只镜像 nas_file 来源进本地表供 NAS 页/搜索/播放。
+     */
+    suspend fun listLibrary(): List<JSONObject> {
+        val json = request("GET", "/api/library", body = null, auth = true,
+            readTimeoutMs = 30_000)
+        val arr = json.optJSONArray("recordings") ?: JSONArray()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+    }
+
     /** NAS MV 库列表（GET /api/mv，只读放行；q 按歌名/歌手/专辑包含匹配）。 */
     suspend fun listMv(query: String = "", limit: Int = 200): List<NasMvRecording> {
         val q = java.net.URLEncoder.encode(query, "UTF-8").replace("+", "%20")

@@ -59,8 +59,11 @@ internal fun JSONObject.coverUrlOrNull(): String? {
 /**
  * 封面 URL 归一（fix44）：协议相对 // 与 http 统一 https（无
  * cleartext 权限时 http 会被系统拦截）；{size} 模板替换 400；
- * 已知小图尺寸参数升大图去模糊——网易 param=140y140→500y500，
+ * 已知小图尺寸参数升大图去模糊——网易 param=140y140→800y800
+ * （卡片大图显示约 500px，500 仍糊，fix45 升 800），
+ * 网易图床无 param 时默认小图、补 param=800y800；
  * 酷狗路径尺寸段 /150/、/120/ 等→/400/。只改已知模式，不猜。
+ * URL 带尺寸参数即 Coil 缓存 key 含尺寸，旧小图缓存不复用。
  */
 internal fun normalizeCoverUrl(raw: String?): String? {
     val trimmed = raw?.trim()?.ifBlank { null } ?: return null
@@ -71,9 +74,14 @@ internal fun normalizeCoverUrl(raw: String?): String? {
         else -> trimmed
     }
     url = url.replace("{size}", "400")
-    // 网易云图片服务尺寸参数（param=宽y高），小图升 500y500
+    // 网易云图片服务尺寸参数（param=宽y高），小图升 800y800
     url = url.replace(
-        Regex("""([?&]param=)\d+y\d+"""), "$1" + "500y500")
+        Regex("""([?&]param=)\d+y\d+"""), "$1" + "800y800")
+    // 网易图床（*.music.126.net）无 param 时服务端默认小图，
+    // 补大图参数（fix45 真机仍模糊根因）
+    if (url.contains("music.126.net") && !url.contains("param=")) {
+        url += (if (url.contains("?")) "&" else "?") + "param=800y800"
+    }
     // 酷狗图片 CDN 路径尺寸段（imge.kugou.com/stdmusic/150/...）
     if (url.contains("kugou.com")) {
         url = url.replace(
