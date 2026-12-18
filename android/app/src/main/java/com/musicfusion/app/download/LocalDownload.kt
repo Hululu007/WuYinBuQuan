@@ -142,6 +142,8 @@ class LocalDownloader(
     suspend fun retry(taskId: String): Boolean {
         if (jobs[taskId]?.isActive == true) return false
         val row = dao.byId(taskId) ?: return false
+        // NAS 镜像行（fix43）重试走服务端接口，不走本机下载
+        if (row.target in setOf("nas", "mv")) return false
         if (row.status != "failed" || row.url.isBlank()) return false
         val reset = row.copy(
             status = "pending", error = null, progress = 0f,
@@ -189,7 +191,9 @@ class LocalDownloader(
     suspend fun reconcileStaleTasks(): Int {
         var count = 0
         for (task in dao.listAll()) {
-            if (task.status in ACTIVE_STATUSES &&
+            // NAS 镜像行（fix43）服务端在跑，不按本机僵尸回收
+            if (task.target !in setOf("nas", "mv") &&
+                task.status in ACTIVE_STATUSES &&
                 task.updatedAt < startedAt &&
                 jobs[task.id]?.isActive != true
             ) {

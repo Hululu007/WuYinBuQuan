@@ -280,6 +280,23 @@ class ServerClient(
         return request("POST", "/api/downloads", body, auth = true)
     }
 
+    /** NAS 下载任务列表（GET /api/downloads，fix43 跟踪进度/结果）。 */
+    suspend fun listDownloadTasks(): List<JSONObject> {
+        val json = request("GET", "/api/downloads", body = null, auth = true)
+        val arr = json.optJSONArray("tasks") ?: JSONArray()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+    }
+
+    /** NAS 下载失败重试（POST /api/downloads/{id}/retry，仅 failed）。 */
+    suspend fun retryDownloadTask(serverTaskId: String): JSONObject =
+        request(
+            "POST",
+            "/api/downloads/" +
+                java.net.URLEncoder.encode(serverTaskId, "UTF-8")
+                    .replace("+", "%20") + "/retry",
+            body = JSONObject(), auth = true,
+        )
+
     /** NAS MV 库列表（GET /api/mv，只读放行；q 按歌名/歌手/专辑包含匹配）。 */
     suspend fun listMv(query: String = "", limit: Int = 200): List<NasMvRecording> {
         val q = java.net.URLEncoder.encode(query, "UTF-8").replace("+", "%20")

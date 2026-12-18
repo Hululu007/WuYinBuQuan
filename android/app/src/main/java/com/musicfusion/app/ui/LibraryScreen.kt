@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
 
 /**
  * 我的页（原「曲库」，fix36 按原型）：顶部选项卡
- * 歌单/收藏/本地歌曲/下载（带数量角标，下载=进行中任务数），
+ * 歌单/收藏/本地/下载四项两字（fix43，带数量角标，下载=进行中任务数），
  * 可左右滑、每页独立滚动与空态；NAS 三态提示卡移页面最下面
  * （每页内容末尾），选项卡紧跟标题（搜索栏 fix37 统一页眉时加入）。
  * 数据由 AppContainer 的 Room Flow 提供，AppNav 收集后传入。
@@ -64,7 +64,7 @@ data class LibraryUiState(
 
 /** 我的页选项卡（顺序与原型一致，继续听卡直达对应项）。 */
 enum class LibraryTab(val label: String) {
-    PLAYLISTS("歌单"), FAVORITES("收藏"), LOCAL("本地歌曲"), DOWNLOADS("下载"),
+    PLAYLISTS("歌单"), FAVORITES("收藏"), LOCAL("本地"), DOWNLOADS("下载"),
 }
 
 @Composable
@@ -245,6 +245,8 @@ fun LibraryScreen(
                         }
                     }
                     LibraryTab.LOCAL -> {
+                        // 选项卡两字「本地」，页内标题保留全称（fix43）
+                        item { SectionTitle("本地歌曲") }
                         if (visibleLocal.isEmpty()) {
                             item {
                                 EmptyHint(
@@ -271,7 +273,9 @@ fun LibraryScreen(
                                 task = task,
                                 onRetry = { onRetryDownload(task) },
                                 onRemove = {
-                                    if (task.status == "done")
+                                    // NAS 完成只移除记录，不删 NAS 文件
+                                    if (task.status == "done" &&
+                                        task.target !in setOf("nas", "mv"))
                                         pendingDeleteDownload = task
                                     else onRemoveDownload(task)
                                 },
@@ -457,21 +461,47 @@ private fun DownloadCard(
             modifier = Modifier.padding(tokens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
         ) {
-            Text(
-                task.title, fontSize = tokens.itemTitleSize,
-                fontWeight = FontWeight.Medium,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing),
+            ) {
+                Text(
+                    task.title, fontSize = tokens.itemTitleSize,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                )
+                // 目标标记（fix43）：NAS 服务器 / 本机，MV 单独标
+                Text(
+                    when (task.target) {
+                        "nas" -> "NAS"
+                        "mv" -> "MV · NAS"
+                        "device_mv" -> "MV · 本机"
+                        else -> "本机"
+                    },
+                    fontSize = tokens.captionSize, color = tokens.primary,
+                )
+            }
             Text(
                 downloadStatusText(task), fontSize = tokens.captionSize,
                 color = tokens.onSurfaceMuted,
             )
             if (task.status == "downloading" || task.status == "tagging") {
-                LinearProgressIndicator(
-                    progress = { task.progress.coerceIn(0f, 1f) },
-                    color = tokens.primary,
-                    trackColor = tokens.outline,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (task.progress > 0f) {
+                    LinearProgressIndicator(
+                        progress = { task.progress.coerceIn(0f, 1f) },
+                        color = tokens.primary,
+                        trackColor = tokens.outline,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    // 无进度数据不造假百分比：不定进度条表进行中
+                    LinearProgressIndicator(
+                        color = tokens.primary,
+                        trackColor = tokens.outline,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
             Row {
                 if (task.status == "failed")
@@ -479,9 +509,12 @@ private fun DownloadCard(
                 // 进行中=取消下载；已完成=删本机文件（确认后删）；
                 // 失败/其他=移除记录
                 TextButton(onClick = onRemove) {
-                    Text(when (task.status) {
-                        "pending", "downloading", "tagging" -> "取消下载"
-                        "done" -> "删除文件"
+                    Text(when {
+                        // 服务端无取消/删除接口：NAS 只移除本地记录
+                        task.target in setOf("nas", "mv") -> "移除记录"
+                        task.status in setOf(
+                            "pending", "downloading", "tagging") -> "取消下载"
+                        task.status == "done" -> "删除文件"
                         else -> "移除"
                     })
                 }
@@ -548,8 +581,11 @@ private fun TrackRow(
 }
 
 private fun downloadStatusText(task: DownloadTaskRow): String = when (task.status) {
-    "pending" -> "等待下载"
-    "downloading" -> "下载中 ${(task.progress.coerceIn(0f, 1f) * 100).toInt()}%"
+    "pending" -> if (task.target in setOf("nas", "mv"))
+        "NAS 等待下载" else "等待下载"
+    "downloading" -> if (task.progress > 0f)
+        "下载中 ${(task.progress.coerceIn(0f, 1f) * 100).toInt()}%"
+        else "下载中…"
     "tagging" -> "写入标签…"
     "done" -> when (task.target) {
         "mv" -> "MV 已入库 NAS"

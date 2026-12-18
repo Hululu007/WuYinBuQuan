@@ -186,6 +186,11 @@ check("榜单大卡色块封面印戳", discover.includes("card.chartTitle.take(
   discover.includes("SourceStampCard("));
 check("fix42删插件子分类chips行", !discover.includes("items(state.sourceNames)") &&
   discover.includes("DiscoverScopeChips(state, onScopeChange)"));
+check("fix43搜索结果全屏覆盖页眉", discover.includes(
+  "搜索结果全屏单独页（fix43）") &&
+  discover.indexOf("if (state.searchPageOpen)") >
+    discover.indexOf("PageHeader(") &&
+  (discover.match(/SearchResultsPage\(/g) || []).length === 2);
 if (failures) {
   console.log(`discover-recommend-verify: ${failures} FAIL`);
   process.exit(1);

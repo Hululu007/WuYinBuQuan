@@ -21,6 +21,8 @@ const sync = read("sync/SyncManager.kt");
 const nasState = read("sync/NasConnectionState.kt");
 const chip = read("ui/NasStatusChip.kt");
 const container = read("AppContainer.kt");
+const serverClient = read("sync/ServerClient.kt");
+const localDownload = read("download/LocalDownload.kt");
 
 let passed = 0;
 const check = (name, cond) => {
@@ -31,7 +33,7 @@ const check = (name, cond) => {
 
 // 1) 我的页选项卡：四项顺序/角标/横滑/独立滚动空态
 check("选项卡四项顺序", library.includes(
-  'PLAYLISTS("歌单"), FAVORITES("收藏"), LOCAL("本地歌曲"), DOWNLOADS("下载")'));
+  'PLAYLISTS("歌单"), FAVORITES("收藏"), LOCAL("本地"), DOWNLOADS("下载")'));
 check("TabRow+HorizontalPager 横滑", library.includes("TabRow(") &&
   library.includes("HorizontalPager(") &&
   library.includes("rememberPagerState"));
@@ -93,5 +95,23 @@ for (const doc of ["README.md", "decisions.md", "process.md",
   "legal-disclaimer.md"]) {
   check(`docs/${doc} 存在`, existsSync(join(here, "..", "docs", doc)));
 }
+
+// 8) fix43 选项卡两字 + 页内全称
+check("选项卡两字本地", library.includes('LOCAL("本地")') &&
+  library.includes('SectionTitle("本地歌曲")'));
+// 9) fix43 NAS 下载跟踪：镜像行/轮询/重试/标记/角标含 NAS
+check("NAS下载镜像行落库", sync.includes('"nas:$serverId"') &&
+  sync.includes("database.downloadTasks().upsert"));
+check("NAS下载轮询服务端状态", sync.includes("refreshNasDownloads") &&
+  sync.includes("ensureNasPolling") &&
+  serverClient.includes('"/api/downloads"'));
+check("NAS下载重试走服务端", sync.includes("retryNasDownload") &&
+  serverClient.includes("/retry") && nav.includes("retryNasDownload(task)"));
+check("NAS下载卡目标标记", library.includes('"MV · NAS"') &&
+  library.includes('"移除记录"'));
+check("NAS镜像不被本地回收/重试", localDownload.includes(
+  'task.target !in setOf("nas", "mv")') &&
+  localDownload.includes('row.target in setOf("nas", "mv")'));
+check("进我的刷新NAS下载", nav.includes("refreshNasDownloads()"));
 
 console.log(`library-tabs-nas-verify: ${passed} checks passed`);

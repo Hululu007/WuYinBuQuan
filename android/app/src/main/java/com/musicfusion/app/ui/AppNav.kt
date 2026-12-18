@@ -956,6 +956,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             .collectAsState(initial = emptyList())
                         val downloads by container.downloader.tasks
                             .collectAsState(initial = emptyList())
+                        // fix43：进「我的」刷新 NAS 下载状态并恢复轮询
+                        LaunchedEffect(Unit) {
+                            container.syncManager.refreshNasDownloads()
+                        }
                         LibraryScreen(
                             state = LibraryUiState(
                                 nasState = nasState,
@@ -1037,6 +1041,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             onRetryDownload = { task ->
                                 scope.launch {
                                     libraryMessage = if (
+                                        task.target in setOf("nas", "mv")
+                                    ) {
+                                        if (container.syncManager
+                                                .retryNasDownload(task))
+                                            "已重新提交 NAS 下载：${task.title}"
+                                        else "NAS 重试失败「${task.title}」：" +
+                                            "未连接服务端或任务状态已变化"
+                                    } else if (
                                         container.downloader.retry(task.id)
                                     ) "已重新加入下载队列：${task.title}"
                                     else "无法重试「${task.title}」：任务状态已变化或下载地址缺失"
@@ -1044,6 +1056,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             },
                             onRemoveDownload = { task ->
                                 scope.launch {
+                                    if (task.target in setOf("nas", "mv")) {
+                                        container.syncManager
+                                            .removeNasDownloadRecord(task)
+                                        libraryMessage =
+                                            "已移除 NAS 下载记录：${task.title}" +
+                                                "（NAS 文件不受影响）"
+                                        return@launch
+                                    }
                                     val removed = container.downloader.remove(
                                         task.id,
                                         deleteFile = task.status == "done",

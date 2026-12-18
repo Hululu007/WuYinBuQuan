@@ -272,6 +272,9 @@ fun DiscoverScreen(
         scrollScope.launch { listState.scrollToItem(0) }
     }
 
+    // fix43：外层 Box 全屏承载搜索结果页（覆盖页眉/搜索框/chips，
+    // 只留结果页一套）；发现页 Column 保持组合，滚动位置保留
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         // 六页统一页眉（fix37）：问候+NAS三态+标题；发现页搜索框
         // 带返回/清空两态，下方自行渲染（聚合搜索范围 chips 随其后）
@@ -677,22 +680,6 @@ fun DiscoverScreen(
                 onOpenChart = onOpenChart,
             )
         }
-        // 搜索结果单独页（fix41）：返回清搜索，发现页滚动保留
-        if (state.searchPageOpen) {
-            SearchResultsPage(
-                state = state,
-                onBack = onClearSearch,
-                onKeywordChange = onKeywordChange,
-                onSearch = onSearch,
-                onScopeChange = onScopeChange,
-                onToggleSource = onToggleSource,
-                onLoadMore = onLoadMoreSearch,
-                onPlay = onPlay,
-                onPlayMv = onPlayMv,
-                onKaraoke = onKaraoke,
-                onDownload = onDownload,
-            )
-        }
         // 集合详情覆盖层：发现页 LazyColumn 保持组合，
         // 返回时滚动位置原样保留
         state.detail?.let { detail ->
@@ -714,6 +701,24 @@ fun DiscoverScreen(
             )
         }
         }
+    }
+    // 搜索结果全屏单独页（fix43）：覆盖整个内容区含页眉位置，
+    // 只留一套搜索框+范围chips；返回清搜索，发现页滚动保留
+    if (state.searchPageOpen) {
+        SearchResultsPage(
+            state = state,
+            onBack = onClearSearch,
+            onKeywordChange = onKeywordChange,
+            onSearch = onSearch,
+            onScopeChange = onScopeChange,
+            onToggleSource = onToggleSource,
+            onLoadMore = onLoadMoreSearch,
+            onPlay = onPlay,
+            onPlayMv = onPlayMv,
+            onKaraoke = onKaraoke,
+            onDownload = onDownload,
+        )
+    }
     }
 }
 
@@ -1461,7 +1466,7 @@ private fun AllChartsPage(
 }
 
 /**
- * 搜索结果单独页（fix41）：关键词标题 + 可改词再搜 + 来源范围
+ * 搜索结果全屏单独页（fix43）：关键词标题 + 可改词再搜 + 来源范围
  * chips + 印戳结果行 + 分页加载更多；返回保留发现页滚动位置。
  */
 @Composable

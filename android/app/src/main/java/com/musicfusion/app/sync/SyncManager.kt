@@ -1,13 +1,20 @@
 package com.musicfusion.app.sync
 
 import com.musicfusion.app.data.db.AppDatabase
+import com.musicfusion.app.data.db.DownloadTaskRow
 import com.musicfusion.app.data.db.FavoriteRow
 import com.musicfusion.app.data.db.PlayHistoryRow
 import com.musicfusion.app.data.db.PlaylistItemRow
 import com.musicfusion.app.data.db.PlaylistRow
 import com.musicfusion.app.data.db.RecordingRow
 import com.musicfusion.app.data.db.SourceRow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -170,6 +177,85 @@ class SyncManager(
         }
     }
 
+    // fix43：NAS 下载跟踪。提交成功即在本地 download_tasks 落镜像行
+    // （id="nas:<服务端任务id>"，target=nas/mv），「我的」下载列表与
+    // 本地任务同表展示、角标同计数；轮询 GET /api/downloads 更新
+    // 状态/进度/错误。只跟踪本机提交的任务，不镜像他人任务。
+    private val nasDownloadScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var nasPollJob: Job? = null
+
+    private fun isNasMirror(row: DownloadTaskRow): Boolean =
+        row.id.startsWith("nas:") && row.target in setOf("nas", "mv")
+
+    private suspend fun activeNasMirrors(): List<DownloadTaskRow> =
+        database.downloadTasks().listAll().filter {
+            isNasMirror(it) &&
+                it.status in setOf("pending", "downloading", "tagging")
+        }
+
+    /** 拉服务端任务列表合并进本地镜像行（无镜像行的服务端任务不入列）。 */
+    suspend fun refreshNasDownloads(): Boolean {
+        val client = client() ?: return false
+        val mirrors = database.downloadTasks().listAll()
+            .filter { isNasMirror(it) }
+            .associateBy { it.id.removePrefix("nas:") }
+        if (mirrors.isEmpty()) return true
+        val tasks = runCatching { client.listDownloadTasks() }
+            .getOrNull() ?: return false
+        for (task in tasks) {
+            val row = mirrors[task.optString("id")] ?: continue
+            val status = task.optString("status", row.status)
+            val progress = task.optDouble("progress", row.progress.toDouble())
+                .toFloat().coerceIn(0f, 1f)
+            val error = if (task.isNull("error")) null
+                else task.optString("error").takeIf { it.isNotBlank() }
+            if (status != row.status || progress != row.progress ||
+                error != row.error
+            ) {
+                database.downloadTasks().update(row.copy(
+                    status = status, progress = progress, error = error,
+                    updatedAt = Instant.now().toString(),
+                ))
+            }
+        }
+        ensureNasPolling()
+        return true
+    }
+
+    /** 有进行中 NAS 任务时 3 秒轮询，全部结束自动停。 */
+    private fun ensureNasPolling() {
+        if (nasPollJob?.isActive == true) return
+        nasPollJob = nasDownloadScope.launch {
+            while (activeNasMirrors().isNotEmpty()) {
+                delay(3_000)
+                // 服务端不可达停轮询，进「我的」刷新时再重启
+                if (!refreshNasDownloads()) break
+            }
+        }
+    }
+
+    /** NAS 失败任务重试（服务端 retry 接口），成功后恢复轮询。 */
+    suspend fun retryNasDownload(row: DownloadTaskRow): Boolean {
+        val client = client() ?: return false
+        val ok = runCatching {
+            client.retryDownloadTask(row.id.removePrefix("nas:"))
+        }.isSuccess
+        if (ok) {
+            database.downloadTasks().update(row.copy(
+                status = "pending", progress = 0f, error = null,
+                updatedAt = Instant.now().toString(),
+            ))
+            ensureNasPolling()
+        }
+        return ok
+    }
+
+    /** 移除 NAS 下载本地记录（服务端无取消/删除接口，不删 NAS 文件）。 */
+    suspend fun removeNasDownloadRecord(row: DownloadTaskRow) {
+        database.downloadTasks().delete(row.id)
+    }
+
     /** NAS 下载任务提交（未连接返回 null，UI 侧 NAS 入口已置灰）。 */
     suspend fun createNasDownload(
         url: String,
@@ -192,8 +278,27 @@ class SyncManager(
                 target = target, recordingId = recordingId,
                 songDurationMs = songDurationMs, mvMeta = mvMeta,
             )
-            task.optJSONObject("task")?.optString("id")?.ifBlank { null }
-                ?: task.optString("id").ifBlank { "已提交" }
+            val taskObj = task.optJSONObject("task") ?: task
+            val serverId = taskObj.optString("id").ifBlank { null }
+            if (serverId != null) {
+                val now = Instant.now().toString()
+                database.downloadTasks().upsert(DownloadTaskRow(
+                    id = "nas:$serverId",
+                    status = taskObj.optString("status", "pending"),
+                    target = target,
+                    title = title,
+                    artistsJson = JSONArray(artists).toString(),
+                    album = album, coverUrl = coverUrl,
+                    url = url,
+                    headersJson = JSONObject(headers).toString(),
+                    progress = taskObj.optDouble("progress", 0.0)
+                        .toFloat().coerceIn(0f, 1f),
+                    recordingId = recordingId,
+                    createdAt = now, updatedAt = now,
+                ))
+                ensureNasPolling()
+            }
+            serverId ?: "已提交"
         }
     }
 
