@@ -144,6 +144,15 @@ class QuickJsPluginEngine(
               ["getTopListSongs", "topListDetail"]);
             alias("getRecommendSheetsByTag",
               ["getRecommendSheets", "recommendSheets"]);
+            // MV 别名归一（新版网易等带 MV 取流但方法名不一）：
+            // 能力探测与 Adapters 调用同口径。
+            alias("mvSearch", ["searchMv", "searchMV", "getMv", "searchVideo",
+              "getVideo", "mvList", "getMvList"]);
+            alias("mvUrl", ["getMvUrl", "getMvSource", "getVideoSource",
+              "getVideoUrl", "getMvDetail", "mvDetail", "getVideoDetail"]);
+            alias("recommendedMvs", ["getRecommendMv", "getRecommendMVs",
+              "getMvRecommend", "recommendMv", "recommendMvs", "getTopMv",
+              "getHotMv", "getNewMv", "mvRecommend", "getMvRecommendations"]);
             globalThis.__mfPlugin = p;
             return {
               platform: p.platform || p.name || p.title || "",
@@ -152,8 +161,8 @@ class QuickJsPluginEngine(
               hasSearch: typeof p.search === "function",
               hasPlay: typeof p.getMediaSource === "function",
               hasLyric: typeof p.getLyric === "function",
-              hasMv: typeof (p.mvSearch || p.searchMv || p.getMv || p.mvUrl ||
-                p.getMvUrl || p.getMvSource || p.getVideoSource) === "function",
+              hasMv: typeof (p.mvSearch || p.mvUrl || p.recommendedMvs) ===
+                "function",
               hasAccompaniment: typeof (p.accompaniment ||
                 p.searchAccompaniment || p.getAccompaniment ||
                 p.accompanimentUrl || p.getAccompanimentUrl ||

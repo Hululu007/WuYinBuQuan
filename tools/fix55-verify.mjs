@@ -1,0 +1,13 @@
+import { readFileSync } from "node:fs";
+const a = readFileSync("android/app/src/main/java/com/musicfusion/app/plugin/Adapters.kt","utf8");
+const q = readFileSync("android/app/src/main/java/com/musicfusion/app/plugin/QuickJsPluginEngine.kt","utf8");
+const v = readFileSync("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt","utf8");
+let n=0; const ok=(c,m)=>{ if(!c) throw new Error(m); n++; };
+ok(q.includes('alias("mvSearch"') && q.includes('"searchVideo"'),"mvSearch aliases");
+ok(q.includes('alias("mvUrl"') && q.includes('"getVideoUrl"'),"mvUrl aliases");
+ok(q.includes('alias("recommendedMvs"') && q.includes('"getHotMv"'),"recommend aliases");
+ok(a.includes('"热门MV"') && a.includes('p.search(kw, 1, type)'),"search mv fallback");
+ok(a.includes("r.mvs || r.videos"),"nested list parse");
+ok(v.includes("if (mvs.isNotEmpty()) cache.mvs = mvs"),"empty mv not cached");
+ok(v.includes("withTimeoutOrNull(30_000)"),"mv fetch timeout");
+console.log(`fix55-verify ${n} checks passed`);

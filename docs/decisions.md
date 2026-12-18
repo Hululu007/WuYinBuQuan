@@ -83,3 +83,5 @@
 - 包名定版：applicationId 改 `com.wuyinbuquan.music.android.mobile`（去掉 shanmuxin86，加 .android.mobile 区分手机/电视/平板多版本，后续 .android.tv/.android.tablet）；namespace 保持 com.musicfusion.app 代码包名不变。改包名等于新应用，旧版插件/收藏数据不迁移需重导入。
 - 签名证书 DN 定版：`CN=WuYinBuQuan, O=shanmuxin86, C=CN`（release keystore 正式发布前生成，私钥只存 GitHub Secrets 与用户备份）。
 - 内测阶段不自动发布 GitHub Release，先内测；正式发布另行拍板。
+- 插件在线订阅：输入订阅地址导入插件（单文件/订阅清单），一键更新全部订阅插件，保留订阅来源与版本对比。
+- MV推荐兜底：插件有MV取流无推荐方法时用mvSearch/search mv类型兜底出卡，空结果不缓存。

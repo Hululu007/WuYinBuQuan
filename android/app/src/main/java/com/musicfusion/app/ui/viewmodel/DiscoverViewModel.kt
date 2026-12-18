@@ -411,10 +411,12 @@ class DiscoverViewModel(
     ): List<com.musicfusion.app.plugin.MvCandidate> {
         val cache = cacheOf(plugin)
         cache.mvs?.let { return it }
-        val mvs = withTimeoutOrNull(15_000) {
+        val mvs = withTimeoutOrNull(30_000) {
             runCatching { plugin.recommendedMvs() }.getOrNull()
         }.orEmpty()
-        cache.mvs = mvs
+        // 空结果不缓存：插件未就绪/首拉超时后下次刷新重试，
+        // 否则 MV推荐整段永久隐藏（fix55）。
+        if (mvs.isNotEmpty()) cache.mvs = mvs
         return mvs
     }
 

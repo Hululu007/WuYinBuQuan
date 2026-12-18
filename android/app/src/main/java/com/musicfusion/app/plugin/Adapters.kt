@@ -219,7 +219,8 @@ class MusicFreeAdapter(
             """
             const p = globalThis.__mfPlugin;
             const item = ${track.rawJson};
-            const fn = p.mvSearch || p.searchMv || p.getMv;
+            const fn = p.mvSearch || p.searchMv || p.searchMV || p.getMv ||
+              p.searchVideo || p.getVideo || p.mvList || p.getMvList;
             if (typeof fn === "function") {
               const r = await fn.call(p, item, $kw);
               const list = Array.isArray(r) ? r : (r && r.data) || [];
@@ -273,7 +274,8 @@ class MusicFreeAdapter(
             const p = globalThis.__mfPlugin;
             const cand = ${candidate.rawJson};
             const fn = p.mvUrl || p.getMvUrl || p.getMvSource ||
-              p.getVideoSource || p.getVideoUrl;
+              p.getVideoSource || p.getVideoUrl || p.getMvDetail ||
+              p.mvDetail || p.getVideoDetail;
             if (typeof fn === "function") {
               const r = await fn.call(p, cand, $q);
               if (r && r.url) return r;
@@ -662,25 +664,58 @@ class MusicFreeAdapter(
     }
 
     /**
-     * MV 推荐：MusicFree 上游无标准方法，按扩展别名探测
-     * （getRecommendMv/getMvRecommend/recommendMv/getTopMv），
-     * 候选解析与 mvSearch 同口径，取链走 mvUrl 共用通道；
-     * 不支持返回空，发现页整段隐藏。
+     * MV 推荐：MusicFree 上游无标准方法。逐级尝试：
+     * 推荐扩展别名 -> mvSearch 热门词 -> search mv/video 类型。
+     * 新版网易等插件只有 MV 取流（mvUrl/search mv）而无推荐
+     * 方法时靠后两级兜底出卡，不再整段隐藏；全失败才返回空。
+     * 候选解析与 mvSearch 同口径，取链走 mvUrl 共用通道。
      */
     override suspend fun recommendedMvs(): List<MvCandidate> {
         val json = runCatching {
             runtime.evalJson(
                 """
                 const p = globalThis.__mfPlugin;
-                const fn = p.getRecommendMv || p.getMvRecommend ||
-                  p.recommendMv || p.getTopMv;
-                if (typeof fn !== "function") return [];
-                const r = await fn.call(p, 1);
-                const list = Array.isArray(r) ? r
-                  : (r && (r.data || r.musicList)) || [];
-                return Array.isArray(list) ? list : [];
+                const pick = (r) => {
+                  const list = Array.isArray(r) ? r
+                    : (r && (r.data || r.musicList || r.mvs || r.videos ||
+                        r.list || r.result)) || [];
+                  return Array.isArray(list) ? list : [];
+                };
+                const rec = p.recommendedMvs || p.getRecommendMv ||
+                  p.getRecommendMVs || p.getMvRecommend || p.recommendMv ||
+                  p.recommendMvs || p.getTopMv || p.getHotMv || p.getNewMv ||
+                  p.mvRecommend || p.getMvRecommendations;
+                if (typeof rec === "function") {
+                  for (const args of [[1], []]) {
+                    try {
+                      const list = pick(await rec.apply(p, args));
+                      if (list.length) return list;
+                    } catch (e) { /* 换签名再试 */ }
+                  }
+                }
+                const ms = p.mvSearch || p.searchMv || p.searchMV ||
+                  p.getMv || p.searchVideo || p.getVideo;
+                if (typeof ms === "function") {
+                  for (const kw of ["热门MV", "MV"]) {
+                    try {
+                      const list = pick(await ms.call(p, null, kw));
+                      if (list.length) return list;
+                    } catch (e) { /* 换词再试 */ }
+                  }
+                }
+                if (typeof p.search === "function") {
+                  for (const type of ["mv", "video"]) {
+                    for (const kw of ["热门MV", ""]) {
+                      try {
+                        const list = pick(await p.search(kw, 1, type));
+                        if (list.length) return list;
+                      } catch (e) { /* 类型不支持则试下一种 */ }
+                    }
+                  }
+                }
+                return [];
                 """.trimIndent(),
-                timeoutMs = 15_000,
+                timeoutMs = 25_000,
             )
         }.getOrNull() ?: return emptyList()
         val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
