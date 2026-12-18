@@ -85,5 +85,7 @@ check("设置页 NAS 直达弹窗", mine.includes("showConnect = true") &&
   mine.includes("SettingsPage.LIBRARY"));
 check("我的提示卡共用同入口", nav.includes("onNasStatusClick = onNasStatusClick"));
 
+check("fix42设置提示3秒自动消失", nav.includes("LaunchedEffect(mineMessage)") &&
+  nav.includes("kotlinx.coroutines.delay(3000)"));
 console.log(failures ? `\n${failures} 项失败` : "\nsettings-hierarchy-verify 全过");
 process.exit(failures ? 1 : 0);

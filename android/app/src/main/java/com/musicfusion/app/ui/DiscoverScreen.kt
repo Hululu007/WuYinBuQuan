@@ -401,7 +401,7 @@ fun DiscoverScreen(
             )
         }
 
-        DiscoverScopeChips(state, onScopeChange, onToggleSource)
+        DiscoverScopeChips(state, onScopeChange)
 
         // 发现页（fix41 原型）：继续听 → 推荐歌单 → MV推荐 → 榜单
         // → 最近播放；三处标题右侧插件下拉同步过滤，搜索结果单独页。
@@ -1297,7 +1297,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
 private fun DiscoverScopeChips(
     state: DiscoverUiState,
     onScopeChange: (DiscoverScope) -> Unit,
-    onToggleSource: (String) -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
     Row(
@@ -1338,23 +1337,7 @@ private fun DiscoverScopeChips(
             }
         }
     }
-    if (state.sourceNames.size > 1 &&
-        (state.scope == DiscoverScope.ALL ||
-            state.scope == DiscoverScope.ONLINE)
-    ) {
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
-            modifier = Modifier.padding(bottom = tokens.itemSpacing),
-        ) {
-            items(state.sourceNames) { name ->
-                FilterChip(
-                    selected = name in state.selectedSources,
-                    onClick = { onToggleSource(name) },
-                    label = { Text(name, fontSize = tokens.bodySize) },
-                )
-            }
-        }
-    }
+    // fix42：插件子分类chips行已删（与三处标题下拉重复占位）
 }
 
 /**
@@ -1534,7 +1517,7 @@ private fun SearchResultsPage(
                 TextButton(onClick = onSearch) { Text("搜索") }
             },
         )
-        DiscoverScopeChips(state, onScopeChange, onToggleSource)
+        DiscoverScopeChips(state, onScopeChange)
         state.searchMessage?.let { message ->
             Text(
                 message, fontSize = tokens.bodySize,

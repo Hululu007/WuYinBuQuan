@@ -184,6 +184,8 @@ check("搜索结果单独页加分页", discover.includes("SearchResultsPage(") 
   discover.includes("加载更多结果") && discoverVm.includes("onLoadMoreSearch"));
 check("榜单大卡色块封面印戳", discover.includes("card.chartTitle.take(2)") &&
   discover.includes("SourceStampCard("));
+check("fix42删插件子分类chips行", !discover.includes("items(state.sourceNames)") &&
+  discover.includes("DiscoverScopeChips(state, onScopeChange)"));
 if (failures) {
   console.log(`discover-recommend-verify: ${failures} FAIL`);
   process.exit(1);

@@ -189,6 +189,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         mutableStateOf<com.musicfusion.app.download.StorageStats?>(null)
     }
     var mineMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    // fix42：设置页提示一次性显示，结果类提示 3 秒自动消失不残留
+    LaunchedEffect(mineMessage) {
+        val msg = mineMessage
+        if (msg != null && !msg.startsWith("正在")) {
+            kotlinx.coroutines.delay(3000)
+            if (mineMessage == msg) mineMessage = null
+        }
+    }
     /** 曲库页操作反馈（歌单/收藏/下载/扫描），LibraryScreen 顶部展示。 */
     var libraryMessage by rememberSaveable { mutableStateOf<String?>(null) }
     /** 发现页下载反馈（提交中/成功/失败），DiscoverScreen 内展示。 */
