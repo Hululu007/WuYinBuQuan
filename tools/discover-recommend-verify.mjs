@@ -206,6 +206,21 @@ check("fix45发现页缓存先展示后刷新", discoverVm.includes("restoreOnli
 check("fix45封面磁盘缓存", mainActivity.includes("cover_cache") &&
   mainActivity.includes("DiskCache.Builder()") &&
   coverImage.includes("diskCachePolicy"));
+// fix46：详情/全部榜单全屏（外层 Box，与搜索页同层，页眉下不再嵌套）
+check("fix46详情全屏覆盖页眉", discover.includes(
+  "歌单/榜单详情全屏页（fix46）") &&
+  discover.indexOf("state.detail?.let") >
+    discover.indexOf("PageHeader(") &&
+  discover.indexOf("state.detail?.let") <
+    discover.indexOf("if (state.searchPageOpen)") &&
+  detail.includes("全屏单独页渲染（fix46"));
+check("fix46全部榜单全屏", discover.includes(
+  "全部榜单全屏单独页（fix46）") &&
+  discover.indexOf("if (state.allChartsOpen)") <
+    discover.indexOf("state.detail?.let"));
+check("fix46搜索页顶部问候NAS行", discover.includes(
+  "GreetingNasRow(state.nasState, onNasStatusClick)") &&
+  discover.includes("onNasStatusClick = onNasStatusClick,"));
 if (failures) {
   console.log(`discover-recommend-verify: ${failures} FAIL`);
   process.exit(1);

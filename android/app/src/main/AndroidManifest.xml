@@ -24,6 +24,14 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- 导入插件可选 MT/MP 文件管理器（fix46）：Android 11+ 包
+         可见性需声明，才能探活并显式拉起对应 App 选择器 -->
+    <queries>
+        <package android:name="bin.mt.plus" />
+        <package android:name="bin.mt.plus.canary" />
+        <package android:name="io.github.abdurazaaqmohammed.MPManager" />
+    </queries>
+
     <application
         android:label="五音不全"
         android:theme="@android:style/Theme.Material.NoActionBar">

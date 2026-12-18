@@ -119,8 +119,10 @@ fun MineScreen(
     state: MineUiState,
     onImportPluginUrl: (String) -> Unit,
     onImportPluginFile: () -> Unit,
-    /** 第三方文件管理器选插件（fix45 ACTION_GET_CONTENT 弹窗）。 */
-    onImportPluginFileExternal: () -> Unit = {},
+    /** MT管理器选插件（fix46 显式包名真调用其文件选择器）。 */
+    onImportPluginFileMt: () -> Unit = {},
+    /** MP文件管理器选插件（fix46 显式包名真调用其文件选择器）。 */
+    onImportPluginFileMp: () -> Unit = {},
     onTogglePlugin: (InstalledPlugin, Boolean) -> Unit,
     onRemovePlugin: (InstalledPlugin) -> Unit,
     onConnectServer: (url: String, username: String, password: String) -> Unit,
@@ -990,8 +992,9 @@ fun MineScreen(
         }
     }
     if (showImportFileChooser) {
-        // 导入方式选择（fix45）：系统选择器看不到 .js 时
-        // 可改用 MT/MP 等第三方文件管理器打开目录选文件
+        // 导入方式选择（fix46 三项分开真调用）：系统选择器
+        // 看不到新 .js 时，MT/MP 各自显式拉起对应 App 的
+        // 文件选择器（按包名），未安装明示并回退系统选择器
         AlertDialog(
             onDismissRequest = { showImportFileChooser = false },
             title = { Text("导入插件文件") },
@@ -1003,8 +1006,12 @@ fun MineScreen(
                     }) { Text("系统文件选择器") }
                     TextButton(onClick = {
                         showImportFileChooser = false
-                        onImportPluginFileExternal()
-                    }) { Text("其他文件管理器（MT/MP等）") }
+                        onImportPluginFileMt()
+                    }) { Text("MT管理器") }
+                    TextButton(onClick = {
+                        showImportFileChooser = false
+                        onImportPluginFileMp()
+                    }) { Text("MP文件管理器") }
                 }
             },
             confirmButton = {},

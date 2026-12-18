@@ -163,9 +163,26 @@ check("网易无param补大图", adapters.includes("music.126.net") &&
 check("插件选择器只传全放行", (nav.match(/arrayOf\("\*\/\*"\)/g) || []).length >= 2 &&
   !nav.includes('"text/javascript", "application/javascript"'));
 
-check("第三方文件管理器选插件", nav.includes("ACTION_GET_CONTENT") &&
-  nav.includes("createChooser") && nav.includes("CATEGORY_OPENABLE") &&
-  mine.includes("其他文件管理器（MT/MP等）") &&
-  mine.includes("系统文件选择器"));
+// fix46：三项分开真调用，作废 fix45 系统弹窗口径
+check("导入选择器三项分开", mine.includes("系统文件选择器") &&
+  mine.includes('"MT管理器"') && mine.includes('"MP文件管理器"') &&
+  !mine.includes("其他文件管理器（MT/MP等）") &&
+  mine.includes("onImportPluginFileMt") &&
+  mine.includes("onImportPluginFileMp"));
+check("MT/MP显式包名真调用", nav.includes("ACTION_GET_CONTENT") &&
+  nav.includes("setPackage(installed)") &&
+  nav.includes('"bin.mt.plus"') &&
+  nav.includes('"io.github.abdurazaaqmohammed.MPManager"') &&
+  nav.includes("CATEGORY_OPENABLE") &&
+  !nav.includes("createChooser"));
+check("未安装明示回退系统选择器", nav.includes("未检测到") &&
+  nav.includes("已改用系统文件选择器") &&
+  nav.includes("launchPluginFilePicker("));
+const manifest = readFileSync(
+  join(here, "..", "android/app/src/main/AndroidManifest.xml"), "utf8");
+check("Manifest包可见性声明", manifest.includes("<queries>") &&
+  manifest.includes('android:name="bin.mt.plus"') &&
+  manifest.includes(
+    'android:name="io.github.abdurazaaqmohammed.MPManager"'));
 
 console.log(`library-tabs-nas-verify: ${passed} checks passed`);

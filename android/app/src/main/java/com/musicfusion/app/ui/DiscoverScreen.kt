@@ -720,42 +720,45 @@ fun DiscoverScreen(
                 )
             }
         }
-        // 全部榜单单独页（fix41）：详情覆盖在其上，返回先回本页
-        if (state.allChartsOpen) {
-            AllChartsPage(
-                pluginName = state.selectedOnlinePlugin.orEmpty(),
-                cards = state.chartCards,
-                onBack = onCloseAllCharts,
-                onOpenChart = onOpenChart,
-            )
         }
-        // 集合详情覆盖层：发现页 LazyColumn 保持组合，
-        // 返回时滚动位置原样保留
-        state.detail?.let { detail ->
-            CollectionDetailScreen(
-                detail = detail,
-                serverConnected = state.serverConnected,
-                downloadingKeys = state.downloadingKeys,
-                onBack = onCloseDetail,
-                onLoadMore = onLoadMoreDetail,
-                onPlay = onDetailPlay,
-                onPlayAll = onDetailPlayAll,
-                onEnqueueAll = onDetailEnqueueAll,
-                onCollect = onDetailCollect,
-                onPlayMv = onDetailPlayMv,
-                onFavorite = onDetailFavorite,
-                onEnqueueTrack = onDetailEnqueueTrack,
-                onKaraoke = onKaraoke,
-                onDownload = onDownload,
-            )
-        }
-        }
+    }
+    // 全部榜单全屏单独页（fix46）：与搜索页同层覆盖整个内容区，
+    // 不再挤在发现页页眉下；详情覆盖在其上，返回先回本页
+    if (state.allChartsOpen) {
+        AllChartsPage(
+            pluginName = state.selectedOnlinePlugin.orEmpty(),
+            cards = state.chartCards,
+            onBack = onCloseAllCharts,
+            onOpenChart = onOpenChart,
+        )
+    }
+    // 歌单/榜单详情全屏页（fix46）：覆盖发现页页眉（问候/标题/
+    // 搜索/chips 全去掉），只留详情返回+头图+列表舒展显示；
+    // 发现页 Column 保持组合，返回滚动位置原样保留
+    state.detail?.let { detail ->
+        CollectionDetailScreen(
+            detail = detail,
+            serverConnected = state.serverConnected,
+            downloadingKeys = state.downloadingKeys,
+            onBack = onCloseDetail,
+            onLoadMore = onLoadMoreDetail,
+            onPlay = onDetailPlay,
+            onPlayAll = onDetailPlayAll,
+            onEnqueueAll = onDetailEnqueueAll,
+            onCollect = onDetailCollect,
+            onPlayMv = onDetailPlayMv,
+            onFavorite = onDetailFavorite,
+            onEnqueueTrack = onDetailEnqueueTrack,
+            onKaraoke = onKaraoke,
+            onDownload = onDownload,
+        )
     }
     // 搜索结果全屏单独页（fix43）：覆盖整个内容区含页眉位置，
     // 只留一套搜索框+范围chips；返回清搜索，发现页滚动保留
     if (state.searchPageOpen) {
         SearchResultsPage(
             state = state,
+            onNasStatusClick = onNasStatusClick,
             onBack = onClearSearch,
             onKeywordChange = onKeywordChange,
             onSearch = onSearch,
@@ -1521,6 +1524,7 @@ private fun AllChartsPage(
 @Composable
 private fun SearchResultsPage(
     state: DiscoverUiState,
+    onNasStatusClick: () -> Unit,
     onBack: () -> Unit,
     onKeywordChange: (String) -> Unit,
     onSearch: () -> Unit,
@@ -1538,6 +1542,8 @@ private fun SearchResultsPage(
             .background(tokens.background)
             .padding(tokens.screenPadding),
     ) {
+        // 顶部问候+NAS连接状态行（fix46），其余不变
+        GreetingNasRow(state.nasState, onNasStatusClick)
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) {
                 Text("‹ 返回", fontSize = tokens.bodySize)

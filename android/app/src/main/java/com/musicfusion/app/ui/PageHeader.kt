@@ -45,24 +45,8 @@ fun PageHeader(
     trailing: @Composable () -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
-    val hour = remember {
-        java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-    }
-    val greeting = when {
-        hour < 6 -> "夜深了"
-        hour < 12 -> "早上好"
-        hour < 18 -> "下午好"
-        else -> "晚上好"
-    }
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "$greeting · ",
-                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
-            )
-            // NAS 三态（未配置灰/已连接绿/已断开红），三态均可点跳配置
-            NasStatusRow(nasState, onNasStatusClick)
-        }
+        GreetingNasRow(nasState, onNasStatusClick)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -117,5 +101,34 @@ fun PageHeader(
                 },
             )
         }
+    }
+}
+
+/**
+ * 问候 + NAS 三态状态行（fix46 抽出共用）：六页页眉与搜索
+ * 全屏页顶部同款；三态（未配置灰/已连接绿/已断开红）均可点
+ * 跳设置曲库与存储配置。
+ */
+@Composable
+fun GreetingNasRow(
+    nasState: NasConnectionState,
+    onNasStatusClick: () -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val hour = remember {
+        java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    }
+    val greeting = when {
+        hour < 6 -> "夜深了"
+        hour < 12 -> "早上好"
+        hour < 18 -> "下午好"
+        else -> "晚上好"
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "$greeting · ",
+            fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+        )
+        NasStatusRow(nasState, onNasStatusClick)
     }
 }

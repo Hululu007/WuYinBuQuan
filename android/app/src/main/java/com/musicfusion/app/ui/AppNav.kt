@@ -267,9 +267,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         }
     }
 
-    // 第三方文件管理器选插件（fix45）：ACTION_GET_CONTENT +
-    // 系统弹窗列出 MT/MP 等文件管理器，不只系统 DocumentsUI；
-    // 类型全放行，读回 uri 内容走同一导入流程
+    // MT/MP 文件管理器选插件（fix46）：显式 setPackage 真调用
+    // 对应 App 的文件选择器，不再走系统弹窗（弹窗仍落回系统
+    // 选择器、新文件夹 .js 看不到）；类型全放行，读回 uri
+    // 内容走同一导入流程。包名清单见下方 launchPluginFilePicker
     val pluginFileExternalLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
@@ -1439,17 +1440,24 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             // 滤掉看不见；全放行后靠格式探测校验
                             pluginFileLauncher.launch(arrayOf("*/*"))
                         },
-                        onImportPluginFileExternal = {
-                            val intent = android.content.Intent(
-                                android.content.Intent.ACTION_GET_CONTENT,
-                            ).apply {
-                                type = "*/*"
-                                addCategory(
-                                    android.content.Intent.CATEGORY_OPENABLE)
-                            }
-                            pluginFileExternalLauncher.launch(
-                                android.content.Intent.createChooser(
-                                    intent, "选择插件文件"))
+                        onImportPluginFileMt = {
+                            // MT管理器已知包名变体（正式版/Canary）
+                            launchPluginFilePicker(
+                                context, "MT管理器",
+                                listOf("bin.mt.plus", "bin.mt.plus.canary"),
+                                pluginFileExternalLauncher,
+                            ) { mineMessage = it }
+                                ?: pluginFileLauncher.launch(arrayOf("*/*"))
+                        },
+                        onImportPluginFileMp = {
+                            // MP文件管理器（MP Manager）包名
+                            launchPluginFilePicker(
+                                context, "MP文件管理器",
+                                listOf(
+                                    "io.github.abdurazaaqmohammed.MPManager"),
+                                pluginFileExternalLauncher,
+                            ) { mineMessage = it }
+                                ?: pluginFileLauncher.launch(arrayOf("*/*"))
                         },
                         onTogglePlugin = { plugin, enabled ->
                             scope.launch {
@@ -2124,4 +2132,43 @@ private fun parseCapabilities(
         com.musicfusion.app.plugin.PluginCapability.PLAY,
         com.musicfusion.app.plugin.PluginCapability.LYRIC,
     ) else emptySet()
+}
+
+/**
+ * 显式拉起指定文件管理器（MT/MP）的插件文件选择器（fix46）：
+ * 按已知包名逐个探活（需 Manifest <queries> 声明包可见性），
+ * 装了的第一个用 ACTION_GET_CONTENT + setPackage 真调用其
+ * 选择界面；都没装或拉起失败时经 [onMessage] 明示并返回
+ * null，由调用方回退系统文件选择器，不静默无事发生。
+ * 成功拉起返回 Unit。
+ */
+private fun launchPluginFilePicker(
+    context: android.content.Context,
+    appName: String,
+    packages: List<String>,
+    launcher: androidx.activity.result.ActivityResultLauncher<
+        android.content.Intent>,
+    onMessage: (String) -> Unit,
+): Unit? {
+    val installed = packages.firstOrNull { pkg ->
+        runCatching {
+            context.packageManager.getPackageInfo(pkg, 0)
+        }.isSuccess
+    }
+    if (installed == null) {
+        onMessage("未检测到$appName，已改用系统文件选择器")
+        return null
+    }
+    val intent = android.content.Intent(
+        android.content.Intent.ACTION_GET_CONTENT,
+    ).apply {
+        type = "*/*"
+        addCategory(android.content.Intent.CATEGORY_OPENABLE)
+        setPackage(installed)
+    }
+    return runCatching { launcher.launch(intent) }
+        .onFailure {
+            onMessage("$appName 文件选择器打开失败，已改用系统文件选择器")
+        }
+        .getOrNull()
 }

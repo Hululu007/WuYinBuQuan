@@ -49,7 +49,8 @@ import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
  * 不默认整单播放。头图/标题/N首·总时长/来源 pill/简介展开，
  * 播放全部/随机播放/收藏歌单/加入队列，歌曲分页全量加载，
  * 行溢出菜单：播放/加入队列/收藏/MV/K歌/下载本地或 NAS。
- * 作为发现页覆盖层渲染，返回保留发现页滚动位置。
+ * 作为全屏单独页渲染（fix46，覆盖发现页页眉），
+ * 返回保留发现页滚动位置。
  */
 @Composable
 fun CollectionDetailScreen(
