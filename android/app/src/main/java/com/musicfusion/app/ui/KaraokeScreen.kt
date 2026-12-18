@@ -227,18 +227,17 @@ fun KaraokeScreen(
     val cardColors = CardDefaults.cardColors(
         containerColor = tokens.card, contentColor = tokens.onSurface,
     )
-    Box(
-        // fix47：背景与其他底部菜单页统一，不再用偏绿舞台渐变
-        modifier = Modifier.fillMaxSize().background(tokens.background),
+    // fix53：与电台/我的等页同构——单层 Column + screenPadding，
+    // 不再外套 Box 背景层；间距用 itemSpacing 与其他页一致，
+    // 避免页眉下方多出一片空白（sectionSpacing 过大）。
+    // 整页可滚：固定区（歌词/音高图/控件/扫码卡）+ 候选/队列
+    // 在小屏/横屏/TV 720p 下必然超高，不滚则底部队列被裁掉
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(tokens.screenPadding),
+        verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
     ) {
-        // 整页可滚：固定区（歌词/音高图/控件/扫码卡）+ 候选/队列
-        // 在小屏/横屏/TV 720p 下必然超高，不滚则底部队列被裁掉
-        Column(
-            modifier = Modifier.fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(tokens.screenPadding),
-            verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
-        ) {
             // 六页统一页眉（fix37）：问候+NAS三态+标题+搜歌点歌
             PageHeader(
                 nasState = nasState,
@@ -831,7 +830,6 @@ fun KaraokeScreen(
                 }
             }
         }
-    }
 }
 
 /**
