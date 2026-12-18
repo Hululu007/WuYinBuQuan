@@ -204,6 +204,24 @@ android {
     }
 }
 
+// fix50 APK 输出名：wuyinbuquan-<buildType>.apk（debug 即
+// wuyinbuquan-debug.apk），在 Gradle 侧改名绕过 workflow 产物名；
+// ABI splits 时带 ABI 后缀防同名覆盖。
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            val abi = output.filters.find {
+                it.filterType ==
+                    com.android.build.api.variant.FilterConfiguration.FilterType.ABI
+            }?.identifier
+            output.outputFileName.set(
+                if (abi != null) "wuyinbuquan-${variant.buildType}-$abi.apk"
+                else "wuyinbuquan-${variant.buildType}.apk"
+            )
+        }
+    }
+}
+
 // ABI splits 的 versionCode 偏移（仅 -PabiSplits=true 时生效）：
 // 注入的 appVersionCode 是 universal 码（末位 0），拆包在其上加偏移。
 // arm64 偏移 > armeabi：arm64 设备两种包都能装，系统/更新器按

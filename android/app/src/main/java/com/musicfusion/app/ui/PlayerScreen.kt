@@ -999,9 +999,9 @@ fun MiniPlayerBar(
                 horizontal = tokens.itemSpacing,
                 vertical = tokens.chipSpacing,
             )
-            // fix47：六页胶囊统一半透明卡色，发现页不再用纯深底
+            // fix50：深色半透明底+亮字，下层歌名透出重叠仍可读
             .background(
-                color = tokens.card,
+                color = Color(0xE61A2038),
                 shape = RoundedCornerShape(tokens.miniPlayerRadius),
             )
             .padding(horizontal = tokens.cardPadding),
@@ -1013,7 +1013,7 @@ fun MiniPlayerBar(
                 "${state.title} · ${state.artistText}",
                 fontSize = tokens.bodySize,
                 fontWeight = FontWeight.Medium,
-                color = tokens.onSurface,
+                color = Color(0xFFF2F5FF),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
@@ -1027,8 +1027,8 @@ fun MiniPlayerBar(
             Icon(
                 painterResource(R.drawable.ic_desktop_lyric),
                 contentDescription = "桌面歌词",
-                tint = if (desktopLyricOn) tokens.primary
-                    else tokens.onSurfaceMuted,
+                tint = if (desktopLyricOn) Color(0xFF7EE0C3)
+                    else Color(0xFFB9C4DE),
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -1043,7 +1043,7 @@ fun MiniPlayerBar(
                     else R.drawable.ic_player_play,
                 ),
                 contentDescription = if (state.isPlaying) "暂停" else "播放",
-                tint = tokens.primary,
+                tint = Color(0xFF7EE0C3),
                 modifier = Modifier.size(28.dp),
             )
         }
@@ -1058,9 +1058,9 @@ fun MiniPlayerBar(
         Text(
             hint ?: "",
             fontSize = tokens.captionSize,
-            color = tokens.onSurface,
+            color = Color(0xFFF2F5FF),
             modifier = Modifier
-                .background(tokens.card, RoundedCornerShape(8.dp))
+                .background(Color(0xE61A2038), RoundedCornerShape(8.dp))
                 .padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }

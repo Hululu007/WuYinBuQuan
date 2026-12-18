@@ -304,6 +304,13 @@ class AppContainer(context: Context) {
                 }
                 remaining
             },
+            nasLyricStore = object : PlayerViewModel.NasLyricStore {
+                override suspend fun get(recordingId: String): String? =
+                    syncManager.nasLyrics(recordingId)
+                override suspend fun put(recordingId: String,
+                                         linesJson: String): Boolean =
+                    syncManager.putNasLyrics(recordingId, linesJson)
+            },
         )
         appScope.launch {
             // 回收进程被杀留下的僵尸下载任务（标 failed 可重试）

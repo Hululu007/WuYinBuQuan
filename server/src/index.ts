@@ -101,7 +101,7 @@ import { DatabaseSync } from "node:sqlite";
 import { handleTranscode, pruneTranscodeCache } from "./transcode.ts";
 import { hashFile, matchDuplicate } from "./dedup.ts";
 import type { DedupCandidate } from "./dedup.ts";
-import { handleGetLyrics, handlePutLyrics, plainLyricsFor } from "./lyrics.ts";
+import { handleGetLyrics, handlePutLyrics, plainLyricsFor, storeLyrics } from "./lyrics.ts";
 import {
   countAdmins,
   createUser,
@@ -2167,6 +2167,13 @@ async function runDownloadTask(id: string): Promise<void> {
              AND s.content_hash = ? ORDER BY s.created_at ASC LIMIT 1`,
         ).get(contentHash) as Row | undefined;
         if (existing) {
+          // fix50：哈希判重命中也回填歌词到既有 Recording
+          try {
+            const meta = JSON.parse(String(task.meta_json ?? "{}")) as unknown;
+            if (isRecord(meta) && isRecord(meta.lyrics)) {
+              storeLyrics(db, String(existing.recording_id), meta.lyrics);
+            }
+          } catch { /* 歌词回填失败不阻断判重 */ }
           rmSync(finalPath, { force: true });
           finalPath = null;
           updateDownloadTask(id, {
@@ -2270,6 +2277,13 @@ async function runDownloadTask(id: string): Promise<void> {
       db.exec("ROLLBACK");
       throw err;
     }
+    // fix50：入库同步存歌词（meta_json.lyrics），播 NAS 优先读库内
+    try {
+      const meta = JSON.parse(String(task.meta_json ?? "{}")) as unknown;
+      if (isRecord(meta) && isRecord(meta.lyrics)) {
+        storeLyrics(db, recordingId, meta.lyrics);
+      }
+    } catch { /* 歌词写入失败不阻断入库 */ }
     updateDownloadTask(id, {
       status: "done", progress: 1, recording_id: recordingId,
       source_id: hashId("src_", "nas_file:" + relPath), error: null,
@@ -5616,7 +5630,12 @@ const server = createServer((req, res) => {
           }
         }
         // MV 入库附加元数据（target='mv' 时存 meta_json，ingest 时消费）
+        // fix50：NAS 下载随任务带歌词（body.lyrics={lines}），存 meta_json
+        // 入库时写 lyrics 表；重复判重命中也回填存量无歌词歌曲。
         let metaJson: string | null = null;
+        if (target === "nas" && isRecord(body.lyrics)) {
+          metaJson = JSON.stringify({ lyrics: body.lyrics });
+        }
         if (target === "mv") {
           if (body.songDurationMs !== undefined &&
               (typeof body.songDurationMs !== "number" ||
@@ -5673,6 +5692,9 @@ const server = createServer((req, res) => {
             nasDedupCandidates(),
           );
           if (dup) {
+            if (isRecord(body.lyrics)) {
+              storeLyrics(db, dup.candidate.id, body.lyrics);
+            }
             sendJson(res, 200, {
               ok: true,
               duplicate: true,

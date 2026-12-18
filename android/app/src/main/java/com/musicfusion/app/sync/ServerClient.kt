@@ -264,6 +264,7 @@ class ServerClient(
         recordingId: String? = null,
         songDurationMs: Long? = null,
         mvMeta: JSONObject? = null,
+        lyricsLinesJson: String? = null,
     ): JSONObject {
         val body = JSONObject()
             .put("target", target)
@@ -279,6 +280,12 @@ class ServerClient(
         // fix48 下载前判重时长（歌名+歌手+时长±3s）
         songDurationMs?.let { body.put("durationMs", it) }
         mvMeta?.let { body.put("mv", it) }
+        // fix50：随下载任务带歌词入库（LyricLine[] -> {lines}）
+        lyricsLinesJson?.let { json ->
+            runCatching { JSONArray(json) }.getOrNull()
+                ?.takeIf { it.length() > 0 }
+                ?.let { body.put("lyrics", JSONObject().put("lines", it)) }
+        }
         return request("POST", "/api/downloads", body, auth = true)
     }
 
@@ -309,6 +316,27 @@ class ServerClient(
         val arr = json.optJSONArray("recordings") ?: JSONArray()
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
     }
+
+    /** NAS 库内歌词（GET /api/lyrics/:id，fix50）；无歌词 404 回 null。 */
+    suspend fun getLyrics(recordingId: String): String? {
+        val json = runCatching {
+            request("GET", "/api/lyrics/" +
+                java.net.URLEncoder.encode(recordingId, "UTF-8")
+                    .replace("+", "%20"), body = null, auth = true)
+        }.getOrNull() ?: return null
+        val lines = json.optJSONArray("lines") ?: return null
+        return if (lines.length() == 0) null else lines.toString()
+    }
+
+    /** 回存歌词到 NAS（PUT /api/lyrics/:id，fix50 存量补齐）。 */
+    suspend fun putLyrics(recordingId: String, linesJson: String): Boolean =
+        runCatching {
+            request("PUT", "/api/lyrics/" +
+                java.net.URLEncoder.encode(recordingId, "UTF-8")
+                    .replace("+", "%20"),
+                JSONObject().put("lines", JSONArray(linesJson)), auth = true)
+            true
+        }.getOrDefault(false)
 
     /** NAS MV 库列表（GET /api/mv，只读放行；q 按歌名/歌手/专辑包含匹配）。 */
     suspend fun listMv(query: String = "", limit: Int = 200): List<NasMvRecording> {

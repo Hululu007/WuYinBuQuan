@@ -1705,11 +1705,16 @@ private fun downloadTrack(
                 return@launch
             }
             if (target == DownloadTarget.NAS) {
+                // fix50：下载入库同步取歌词随任务提交（失败不阻断下载）
+                val lyricsJson = runCatching {
+                    plugin.lyricJson(pluginTrack)
+                }.getOrNull()
                 container.syncManager.createNasDownload(
                     url = resolved.url, headers = resolved.headers,
                     title = track.title, artists = track.artists,
                     album = track.album, coverUrl = track.coverUrl,
                     songDurationMs = track.durationMs,
+                    lyricsLinesJson = lyricsJson,
                 ).fold(
                     onSuccess = { result ->
                         if (result.startsWith("duplicate:")) {

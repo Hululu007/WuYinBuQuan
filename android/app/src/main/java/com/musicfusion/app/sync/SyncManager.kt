@@ -342,6 +342,7 @@ class SyncManager(
         recordingId: String? = null,
         songDurationMs: Long? = null,
         mvMeta: JSONObject? = null,
+        lyricsLinesJson: String? = null,
     ): Result<String> {
         val client = client()
             ?: return Result.failure(IllegalStateException("未连接服务端"))
@@ -351,6 +352,7 @@ class SyncManager(
                 artists = artists, album = album, coverUrl = coverUrl,
                 target = target, recordingId = recordingId,
                 songDurationMs = songDurationMs, mvMeta = mvMeta,
+                lyricsLinesJson = lyricsLinesJson,
             )
             // fix48 服务端判重命中：不建任务不下载，回显已存在
             if (task.optBoolean("duplicate")) {
@@ -381,6 +383,13 @@ class SyncManager(
             serverId ?: "已提交"
         }
     }
+
+    /** NAS 库内歌词读/回存（fix50，PlayerViewModel 注入）。 */
+    suspend fun nasLyrics(recordingId: String): String? =
+        client()?.getLyrics(recordingId)
+
+    suspend fun putNasLyrics(recordingId: String, linesJson: String): Boolean =
+        client()?.putLyrics(recordingId, linesJson) ?: false
 
     // ---------- collect：本地行 -> envelope ----------
 

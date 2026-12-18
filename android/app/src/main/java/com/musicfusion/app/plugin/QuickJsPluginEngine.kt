@@ -119,7 +119,32 @@ class QuickJsPluginEngine(
         )
         val manifestJson = runtime.evalJson(
             """
-            const p = globalThis.module.exports || {};
+            let p = globalThis.module.exports || {};
+            // fix50：兼容 default 导出与方法别名变体（qq.js 等）：
+            // 解包 default、把别名归一到标准方法名，能力探测与
+            // Adapters 调用同口径，下拉/搜索不再误判仅取链。
+            if (p && typeof p === "object" && p.default &&
+                typeof p.default === "object" &&
+                (typeof p.search !== "function" ||
+                 typeof p.getMediaSource !== "function")) {
+              p = Object.assign({}, p.default, p);
+              delete p.default;
+            }
+            const alias = (std, names) => {
+              if (typeof p[std] === "function") return;
+              for (const n of names) {
+                if (typeof p[n] === "function") { p[std] = p[n]; return; }
+              }
+            };
+            alias("search", ["searchMusic", "searchSongs", "musicSearch"]);
+            alias("getMediaSource",
+              ["getMusicUrl", "getPlayUrl", "playUrl", "musicUrl"]);
+            alias("getLyric", ["getLyrics", "lyric", "getLyricText"]);
+            alias("getTopLists", ["getTopList", "topLists", "getCharts"]);
+            alias("getTopListDetail",
+              ["getTopListSongs", "topListDetail"]);
+            alias("getRecommendSheetsByTag",
+              ["getRecommendSheets", "recommendSheets"]);
             globalThis.__mfPlugin = p;
             return {
               platform: p.platform || p.name || p.title || "",
@@ -142,8 +167,11 @@ class QuickJsPluginEngine(
         // fix47：兼容无 platform 导出的 MusicFree 变体（如 qq.js）：
         // 依次从导出 name/title、源码头注释 @name、已知平台关键词推断，
         // 仍无则用源码哈希生成唯一名，不拒导入。
+        // fix50：源码头注释元数据（@name/@version/@author）兜底，
+        // qq.js 版本 1.6.3 写在头注释、不再显示 0.0.0。
+        val headMeta = parseHeadMeta(source)
         val platform = m.optString("platform").ifBlank {
-            inferMusicFreePlatform(source)
+            headMeta["name"] ?: inferMusicFreePlatform(source)
         }
         val caps = mutableSetOf<PluginCapability>()
         if (m.optBoolean("hasSearch")) caps += PluginCapability.SEARCH
@@ -159,12 +187,30 @@ class QuickJsPluginEngine(
         val manifest = PluginManifest(
             id = "musicfree:$platform",
             name = platform,
-            version = m.optString("version", "0.0.0"),
+            version = m.optString("version").takeIf {
+                it.isNotBlank() && it != "0.0.0"
+            } ?: headMeta["version"] ?: "0.0.0",
             format = PluginFormat.MUSICFREE,
-            author = if (m.isNull("author")) null else m.optString("author").ifBlank { null },
+            author = (if (m.isNull("author")) null
+                else m.optString("author").ifBlank { null })
+                ?: headMeta["author"],
             capabilities = caps,
         )
         return MusicFreeAdapter(manifest, runtime)
+    }
+
+    /** 头注释元数据 @name/@version/@author（fix50，MusicFree/LX 共用）。 */
+    private fun parseHeadMeta(source: String): Map<String, String> {
+        val head = source.take(8192)
+        val out = mutableMapOf<String, String>()
+        Regex("""@(\w+)\s+([^
+*]+)""").findAll(head).forEach { m ->
+            val key = m.groupValues[1].lowercase()
+            if (key in setOf("name", "version", "author", "description")) {
+                out.putIfAbsent(key, m.groupValues[2].trim())
+            }
+        }
+        return out
     }
 
     /** 无 platform 导出时推断插件名（fix47，qq.js 等变体）。 */

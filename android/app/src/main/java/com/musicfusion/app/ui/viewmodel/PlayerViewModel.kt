@@ -85,6 +85,8 @@ class PlayerViewModel(
      * 返回电台睡眠定时剩余分钟（无则 null）供转移到歌曲侧。
      */
     private val onPlaybackStarted: () -> Int? = { null },
+    /** NAS 库内歌词读/回存（fix50，AppContainer 注入 SyncManager）。 */
+    private val nasLyricStore: NasLyricStore = NoopNasLyricStore,
 ) : ViewModel() {
 
     interface FavoriteStore {
@@ -96,6 +98,17 @@ class PlayerViewModel(
     interface LyricCache {
         suspend fun get(recordingId: String): String?
         suspend fun put(recordingId: String, linesJson: String, wordTimed: Boolean)
+    }
+
+    interface NasLyricStore {
+        suspend fun get(recordingId: String): String?
+        suspend fun put(recordingId: String, linesJson: String): Boolean
+    }
+
+    object NoopNasLyricStore : NasLyricStore {
+        override suspend fun get(recordingId: String): String? = null
+        override suspend fun put(recordingId: String,
+                                 linesJson: String): Boolean = false
     }
 
     object NoopLyricCache : LyricCache {
@@ -782,6 +795,49 @@ class PlayerViewModel(
                 return
             }
         }
+        // fix50 NAS 来源：优先库内歌词；无则在线搜索匹配补齐并回存
+        if (badge.kind == BadgeKind.NAS_FILE && recordingId != null) {
+            val nasJson = runCatching { nasLyricStore.get(recordingId) }
+                .getOrNull()
+            val nasLines = nasJson?.let {
+                runCatching { parseLyricJson(it) }.getOrNull()
+            }
+            if (!nasLines.isNullOrEmpty() && nasJson != null) {
+                runCatching {
+                    lyricCache.put(recordingId, nasJson,
+                        wordTimed = nasLines.any { it.words.isNotEmpty() })
+                }
+                if (currentBadge == badge) _state.update {
+                    it.copy(lyricLines = withPseudoWords(nasLines),
+                        lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADED)
+                }
+                return
+            }
+            delay(1_500)
+            if (currentBadge != badge) return
+            val matched = matchOnlineLyric(track)
+            if (currentBadge != badge) return
+            val mLines = matched?.let {
+                runCatching { parseLyricJson(it) }.getOrNull()
+            }
+            if (matched == null || mLines.isNullOrEmpty()) {
+                _state.update {
+                    it.copy(lyricLines = emptyList(),
+                        lyricStatus = com.musicfusion.app.ui.LyricStatus.NONE)
+                }
+                return
+            }
+            runCatching { nasLyricStore.put(recordingId, matched) }
+            runCatching {
+                lyricCache.put(recordingId, matched,
+                    wordTimed = mLines.any { it.words.isNotEmpty() })
+            }
+            _state.update {
+                it.copy(lyricLines = withPseudoWords(mLines),
+                    lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADED)
+            }
+            return
+        }
         // 2) 插件拉取，成功落缓存。先让取链优先：同插件上下文串行，
         // 歌词抢先占锁会挤压取链（真机播放超时），延迟 1.5s 再拉
         delay(1_500)
@@ -811,6 +867,26 @@ class PlayerViewModel(
             it.copy(lyricLines = withPseudoWords(lines),
                 lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADED)
         }
+    }
+
+    /** 存量 NAS 无歌词：在线插件按歌名+歌手搜索，标题相等优先取词。 */
+    private suspend fun matchOnlineLyric(track: MergedTrackUi): String? {
+        val keyword = (track.title + " " +
+            track.artists.joinToString(" ")).trim()
+        val plugins = pluginManager.searchPlugins().filter {
+            com.musicfusion.app.plugin.PluginCapability.LYRIC in
+                it.manifest.capabilities
+        }
+        for (plugin in plugins) {
+            val page = runCatching { plugin.search(keyword, 1) }
+                .getOrNull() ?: continue
+            val hit = page.tracks.firstOrNull {
+                it.title.trim().equals(track.title.trim(), ignoreCase = true)
+            } ?: continue
+            val json = runCatching { plugin.lyricJson(hit) }.getOrNull()
+            if (!json.isNullOrBlank()) return json
+        }
+        return null
     }
 
     /**

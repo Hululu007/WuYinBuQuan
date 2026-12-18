@@ -156,6 +156,34 @@ export function validateLyricsPayload(body: unknown): LyricsValidationResult {
   return { ok: true, lyrics: { lines, wordTimed } };
 }
 
+/**
+ * fix50 入库写歌词（下载入库/判重回填共用）：校验后 upsert 并回填
+ * recordings.lyric_id；空/非法歌词返回 false 不抛错，不阻断下载入库。
+ */
+export function storeLyrics(
+  db: DatabaseSync,
+  recordingId: string,
+  payload: unknown,
+): boolean {
+  const validated = validateLyricsPayload(payload);
+  if (!validated.ok || validated.lyrics.lines.length === 0) return false;
+  const { lines, wordTimed } = validated.lyrics;
+  const id = lyricIdFor(recordingId);
+  const ts = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO lyrics (id, recording_id, lines_json, word_timed, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       recording_id = excluded.recording_id,
+       lines_json = excluded.lines_json,
+       word_timed = excluded.word_timed,
+       updated_at = excluded.updated_at`,
+  ).run(id, recordingId, JSON.stringify(lines), wordTimed ? 1 : 0, ts, ts);
+  db.prepare("UPDATE recordings SET lyric_id = ? WHERE id = ?")
+    .run(id, recordingId);
+  return true;
+}
+
 /** 确定性歌词行 id，与 index.ts hashId 同格式（前缀 + sha256 前 24 位）。 */
 export function lyricIdFor(recordingId: string): string {
   return "lyr_" + createHash("sha256").update(recordingId).digest("hex").slice(0, 24);
