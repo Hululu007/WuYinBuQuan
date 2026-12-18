@@ -38,20 +38,19 @@ check("常驻文案同步", mine.includes("发现/我的/设置常驻") &&
 check("引导文案去设置", discover.includes("去「设置」导入 MusicFree 插件") &&
   discoverVm.includes("搜索请到「设置」"));
 
-// 2) 设置页四分组顺序：界面 < 插件与音源 < 曲库与存储 < 播放
-const groupIdx = ['"界面"', '"插件与音源"', '"曲库与存储"', '"播放"']
-  .map((g) => mine.indexOf(g));
-check("设置四分组齐全且有序", groupIdx.every((i) => i >= 0) &&
-  groupIdx[0] < groupIdx[1] && groupIdx[1] < groupIdx[2] &&
-  groupIdx[2] < groupIdx[3]);
-// fix37 设置搜索索引含分组名，归属按卡片标题出现顺序核对
-check("分组归属：主题+底部菜单在界面组",
-  mine.indexOf('"主题", fontSize = tokens.sectionTitleSize') <
+// 2) fix38 设置层级：一级目录界面与导航 < 插件与音源 < 曲库与存储
+// < 播放 < 关于（目录 Triple 顺序），子页归属按 guard 位置核对
+const groupIdx = ['"界面与导航"', '"插件与音源"', '"曲库与存储"',
+  '"播放"', '"关于"'].map((g) => mine.indexOf(g));
+check("设置一级目录五类齐全且有序", groupIdx.every((i) => i >= 0) &&
+  groupIdx.every((v, i) => i === 0 || groupIdx[i - 1] < v));
+check("分组归属：底部菜单+主题在界面与导航子页",
+  mine.indexOf("SettingsPage.UI_NAV) {") <
     mine.indexOf('"底部菜单", fontSize = tokens.sectionTitleSize') &&
-  mine.indexOf('"底部菜单", fontSize = tokens.sectionTitleSize') <
-    mine.indexOf('"插件与音源", fontSize = tokens.sectionTitleSize'));
+  mine.indexOf('"主题", fontSize = tokens.sectionTitleSize') <
+    mine.indexOf("SettingsPage.PLUGINS) {"));
 check("分组归属：NAS+存储在曲库与存储组",
-  mine.indexOf('"曲库与存储", fontSize = tokens.sectionTitleSize') <
+  mine.indexOf("SettingsPage.LIBRARY) {") <
     mine.indexOf('"NAS服务器", fontSize = tokens.sectionTitleSize') &&
   mine.indexOf('"存储管理", fontSize = tokens.sectionTitleSize') <
     mine.indexOf('"播放", fontSize = tokens.sectionTitleSize') &&

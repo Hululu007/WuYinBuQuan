@@ -12,6 +12,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -135,11 +136,19 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val serverConfig by container.serverConfigStore.state.collectAsState()
     val syncStatus by container.syncManager.status.collectAsState()
     val nasState by container.syncManager.nasState.collectAsState()
-    /** NAS 状态点按直达设置配置：nonce 触发 MineScreen 滚动高亮。 */
+    /** NAS 状态点按直达填写界面（fix38）：未配置直接弹连接服务端
+     *  弹窗（发现页页眉/我的提示卡/设置三处一致，不多跳一步）；
+     *  已连接进设置曲库与存储定位 NAS 卡（同步/断开在卡上）。 */
     var highlightNasNonce by rememberSaveable { mutableStateOf(0) }
+    var showNasConnect by rememberSaveable { mutableStateOf(false) }
+    var recognitionOpen by rememberSaveable { mutableStateOf(false) }
     val onNasStatusClick: () -> Unit = {
-        current = Tab.MINE
-        highlightNasNonce++
+        if (serverConfig == null) {
+            showNasConnect = true
+        } else {
+            current = Tab.MINE
+            highlightNasNonce++
+        }
     }
     /** 继续听卡直达「我的」对应选项卡请求。 */
     var libraryTabRequest by rememberSaveable {
@@ -378,6 +387,60 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         if (isActive) coverPalette = palette
     }
 
+    if (showNasConnect) {
+        var nasUrl by remember { mutableStateOf(serverConfig?.serverUrl ?: "") }
+        var nasUsername by remember { mutableStateOf("") }
+        var nasPassword by remember { mutableStateOf("") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showNasConnect = false },
+            title = { Text("连接服务端") },
+            text = {
+                Column {
+                    androidx.compose.material3.OutlinedTextField(
+                        nasUrl, { nasUrl = it },
+                        label = { Text("服务端地址") },
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        nasUsername, { nasUsername = it },
+                        label = { Text("账号") },
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        nasPassword, { nasPassword = it },
+                        label = { Text("密码") },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = nasUrl.startsWith("http") &&
+                        nasUsername.isNotBlank(),
+                    onClick = {
+                        showNasConnect = false
+                        scope.launch {
+                            mineMessage = "正在连接服务端…"
+                            mineMessage = syncResultMessage(
+                                container.syncManager.connect(
+                                    nasUrl.trim(), nasUsername.trim(),
+                                    nasPassword,
+                                ))
+                            container.discoverViewModel.refreshSources()
+                        }
+                        current = Tab.MINE
+                    },
+                ) { Text("连接并同步") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNasConnect = false }) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+    if (recognitionOpen) {
+        BackHandler { recognitionOpen = false }
+        RecognitionScreen(onBack = { recognitionOpen = false })
+        return
+    }
     val isTv = rememberIsTvDevice()
     if (visualizerOpen) {
         // 独立可视化窗口：真实帧数据源与舞台频谱条共用，
@@ -644,6 +707,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     },
                     onGoMine = { current = Tab.MINE },
                     onNasStatusClick = onNasStatusClick,
+                    onOpenRecognition = { recognitionOpen = true },
+                    mvPreviewEnabled =
+                        discoverSourceSettings.mvPreviewEnabled,
                     // 行内 MV 快捷：乐观切到该曲（current 同步更新）
                     // 后进 MV 候选/剧院，与播放页 MV 入口同链路
                     onPlayMv = { _, index ->

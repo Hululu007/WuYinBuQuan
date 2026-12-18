@@ -214,6 +214,10 @@ fun DiscoverScreen(
     onDownload: (MergedTrackUi, DownloadTarget) -> Unit,
     /** 无可搜索插件时引导去「设置」导入 MusicFree 插件。 */
     onGoMine: () -> Unit = {},
+    /** 听歌识曲入口（标题行右侧波形胶囊，fix38）。 */
+    onOpenRecognition: () -> Unit = {},
+    /** MV预览开关（设置›界面与导航›发现页，关则隐藏 MV推荐）。 */
+    mvPreviewEnabled: Boolean = true,
     /** 页眉 NAS 三态点按：跳设置曲库与存储配置位置并高亮。 */
     onNasStatusClick: () -> Unit = {},
     /** 行内 MV 快捷：播放该曲并进 MV（无 MV 音源时按钮置灰不触发）。 */
@@ -262,6 +266,47 @@ fun DiscoverScreen(
             nasState = state.nasState,
             onNasStatusClick = onNasStatusClick,
             title = "发现音乐",
+            trailing = {
+                // 听歌识曲快捷入口：标题行最右侧波形图标胶囊（fix38）
+                Card(
+                    onClick = onOpenRecognition,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = tokens.card,
+                        contentColor = tokens.primary,
+                    ),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement =
+                            Arrangement.spacedBy(tokens.chipSpacing),
+                        modifier = Modifier.padding(
+                            horizontal = tokens.cardPadding,
+                            vertical = tokens.chipSpacing,
+                        ),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            listOf(8, 16, 12).forEach { h ->
+                                Box(
+                                    modifier = Modifier.width(3.dp)
+                                        .height(h.dp)
+                                        .background(
+                                            tokens.primary,
+                                            RoundedCornerShape(2.dp),
+                                        ),
+                                )
+                            }
+                        }
+                        Text(
+                            "识曲", fontSize = tokens.captionSize,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            },
         )
         OutlinedTextField(
             value = state.keyword,
@@ -439,7 +484,8 @@ fun DiscoverScreen(
                 (if (hasOnlineSection) 1 else 0) +
                 (if (state.recommendedPlaylists.isNotEmpty() ||
                     state.playlistTags.isNotEmpty()) 1 else 0) +
-                (if (state.mvRecommendations.isNotEmpty()) 1 else 0) +
+                (if (mvPreviewEnabled &&
+                    state.mvRecommendations.isNotEmpty()) 1 else 0) +
                 (if (state.chartCards.isNotEmpty())
                     1 + (state.chartCards.size + 1) / 2 else 0)
         Box(modifier = Modifier.fillMaxSize()) {
@@ -649,7 +695,8 @@ fun DiscoverScreen(
                         }
                     }
                 }
-                if (state.mvRecommendations.isNotEmpty()) {
+                if (mvPreviewEnabled &&
+                    state.mvRecommendations.isNotEmpty()) {
                     item {
                         Column {
                             DiscoverSectionHeader(

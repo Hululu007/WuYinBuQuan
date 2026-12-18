@@ -22,6 +22,8 @@ data class DiscoverSourceSettings(
     val showOnline: Boolean = true,
     /** 本地/NAS/在线显示顺序（全部固定首位不参与调序）。 */
     val order: List<String> = listOf("LOCAL", "NAS", "ONLINE"),
+    /** 发现页 MV推荐横滑预览开关（设置›界面与导航›发现页）。 */
+    val mvPreviewEnabled: Boolean = true,
 ) {
     val anyVisible: Boolean
         get() = showAll || showLocal || showNas || showOnline
@@ -46,6 +48,7 @@ class DiscoverSourceSettingsStore(
             showLocal = dao.get(KEY_LOCAL) != "false",
             showNas = dao.get(KEY_NAS) != "false",
             showOnline = dao.get(KEY_ONLINE) != "false",
+            mvPreviewEnabled = dao.get(KEY_MV_PREVIEW) != "false",
             order = dao.get(KEY_ORDER)?.split(",")
                 ?.filter { it in setOf("LOCAL", "NAS", "ONLINE") }
                 ?.distinct()
@@ -68,6 +71,7 @@ class DiscoverSourceSettingsStore(
         persist(KEY_LOCAL, safe.showLocal)
         persist(KEY_NAS, safe.showNas)
         persist(KEY_ONLINE, safe.showOnline)
+        persist(KEY_MV_PREVIEW, safe.mvPreviewEnabled)
         scope.launch {
             runCatching {
                 dao.put(AppSettingRow(KEY_ORDER, safe.order.joinToString(",")))
@@ -87,5 +91,6 @@ class DiscoverSourceSettingsStore(
         const val KEY_NAS = "discover.show_nas"
         const val KEY_ONLINE = "discover.show_online"
         const val KEY_ORDER = "discover.source_order"
+        const val KEY_MV_PREVIEW = "discover.mv_preview"
     }
 }

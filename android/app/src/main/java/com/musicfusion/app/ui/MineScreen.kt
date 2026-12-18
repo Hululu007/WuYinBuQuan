@@ -109,6 +109,11 @@ data class MineUiState(
     val navRadioEnabled: Boolean = true,
 )
 
+/** 设置层级（fix38）：一级目录 + 子页，现有设置项全部保留只归类。 */
+enum class SettingsPage {
+    HOME, UI_NAV, PLUGINS, LIBRARY, PLAYBACK, ABOUT, LEGAL,
+}
+
 @Composable
 fun MineScreen(
     state: MineUiState,
@@ -170,45 +175,62 @@ fun MineScreen(
         if (highlightedIndex == index) Modifier.border(
             2.dp, tokens.primary, cardShape,
         ) else Modifier
-    // item 索引口径（与下方 item 顺序一一对应）：
-    // 0 页眉，[message]，界面标题，主题/可视化/发现来源/播放控制/
-    // 底部菜单 5 卡，插件与音源标题，音源插件行，备份行，
-    // [同步行]，同步提示…，插件…，[空提示]，曲库与存储标题，
-    // NAS 卡，存储卡，播放标题，播放设置卡
+    // 设置层级（fix38）：一级目录进子页；item 索引按当前子页计算：
+    // 0 页眉，[message]，子页首项为返回行，其后各卡顺序见各子页
+    var settingsPage by remember { mutableStateOf(SettingsPage.HOME) }
     val sectionBase = 1 + (if (state.message != null) 1 else 0)
-    val nasIndex = sectionBase + 1 + 5 + 1 + 1 + 1 +
-        (if (state.serverConnected) 1 else 0) +
-        state.pluginSyncHints.size + state.plugins.size +
-        (if (state.plugins.isEmpty()) 1 else 0) + 1
+    val nasIndex = sectionBase + 1
     androidx.compose.runtime.LaunchedEffect(highlightNasNonce) {
-        if (highlightNasNonce > 0) highlightItem(nasIndex)
+        if (highlightNasNonce > 0) {
+            // NAS 入口直达填写界面（fix38）：未连接直接弹连接弹窗；
+            // 已连接进曲库与存储子页定位 NAS 卡（同步/断开在卡上）
+            if (state.serverConnected) {
+                settingsPage = SettingsPage.LIBRARY
+                highlightItem(nasIndex)
+            } else {
+                showConnect = true
+            }
+        }
     }
     var settingsQuery by remember { mutableStateOf("") }
-    // 设置项索引：名称 + 路径 + 关键词，搜索结果点按定位高亮
+    // 设置项索引：名称 + 跨层级路径 + 关键词 + 所在子页 + 页内索引，
+    // 搜索结果点按直达子页并高亮（fix38）
     data class SettingsEntry(
         val label: String, val path: String,
-        val keywords: String, val index: Int,
+        val keywords: String, val page: SettingsPage, val index: Int,
     )
     val settingsEntries = listOf(
-        SettingsEntry("主题", "设置 · 界面",
-            "主题 风格 颜色 白天 黑夜 强调色 预设", sectionBase + 1),
-        SettingsEntry("播放可视化", "设置 · 界面",
-            "可视化 频谱 波形", sectionBase + 2),
-        SettingsEntry("发现页搜索来源", "设置 · 界面",
-            "发现 搜索来源 在线音乐 本地音乐 NAS曲库 调序",
-            sectionBase + 3),
-        SettingsEntry("播放控制", "设置 · 界面",
-            "播放控制 进度条 滑块 时间标签", sectionBase + 4),
-        SettingsEntry("底部菜单", "设置 · 界面",
-            "底部菜单 MV K歌 电台 入口开关", sectionBase + 5),
-        SettingsEntry("音源插件", "设置 · 插件与音源",
-            "插件 音源 导入 MusicFree LX 备份", sectionBase + 7),
-        SettingsEntry("NAS服务器", "设置 · 曲库与存储",
-            "NAS 服务器 连接 同步 曲库", nasIndex),
-        SettingsEntry("存储管理", "设置 · 曲库与存储",
-            "存储 下载目录 清理 占用", nasIndex + 1),
-        SettingsEntry("播放设置", "设置 · 播放",
-            "音质 省流 码率 睡眠定时 转码", nasIndex + 3),
+        SettingsEntry("底部菜单", "设置 › 界面与导航",
+            "底部菜单 MV K歌 电台 入口开关 导航",
+            SettingsPage.UI_NAV, sectionBase + 1),
+        SettingsEntry("发现页", "设置 › 界面与导航",
+            "发现页 MV预览 搜索来源 在线音乐 本地音乐 NAS曲库 调序",
+            SettingsPage.UI_NAV, sectionBase + 2),
+        SettingsEntry("主题", "设置 › 界面与导航 › 主题与播放控制",
+            "主题 风格 颜色 白天 黑夜 强调色 预设",
+            SettingsPage.UI_NAV, sectionBase + 3),
+        SettingsEntry("播放可视化", "设置 › 界面与导航 › 主题与播放控制",
+            "可视化 频谱 波形", SettingsPage.UI_NAV, sectionBase + 4),
+        SettingsEntry("播放控制", "设置 › 界面与导航 › 主题与播放控制",
+            "播放控制 进度条 滑块 时间标签",
+            SettingsPage.UI_NAV, sectionBase + 5),
+        SettingsEntry("音源插件", "设置 › 插件与音源",
+            "插件 音源 导入 MusicFree LX 备份",
+            SettingsPage.PLUGINS, sectionBase + 1),
+        SettingsEntry("NAS服务器", "设置 › 曲库与存储",
+            "NAS 服务器 连接 同步 曲库 Jellyfin Subsonic",
+            SettingsPage.LIBRARY, nasIndex),
+        SettingsEntry("存储管理", "设置 › 曲库与存储",
+            "存储 下载目录 清理 占用", SettingsPage.LIBRARY, nasIndex + 1),
+        SettingsEntry("播放设置", "设置 › 播放",
+            "音质 省流 码率 睡眠定时 转码",
+            SettingsPage.PLAYBACK, sectionBase + 1),
+        SettingsEntry("版本与更新", "设置 › 关于",
+            "版本 更新 关于", SettingsPage.ABOUT, sectionBase + 1),
+        SettingsEntry("开源许可", "设置 › 关于",
+            "开源 许可 AGPL 许可证", SettingsPage.ABOUT, sectionBase + 2),
+        SettingsEntry("法律声明", "设置 › 关于 › 法律声明",
+            "法律 免责 隐私 版权 声明", SettingsPage.LEGAL, sectionBase + 1),
     )
     val settingsResults = settingsQuery.trim().takeIf {
         it.isNotEmpty()
@@ -233,9 +255,14 @@ fun MineScreen(
                 // NAS 状态点按定位本页 NAS 卡（不跳页）
                 PageHeader(
                     nasState = state.nasState,
-                    onNasStatusClick = { highlightItem(nasIndex) },
+                    onNasStatusClick = {
+                        if (state.serverConnected) {
+                            settingsPage = SettingsPage.LIBRARY
+                            highlightItem(nasIndex)
+                        } else showConnect = true
+                    },
                     title = "设置",
-                    subtitle = "界面 · 插件 · 曲库 · 播放",
+                    subtitle = "界面与导航 · 插件 · 曲库 · 播放 · 关于",
                     searchPlaceholder = "搜索设置项",
                     searchValue = settingsQuery,
                     onSearchValueChange = { settingsQuery = it },
@@ -251,7 +278,11 @@ fun MineScreen(
                     }
                     settingsResults.forEach { entry ->
                         Card(
-                            onClick = { highlightItem(entry.index) },
+                            onClick = {
+                                settingsPage = entry.page
+                                settingsQuery = ""
+                                highlightItem(entry.index)
+                            },
                             modifier = Modifier.fillMaxWidth(),
                             shape = cardShape, colors = cardColors,
                         ) {
@@ -288,16 +319,161 @@ fun MineScreen(
                 }
             }
         }
+        // 一级目录（fix38）：界面与导航/插件与音源/曲库与存储/播放/关于
+        if (settingsPage == SettingsPage.HOME) {
+            listOf(
+                Triple(SettingsPage.UI_NAV, "界面与导航",
+                    "底部菜单 · 发现页 · 主题与播放控制"),
+                Triple(SettingsPage.PLUGINS, "插件与音源",
+                    "音源插件导入 · 启停 · 备份"),
+                Triple(SettingsPage.LIBRARY, "曲库与存储",
+                    "NAS服务器 · 存储管理"),
+                Triple(SettingsPage.PLAYBACK, "播放",
+                    "省流 · 码率 · 睡眠定时"),
+                Triple(SettingsPage.ABOUT, "关于",
+                    "版本与更新 · 开源许可 · 法律声明"),
+            ).forEach { (page, title, subtitle) ->
+                item {
+                    Card(
+                        onClick = { settingsPage = page },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = cardShape, colors = cardColors,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(tokens.cardPadding),
+                            horizontalArrangement =
+                                Arrangement.SpaceBetween,
+                            verticalAlignment =
+                                androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text(
+                                    title,
+                                    fontSize = tokens.itemTitleSize,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    subtitle, fontSize = tokens.captionSize,
+                                    color = tokens.onSurfaceMuted,
+                                )
+                            }
+                            Text(
+                                "›", fontSize = tokens.sectionTitleSize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (settingsPage == SettingsPage.UI_NAV) {
         item {
-            Text(
-                "界面", fontSize = tokens.sectionTitleSize,
-                fontWeight = FontWeight.Bold, color = tokens.onBackground,
-            )
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                TextButton(onClick = { settingsPage = SettingsPage.HOME }) {
+                    Text("‹ 返回", fontSize = tokens.bodySize)
+                }
+                Text(
+                    "界面与导航", fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold, color = tokens.onBackground,
+                )
+            }
         }
         item {
             Card(
                 modifier = Modifier.fillMaxWidth()
                     .then(highlightModifier(sectionBase + 1)),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "底部菜单", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "关闭后底部菜单隐藏对应入口（电视左栏同口径）；" +
+                            "发现/我的/设置常驻为主。只隐藏入口不删功能，" +
+                            "歌曲行内 MV/K歌、播放页切换仍可用",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    NavTabToggleRow(
+                        "MV", state.navMvEnabled,
+                    ) { onNavTabToggle(Tab.MV, it) }
+                    NavTabToggleRow(
+                        "K歌", state.navKaraokeEnabled,
+                    ) { onNavTabToggle(Tab.KARAOKE, it) }
+                    NavTabToggleRow(
+                        "电台", state.navRadioEnabled,
+                    ) { onNavTabToggle(Tab.RADIO, it) }
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 2)),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "发现页", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "勾选哪些来源显示在「发现」界面，默认四类全显示；" +
+                            "「全部」位置固定并自动绑定勾选来源做聚合搜索，" +
+                            "只选「在线音乐」时只搜索在线曲库；" +
+                            "其余三个来源可用上移/下移调整位置",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "MV预览", fontSize = tokens.bodySize,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                "发现页显示 MV推荐横滑预览（无数据时自动隐藏）",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                        Switch(
+                            checked =
+                                state.discoverSourceSettings.mvPreviewEnabled,
+                            onCheckedChange = { enabled ->
+                                onDiscoverSourceSettingsChange(
+                                    state.discoverSourceSettings.copy(
+                                        mvPreviewEnabled = enabled,
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                    DiscoverSourceEditor(
+                        settings = state.discoverSourceSettings,
+                        onChange = onDiscoverSourceSettingsChange,
+                    )
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 3)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -358,7 +534,7 @@ fun MineScreen(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 2)),
+                    .then(highlightModifier(sectionBase + 4)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -384,36 +560,7 @@ fun MineScreen(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 3)),
-                shape = cardShape, colors = cardColors,
-            ) {
-                Column(
-                    modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
-                ) {
-                    Text(
-                        "发现页搜索来源", fontSize = tokens.sectionTitleSize,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "勾选哪些来源显示在「发现」界面，默认四类全显示；" +
-                            "「全部」位置固定并自动绑定勾选来源做聚合搜索，" +
-                            "只选「在线音乐」时只搜索在线曲库；" +
-                            "其余三个来源可用上移/下移调整位置",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    DiscoverSourceEditor(
-                        settings = state.discoverSourceSettings,
-                        onChange = onDiscoverSourceSettingsChange,
-                    )
-                }
-            }
-        }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 4)),
+                    .then(highlightModifier(sectionBase + 5)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -436,44 +583,18 @@ fun MineScreen(
                 }
             }
         }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 5)),
-                shape = cardShape, colors = cardColors,
-            ) {
-                Column(
-                    modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
-                ) {
-                    Text(
-                        "底部菜单", fontSize = tokens.sectionTitleSize,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "关闭后底部菜单隐藏对应入口（电视左栏同口径）；" +
-                            "发现/我的/设置常驻为主。只隐藏入口不删功能，" +
-                            "歌曲行内 MV/K歌、播放页切换仍可用",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    NavTabToggleRow(
-                        "MV", state.navMvEnabled,
-                    ) { onNavTabToggle(Tab.MV, it) }
-                    NavTabToggleRow(
-                        "K歌", state.navKaraokeEnabled,
-                    ) { onNavTabToggle(Tab.KARAOKE, it) }
-                    NavTabToggleRow(
-                        "电台", state.navRadioEnabled,
-                    ) { onNavTabToggle(Tab.RADIO, it) }
-                }
-            }
         }
+        if (settingsPage == SettingsPage.PLUGINS) {
         item {
-            Text(
-                "插件与音源", fontSize = tokens.sectionTitleSize,
-                fontWeight = FontWeight.Bold, color = tokens.onBackground,
-            )
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                TextButton(onClick = { settingsPage = SettingsPage.HOME }) {
+                    Text("‹ 返回", fontSize = tokens.bodySize)
+                }
+                Text(
+                    "插件与音源", fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold, color = tokens.onBackground,
+                )
+            }
         }
         item {
             Row(
@@ -596,11 +717,18 @@ fun MineScreen(
                 )
             }
         }
+        }
+        if (settingsPage == SettingsPage.LIBRARY) {
         item {
-            Text(
-                "曲库与存储", fontSize = tokens.sectionTitleSize,
-                fontWeight = FontWeight.Bold, color = tokens.onBackground,
-            )
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                TextButton(onClick = { settingsPage = SettingsPage.HOME }) {
+                    Text("‹ 返回", fontSize = tokens.bodySize)
+                }
+                Text(
+                    "曲库与存储", fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold, color = tokens.onBackground,
+                )
+            }
         }
         item {
             Card(
@@ -642,7 +770,7 @@ fun MineScreen(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(nasIndex + 1)),
+                    .then(highlightModifier(sectionBase + 2)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -687,16 +815,23 @@ fun MineScreen(
                 }
             }
         }
+        }
+        if (settingsPage == SettingsPage.PLAYBACK) {
         item {
-            Text(
-                "播放", fontSize = tokens.sectionTitleSize,
-                fontWeight = FontWeight.Bold, color = tokens.onBackground,
-            )
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                TextButton(onClick = { settingsPage = SettingsPage.HOME }) {
+                    Text("‹ 返回", fontSize = tokens.bodySize)
+                }
+                Text(
+                    "播放", fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold, color = tokens.onBackground,
+                )
+            }
         }
         item {
             Card(
                 modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(nasIndex + 3)),
+                    .then(highlightModifier(sectionBase + 1)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -728,6 +863,127 @@ fun MineScreen(
                     SleepTimerChips(state.sleepTimer, onSleepTimer)
                 }
             }
+        }
+        }
+        if (settingsPage == SettingsPage.ABOUT) {
+        item {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                TextButton(onClick = { settingsPage = SettingsPage.HOME }) {
+                    Text("‹ 返回", fontSize = tokens.bodySize)
+                }
+                Text(
+                    "关于", fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold, color = tokens.onBackground,
+                )
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 1)),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "版本与更新", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "五音不全 · 听歌 / MV / K歌 / 电台融合播放器",
+                        fontSize = tokens.bodySize,
+                    )
+                    Text(
+                        "更新经 GitHub 发布：github.com/shanmuxin86/WuYinBuQuan",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 2)),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "开源许可", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "本应用以 GNU AGPL-3.0 许可证开源，按现状提供，" +
+                            "不作任何明示或默示担保。源码与许可证全文见" +
+                            " GitHub 仓库。",
+                        fontSize = tokens.bodySize,
+                    )
+                }
+            }
+        }
+        item {
+            Card(
+                onClick = { settingsPage = SettingsPage.LEGAL },
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 3)),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(tokens.cardPadding),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment =
+                        androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            "法律声明", fontSize = tokens.sectionTitleSize,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "免责条款十条 · 隐私说明",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    Text(
+                        "›", fontSize = tokens.sectionTitleSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+            }
+        }
+        }
+        if (settingsPage == SettingsPage.LEGAL) {
+        item {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                TextButton(onClick = { settingsPage = SettingsPage.ABOUT }) {
+                    Text("‹ 返回", fontSize = tokens.bodySize)
+                }
+                Text(
+                    "法律声明", fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold, color = tokens.onBackground,
+                )
+            }
+        }
+        items(LEGAL_DISCLAIMER_SECTIONS) { section ->
+            Text(
+                section.text,
+                fontSize = if (section.isHeading) tokens.itemTitleSize
+                    else tokens.bodySize,
+                fontWeight = if (section.isHeading) FontWeight.Bold
+                    else FontWeight.Normal,
+                color = if (section.isHeading) tokens.onBackground
+                    else tokens.onSurface,
+            )
+        }
         }
     }
     if (showImport) {
