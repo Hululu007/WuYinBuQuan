@@ -57,6 +57,7 @@ import com.musicfusion.app.data.db.RecordingRow
 import com.musicfusion.app.ui.theme.CoverImage
 import com.musicfusion.app.ui.theme.CoverSource
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
+import com.musicfusion.app.ui.theme.themeGlowBackground
 import com.musicfusion.app.ui.theme.ThemeStyle
 
 /**
@@ -1475,7 +1476,7 @@ private fun AllChartsPage(
     val tokens = LocalMusicFusionTokens.current
     Column(
         modifier = Modifier.fillMaxSize()
-            .background(tokens.background)
+            .themeGlowBackground(tokens)
             .padding(tokens.screenPadding),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1539,7 +1540,7 @@ private fun SearchResultsPage(
     val tokens = LocalMusicFusionTokens.current
     Column(
         modifier = Modifier.fillMaxSize()
-            .background(tokens.background)
+            .themeGlowBackground(tokens)
             .padding(tokens.screenPadding),
     ) {
         // 顶部问候+NAS连接状态行（fix46），其余不变

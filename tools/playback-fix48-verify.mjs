@@ -44,6 +44,6 @@ check("播放器错误详情透传不吞", queue.includes("errorCodeName"));
 console.log(`playback fix48 verify ${passed} checks passed`);
 // fix54 取链优先级
 check("取链eval高优先级插队", adapters.includes("priority = 10") && engine.includes("evalLock(priority)"));
-check("歌词eval低优先级不抢锁", adapters.includes("priority = -10"));
+check("歌词eval中优先级不被后台饿死", adapters.includes("timeoutMs = 20_000, priority = 5") && !adapters.includes("priority = -10"));
 check("取链超时30s容插件多次请求", adapters.includes("timeoutMs = 30_000, priority = 10"));
 check("外层取链70s大于内层", queue.includes("RESOLVE_TIMEOUT_MS = 70_000L"));

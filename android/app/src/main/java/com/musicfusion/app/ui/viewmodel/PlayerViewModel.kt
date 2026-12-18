@@ -846,8 +846,17 @@ class PlayerViewModel(
             pluginManager.playPlugins().firstOrNull { it.manifest.id == id }
         }
         val pluginTrack = trackOf(badge)
-        val json = if (plugin != null && pluginTrack != null)
-            runCatching { plugin.lyricJson(pluginTrack) }.getOrNull() else null
+        // fix56：失败重试一次（保持 LOADING，不提前判暂无）；
+        // 首次常因后台刷新占锁/网络抖动超时，重试多能拿到。
+        var json: String? = null
+        for (attempt in 0..1) {
+            if (currentBadge != badge) return
+            json = if (plugin != null && pluginTrack != null)
+                runCatching { plugin.lyricJson(pluginTrack) }.getOrNull()
+                else null
+            if (!json.isNullOrBlank()) break
+            if (attempt == 0) delay(2_000)
+        }
         val lines = json?.let { runCatching { parseLyricJson(it) }.getOrNull() }
         if (currentBadge != badge) return // 已切歌，丢弃过期结果
         if (lines.isNullOrEmpty() || json == null) {

@@ -42,6 +42,7 @@ import com.musicfusion.app.data.MergedTrackUi
 import com.musicfusion.app.ui.theme.CoverImage
 import com.musicfusion.app.ui.theme.CoverSource
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
+import com.musicfusion.app.ui.theme.themeGlowBackground
 
 /**
  * 集合详情页（已确认原型）：推荐歌单/榜单/我的收藏/本地歌曲/
@@ -82,7 +83,7 @@ fun CollectionDetailScreen(
     }
     Column(
         modifier = Modifier.fillMaxSize()
-            .background(tokens.background)
+            .themeGlowBackground(tokens)
             .padding(horizontal = tokens.screenPadding),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

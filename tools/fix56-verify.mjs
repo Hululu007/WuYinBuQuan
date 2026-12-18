@@ -1,0 +1,23 @@
+#!/usr/bin/env node
+import assert from "node:assert";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const here = dirname(fileURLToPath(import.meta.url));
+const app = join(here, "..", "android/app/src/main/java/com/musicfusion/app");
+const read = (p) => readFileSync(join(app, p), "utf8");
+const adapters = read("plugin/Adapters.kt");
+const vm = read("ui/viewmodel/PlayerViewModel.kt");
+let n=0; const check=(name,c)=>{assert(c,name);n++;console.log(`ok - ${name}`)};
+check("歌词中优先级5不被后台饿死", adapters.includes("priority = 5") && !adapters.includes("priority = -10"));
+check("歌词超时20s", adapters.includes("timeoutMs = 20_000, priority = 5"));
+check("歌词返回形态归一", adapters.includes("fun musicFreeLyricJson") && adapters.includes('optJSONObject("data")'));
+check("歌词字段别名", adapters.includes('optStringOrNull("lrc")') && adapters.includes('optStringOrNull("lyric")'));
+check("失败重试一次保持加载", vm.includes("for (attempt in 0..1)"));
+const discover = read("ui/DiscoverScreen.kt");
+const theme = read("ui/theme/Theme.kt");
+const overlay = read("ui/DesktopLyricOverlay.kt");
+check("搜索页主题光晕背景统一", discover.includes("themeGlowBackground(tokens)") && theme.includes("fun Modifier.themeGlowBackground"));
+check("桌面歌词顶部信息岛胶囊", overlay.includes("statusBarHeight() + dp(4)") && overlay.includes("GradientDrawable") && overlay.includes("WRAP_CONTENT"));
+check("colorScheme槽位补全默认组件统一", theme.includes("surfaceContainerHighest = tokens.card") && theme.includes("secondaryContainer = tokens.card"));
+console.log(`fix56 verify ${n} checks passed`);

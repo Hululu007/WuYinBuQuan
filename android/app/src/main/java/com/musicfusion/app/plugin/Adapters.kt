@@ -196,12 +196,15 @@ class MusicFreeAdapter(
 
     override suspend fun lyricJson(track: PluginTrack): String? {
         if (PluginCapability.LYRIC !in manifest.capabilities) return null
+        // fix56：歌词 priority=5（低于取链10、高于后台刷新0），
+        // -10 会被发现页多路后台 eval 饿死、排队超时后误报暂无；
+        // 超时 20s 容插件串行多次请求（旧 10s 慢网络必超时）。
         val json = runtime.evalJson(
             "return await globalThis.__mfPlugin.getLyric(${track.rawJson});",
-            timeoutMs = 10_000, priority = -10,
+            timeoutMs = 20_000, priority = 5,
         )
         if (json == "null") return null
-        return musicFreeLyricToLinesJson(JSONObject(json))
+        return musicFreeLyricJson(json)
     }
 
     /**
@@ -740,6 +743,20 @@ class MusicFreeAdapter(
     override fun close() = runtime.close()
 }
 
+/** fix56 歌词返回形态归一：字符串 LRC / 嵌套 data / 字段别名。 */
+internal fun musicFreeLyricJson(json: String): String? {
+    val trimmed = json.trim()
+    if (trimmed.startsWith("\"")) {
+        val lrc = runCatching {
+            org.json.JSONTokener(trimmed).nextValue() as? String
+        }.getOrNull() ?: return null
+        return if (lrc.isBlank()) null else parseLrcToLinesJson(lrc)
+    }
+    val root = runCatching { JSONObject(trimmed) }.getOrNull() ?: return null
+    val raw = root.optJSONObject("data") ?: root
+    return musicFreeLyricToLinesJson(raw)
+}
+
 /** MusicFree getLyric 结果 -> 统一 LyricLine[] JSON（lines 逐字优先，rawLrc 兜底）。 */
 internal fun musicFreeLyricToLinesJson(raw: JSONObject): String? {
     val lines = raw.optJSONArray("lines")
@@ -751,7 +768,9 @@ internal fun musicFreeLyricToLinesJson(raw: JSONObject): String? {
             val o = JSONObject()
                 .put("startMs", start)
                 .put("endMs", if (l.has("end") && !l.isNull("end")) l.optLong("end") else start + 5000)
-                .put("text", l.optString("original"))
+                .put("text", l.optString("original").ifBlank {
+                    l.optString("text").ifBlank { l.optString("lyric") }
+                })
             l.optStringOrNull("translation")?.let { o.put("translation", it) }
             l.optJSONArray("words")?.let { words ->
                 val ws = JSONArray()
@@ -770,8 +789,15 @@ internal fun musicFreeLyricToLinesJson(raw: JSONObject): String? {
         }
         return out.toString()
     }
-    val rawLrc = raw.optStringOrNull("rawLrc") ?: return null
-    return parseLrcToLinesJson(rawLrc, raw.optStringOrNull("translation"))
+    val rawLrc = raw.optStringOrNull("rawLrc")
+        ?: raw.optStringOrNull("lrc")
+        ?: raw.optStringOrNull("lyric")
+        ?: raw.optStringOrNull("lyrics")
+        ?: raw.optStringOrNull("text") ?: return null
+    val parsed = parseLrcToLinesJson(rawLrc,
+        raw.optStringOrNull("translation")
+            ?: raw.optStringOrNull("tlyric"))
+    return parsed.takeIf { it != "[]" }
 }
 
 /**
@@ -900,7 +926,7 @@ class LxAdapter(
             .put("info", JSONObject().put("musicInfo", JSONObject(track.rawJson)))
         val json = runtime.evalJson(
             "return await globalThis.__mfLxHandler($payload);",
-            timeoutMs = 10_000,
+            timeoutMs = 20_000, priority = 5,
         )
         if (json == "null") return null
         return lxLyricToLinesJson(JSONObject(json))

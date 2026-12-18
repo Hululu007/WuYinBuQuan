@@ -1,5 +1,7 @@
 package com.musicfusion.app.ui.theme
 
+import androidx.compose.ui.draw.drawBehind
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -378,6 +380,30 @@ fun tokensFor(style: ThemeStyle, dark: Boolean): MusicFusionTokens =
         ThemeStyle.STAGE -> if (dark) StageTokens else StageLightTokens
     }
 
+/**
+ * fix56：全屏覆盖页（搜索结果/详情/全部榜单）背景与主题层同口径
+ * （底色+双光晕），避免实底盖住光晕、与顶部状态栏区色差突兀；
+ * 同时保持不透明遮住下层发现页。
+ */
+fun Modifier.themeGlowBackground(tokens: MusicFusionTokens): Modifier =
+    this.background(tokens.background).drawBehind {
+        val radius = maxOf(size.width, size.height) * 1.15f
+        if (tokens.backgroundGlowTop != Color.Transparent) drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(tokens.backgroundGlowTop, Color.Transparent),
+                center = Offset(size.width * 0.85f, -size.height * 0.10f),
+                radius = radius,
+            ),
+        )
+        if (tokens.backgroundGlowBottom != Color.Transparent) drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(tokens.backgroundGlowBottom, Color.Transparent),
+                center = Offset(-size.width * 0.10f, size.height * 1.10f),
+                radius = radius,
+            ),
+        )
+    }
+
 /** 当前生效令牌；无主题包裹时回落经典（预览/兜底）。 */
 val LocalMusicFusionTokens = staticCompositionLocalOf { ClassicTokens }
 
@@ -418,9 +444,33 @@ fun MusicFusionTheme(
             onBackground = tokens.onBackground,
             surface = tokens.surface,
             onSurface = tokens.onSurface,
-            surfaceVariant = tokens.card,
             onSurfaceVariant = tokens.onSurfaceMuted,
             outline = tokens.outline,
+            // fix56 全面统一：补全 Material 槽位，搜索框/chips/弹窗/
+            // 开关/菜单等默认组件不再回落 Material 紫灰默认色，
+            // 与六菜单页 tokens 同色（搜索/详情/设置子页一致）。
+            primaryContainer = tokens.card,
+            onPrimaryContainer = tokens.primary,
+            secondaryContainer = tokens.card,
+            onSecondaryContainer = tokens.primary,
+            tertiary = tokens.secondary,
+            onTertiary = tokens.onPrimary,
+            tertiaryContainer = tokens.card,
+            onTertiaryContainer = tokens.secondary,
+            surfaceVariant = tokens.card,
+            surfaceTint = Color.Transparent,
+            inverseSurface = tokens.onBackground,
+            inverseOnSurface = tokens.background,
+            inversePrimary = tokens.primary,
+            outlineVariant = tokens.outline,
+            scrim = Color.Black,
+            surfaceBright = tokens.surface,
+            surfaceDim = tokens.background,
+            surfaceContainerLowest = tokens.background,
+            surfaceContainerLow = tokens.background,
+            surfaceContainer = tokens.surface,
+            surfaceContainerHigh = tokens.card,
+            surfaceContainerHighest = tokens.card,
         )
     } else {
         lightColorScheme(
@@ -431,9 +481,33 @@ fun MusicFusionTheme(
             onBackground = tokens.onBackground,
             surface = tokens.surface,
             onSurface = tokens.onSurface,
-            surfaceVariant = tokens.card,
             onSurfaceVariant = tokens.onSurfaceMuted,
             outline = tokens.outline,
+            // fix56 全面统一：补全 Material 槽位，搜索框/chips/弹窗/
+            // 开关/菜单等默认组件不再回落 Material 紫灰默认色，
+            // 与六菜单页 tokens 同色（搜索/详情/设置子页一致）。
+            primaryContainer = tokens.card,
+            onPrimaryContainer = tokens.primary,
+            secondaryContainer = tokens.card,
+            onSecondaryContainer = tokens.primary,
+            tertiary = tokens.secondary,
+            onTertiary = tokens.onPrimary,
+            tertiaryContainer = tokens.card,
+            onTertiaryContainer = tokens.secondary,
+            surfaceVariant = tokens.card,
+            surfaceTint = Color.Transparent,
+            inverseSurface = tokens.onBackground,
+            inverseOnSurface = tokens.background,
+            inversePrimary = tokens.primary,
+            outlineVariant = tokens.outline,
+            scrim = Color.Black,
+            surfaceBright = tokens.surface,
+            surfaceDim = tokens.background,
+            surfaceContainerLowest = tokens.background,
+            surfaceContainerLow = tokens.background,
+            surfaceContainer = tokens.surface,
+            surfaceContainerHigh = tokens.card,
+            surfaceContainerHighest = tokens.card,
         )
     }
     val typography = Typography(

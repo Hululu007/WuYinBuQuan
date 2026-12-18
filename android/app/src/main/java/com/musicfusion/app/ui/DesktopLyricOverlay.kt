@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.provider.Settings
 import android.view.Gravity
@@ -76,13 +77,18 @@ class DesktopLyricOverlay(private val context: Context) {
             }
             val root = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(8), dp(16), dp(8))
-                setBackgroundColor(Color.argb(90, 0, 0, 0))
+                setPadding(dp(20), dp(6), dp(20), dp(6))
+                // fix56：信息岛/灵动岛式胶囊底（圆角半透明黑）
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(999).toFloat()
+                    setColor(Color.argb(170, 0, 0, 0))
+                }
                 addView(current)
                 addView(next)
             }
             val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -90,7 +96,9 @@ class DesktopLyricOverlay(private val context: Context) {
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                y = dp(72)
+                // fix56：默认贴顶部信息岛区域（状态栏下方居中），
+                // 避开状态栏图标/挖孔；仍可拖动移位
+                y = statusBarHeight() + dp(4)
             }
             attachDrag(root, params)
             val added = runCatching {
@@ -104,6 +112,13 @@ class DesktopLyricOverlay(private val context: Context) {
         }
         update(currentLine, nextLine)
         return true
+    }
+
+    private fun statusBarHeight(): Int {
+        val id = context.resources.getIdentifier(
+            "status_bar_height", "dimen", "android")
+        return if (id > 0) context.resources.getDimensionPixelSize(id)
+            else (24 * context.resources.displayMetrics.density).toInt()
     }
 
     /** 更新歌词文本（未显示时忽略，宿主开关状态为准）。 */
@@ -129,18 +144,24 @@ class DesktopLyricOverlay(private val context: Context) {
         params: WindowManager.LayoutParams,
     ) {
         var downY = 0f
+        var downX = 0f
         var startY = 0
+        var startX = 0
         root.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downY = event.rawY
+                    downX = event.rawX
                     startY = params.y
+                    startX = params.x
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dy = (event.rawY - downY).toInt()
-                    if (abs(dy) > 4) {
+                    val dx = (event.rawX - downX).toInt()
+                    if (abs(dy) > 4 || abs(dx) > 4) {
                         params.y = (startY + dy).coerceAtLeast(0)
+                        params.x = startX + dx
                         runCatching {
                             windowManager.updateViewLayout(root, params)
                         }
