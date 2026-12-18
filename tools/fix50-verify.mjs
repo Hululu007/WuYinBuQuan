@@ -26,5 +26,5 @@ for (const d of ["mdpi","hdpi","xhdpi","xxhdpi","xxxhdpi"]) {
 }
 check("adaptive icon", existsSync(join(root,"android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml")) && existsSync(join(root,"android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png")));
 check("Manifest图标", read("android/app/src/main/AndroidManifest.xml").includes('@mipmap/ic_launcher'));
-check("APK输出名", read("android/app/build.gradle.kts").includes('"wuyinbuquan-${variant.buildType}.apk"'));
+check("APK输出名", read("android/app/build.gradle.kts").includes('archivesName.set("wuyinbuquan-$appVersionName")') && !read("android/app/build.gradle.kts").includes("outputFileName"));
 console.log(`fix50 verify ${passed} checks passed`);

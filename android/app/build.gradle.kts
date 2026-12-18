@@ -204,22 +204,14 @@ android {
     }
 }
 
-// fix50 APK 输出名：wuyinbuquan-<buildType>.apk（debug 即
-// wuyinbuquan-debug.apk），在 Gradle 侧改名绕过 workflow 产物名；
-// ABI splits 时带 ABI 后缀防同名覆盖。
-androidComponents {
-    onVariants { variant ->
-        variant.outputs.forEach { output ->
-            val abi = output.filters.find {
-                it.filterType ==
-                    com.android.build.api.variant.FilterConfiguration.FilterType.ABI
-            }?.identifier
-            output.outputFileName.set(
-                if (abi != null) "wuyinbuquan-${variant.buildType}-$abi.apk"
-                else "wuyinbuquan-${variant.buildType}.apk"
-            )
-        }
-    }
+// fix50 APK 输出名：AGP 8.7 新 Variant API 的 VariantOutput 没有
+// 输出文件名属性（unresolved），改用 Gradle base 插件的 archivesName：
+// 默认 APK 名为 <archivesName>-<buildType>.apk，archivesName 带
+// 现有 versionName，即 debug 输出 wuyinbuquan-<versionName>-debug.apk
+// （如 wuyinbuquan-0.1.0-debug.apk）；ABI splits 时 AGP 自动在名中
+// 带 ABI 段防同名覆盖。
+base {
+    archivesName.set("wuyinbuquan-$appVersionName")
 }
 
 // ABI splits 的 versionCode 偏移（仅 -PabiSplits=true 时生效）：
