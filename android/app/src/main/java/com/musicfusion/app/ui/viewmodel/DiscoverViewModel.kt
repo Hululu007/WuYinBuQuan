@@ -1040,42 +1040,31 @@ class DiscoverViewModel(
     }
 
     private fun merge(items: List<Pair<LoadedPlugin, PluginTrack>>): List<MergedTrackUi> {
-        // 不清空 trackIndex：队列里上一轮搜索的歌曲切歌/换源时仍需
-        // 原始 PluginTrack 取链，清空会让队列后续歌曲全部取链失败。
-        // 同 locator 新结果覆盖旧值即可。
-        val groups = LinkedHashMap<String, MutableList<Pair<LoadedPlugin, PluginTrack>>>()
-        for (item in items) {
-            val t = item.second
-            val key = listOf(
-                normalize(t.title),
-                normalize(t.artists.firstOrNull().orEmpty()),
-                ((t.durationMs ?: 0) / 4000).toString(), // 时长 4s 桶容差
-            ).joinToString("|")
-            groups.getOrPut(key) { mutableListOf() }.add(item)
-        }
-        return groups.values.map { group ->
-            val head = group.maxByOrNull { it.second.qualities.size }!!.second
-            val sources = group.map { (plugin, track) ->
-                val locator = "${plugin.manifest.id}:${track.platformSongId}"
-                trackIndex[locator] = track
-                SourceBadgeUi(
-                    kind = BadgeKind.ONLINE,
-                    pluginId = plugin.manifest.id,
-                    label = plugin.manifest.name,
-                    bestQuality = track.qualities.maxByOrNull { qualityRank(it) },
-                    qualities = track.qualities,
-                    locator = locator,
-                )
-            }.sortedByDescending { qualityRank(it.bestQuality) }
+        // fix59 用户拍板：多在线插件同曲不再合并一条，按来源分条
+        // 显示（每条一个来源），点播明确知道播的哪个插件；印戳
+        // 只标单个插件名完整不截断。仅同 locator 精确去重。
+        // 不清空 trackIndex：队列旧歌切歌/换源仍需原始 PluginTrack。
+        val seen = HashSet<String>()
+        return items.mapNotNull { (plugin, track) ->
+            val locator = "${plugin.manifest.id}:${track.platformSongId}"
+            if (!seen.add(locator)) return@mapNotNull null
+            trackIndex[locator] = track
             MergedTrackUi(
-                title = head.title, artists = head.artists, album = head.album,
-                durationMs = head.durationMs,
-                // 封面取组内任一来源（head 按音质选，可能恰无封面）
-                coverUrl = head.coverUrl
-                    ?: group.firstNotNullOfOrNull { it.second.coverUrl },
-                mvId = group.firstNotNullOfOrNull { it.second.mvId },
-                hasMv = group.any { it.second.mvId != null },
-                sources = sources,
+                title = track.title, artists = track.artists,
+                album = track.album, durationMs = track.durationMs,
+                coverUrl = track.coverUrl,
+                mvId = track.mvId, hasMv = track.mvId != null,
+                sources = listOf(
+                    SourceBadgeUi(
+                        kind = BadgeKind.ONLINE,
+                        pluginId = plugin.manifest.id,
+                        label = plugin.manifest.name,
+                        bestQuality = track.qualities
+                            .maxByOrNull { qualityRank(it) },
+                        qualities = track.qualities,
+                        locator = locator,
+                    ),
+                ),
             )
         }
     }

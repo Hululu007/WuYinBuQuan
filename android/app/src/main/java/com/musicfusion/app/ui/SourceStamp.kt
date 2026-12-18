@@ -61,6 +61,8 @@ fun BoxScope.SourceStampRowWatermark(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.align(Alignment.TopEnd)
+            // fix59：内缩避开卡片圆角裁切，旋转后印戳完整显示
+            .padding(end = 12.dp, top = 10.dp)
             .zIndex(0f)
             .alpha(0.55f)
             .rotate(-12f)
@@ -75,7 +77,7 @@ fun BoxScope.SourceStampRowWatermark(
             fontSize = tokens.captionSize,
             color = tokens.primary,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
+            maxLines = 1, softWrap = false,
         )
         subLabel?.takeIf { it.isNotBlank() }?.let { sub ->
             Text(
