@@ -871,17 +871,24 @@ private fun PlayerControls(
             )
         }
         // 提示位固定高度，出现/消失不顶动控件行
+        // 提示锚定被点按钮位置：上一首靠左、播放居中、下一首靠右
         Box(
             modifier = Modifier.fillMaxWidth().height(28.dp),
-            contentAlignment = Alignment.Center,
+            contentAlignment = when (controlHint) {
+                "上一首" -> Alignment.CenterStart
+                "下一首" -> Alignment.CenterEnd
+                else -> Alignment.Center
+            },
         ) {
             if (controlSettings.controlHintEnabled) controlHint?.let { hint ->
                 Text(
                     hint, fontSize = tokens.captionSize, color = content,
-                    modifier = Modifier.background(
-                        tokens.card.copy(alpha = 0.85f),
-                        RoundedCornerShape(50),
-                    ).padding(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .background(
+                            tokens.card.copy(alpha = 0.85f),
+                            RoundedCornerShape(50),
+                        ).padding(horizontal = 12.dp, vertical = 4.dp),
                 )
             }
         }
