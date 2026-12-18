@@ -151,6 +151,10 @@ fun MineScreen(
     onNavTabToggle: (Tab, Boolean) -> Unit = { _, _ -> },
     /** NAS 状态点按直达：nonce 变化时滚动到曲库与存储 NAS 卡并高亮。 */
     highlightNasNonce: Int = 0,
+    /** 播放页可视化按钮直达（fix47）：nonce 变化时进界面与导航定位播放可视化卡。 */
+    highlightVisualizerNonce: Int = 0,
+    /** 打开独立可视化窗口（fix47 入口移至播放可视化设置卡）。 */
+    onOpenVisualizer: () -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     val cardShape = RoundedCornerShape(tokens.cardRadius)
@@ -195,6 +199,12 @@ fun MineScreen(
             } else {
                 showConnect = true
             }
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(highlightVisualizerNonce) {
+        if (highlightVisualizerNonce > 0) {
+            settingsPage = SettingsPage.UI_NAV
+            highlightItem(sectionBase + 4)
         }
     }
     var settingsQuery by remember { mutableStateOf("") }
@@ -559,6 +569,9 @@ fun MineScreen(
                         settings = state.visualizerSettings,
                         onChange = onVisualizerSettingsChange,
                     )
+                    TextButton(onClick = onOpenVisualizer) {
+                        Text("打开可视化窗口", color = tokens.primary)
+                    }
                 }
             }
         }

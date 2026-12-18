@@ -121,7 +121,7 @@ class QuickJsPluginEngine(
             const p = globalThis.module.exports || {};
             globalThis.__mfPlugin = p;
             return {
-              platform: p.platform || "",
+              platform: p.platform || p.name || p.title || "",
               version: p.version || "0.0.0",
               author: p.author || null,
               hasSearch: typeof p.search === "function",
@@ -138,8 +138,12 @@ class QuickJsPluginEngine(
             timeoutMs = 5_000,
         )
         val m = JSONObject(manifestJson)
-        val platform = m.optString("platform")
-        require(platform.isNotBlank()) { "MusicFree 插件未导出 platform" }
+        // fix47：兼容无 platform 导出的 MusicFree 变体（如 qq.js）：
+        // 依次从导出 name/title、源码头注释 @name、已知平台关键词推断，
+        // 仍无则用源码哈希生成唯一名，不拒导入。
+        val platform = m.optString("platform").ifBlank {
+            inferMusicFreePlatform(source)
+        }
         val caps = mutableSetOf<PluginCapability>()
         if (m.optBoolean("hasSearch")) caps += PluginCapability.SEARCH
         if (m.optBoolean("hasPlay")) {
@@ -160,6 +164,25 @@ class QuickJsPluginEngine(
             capabilities = caps,
         )
         return MusicFreeAdapter(manifest, runtime)
+    }
+
+    /** 无 platform 导出时推断插件名（fix47，qq.js 等变体）。 */
+    private fun inferMusicFreePlatform(source: String): String {
+        val head = source.take(4096)
+        Regex("""@name\s+([^\n\r*]+)""").find(head)
+            ?.groupValues?.get(1)?.trim()?.ifBlank { null }
+            ?.let { return it }
+        val known = listOf(
+            "y.qq.com" to "QQ音乐", "qqmusic" to "QQ音乐",
+            "music.163.com" to "网易云音乐", "kugou" to "酷狗音乐",
+            "kuwo" to "酷我音乐", "qishui" to "汽水音乐",
+            "migu" to "咪咕音乐", "bilibili" to "哔哩哔哩",
+        )
+        val lower = source.lowercase()
+        known.firstOrNull { lower.contains(it.first) }
+            ?.let { return it.second }
+        return "MusicFree插件-" +
+            Integer.toHexString(source.hashCode()).takeLast(6)
     }
 
     private suspend fun loadLx(runtime: QuickJsRuntime, source: String): LoadedPlugin {

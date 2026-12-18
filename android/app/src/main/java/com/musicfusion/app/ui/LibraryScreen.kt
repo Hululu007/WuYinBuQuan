@@ -166,7 +166,7 @@ fun LibraryScreen(
         }
         TabRow(
             selectedTabIndex = pagerState.currentPage,
-            containerColor = tokens.background,
+            containerColor = tokens.card, // fix47 半透明卡色圆角条，不再纯深底
             contentColor = tokens.primary,
         ) {
             LibraryTab.entries.forEachIndexed { index, tab ->

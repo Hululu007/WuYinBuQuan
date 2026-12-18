@@ -138,9 +138,9 @@ check("继续听提示收进上标信息图标", discover.includes("infoText =")
   discover.includes("infoText: String? = null") &&
   discover.includes('"i", fontSize = 10.sp') &&
   discover.includes("AlertDialog("));
-check("发现页播放胶囊实底整行外侧透明", player.includes("transparentBackground") &&
-  player.includes("(tokens.navigationBar ?: tokens.card)") &&
-  player.includes("copy(alpha = 0.94f)") &&
+check("六页播放胶囊统一半透明卡色整行外侧透明（fix47）", player.includes("transparentBackground") &&
+  player.includes("color = tokens.card,") &&
+  !player.includes("navigationBar ?: tokens.card") &&
   nav.includes("if (current != Tab.DISCOVER) miniPlayerBar(false)") &&
   nav.includes("miniPlayerBar(true)") &&
   discover.includes("PaddingValues(bottom = 76.dp)"));

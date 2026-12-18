@@ -27,8 +27,12 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -531,9 +535,14 @@ private fun PlayerTopBar(
                 }
             }
         }
-        // 独立可视化窗口入口（真实频谱需录音权限，宿主申请）
-        TextButton(onClick = onOpenVisualizer) {
-            Text("可视化", fontSize = tokens.bodySize, color = content)
+        // 独立可视化窗口入口（fix47 改图标功能按钮，真实频谱需录音权限）
+        IconButton(onClick = onOpenVisualizer) {
+            Icon(
+                painterResource(R.drawable.ic_visualizer),
+                contentDescription = "可视化",
+                tint = content,
+                modifier = Modifier.size(24.dp),
+            )
         }
     }
 }
@@ -974,17 +983,25 @@ fun MiniPlayerBar(
 ) {
     if (state.title.isEmpty()) return
     val tokens = LocalMusicFusionTokens.current
+    // fix47：图标按钮点按文字提示，5 秒后淡出消失
+    var hint by remember { mutableStateOf<String?>(null) }
+    var hintSeq by remember { mutableStateOf(0) }
+    LaunchedEffect(hintSeq) {
+        if (hint != null) {
+            delay(5_000)
+            hint = null
+        }
+    }
+    Box(modifier = Modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier.fillMaxWidth()
             .padding(
                 horizontal = tokens.itemSpacing,
                 vertical = tokens.chipSpacing,
             )
+            // fix47：六页胶囊统一半透明卡色，发现页不再用纯深底
             .background(
-                color = if (transparentBackground)
-                    (tokens.navigationBar ?: tokens.card)
-                        .copy(alpha = 0.94f)
-                    else tokens.card,
+                color = tokens.card,
                 shape = RoundedCornerShape(tokens.miniPlayerRadius),
             )
             .padding(horizontal = tokens.cardPadding),
@@ -995,30 +1012,57 @@ fun MiniPlayerBar(
             Text(
                 "${state.title} · ${state.artistText}",
                 fontSize = tokens.bodySize,
-                fontWeight = if (transparentBackground) FontWeight.Medium
-                    else FontWeight.Normal,
+                fontWeight = FontWeight.Medium,
                 color = tokens.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        TextButton(onClick = onToggleDesktopLyric) {
-            Text(
-                if (desktopLyricOn) "关桌面歌词" else "桌面歌词",
-                fontSize = tokens.bodySize,
-                color = if (desktopLyricOn) tokens.primary
+        IconButton(onClick = {
+            hint = if (desktopLyricOn) "桌面歌词已关闭" else "桌面歌词已开启"
+            hintSeq++
+            onToggleDesktopLyric()
+        }) {
+            Icon(
+                painterResource(R.drawable.ic_desktop_lyric),
+                contentDescription = "桌面歌词",
+                tint = if (desktopLyricOn) tokens.primary
                     else tokens.onSurfaceMuted,
+                modifier = Modifier.size(24.dp),
             )
         }
-        TextButton(onClick = onTogglePlay) {
-            Text(
-                if (state.isPlaying) "暂停" else "播放",
-                fontSize = tokens.bodySize,
-                fontWeight = if (transparentBackground) FontWeight.Medium
-                    else FontWeight.Normal,
-                color = tokens.primary,
+        IconButton(onClick = {
+            hint = if (state.isPlaying) "已暂停" else "播放中"
+            hintSeq++
+            onTogglePlay()
+        }) {
+            Icon(
+                painterResource(
+                    if (state.isPlaying) R.drawable.ic_player_pause
+                    else R.drawable.ic_player_play,
+                ),
+                contentDescription = if (state.isPlaying) "暂停" else "播放",
+                tint = tokens.primary,
+                modifier = Modifier.size(28.dp),
             )
         }
+    }
+    AnimatedVisibility(
+        visible = hint != null,
+        enter = fadeIn(tween(200)),
+        exit = fadeOut(tween(600)),
+        modifier = Modifier.align(Alignment.TopEnd)
+            .offset(x = (-16).dp, y = (-28).dp),
+    ) {
+        Text(
+            hint ?: "",
+            fontSize = tokens.captionSize,
+            color = tokens.onSurface,
+            modifier = Modifier
+                .background(tokens.card, RoundedCornerShape(8.dp))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
     }
 }

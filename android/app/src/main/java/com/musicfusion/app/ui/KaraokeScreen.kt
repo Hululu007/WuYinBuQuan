@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
@@ -229,15 +228,8 @@ fun KaraokeScreen(
         containerColor = tokens.card, contentColor = tokens.onSurface,
     )
     Box(
-        modifier = Modifier.fillMaxSize().background(
-            Brush.verticalGradient(
-                listOf(
-                    tokens.stageGradientStart,
-                    tokens.stageGradientMid,
-                    tokens.stageGradientEnd,
-                ),
-            ),
-        ),
+        // fix47：背景与其他底部菜单页统一，不再用偏绿舞台渐变
+        modifier = Modifier.fillMaxSize().background(tokens.background),
     ) {
         // 整页可滚：固定区（歌词/音高图/控件/扫码卡）+ 候选/队列
         // 在小屏/横屏/TV 720p 下必然超高，不滚则底部队列被裁掉

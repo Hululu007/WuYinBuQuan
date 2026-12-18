@@ -140,6 +140,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
      *  弹窗（发现页页眉/我的提示卡/设置三处一致，不多跳一步）；
      *  已连接进设置曲库与存储定位 NAS 卡（同步/断开在卡上）。 */
     var highlightNasNonce by rememberSaveable { mutableStateOf(0) }
+    var highlightVisualizerNonce by rememberSaveable { mutableStateOf(0) }
     var showNasConnect by rememberSaveable { mutableStateOf(false) }
     var recognitionOpen by rememberSaveable { mutableStateOf(false) }
     val onNasStatusClick: () -> Unit = {
@@ -557,12 +558,11 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 container.playerViewModel.toggleMvBackground()
             },
             visualizerFrameSource = visualizerFrameSource,
+            // fix47：播放页可视化图标按钮直达设置播放可视化卡
             onOpenVisualizer = {
-                visualizerOpen = true
-                if (!recordAudioGranted) {
-                    visualizerPermissionLauncher.launch(
-                        android.Manifest.permission.RECORD_AUDIO)
-                }
+                playerExpanded = false
+                current = Tab.MINE
+                highlightVisualizerNonce++
             },
         )
         // MV 多候选列表弹层：以播放页生效风格包裹，与播放页同双主题令牌
@@ -1575,6 +1575,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 container.radioPlayer.setSleepTimer(null)
                         },
                         highlightNasNonce = highlightNasNonce,
+                        highlightVisualizerNonce = highlightVisualizerNonce,
+                        onOpenVisualizer = {
+                            visualizerOpen = true
+                            if (!recordAudioGranted) {
+                                visualizerPermissionLauncher.launch(
+                                    android.Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
                         onNavTabToggle = { tab, enabled ->
                             when (tab) {
                                 Tab.LIBRARY -> container.navSettingsStore
