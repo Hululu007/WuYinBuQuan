@@ -955,8 +955,11 @@ export function parseAcoustIdLookupResponse(
 
 /**
  * AcoustID 查库一次：POST form 到 lookup 端点，字段
- * client=<key>&meta=recordings+releasegroups+compress&
+ * client=<key>&meta=recordings&
  * duration=<秒，整数>&fingerprint=<Chromaprint 指纹>。
+ * meta 只用 recordings：实测 recordings+releasegroups+compress
+ * 组合返回空结果（候选恒空），故不用 releasegroups/compress，
+ * 专辑名随之通常缺失（解析仍兼容响应带 releasegroups 时取）。
  * key 只进请求体，永不进错误信息/日志（响应片段先脱敏）。
  * 时长缺失（指纹命令与上传声明都未给）抛
  * engine_acoustid_missing_duration 明示，不拿假时长查库；
@@ -1001,7 +1004,7 @@ export async function lookupAcoustIdCandidates(options: {
     options.timeoutMs ?? RECOGNITION_ENGINE_DEFAULT_TIMEOUT_MS;
   const form = new URLSearchParams({
     client: apiKey,
-    meta: "recordings+releasegroups+compress",
+    meta: "recordings",
     duration: String(durationSec),
     fingerprint: options.fingerprint,
   });

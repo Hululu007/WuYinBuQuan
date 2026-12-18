@@ -420,7 +420,7 @@ try {
       assert.match(request.contentType, /application\/x-www-form-urlencoded/);
       assert.equal(request.params.get("client"), TEST_KEY);
       assert.equal(
-        request.params.get("meta"), "recordings+releasegroups+compress");
+        request.params.get("meta"), "recordings");
       assert.equal(request.params.get("duration"), "12");
       assert.equal(request.params.get("fingerprint"), "fp-good");
     });
