@@ -36,27 +36,50 @@ object QualityMapping {
 private fun JSONObject.optStringOrNull(key: String): String? =
     if (has(key) && !isNull(key)) optString(key).ifBlank { null } else null
 
-/** 封面字段别名归一：artwork 为 MusicFree 标准，其余为常见插件变体。 */
+/**
+ * 封面字段别名归一（fix44 扩酷狗/汽水变体）：artwork 为 MusicFree
+ * 标准，imgurl/cover_img/songimg 等为酷狗系插件常用字段。
+ */
 internal fun JSONObject.coverUrlOrNull(): String? {
-    val raw = listOf("artwork", "pic", "picUrl", "cover", "coverUrl",
-        "img", "image", "albumPic", "thumb")
-        .firstNotNullOfOrNull { optStringOrNull(it) }
+    val aliases = listOf(
+        "artwork", "pic", "picUrl", "cover", "coverUrl",
+        "img", "image", "albumPic", "thumb",
+        "imgurl", "imgUrl", "cover_img", "coverImg", "songimg",
+        "album_img", "albumImg", "pic_url", "cover_url",
+        "sizable_cover", "big_cover", "large_cover",
+    )
+    val raw = aliases.firstNotNullOfOrNull { optStringOrNull(it) }
         ?: optJSONObject("album")?.let { alb ->
-            listOf("picUrl", "pic", "cover", "artwork")
-                .firstNotNullOfOrNull { alb.optStringOrNull(it) }
+            aliases.firstNotNullOfOrNull { alb.optStringOrNull(it) }
         }
         ?: optJSONObject("al")?.optStringOrNull("picUrl")
     return normalizeCoverUrl(raw)
 }
 
-/** 协议相对 // 与 http 封面统一 https（无 cleartext 权限时 http 会被系统拦截）。 */
+/**
+ * 封面 URL 归一（fix44）：协议相对 // 与 http 统一 https（无
+ * cleartext 权限时 http 会被系统拦截）；{size} 模板替换 400；
+ * 已知小图尺寸参数升大图去模糊——网易 param=140y140→500y500，
+ * 酷狗路径尺寸段 /150/、/120/ 等→/400/。只改已知模式，不猜。
+ */
 internal fun normalizeCoverUrl(raw: String?): String? {
-    val url = raw?.trim()?.ifBlank { null } ?: return null
-    return when {
-        url.startsWith("//") -> "https:$url"
-        url.startsWith("http://") -> "https://" + url.removePrefix("http://")
-        else -> url
+    val trimmed = raw?.trim()?.ifBlank { null } ?: return null
+    var url = when {
+        trimmed.startsWith("//") -> "https:$trimmed"
+        trimmed.startsWith("http://") ->
+            "https://" + trimmed.removePrefix("http://")
+        else -> trimmed
     }
+    url = url.replace("{size}", "400")
+    // 网易云图片服务尺寸参数（param=宽y高），小图升 500y500
+    url = url.replace(
+        Regex("""([?&]param=)\d+y\d+"""), "$1" + "500y500")
+    // 酷狗图片 CDN 路径尺寸段（imge.kugou.com/stdmusic/150/...）
+    if (url.contains("kugou.com")) {
+        url = url.replace(
+            Regex("""/(60|80|100|120|150|180|200|240)/"""), "/400/")
+    }
+    return url
 }
 
 /** MV 标识别名归一：mvId/mvid/mv_id/videoId，及嵌套 mv.id；0/空视为无。 */

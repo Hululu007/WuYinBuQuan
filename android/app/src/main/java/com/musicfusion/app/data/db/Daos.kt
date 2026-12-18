@@ -28,6 +28,17 @@ interface RecordingDao {
     )
     fun observeLocalRecordings(): Flow<List<RecordingRow>>
 
+    /**
+     * NAS 曲库：只列有 nas_file 来源（服务端同步入库）的录音，
+     * 与发现页搜索 NAS曲库范围同源（fix44 我的 NAS 选项卡）。
+     */
+    @Query(
+        "SELECT DISTINCT r.* FROM recordings r " +
+            "JOIN sources s ON s.recording_id = r.id " +
+            "WHERE s.kind = 'nas_file' ORDER BY r.updated_at DESC"
+    )
+    fun observeNasRecordings(): Flow<List<RecordingRow>>
+
     /** 同步 collect 全量（SyncManager 用）。 */
     @Query("SELECT * FROM recordings")
     suspend fun listAll(): List<RecordingRow>

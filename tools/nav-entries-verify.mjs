@@ -83,6 +83,6 @@ check("我的人物设置齿轮", nav.includes(
 check("本地歌曲只列本地文件", daos.includes("observeLocalRecordings") &&
   daos.includes("s.kind = 'local_file'") &&
   nav.includes(".observeLocalRecordings()") &&
-  nav.includes("(localTracks + favorites)"));
+  nav.includes("(localTracks + nasTracks + favorites)"));
 
 console.log(`nav-entries-verify: ${passed} checks passed`);

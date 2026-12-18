@@ -947,6 +947,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         val localTracks by container.database.recordings()
                             .observeLocalRecordings()
                             .collectAsState(initial = emptyList())
+                        // NAS 曲库（fix44）：nas_file 来源，与搜索同源
+                        val nasTracks by container.database.recordings()
+                            .observeNasRecordings()
+                            .collectAsState(initial = emptyList())
                         val playlists by container.database.playlists()
                             .observeAll().collectAsState(initial = emptyList())
                         val playlistCounts by container.database.playlists()
@@ -964,7 +968,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             state = LibraryUiState(
                                 nasState = nasState,
                                 serverLabel = serverConfig?.serverUrl,
-                                localTracks = localTracks, playlists = playlists,
+                                localTracks = localTracks,
+                                nasTracks = nasTracks, playlists = playlists,
                                 playlistCounts = playlistCounts.associate {
                                     it.playlistId to it.trackCount
                                 },
@@ -979,7 +984,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     // 队列含收藏（在线收藏不在本地
                                     // 列表里，点收藏仍可播）
                                     val started = container.playLocal(
-                                        (localTracks + favorites)
+                                        (localTracks + nasTracks + favorites)
                                             .distinctBy { it.id }, row.id)
                                     if (started) {
                                         playerExpanded = true

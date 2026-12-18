@@ -44,7 +44,8 @@ import kotlinx.coroutines.launch
 
 /**
  * 我的页（原「曲库」，fix36 按原型）：顶部选项卡
- * 歌单/收藏/本地/下载四项两字（fix43，带数量角标，下载=进行中任务数），
+ * 歌单/收藏/本地/NAS/下载五项固定一行（fix44，带数量角标，
+ * 下载=进行中任务数完成清零，NAS 未连接角标 0），
  * 可左右滑、每页独立滚动与空态；NAS 三态提示卡移页面最下面
  * （每页内容末尾），选项卡紧跟标题（搜索栏 fix37 统一页眉时加入）。
  * 数据由 AppContainer 的 Room Flow 提供，AppNav 收集后传入。
@@ -53,6 +54,8 @@ data class LibraryUiState(
     val nasState: NasConnectionState = NasConnectionState.UNCONFIGURED,
     val serverLabel: String? = null,
     val localTracks: List<RecordingRow> = emptyList(),
+    /** NAS 曲库（nas_file 来源，与搜索 NAS曲库范围同源，fix44）。 */
+    val nasTracks: List<RecordingRow> = emptyList(),
     val playlists: List<PlaylistRow> = emptyList(),
     /** 歌单曲目数（playlistId → 首数，PlaylistDao.observeCounts）。 */
     val playlistCounts: Map<String, Int> = emptyMap(),
@@ -64,7 +67,7 @@ data class LibraryUiState(
 
 /** 我的页选项卡（顺序与原型一致，继续听卡直达对应项）。 */
 enum class LibraryTab(val label: String) {
-    PLAYLISTS("歌单"), FAVORITES("收藏"), LOCAL("本地"), DOWNLOADS("下载"),
+    PLAYLISTS("歌单"), FAVORITES("收藏"), LOCAL("本地"), NAS("NAS"), DOWNLOADS("下载"),
 }
 
 @Composable
@@ -98,9 +101,13 @@ fun LibraryScreen(
     }
     val badges = listOf(
         state.playlists.size, state.favorites.size,
-        state.localTracks.size, activeDownloads,
+        state.localTracks.size,
+        // NAS 未配置/断开角标 0（fix44 原型），已连接显曲库总数
+        if (state.nasState == NasConnectionState.CONNECTED)
+            state.nasTracks.size else 0,
+        activeDownloads,
     )
-    // 页眉搜曲库（fix37）：歌单/收藏/本地歌曲/下载同时过滤，
+    // 页眉搜曲库（fix37，fix44 纳入 NAS）：歌单/收藏/本地/NAS/下载同时过滤，
     // 角标保持总量；命中数在搜索框下明示
     var libraryQuery by remember { mutableStateOf("") }
     val query = libraryQuery.trim()
@@ -115,6 +122,9 @@ fun LibraryScreen(
     val visibleLocal = state.localTracks.filter {
         matches(it.title, it.artistsJson, it.album)
     }
+    val visibleNas = state.nasTracks.filter {
+        matches(it.title, it.artistsJson, it.album)
+    }
     val visibleDownloads = state.downloads.filter { matches(it.title) }
     Column(
         modifier = Modifier.fillMaxSize().padding(tokens.screenPadding),
@@ -125,7 +135,7 @@ fun LibraryScreen(
             onNasStatusClick = onNasStatusClick,
             title = "我的",
             subtitle = "曲库 · 个人资产与管理",
-            searchPlaceholder = "搜索歌单、收藏、本地歌曲",
+            searchPlaceholder = "搜索歌单、收藏、本地、NAS",
             searchValue = libraryQuery,
             onSearchValueChange = { libraryQuery = it },
             searchActionLabel = "搜曲库",
@@ -133,10 +143,12 @@ fun LibraryScreen(
         if (query.isNotEmpty()) {
             Text(
                 "共 ${visiblePlaylists.size + visibleFavorites.size +
-                    visibleLocal.size + visibleDownloads.size} 条" +
+                    visibleLocal.size + visibleNas.size +
+                    visibleDownloads.size} 条" +
                     "（歌单 ${visiblePlaylists.size} · 收藏 " +
                     "${visibleFavorites.size} · 本地歌曲 " +
-                    "${visibleLocal.size} · 下载 ${visibleDownloads.size}）",
+                    "${visibleLocal.size} · NAS ${visibleNas.size} · " +
+                    "下载 ${visibleDownloads.size}）",
                 fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
             )
         }
@@ -257,6 +269,48 @@ fun LibraryScreen(
                         }
                         items(visibleLocal, key = { "local-" + it.id }) { track ->
                             TrackRow(track, stampLabel = "本地音乐") { onPlayLocal(track) }
+                        }
+                    }
+                    LibraryTab.NAS -> {
+                        if (state.nasState != NasConnectionState.CONNECTED) {
+                            item {
+                                EmptyHint(
+                                    if (state.nasState ==
+                                        NasConnectionState.DISCONNECTED)
+                                        "NAS 服务器已断开：检查配置后重新连接，" +
+                                            "曲库歌曲会显示在这里"
+                                    else
+                                        "还没配置 NAS 服务器：配置后 NAS 曲库" +
+                                            "歌曲会显示在这里",
+                                )
+                            }
+                            item {
+                                TextButton(onClick = onNasStatusClick) {
+                                    Text("配置NAS服务器")
+                                }
+                            }
+                        } else {
+                            item {
+                                SectionTitle(
+                                    "NAS曲库 · 共 ${state.nasTracks.size} 首",
+                                )
+                            }
+                            if (visibleNas.isEmpty()) {
+                                item {
+                                    EmptyHint(
+                                        if (query.isEmpty())
+                                            "NAS 曲库暂无歌曲：在发现页下载到" +
+                                                "NAS 入库后会出现在这里"
+                                        else "NAS 曲库无匹配歌曲",
+                                    )
+                                }
+                            }
+                            items(visibleNas, key = { "nas-" + it.id }) { track ->
+                                TrackRow(
+                                    track,
+                                    stampLabel = "五音不全服务器",
+                                ) { onPlayLocal(track) }
+                            }
                         }
                     }
                     LibraryTab.DOWNLOADS -> {

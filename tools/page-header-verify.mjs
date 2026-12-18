@@ -47,9 +47,10 @@ check("页眉搜索框圆角+搜索动作", header.includes("RoundedCornerShape(
 check("发现页页眉+聚合搜索", discover.includes("PageHeader(") &&
   discover.includes('title = "发现音乐"'));
 check("我的页页眉+搜曲库", library.includes("PageHeader(") &&
-  library.includes('searchPlaceholder = "搜索歌单、收藏、本地歌曲"') &&
+  library.includes('searchPlaceholder = "搜索歌单、收藏、本地、NAS"') &&
   library.includes("visiblePlaylists") && library.includes("visibleFavorites") &&
-  library.includes("visibleLocal") && library.includes("visibleDownloads"));
+  library.includes("visibleLocal") && library.includes("visibleNas") &&
+  library.includes("visibleDownloads"));
 check("我的角标保持总量", library.includes("state.playlists.size") &&
   library.includes("state.favorites.size"));
 check("MV页页眉+搜MV过滤本机NAS", mv.includes("PageHeader(") &&

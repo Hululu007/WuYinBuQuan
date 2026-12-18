@@ -23,6 +23,8 @@ const chip = read("ui/NasStatusChip.kt");
 const container = read("AppContainer.kt");
 const serverClient = read("sync/ServerClient.kt");
 const localDownload = read("download/LocalDownload.kt");
+const daos = read("data/db/Daos.kt");
+const adapters = read("plugin/Adapters.kt");
 
 let passed = 0;
 const check = (name, cond) => {
@@ -31,9 +33,9 @@ const check = (name, cond) => {
   console.log(`ok - ${name}`);
 };
 
-// 1) 我的页选项卡：四项顺序/角标/横滑/独立滚动空态
-check("选项卡四项顺序", library.includes(
-  'PLAYLISTS("歌单"), FAVORITES("收藏"), LOCAL("本地"), DOWNLOADS("下载")'));
+// 1) 我的页选项卡：五项顺序（fix44）/角标/横滑/独立滚动空态
+check("选项卡五项顺序", library.includes(
+  'PLAYLISTS("歌单"), FAVORITES("收藏"), LOCAL("本地"), NAS("NAS"), DOWNLOADS("下载")'));
 check("TabRow+HorizontalPager 横滑", library.includes("TabRow(") &&
   library.includes("HorizontalPager(") &&
   library.includes("rememberPagerState"));
@@ -113,5 +115,35 @@ check("NAS镜像不被本地回收/重试", localDownload.includes(
   'task.target !in setOf("nas", "mv")') &&
   localDownload.includes('row.target in setOf("nas", "mv")'));
 check("进我的刷新NAS下载", nav.includes("refreshNasDownloads()"));
+
+// 10) fix44 NAS 选项卡五项 + NAS 页 + 搜索纳入 NAS
+check("选项卡五项含NAS", library.includes('NAS("NAS")') &&
+  library.includes('PLAYLISTS("歌单")') &&
+  library.includes('DOWNLOADS("下载")'));
+check("NAS角标未连接为0", library.includes(
+  "if (state.nasState == NasConnectionState.CONNECTED)") &&
+  library.includes("state.nasTracks.size else 0"));
+check("NAS页总数与列表印戳", library.includes("NAS曲库 · 共") &&
+  library.includes('stampLabel = "五音不全服务器"'));
+check("NAS页未连接引导直达", library.includes("还没配置 NAS 服务器") &&
+  library.includes("配置NAS服务器"));
+check("NAS曲目同源nas_file", daos.includes("observeNasRecordings") &&
+  daos.includes("s.kind = 'nas_file'") &&
+  nav.includes("observeNasRecordings()") &&
+  nav.includes("nasTracks = nasTracks"));
+check("我的搜索纳入NAS", library.includes("visibleNas") &&
+  library.includes("搜索歌单、收藏、本地、NAS"));
+check("NAS曲可播放队列含nasTracks", nav.includes(
+  "(localTracks + nasTracks + favorites)"));
+
+// 11) fix44 封面别名与尺寸升大图
+check("封面别名扩酷狗汽水", adapters.includes('"imgurl"') &&
+  adapters.includes('"cover_img"') && adapters.includes('"songimg"') &&
+  adapters.includes('"album_img"'));
+check("封面{size}模板替换", adapters.includes('replace("{size}", "400")'));
+check("网易封面param升大图", adapters.includes('"500y500"') &&
+  adapters.includes("param="));
+check("酷狗封面尺寸段升大图", adapters.includes('kugou.com') &&
+  adapters.includes('"/400/"'));
 
 console.log(`library-tabs-nas-verify: ${passed} checks passed`);
