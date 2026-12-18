@@ -14,12 +14,12 @@ const engine = read("plugin/QuickJsPluginEngine.kt");
 const queue = read("player/PlaybackQueue.kt");
 let passed = 0;
 const check = (n, c) => { assert(c, n); passed++; console.log(`ok - ${n}`); };
-check("锁移交等待有界10s", engine.includes("withTimeoutOrNull(10_000)"));
+check("锁移交宽限3s不毒化下一来源", engine.includes("withTimeoutOrNull(3_000)"));
 check("超宽限强制放锁", engine.includes("plugin eval abandoned") &&
   engine.includes("evalMutex.unlock()"));
-check("等锁上限封顶10s", engine.includes("minOf(timeoutMs + 20_000, 10_000)"));
+check("等锁上限30s不误杀慢网络取链", engine.includes("minOf(timeoutMs + 20_000, 30_000)"));
 check("无无限等锁旧写法", !engine.includes("withTimeout(timeoutMs + 20_000) { evalMutex.lock() }"));
-check("单来源取链总超时25s", queue.includes("RESOLVE_TIMEOUT_MS = 25_000L") &&
+check("单来源取链总超时55s大于内层总和", queue.includes("RESOLVE_TIMEOUT_MS = 55_000L") &&
   queue.includes("withTimeoutOrNull(RESOLVE_TIMEOUT_MS)"));
 check("取链超时有可见报错", queue.includes("取链超时，请重试或换源"));
 check("取链失败仍上报不静默跳歌", queue.includes("onAllSourcesFailed"));
@@ -37,4 +37,8 @@ check("存量清理接口dryRun默认", server.includes("/api/admin/dedup-cleanu
   server.includes("dedupCleanup(dryRun)"));
 check("客户端已存在提示", syncMgr.includes("duplicate:") &&
   read("ui/AppNav.kt").includes("NAS 曲库已存在，未重复下载"));
+
+const adapters = read("plugin/Adapters.kt");
+check("播放直链http升https防cleartext拦截", adapters.includes('"https://" + url.removePrefix("http://")'));
+check("播放器错误详情透传不吞", queue.includes("errorCodeName"));
 console.log(`playback fix48 verify ${passed} checks passed`);

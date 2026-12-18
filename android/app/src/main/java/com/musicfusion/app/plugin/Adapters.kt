@@ -179,7 +179,11 @@ class MusicFreeAdapter(
         val maxAge = if (root.has("maxAge") && !root.isNull("maxAge"))
             root.optLong("maxAge") else null
         return PlayUrlResult(
-            url = url,
+            // http 直链会被系统 cleartext 策略拦截（ExoPlayer 直接
+            // 报错、界面只剩「所有来源均不可用」）；主流 CDN 均支持
+            // https，与封面 normalizeCoverUrl 同口径升级。
+            url = if (url.startsWith("http://"))
+                "https://" + url.removePrefix("http://") else url,
             headers = parseHeaders(root.optJSONObject("headers")),
             quality = quality,
             expiresAtMs = when {
@@ -850,7 +854,7 @@ class LxAdapter(
         val url = runCatching { JSONObject(json).optStringOrNull("url") }.getOrNull()
             ?: json.trim().removeSurrounding("\"").ifBlank { null }
             ?: throw PluginCallException("${manifest.name} 取链返回空")
-        return PlayUrlResult(url = url, quality = quality)
+        return PlayUrlResult(url = if (url.startsWith("http://")) "https://" + url.removePrefix("http://") else url, quality = quality)
     }
 
     override suspend fun lyricJson(track: PluginTrack): String? {

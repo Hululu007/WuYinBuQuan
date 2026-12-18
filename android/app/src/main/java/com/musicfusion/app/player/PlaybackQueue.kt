@@ -83,7 +83,7 @@ class PlaybackQueue(
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 // 当前来源播放失败：自动换源，来源耗尽再跳下一首
-                scope.launch { tryNextSourceOrTrack() }
+                scope.launch { tryNextSourceOrTrack(error) }
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -144,7 +144,7 @@ class PlaybackQueue(
         scope.launch { playCurrent(gen, resumeMs) }
     }
 
-    private suspend fun tryNextSourceOrTrack() {
+    private suspend fun tryNextSourceOrTrack(error: PlaybackException? = null) {
         val track = queue.getOrNull(index) ?: return
         if (sourceIndex < track.sources.lastIndex) {
             sourceIndex++
@@ -152,7 +152,8 @@ class PlaybackQueue(
         } else {
             // 来源耗尽只上报不自动跳下一首：静默跳歌会让播放页
             // 与用户点击的歌曲不一致且无任何提示（真机回归）。
-            onAllSourcesFailed(track, "播放失败：所有来源均不可用")
+            onAllSourcesFailed(track, "播放失败：所有来源均不可用" +
+                (error?.let { "（${it.errorCodeName}：${it.message ?: "播放器错误"}）" } ?: ""))
         }
     }
 
@@ -251,8 +252,8 @@ class PlaybackQueue(
     }
 
     companion object {
-        /** 单来源取链总超时（插件 playUrl 执行超时 20s + 排队余量）。 */
-        const val RESOLVE_TIMEOUT_MS = 25_000L
+        /** 单来源取链总超时（插件 playUrl 排队上限 30s + 执行 22s + 余量；外层不得小于内层总和，否则误杀正常取链并触发锁移交毒化下一来源）。 */
+        const val RESOLVE_TIMEOUT_MS = 55_000L
     }
 
     /** 音质标签 → kbps 估算（flac 按 1000，解析不出返回 null 不参与比较）。 */
