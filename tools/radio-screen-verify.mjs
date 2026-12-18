@@ -55,7 +55,8 @@ check("删除电台先确认且按 id 查当前列表",
   screen.includes("将同时移出最近播放") &&
   !screen.includes("onClick = { onRemoveStation(station) }"));
 check("最近播放 LazyRow 带 key 且去重防撞 key",
-  screen.includes("state.recentStations.distinctBy { it.id }") &&
+  // fix37：最近播放先经页眉搜索过滤 visibleRecent
+  screen.includes("visibleRecent.distinctBy { it.id }") &&
   screen.includes("key = { it.id }"));
 check("最近播放三态标记与台列表一致",
   (screen.match(/playbackError != null -> "⚠ "/g) || []).length >= 2);

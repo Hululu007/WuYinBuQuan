@@ -44,8 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -258,32 +256,12 @@ fun DiscoverScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
-        // 原型页眉：问候小字行 +「发现音乐」大标题（结构对齐原型，
-        // 配色仍走当前主题令牌，不照搬原型深色）
-        val hour = remember {
-            java.util.Calendar.getInstance()
-                .get(java.util.Calendar.HOUR_OF_DAY)
-        }
-        val greeting = when {
-            hour < 6 -> "夜深了"
-            hour < 12 -> "早上好"
-            hour < 18 -> "下午好"
-            else -> "晚上好"
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "$greeting · ",
-                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
-            )
-            // NAS 三态（未配置灰/已连接绿/已断开红），三态均可点跳配置
-            NasStatusRow(state.nasState, onNasStatusClick)
-        }
-        Text(
-            "发现音乐", fontSize = (tokens.titleSize.value + 5).sp,
-            fontWeight = FontWeight.ExtraBold, color = tokens.onBackground,
-            modifier = Modifier.padding(
-                top = tokens.chipSpacing / 2, bottom = tokens.itemSpacing,
-            ),
+        // 六页统一页眉（fix37）：问候+NAS三态+标题；发现页搜索框
+        // 带返回/清空两态，下方自行渲染（聚合搜索范围 chips 随其后）
+        PageHeader(
+            nasState = state.nasState,
+            onNasStatusClick = onNasStatusClick,
+            title = "发现音乐",
         )
         OutlinedTextField(
             value = state.keyword,
@@ -803,13 +781,20 @@ private fun DiscoverTrackCard(
             contentColor = tokens.onSurface,
         ),
     ) {
+        Box {
+            // 歌曲列表行印戳（fix37）：右上角 -12° 微倾斜、最底层
+            // 水印先渲染，行内容在其上层，不遮歌名/时长/按钮；
+            // 同插件多来源去重，音质附印戳第二行
+            val stampLabels = track.sources.map { it.label }.distinct()
+            SourceStampRowWatermark(
+                label = stampLabels.joinToString("·"),
+                subLabel = track.sources
+                    .firstNotNullOfOrNull { it.bestQuality },
+            )
         Column(
             modifier = Modifier.padding(tokens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
         ) {
-            // 标题行 + 右上角插件音源印戳：半透明小印章水印式，
-            // 不占独立行（原来源 chips 行已移除）；同插件多来源去重，
-            // 音质附在印戳第二行
             Row(verticalAlignment = Alignment.Top) {
                 Column(
                     modifier = Modifier.weight(1f),
@@ -834,33 +819,6 @@ private fun DiscoverTrackCard(
                         ),
                         label = { Text("已入库", fontSize = tokens.captionSize) },
                     )
-                }
-                val stampLabels = track.sources.map { it.label }.distinct()
-                if (stampLabels.isNotEmpty()) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.alpha(0.55f).rotate(-8f)
-                            .border(
-                                1.dp, tokens.primary,
-                                RoundedCornerShape(tokens.cardRadius / 2),
-                            )
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            stampLabels.joinToString("·"),
-                            fontSize = tokens.captionSize,
-                            color = tokens.primary,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                        track.sources.firstNotNullOfOrNull { it.bestQuality }
-                            ?.let { quality ->
-                                Text(
-                                    quality, fontSize = tokens.captionSize,
-                                    color = tokens.primary, maxLines = 1,
-                                )
-                            }
-                    }
                 }
             }
             // 行内操作：播放一键；下载为单按钮下拉菜单（歌曲/MV 分组，
@@ -956,6 +914,7 @@ private fun DiscoverTrackCard(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -1153,10 +1112,17 @@ private fun PlaylistCard(
             .clickable(enabled = !loading) { onClick() },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        CoverImage(
-            CoverSource(card.coverUrl), card.title, 132.dp,
-            corner = tokens.cardRadius,
-        )
+        Box {
+            CoverImage(
+                CoverSource(card.coverUrl), card.title, 132.dp,
+                corner = tokens.cardRadius,
+            )
+            // 卡片印戳回正水平（fix37）：插件名压封面右上角
+            SourceStampCard(
+                card.pluginName,
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+            )
+        }
         Text(
             if (loading) "加载中…" else card.title,
             fontSize = tokens.itemTitleSize, fontWeight = FontWeight.Medium,
@@ -1185,6 +1151,11 @@ private fun MvRecommendCard(card: MvCardUi, onClick: () -> Unit) {
             CoverImage(
                 CoverSource(card.coverUrl), card.title, 160.dp,
                 corner = tokens.cardRadius,
+            )
+            // 卡片印戳回正水平（fix37）：插件名压封面右上角
+            SourceStampCard(
+                card.pluginName,
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
             )
             if (card.durationText.isNotEmpty()) {
                 Text(
@@ -1238,17 +1209,20 @@ private fun ChartCard(
             modifier = Modifier.padding(tokens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                card.chartTitle, fontSize = tokens.itemTitleSize,
-                fontWeight = FontWeight.Bold, color = tokens.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                card.pluginName, fontSize = tokens.captionSize,
-                color = if (selected) tokens.primary
-                    else tokens.onSurfaceMuted,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    card.chartTitle, fontSize = tokens.itemTitleSize,
+                    fontWeight = FontWeight.Bold, color = tokens.onSurface,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                // 卡片印戳回正水平（fix37）：插件名在卡右上角
+                SourceStampCard(card.pluginName)
+            }
         }
     }
 }
@@ -1278,6 +1252,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
                 contentColor = tokens.onSurface,
             ),
         ) {
+            Box {
+                // 歌曲列表行印戳水印（fix37）：-12° 最底层不遮内容
+                SourceStampRowWatermark(sourceLabels[row.id].orEmpty())
             Column(
                 modifier = Modifier.padding(
                     horizontal = tokens.cardPadding, vertical = 8.dp,
@@ -1301,6 +1278,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
                 )
+            }
             }
         }
     }

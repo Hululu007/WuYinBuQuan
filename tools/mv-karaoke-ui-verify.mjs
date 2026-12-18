@@ -154,7 +154,8 @@ const theme = read(UI + "theme/Theme.kt");
 check("MV 频道：列表全 key、无假按钮标签、空态与 IME 搜索", () => {
   assert.match(mvChannel, /items\(state\.candidates, key = \{ it\.key \}\)/);
   assert.match(mvChannel, /items\(state\.artists, key = \{ it \}\)/);
-  assert.match(mvChannel, /items\(state\.visibleNas, key = \{ it\.id \}\)/);
+  // fix37：页眉搜 MV 后 NAS 列表为 visibleNasMvs（歌手+关键词过滤）
+  assert.match(mvChannel, /items\(visibleNasMvs, key = \{ it\.id \}\)/);
   assert.doesNotMatch(mvChannel, /AssistChip\(/);
   assert.match(mvChannel, /ImeAction\.Search/);
   assert.match(mvChannel, /该歌手暂无 NAS MV/);

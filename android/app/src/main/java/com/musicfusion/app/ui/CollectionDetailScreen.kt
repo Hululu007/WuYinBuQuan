@@ -93,14 +93,8 @@ fun CollectionDetailScreen(
                     modifier = Modifier.size(26.dp),
                 )
             }
-            Text(
-                detail.sourceLabel, fontSize = tokens.captionSize,
-                color = tokens.primary,
-                modifier = Modifier.background(
-                    tokens.primary.copy(alpha = 0.14f),
-                    RoundedCornerShape(50),
-                ).padding(horizontal = 8.dp, vertical = 2.dp),
-            )
+            // 详情头图印戳回正水平（fix37）
+            SourceStampCard(detail.sourceLabel)
         }
         LazyColumn(
             contentPadding = PaddingValues(bottom = 76.dp),
@@ -265,6 +259,14 @@ private fun DetailTrackRow(
             contentColor = tokens.onSurface,
         ),
     ) {
+        Box {
+            // 歌曲列表行印戳水印（fix37）：-12° 最底层不遮内容
+            SourceStampRowWatermark(
+                track.sources.map { it.label }.distinct()
+                    .joinToString("·"),
+                subLabel = track.sources
+                    .firstNotNullOfOrNull { it.bestQuality },
+            )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(
@@ -367,6 +369,7 @@ private fun DetailTrackRow(
                     )
                 }
             }
+        }
         }
     }
 }

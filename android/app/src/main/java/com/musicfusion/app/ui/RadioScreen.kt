@@ -114,6 +114,9 @@ private fun RadioTextButton(
 @Composable
 fun RadioScreen(
     state: RadioUiState,
+    nasState: com.musicfusion.app.sync.NasConnectionState =
+        com.musicfusion.app.sync.NasConnectionState.UNCONFIGURED,
+    onNasStatusClick: () -> Unit = {},
     onPlayStation: (RadioStationRow) -> Unit,
     onTogglePlayPause: () -> Unit = {},
     onToggleFavorite: (RadioStationRow) -> Unit,
@@ -146,18 +149,37 @@ fun RadioScreen(
     val cardColors = CardDefaults.cardColors(
         containerColor = tokens.card, contentColor = tokens.onSurface,
     )
+    // 页眉搜电台（fix37）：按台名/国家/语言过滤台列表与最近播放，
+    // 与收藏旋钮互不影响（旋钮仍切全部收藏台）
+    var radioQuery by remember { mutableStateOf("") }
+    val query = radioQuery.trim()
+    fun stationMatches(station: RadioStationRow): Boolean =
+        query.isEmpty() ||
+            station.name.contains(query, ignoreCase = true) ||
+            station.country?.contains(query, ignoreCase = true) == true ||
+            station.language?.contains(query, ignoreCase = true) == true ||
+            station.tagsJson.contains(query, ignoreCase = true)
+    val visibleStations = state.stations.filter(::stationMatches)
+    val visibleRecent = state.recentStations.filter(::stationMatches)
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                "电台", fontSize = tokens.titleSize,
-                fontWeight = FontWeight.Bold, color = tokens.onBackground,
-            )
-            RadioTextButton(onClick = { showAdd = true }) { Text("添加流地址") }
-        }
-        // 旋钮调台示意：左右切换收藏台。按 id 记选中台而非下标：
+        // 六页统一页眉（fix37）：标题统一「电台」，
+        // 「收音机」只作旋钮调台的设备隐喻描述
+        PageHeader(
+            nasState = nasState,
+            onNasStatusClick = onNasStatusClick,
+            title = "电台",
+            subtitle = "电台目录 · 支持离线库",
+            searchPlaceholder = "搜索电台名称或分类",
+            searchValue = radioQuery,
+            onSearchValueChange = { radioQuery = it },
+            searchActionLabel = "搜电台",
+            trailing = {
+                RadioTextButton(onClick = { showAdd = true }) {
+                    Text("添加流地址")
+                }
+            },
+        )
+        // 收音机旋钮调台示意（设备隐喻）：左右切换收藏台。按 id 记选中台而非下标：
         // 收藏增减/列表重排后不跳台，下标越界也不会让 ▶ 按了没反应。
         val favorites = state.stations.filter { it.isFavorite }
         // 有效录制台只算一次：行内 ● 标记与录制区目标一致，
@@ -264,7 +286,7 @@ fun RadioScreen(
             )
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
-            if (state.recentStations.isNotEmpty()) {
+            if (visibleRecent.isNotEmpty()) {
                 item(key = "radio-recent") {
                     Column(
                         verticalArrangement =
@@ -283,7 +305,7 @@ fun RadioScreen(
                                 Arrangement.spacedBy(tokens.chipSpacing),
                         ) {
                             items(
-                                state.recentStations.distinctBy { it.id },
+                                visibleRecent.distinctBy { it.id },
                                 key = { it.id },
                             ) { station ->
                                 RadioTextButton(
@@ -311,7 +333,7 @@ fun RadioScreen(
                     }
                 }
             }
-            items(state.stations, key = { it.id }) { station ->
+            items(visibleStations, key = { it.id }) { station ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = cardShape, colors = cardColors,
@@ -400,10 +422,12 @@ fun RadioScreen(
                     }
                 }
             }
-            if (state.stations.isEmpty()) {
+            if (visibleStations.isEmpty()) {
                 item(key = "radio-empty") {
                     Text(
-                        "暂无电台：添加自定义流地址，或连接服务端同步电台目录",
+                        if (query.isNotEmpty())
+                            "未找到含「$query」的电台，换个名称或分类试试"
+                        else "暂无电台：添加自定义流地址，或连接服务端同步电台目录",
                         fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
                     )
                 }

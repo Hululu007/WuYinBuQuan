@@ -30,8 +30,9 @@ function check(name, cond) {
 check("Tab 改名 我的/设置", nav.includes('LIBRARY("我的"') &&
   nav.includes('MINE("设置"') && !nav.includes('LIBRARY("曲库"') &&
   !nav.includes('MINE("我的"'));
-check("页面标题 我的/设置", library.includes('SectionTitle("我的")') &&
-  mine.includes('"设置", fontSize = tokens.sectionTitleSize'));
+// fix37：六页统一页眉标题
+check("页面标题 我的/设置", library.includes('title = "我的"') &&
+  mine.includes('title = "设置"'));
 check("常驻文案同步", mine.includes("发现/我的/设置常驻") &&
   !mine.includes("onNavTabToggle(Tab.LIBRARY"));
 check("引导文案去设置", discover.includes("去「设置」导入 MusicFree 插件") &&
@@ -43,21 +44,28 @@ const groupIdx = ['"界面"', '"插件与音源"', '"曲库与存储"', '"播放
 check("设置四分组齐全且有序", groupIdx.every((i) => i >= 0) &&
   groupIdx[0] < groupIdx[1] && groupIdx[1] < groupIdx[2] &&
   groupIdx[2] < groupIdx[3]);
+// fix37 设置搜索索引含分组名，归属按卡片标题出现顺序核对
 check("分组归属：主题+底部菜单在界面组",
-  mine.indexOf('"界面"') < mine.indexOf('"主题"') &&
-  mine.indexOf('"底部菜单"') < mine.indexOf('"插件与音源"'));
+  mine.indexOf('"主题", fontSize = tokens.sectionTitleSize') <
+    mine.indexOf('"底部菜单", fontSize = tokens.sectionTitleSize') &&
+  mine.indexOf('"底部菜单", fontSize = tokens.sectionTitleSize') <
+    mine.indexOf('"插件与音源", fontSize = tokens.sectionTitleSize'));
 check("分组归属：NAS+存储在曲库与存储组",
-  mine.indexOf('"曲库与存储"') < mine.indexOf('"NAS服务器"') &&
-  mine.indexOf('"存储管理"') < mine.indexOf('"播放"') &&
-  mine.indexOf('"播放设置"') > mine.indexOf('"播放"'));
+  mine.indexOf('"曲库与存储", fontSize = tokens.sectionTitleSize') <
+    mine.indexOf('"NAS服务器", fontSize = tokens.sectionTitleSize') &&
+  mine.indexOf('"存储管理", fontSize = tokens.sectionTitleSize') <
+    mine.indexOf('"播放", fontSize = tokens.sectionTitleSize') &&
+  mine.indexOf('"播放设置", fontSize = tokens.sectionTitleSize') >
+    mine.indexOf('"播放", fontSize = tokens.sectionTitleSize'));
 
 // 3) 发现页空载推荐分区与空态引导
 check("继续听四卡齐全", discover.includes('"最近播放"') &&
   discover.includes('"我的收藏"') && discover.includes('"本地歌曲"') &&
   discover.includes('"我的歌单"') && discover.includes("playlistCount"));
 check("原型页眉标题", discover.includes('"发现音乐"') &&
-  // fix36：页眉 NAS 三态替代独立模式文案
-  discover.includes("NasStatusRow(state.nasState") &&
+  // fix37：统一页眉组件内 NAS 三态（PageHeader）
+  discover.includes("PageHeader(") &&
+  discover.includes("nasState = state.nasState") &&
   !discover.includes('"独立模式"') &&
   discover.includes("RoundedCornerShape(16.dp)"));
 check("继续听双列大卡", discover.includes('"继续听"') &&

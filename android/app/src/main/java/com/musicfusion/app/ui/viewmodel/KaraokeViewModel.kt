@@ -60,6 +60,7 @@ import com.musicfusion.app.ui.AccompanimentCandidateUi
 import com.musicfusion.app.ui.KaraokeHostMemberUi
 import com.musicfusion.app.ui.KaraokePitchPointUi
 import com.musicfusion.app.ui.KaraokeQueueItemUi
+import com.musicfusion.app.ui.KaraokeSongResultUi
 import com.musicfusion.app.ui.KaraokeUiState
 import com.musicfusion.app.ui.VocalModeUi
 import kotlinx.coroutines.CancellationException
@@ -185,6 +186,114 @@ class KaraokeViewModel(
     private var referenceLines: List<KaraokeReferenceLine> = emptyList()
     private var lyricLines: List<KaraokeLyricLine> = emptyList()
     private val recentSungPoints = mutableListOf<PitchPoint>()
+
+    // ---- 页眉搜歌点歌（fix37） ----
+
+    private var songSearchJob: Job? = null
+    private var songSearchGeneration = 0
+
+    fun onSongSearchKeywordChange(keyword: String) {
+        _state.update { it.copy(songSearchKeyword = keyword) }
+        if (keyword.isBlank()) {
+            songSearchGeneration++
+            songSearchJob?.cancel()
+            _state.update {
+                it.copy(
+                    isSearchingSongs = false,
+                    songSearchResults = emptyList(),
+                    songSearchMessage = null,
+                )
+            }
+        }
+    }
+
+    /**
+     * 搜歌点歌：声明 search 的插件并行搜索（15s 超时隔离，
+     * 同伴奏搜索口径），按归一歌名+歌手去重（先到来源保留，
+     * 印戳标插件名）；无可搜索插件明示，不造假结果。
+     */
+    fun searchSongs() {
+        val keyword = _state.value.songSearchKeyword.trim()
+        if (keyword.isEmpty()) return
+        val plugins = pluginManager.searchPlugins()
+        if (plugins.isEmpty()) {
+            _state.update {
+                it.copy(
+                    isSearchingSongs = false,
+                    songSearchResults = emptyList(),
+                    songSearchMessage = "没有可搜索的插件：" +
+                        "在「设置」导入 MusicFree 插件后可搜歌点歌" +
+                        "（LX 音源只能取链、不能搜索）",
+                )
+            }
+            return
+        }
+        val generation = ++songSearchGeneration
+        songSearchJob?.cancel()
+        _state.update {
+            it.copy(isSearchingSongs = true, songSearchMessage = null)
+        }
+        songSearchJob = viewModelScope.launch {
+            val outcomes = plugins.map { plugin ->
+                async {
+                    val result = withTimeoutOrNull(ACCOMPANIMENT_TIMEOUT_MS) {
+                        try {
+                            Result.success(plugin.search(keyword))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Result.failure<
+                                com.musicfusion.app.plugin.SearchPage>(e)
+                        }
+                    }
+                    plugin to result
+                }
+            }.awaitAll()
+            if (generation != songSearchGeneration) return@launch
+            val seen = mutableSetOf<String>()
+            val results = mutableListOf<KaraokeSongResultUi>()
+            for ((plugin, result) in outcomes) {
+                val tracks = result?.getOrNull()?.tracks.orEmpty()
+                for (track in tracks) {
+                    val dedupeKey = normalizeText(track.title) + "|" +
+                        normalizeArtists(track.artists).joinToString(",")
+                    if (!seen.add(dedupeKey)) continue
+                    results += KaraokeSongResultUi(
+                        key = "${plugin.manifest.id}:" +
+                            track.platformSongId.ifBlank { dedupeKey },
+                        title = track.title,
+                        artists = track.artists,
+                        pluginName = plugin.manifest.name,
+                        durationMs = track.durationMs,
+                    )
+                }
+            }
+            val failed = outcomes.count { it.second?.isSuccess != true }
+            _state.update {
+                it.copy(
+                    isSearchingSongs = false,
+                    songSearchResults = results,
+                    songSearchMessage = when {
+                        results.isEmpty() ->
+                            "未找到「$keyword」，换个歌名或歌手试试"
+                        failed > 0 ->
+                            "部分插件搜索失败（$failed/${plugins.size}）"
+                        else -> null
+                    },
+                )
+            }
+        }
+    }
+
+    /** 搜歌结果点歌入队（判重/队列消息走既有状态机）。 */
+    fun enqueueSongResult(result: KaraokeSongResultUi) {
+        enqueue(
+            recordingId = null,
+            title = result.title,
+            artists = result.artists,
+            durationMs = result.durationMs,
+        )
+    }
 
     // ---- 点歌队列 ----
 

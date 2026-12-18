@@ -25,7 +25,7 @@
         android:maxSdkVersion="32" />
 
     <application
-        android:label="MusicFusion"
+        android:label="五音不全"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
             android:name=".MainActivity"

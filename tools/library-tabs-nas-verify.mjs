@@ -62,13 +62,15 @@ check("SyncManager 三态流", sync.includes("val nasState") &&
 check("启动健康检查", container.includes("syncManager.refreshNasState()"));
 
 // 4) 三态可点跳设置配置并高亮
-check("发现页眉三态可点", discover.includes(
-  "NasStatusRow(state.nasState, onNasStatusClick)"));
+// fix37：发现页经统一页眉组件展示三态并接线点按
+check("发现页眉三态可点", discover.includes("PageHeader(") &&
+  discover.includes("onNasStatusClick = onNasStatusClick"));
 check("AppNav 直达设置高亮", nav.includes("highlightNasNonce++") &&
   nav.includes("onNasStatusClick = onNasStatusClick"));
+// fix37：高亮泛化为 highlightedIndex（设置搜索与 NAS 直达共用）
 check("设置页滚动高亮 NAS 卡", mine.includes("highlightNasNonce") &&
-  mine.includes("animateScrollToItem(nasIndex)") &&
-  mine.includes("nasHighlighted"));
+  mine.includes("highlightItem(nasIndex)") &&
+  mine.includes("highlightedIndex"));
 
 // 5) 继续听卡直达对应选项卡
 check("继续听映射选项卡", nav.includes('"favorite" -> LibraryTab.FAVORITES') &&

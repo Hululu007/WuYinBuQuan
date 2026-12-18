@@ -100,11 +100,46 @@ fun LibraryScreen(
         state.playlists.size, state.favorites.size,
         state.localTracks.size, activeDownloads,
     )
+    // 页眉搜曲库（fix37）：歌单/收藏/本地歌曲/下载同时过滤，
+    // 角标保持总量；命中数在搜索框下明示
+    var libraryQuery by remember { mutableStateOf("") }
+    val query = libraryQuery.trim()
+    fun matches(vararg fields: String?): Boolean =
+        query.isEmpty() || fields.any {
+            it?.contains(query, ignoreCase = true) == true
+        }
+    val visiblePlaylists = state.playlists.filter { matches(it.name) }
+    val visibleFavorites = state.favorites.filter {
+        matches(it.title, it.artistsJson, it.album)
+    }
+    val visibleLocal = state.localTracks.filter {
+        matches(it.title, it.artistsJson, it.album)
+    }
+    val visibleDownloads = state.downloads.filter { matches(it.title) }
     Column(
         modifier = Modifier.fillMaxSize().padding(tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
     ) {
-        SectionTitle("我的")
+        PageHeader(
+            nasState = state.nasState,
+            onNasStatusClick = onNasStatusClick,
+            title = "我的",
+            subtitle = "曲库 · 个人资产与管理",
+            searchPlaceholder = "搜索歌单、收藏、本地歌曲",
+            searchValue = libraryQuery,
+            onSearchValueChange = { libraryQuery = it },
+            searchActionLabel = "搜曲库",
+        )
+        if (query.isNotEmpty()) {
+            Text(
+                "共 ${visiblePlaylists.size + visibleFavorites.size +
+                    visibleLocal.size + visibleDownloads.size} 条" +
+                    "（歌单 ${visiblePlaylists.size} · 收藏 " +
+                    "${visibleFavorites.size} · 本地歌曲 " +
+                    "${visibleLocal.size} · 下载 ${visibleDownloads.size}）",
+                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+            )
+        }
         state.message?.let { message ->
             Text(
                 message, fontSize = tokens.bodySize, color = tokens.primary,
@@ -175,7 +210,7 @@ fun LibraryScreen(
                                 ) { Text("新建歌单") }
                             }
                         }
-                        if (state.playlists.isEmpty()) {
+                        if (visiblePlaylists.isEmpty()) {
                             item {
                                 EmptyHint(
                                     "暂无歌单：点「新建歌单」创建后，" +
@@ -183,7 +218,7 @@ fun LibraryScreen(
                                 )
                             }
                         }
-                        items(state.playlists, key = { it.id }) { playlist ->
+                        items(visiblePlaylists, key = { it.id }) { playlist ->
                             PlaylistCard(
                                 playlist = playlist,
                                 count = state.playlistCounts[playlist.id] ?: 0,
@@ -195,12 +230,12 @@ fun LibraryScreen(
                         }
                     }
                     LibraryTab.FAVORITES -> {
-                        if (state.favorites.isEmpty()) {
+                        if (visibleFavorites.isEmpty()) {
                             item {
                                 EmptyHint("暂无收藏：在播放页点收藏后会出现在这里")
                             }
                         }
-                        items(state.favorites, key = { "fav-" + it.id }) { track ->
+                        items(visibleFavorites, key = { "fav-" + it.id }) { track ->
                             TrackRow(
                                 track,
                                 onPlay = { onPlayLocal(track) },
@@ -210,7 +245,7 @@ fun LibraryScreen(
                         }
                     }
                     LibraryTab.LOCAL -> {
-                        if (state.localTracks.isEmpty()) {
+                        if (visibleLocal.isEmpty()) {
                             item {
                                 EmptyHint(
                                     "暂无本地歌曲：在发现页搜索后下载到本机，" +
@@ -218,12 +253,12 @@ fun LibraryScreen(
                                 )
                             }
                         }
-                        items(state.localTracks, key = { "local-" + it.id }) { track ->
-                            TrackRow(track) { onPlayLocal(track) }
+                        items(visibleLocal, key = { "local-" + it.id }) { track ->
+                            TrackRow(track, stampLabel = "本地音乐") { onPlayLocal(track) }
                         }
                     }
                     LibraryTab.DOWNLOADS -> {
-                        if (state.downloads.isEmpty()) {
+                        if (visibleDownloads.isEmpty()) {
                             item {
                                 EmptyHint(
                                     "暂无下载任务：在发现页歌曲行点下载，" +
@@ -231,7 +266,7 @@ fun LibraryScreen(
                                 )
                             }
                         }
-                        items(state.downloads, key = { it.id }) { task ->
+                        items(visibleDownloads, key = { it.id }) { task ->
                             DownloadCard(
                                 task = task,
                                 onRetry = { onRetryDownload(task) },
@@ -473,6 +508,7 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun TrackRow(
     track: RecordingRow,
+    stampLabel: String = "",
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     onPlay: () -> Unit,
@@ -485,6 +521,9 @@ private fun TrackRow(
             containerColor = tokens.card, contentColor = tokens.onSurface,
         ),
     ) {
+        Box {
+            // 歌曲列表行印戳水印（fix37）：-12° 最底层不遮内容
+            SourceStampRowWatermark(stampLabel)
         Column(modifier = Modifier.padding(tokens.cardPadding)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -503,6 +542,7 @@ private fun TrackRow(
                     color = tokens.onSurfaceMuted,
                 )
             }
+        }
         }
     }
 }

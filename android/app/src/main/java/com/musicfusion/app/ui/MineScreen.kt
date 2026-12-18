@@ -51,6 +51,7 @@ import com.musicfusion.app.ui.theme.ThemeMode
 import com.musicfusion.app.ui.theme.ThemeStyle
 import com.musicfusion.app.ui.theme.tokensFor
 import com.musicfusion.app.ui.viewmodel.SleepTimerState
+import kotlinx.coroutines.launch
 
 /**
  * 设置页（原「我的」，静态骨架，未编译验证；按已确认原型）：
@@ -153,32 +154,126 @@ fun MineScreen(
     var confirmClearCompleted by remember { mutableStateOf(false) }
     var confirmClearFailed by remember { mutableStateOf(false) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    var nasHighlighted by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(highlightNasNonce) {
-        if (highlightNasNonce > 0) {
-            // NAS 卡索引：标题/message/界面组/插件组动态项之后，
-            // 按当前 state 计数（与下方 item 顺序一一对应）
-            val nasIndex = 1 + (if (state.message != null) 1 else 0) +
-                1 + 5 + 1 + 1 + 1 +
-                (if (state.serverConnected) 1 else 0) +
-                state.pluginSyncHints.size + state.plugins.size +
-                (if (state.plugins.isEmpty()) 1 else 0) + 1
-            listState.animateScrollToItem(nasIndex)
-            nasHighlighted = true
+    // 页眉搜设置项（fix37）+ NAS 直达共用定位高亮：
+    // highlightedIndex 为 LazyColumn item 索引，3 秒后清除
+    var highlightedIndex by remember { mutableStateOf(-1) }
+    val settingsScope = androidx.compose.runtime.rememberCoroutineScope()
+    fun highlightItem(index: Int) {
+        settingsScope.launch {
+            listState.animateScrollToItem(index)
+            highlightedIndex = index
             kotlinx.coroutines.delay(3000)
-            nasHighlighted = false
+            if (highlightedIndex == index) highlightedIndex = -1
         }
     }
+    fun highlightModifier(index: Int): Modifier =
+        if (highlightedIndex == index) Modifier.border(
+            2.dp, tokens.primary, cardShape,
+        ) else Modifier
+    // item 索引口径（与下方 item 顺序一一对应）：
+    // 0 页眉，[message]，界面标题，主题/可视化/发现来源/播放控制/
+    // 底部菜单 5 卡，插件与音源标题，音源插件行，备份行，
+    // [同步行]，同步提示…，插件…，[空提示]，曲库与存储标题，
+    // NAS 卡，存储卡，播放标题，播放设置卡
+    val sectionBase = 1 + (if (state.message != null) 1 else 0)
+    val nasIndex = sectionBase + 1 + 5 + 1 + 1 + 1 +
+        (if (state.serverConnected) 1 else 0) +
+        state.pluginSyncHints.size + state.plugins.size +
+        (if (state.plugins.isEmpty()) 1 else 0) + 1
+    androidx.compose.runtime.LaunchedEffect(highlightNasNonce) {
+        if (highlightNasNonce > 0) highlightItem(nasIndex)
+    }
+    var settingsQuery by remember { mutableStateOf("") }
+    // 设置项索引：名称 + 路径 + 关键词，搜索结果点按定位高亮
+    data class SettingsEntry(
+        val label: String, val path: String,
+        val keywords: String, val index: Int,
+    )
+    val settingsEntries = listOf(
+        SettingsEntry("主题", "设置 · 界面",
+            "主题 风格 颜色 白天 黑夜 强调色 预设", sectionBase + 1),
+        SettingsEntry("播放可视化", "设置 · 界面",
+            "可视化 频谱 波形", sectionBase + 2),
+        SettingsEntry("发现页搜索来源", "设置 · 界面",
+            "发现 搜索来源 在线音乐 本地音乐 NAS曲库 调序",
+            sectionBase + 3),
+        SettingsEntry("播放控制", "设置 · 界面",
+            "播放控制 进度条 滑块 时间标签", sectionBase + 4),
+        SettingsEntry("底部菜单", "设置 · 界面",
+            "底部菜单 MV K歌 电台 入口开关", sectionBase + 5),
+        SettingsEntry("音源插件", "设置 · 插件与音源",
+            "插件 音源 导入 MusicFree LX 备份", sectionBase + 7),
+        SettingsEntry("NAS服务器", "设置 · 曲库与存储",
+            "NAS 服务器 连接 同步 曲库", nasIndex),
+        SettingsEntry("存储管理", "设置 · 曲库与存储",
+            "存储 下载目录 清理 占用", nasIndex + 1),
+        SettingsEntry("播放设置", "设置 · 播放",
+            "音质 省流 码率 睡眠定时 转码", nasIndex + 3),
+    )
+    val settingsResults = settingsQuery.trim().takeIf {
+        it.isNotEmpty()
+    }?.let { q ->
+        val normalized = q.replace(" ", "")
+        settingsEntries.filter {
+            (it.label + it.path + it.keywords).replace(" ", "")
+                .contains(normalized, ignoreCase = true)
+        }
+    }.orEmpty()
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().padding(tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
     ) {
         item {
-            Text(
-                "设置", fontSize = tokens.sectionTitleSize,
-                fontWeight = FontWeight.Bold, color = tokens.onBackground,
-            )
+            Column(
+                verticalArrangement =
+                    Arrangement.spacedBy(tokens.itemSpacing),
+            ) {
+                // 六页统一页眉（fix37）：问候+NAS三态+标题+搜设置项；
+                // NAS 状态点按定位本页 NAS 卡（不跳页）
+                PageHeader(
+                    nasState = state.nasState,
+                    onNasStatusClick = { highlightItem(nasIndex) },
+                    title = "设置",
+                    subtitle = "界面 · 插件 · 曲库 · 播放",
+                    searchPlaceholder = "搜索设置项",
+                    searchValue = settingsQuery,
+                    onSearchValueChange = { settingsQuery = it },
+                    searchActionLabel = "搜设置",
+                )
+                if (settingsQuery.isNotBlank()) {
+                    if (settingsResults.isEmpty()) {
+                        Text(
+                            "未找到含「${settingsQuery.trim()}」的设置项",
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    settingsResults.forEach { entry ->
+                        Card(
+                            onClick = { highlightItem(entry.index) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = cardShape, colors = cardColors,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .padding(tokens.cardPadding),
+                            ) {
+                                Text(
+                                    entry.label,
+                                    fontSize = tokens.itemTitleSize,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    entry.path,
+                                    fontSize = tokens.captionSize,
+                                    color = tokens.onSurfaceMuted,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
         state.message?.let { message ->
             item {
@@ -201,7 +296,8 @@ fun MineScreen(
         }
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 1)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -261,7 +357,8 @@ fun MineScreen(
         }
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 2)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -286,7 +383,8 @@ fun MineScreen(
         }
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 3)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -314,7 +412,8 @@ fun MineScreen(
         }
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 4)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -339,7 +438,8 @@ fun MineScreen(
         }
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 5)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -504,11 +604,8 @@ fun MineScreen(
         }
         item {
             Card(
-                modifier = Modifier.fillMaxWidth().then(
-                    if (nasHighlighted) Modifier.border(
-                        2.dp, tokens.primary, cardShape,
-                    ) else Modifier,
-                ),
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(nasIndex)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(modifier = Modifier.padding(tokens.cardPadding)) {
@@ -544,7 +641,8 @@ fun MineScreen(
         }
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(nasIndex + 1)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -597,7 +695,8 @@ fun MineScreen(
         }
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(nasIndex + 3)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(

@@ -134,6 +134,9 @@ data class MvChannelUiState(
 @Composable
 fun MvChannelScreen(
     state: MvChannelUiState,
+    nasState: com.musicfusion.app.sync.NasConnectionState =
+        com.musicfusion.app.sync.NasConnectionState.UNCONFIGURED,
+    onNasStatusClick: () -> Unit = {},
     onKeywordChange: (String) -> Unit,
     onSearchOnline: () -> Unit,
     onSelectArtist: (String?) -> Unit,
@@ -147,21 +150,34 @@ fun MvChannelScreen(
     val tokens = LocalMusicFusionTokens.current
 
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
-        OutlinedTextField(
-            value = state.keyword,
-            onValueChange = onKeywordChange,
-            label = { Text("自定义搜索词（歌名 歌手 MV）") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = { if (!state.searching) onSearchOnline() }),
-            trailingIcon = {
-                TextButton(
-                    onClick = onSearchOnline, enabled = !state.searching,
-                ) { Text(if (state.searching) "搜索中…" else "搜 MV") }
-            },
+        // 六页统一页眉（fix37）：问候+NAS三态+标题+搜MV；
+        // 输入即过滤本机/NAS MV，点「搜 MV」向插件搜在线候选
+        PageHeader(
+            nasState = nasState,
+            onNasStatusClick = onNasStatusClick,
+            title = "MV",
+            subtitle = "在线候选 · 本机与 NAS 曲库",
+            searchPlaceholder = "搜索 MV（歌名 歌手）",
+            searchValue = state.keyword,
+            onSearchValueChange = onKeywordChange,
+            onSearch = { if (!state.searching) onSearchOnline() },
+            searchActionLabel = if (state.searching) "搜索中…" else "搜 MV",
         )
+        val mvQuery = state.keyword.trim()
+        val visibleLocalMvs = if (mvQuery.isEmpty()) state.localMvs
+            else state.localMvs.filter {
+                it.title.contains(mvQuery, ignoreCase = true) ||
+                    it.artists.any { a ->
+                        a.contains(mvQuery, ignoreCase = true)
+                    }
+            }
+        val visibleNasMvs = if (mvQuery.isEmpty()) state.visibleNas
+            else state.visibleNas.filter {
+                it.title.contains(mvQuery, ignoreCase = true) ||
+                    it.artists.any { a ->
+                        a.contains(mvQuery, ignoreCase = true)
+                    }
+            }
         state.message?.let {
             Text(it, fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
                 modifier = Modifier.padding(top = tokens.itemSpacing))
@@ -237,9 +253,9 @@ fun MvChannelScreen(
             }
 
             // ---- 本机已下载 MV（离线） ----
-            if (state.localMvs.isNotEmpty()) {
+            if (visibleLocalMvs.isNotEmpty()) {
                 item { SectionTitle("本机 MV（离线）") }
-                items(state.localMvs, key = { it.id }) { mv ->
+                items(visibleLocalMvs, key = { it.id }) { mv ->
                     Card(
                         onClick = { onPlayLocal(mv) },
                         modifier = Modifier.fillMaxWidth(),
@@ -292,7 +308,7 @@ fun MvChannelScreen(
                     )
                 }
                 state.nasLoading -> item { LoadingRow("正在加载 NAS MV 库…") }
-                state.visibleNas.isEmpty() -> item {
+                visibleNasMvs.isEmpty() -> item {
                     Text(
                         if (state.nasRecordings.isNotEmpty())
                             "该歌手暂无 NAS MV，点「全部」查看整个 MV 库。"
@@ -301,7 +317,7 @@ fun MvChannelScreen(
                         fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
                     )
                 }
-                else -> items(state.visibleNas, key = { it.id }) { recording ->
+                else -> items(visibleNasMvs, key = { it.id }) { recording ->
                     NasMvCard(recording, onClick = { onPlayNas(recording) })
                 }
             }
@@ -376,9 +392,20 @@ private fun MvCandidateCard(
             modifier = Modifier.padding(tokens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
         ) {
-            Text(candidate.title, fontSize = tokens.itemTitleSize,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(candidate.title, fontSize = tokens.itemTitleSize,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+                // 卡片印戳回正水平（fix37）：NAS 标服务器、在线标插件名
+                SourceStampCard(
+                    if (candidate.isNas) "NAS曲库" else candidate.pluginName,
+                )
+            }
             Text(
                 listOf(candidate.artistText, candidate.durationText,
                     candidate.pluginName)

@@ -120,6 +120,23 @@ data class KaraokeHostMemberUi(
         }
 }
 
+/** K歌搜歌结果行（页眉搜索点歌用）。 */
+data class KaraokeSongResultUi(
+    val key: String,
+    val title: String,
+    val artists: List<String> = emptyList(),
+    val pluginName: String = "",
+    val durationMs: Long? = null,
+) {
+    val artistText: String get() = artists.joinToString(" / ")
+    val durationText: String
+        get() {
+            val ms = durationMs ?: return ""
+            val totalSec = ms / 1000
+            return "%d:%02d".format(totalSec / 60, totalSec % 60)
+        }
+}
+
 data class KaraokeUiState(
     val title: String = "",
     val artists: List<String> = emptyList(),
@@ -174,12 +191,23 @@ data class KaraokeUiState(
     val wirelessMicLabel: String? = null,
     /** 已连接无线麦路数（录音门控与状态行口径）。 */
     val wirelessMicConnectedCount: Int = 0,
+    /** 页眉搜歌点歌（fix37）：关键词/搜索中/结果行。 */
+    val songSearchKeyword: String = "",
+    val isSearchingSongs: Boolean = false,
+    val songSearchResults: List<KaraokeSongResultUi> = emptyList(),
+    val songSearchMessage: String? = null,
 )
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun KaraokeScreen(
     state: KaraokeUiState,
+    nasState: com.musicfusion.app.sync.NasConnectionState =
+        com.musicfusion.app.sync.NasConnectionState.UNCONFIGURED,
+    onNasStatusClick: () -> Unit = {},
+    onSongSearchKeywordChange: (String) -> Unit = {},
+    onSongSearch: () -> Unit = {},
+    onEnqueueSongResult: (KaraokeSongResultUi) -> Unit = {},
     onVocalModeChange: (VocalModeUi) -> Unit = {},
     onKeyShiftChange: (Int) -> Unit = {},
     onQueueItemClick: (KaraokeQueueItemUi) -> Unit = {},
@@ -219,6 +247,64 @@ fun KaraokeScreen(
                 .padding(tokens.screenPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
         ) {
+            // 六页统一页眉（fix37）：问候+NAS三态+标题+搜歌点歌
+            PageHeader(
+                nasState = nasState,
+                onNasStatusClick = onNasStatusClick,
+                title = "K歌",
+                subtitle = "搜歌点歌 · 伴奏与打分",
+                searchPlaceholder = "搜索歌曲点歌",
+                searchValue = state.songSearchKeyword,
+                onSearchValueChange = onSongSearchKeywordChange,
+                onSearch = onSongSearch,
+                searchActionLabel =
+                    if (state.isSearchingSongs) "搜索中…" else "搜歌",
+            )
+            state.songSearchMessage?.let { msg ->
+                Text(
+                    msg, fontSize = tokens.bodySize,
+                    color = tokens.onSurfaceMuted,
+                )
+            }
+            state.songSearchResults.forEach { result ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = cardShape, colors = cardColors,
+                ) {
+                    Box {
+                        // 歌曲列表行印戳水印（fix37）：-12° 最底层
+                        SourceStampRowWatermark(result.pluginName)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(tokens.cardPadding),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    result.title,
+                                    fontSize = tokens.itemTitleSize,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    listOf(result.artistText,
+                                        result.durationText)
+                                        .filter { it.isNotEmpty() }
+                                        .joinToString(" · "),
+                                    fontSize = tokens.captionSize,
+                                    color = tokens.onSurfaceMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TextButton(
+                                onClick = { onEnqueueSongResult(result) },
+                            ) { Text("点歌") }
+                        }
+                    }
+                }
+            }
             // 歌名 + 分数占位
             Row(
                 modifier = Modifier.fillMaxWidth(),

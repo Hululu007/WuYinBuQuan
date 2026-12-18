@@ -16,6 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const ui = join(here, "..", "android/app/src/main/java/com/musicfusion/app/ui");
 const discover = readFileSync(join(ui, "DiscoverScreen.kt"), "utf8");
 const nav = readFileSync(join(ui, "AppNav.kt"), "utf8");
+const stamp = readFileSync(join(ui, "SourceStamp.kt"), "utf8");
 
 let passed = 0;
 const check = (name, cond) => {
@@ -25,8 +26,11 @@ const check = (name, cond) => {
 };
 
 // 1) 印戳水印
-check("印戳半透明+旋转+描边", discover.includes("alpha(0.55f)") &&
-  discover.includes("rotate(-8f)") && discover.includes(".border("));
+// fix37：行印戳 -12° 最底层水印（SourceStamp 组件），卡片回正
+check("印戳半透明+旋转+描边", stamp.includes("alpha(0.55f)") &&
+  stamp.includes("rotate(-12f)") && stamp.includes(".border(") &&
+  stamp.includes("zIndex(0f)") &&
+  discover.includes("SourceStampRowWatermark("));
 check("印戳来源去重", discover.includes("track.sources.map { it.label }.distinct()"));
 check("原来源 chips 行已移除", !discover.includes("track.sources.forEach { badge ->"));
 check("印戳在标题行右侧", discover.includes("Row(verticalAlignment = Alignment.Top)"));

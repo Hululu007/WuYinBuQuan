@@ -981,6 +981,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 }
                 Tab.MV -> MvChannelScreen(
                     state = mvChannelState,
+                    nasState = nasState,
+                    onNasStatusClick = onNasStatusClick,
                     onKeywordChange = container.mvChannelViewModel::onKeywordChange,
                     onSearchOnline = container.mvChannelViewModel::searchOnline,
                     onSelectArtist = container.mvChannelViewModel::onSelectArtist,
@@ -1033,6 +1035,13 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     // 服务端连接现值覆写（扫码开房提示先连接用）
                     state = karaokeState.copy(
                         isServerConnected = serverConfig != null),
+                    nasState = nasState,
+                    onNasStatusClick = onNasStatusClick,
+                    onSongSearchKeywordChange =
+                        container.karaokeViewModel::onSongSearchKeywordChange,
+                    onSongSearch = container.karaokeViewModel::searchSongs,
+                    onEnqueueSongResult =
+                        container.karaokeViewModel::enqueueSongResult,
                     onStartHostRoom =
                         container.karaokeViewModel::startHostRoom,
                     onStopHostRoom =
@@ -1098,6 +1107,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     val recentStations =
                         recentIds.mapNotNull { stationById[it] }
                     RadioScreen(
+                        nasState = nasState,
+                        onNasStatusClick = onNasStatusClick,
                         state = RadioUiState(
                             stations = stations,
                             recentStations = recentStations,
