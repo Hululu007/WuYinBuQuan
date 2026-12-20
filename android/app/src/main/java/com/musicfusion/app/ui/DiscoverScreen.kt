@@ -236,9 +236,12 @@ internal fun discoverDownloadKey(
 }
 
 /**
- * 听歌识曲一体图标（fix65 确认原型）：左侧歌声波形由高渐收，
- * 两道声波弧随之收窄汇入右侧收音麦克风，自左向右依次律动，
- * 像歌声正被话筒收进去。无文字、无分隔符。
+ * 听歌识曲入口（fix68 严格按原型图1复刻，不自由发挥）：
+ * 深色胶囊描边框内，左侧四柱波形（短/高/最高/短）+ 两道
+ * 向右的声波弧（渐淡）汇入右侧描边收音麦克风（椭圆话筒头
+ * 描边 + U形托架 + 支杆 + 底座）。比例/间距/线宽/颜色对齐
+ * 原型：胶囊 86x40dp、描边1.5dp、图标线宽3dp、主色描绘。
+ * 律动仅做柱高与弧透明度的轻微自左向右流动，不改几何。
  */
 @Composable
 private fun RecognitionEntryIcon(color: Color) {
@@ -254,71 +257,88 @@ private fun RecognitionEntryIcon(color: Color) {
     )
     Canvas(
         modifier = Modifier
-            .size(width = 46.dp, height = 22.dp)
+            .size(width = 86.dp, height = 40.dp)
             .semantics { contentDescription = "听歌识曲" },
     ) {
         val cy = size.height / 2f
-        val stroke = size.height * 0.11f
-        // 左侧波形：柱高由左向右渐收，律动波自左向右传播
-        val bars = 5
-        for (i in 0 until bars) {
-            val x = size.width * (0.04f + i * 0.075f)
-            val taper = 1f - i * 0.16f
-            val wave = 0.72f + 0.28f *
-                kotlin.math.sin((phase * 2f * Math.PI - i * 0.95).toFloat())
-            val half = size.height * 0.44f * taper * wave
+        val line = 3.dp.toPx()
+        // 胶囊框：原型深青底 + 主色半透明描边
+        drawRoundRect(
+            color = color.copy(alpha = 0.12f),
+            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+        )
+        drawRoundRect(
+            color = color.copy(alpha = 0.55f),
+            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+            style = Stroke(width = 1.5.dp.toPx()),
+        )
+        // 左侧四柱波形：短/高/最高/短（原型柱高比）
+        val barHeights = listOf(0.30f, 0.55f, 0.68f, 0.30f)
+        barHeights.forEachIndexed { i, h ->
+            val x = size.width * (0.20f + i * 0.065f)
+            val wave = 0.88f + 0.12f *
+                kotlin.math.sin((phase * 2f * Math.PI - i * 0.9).toFloat())
+            val half = size.height * h * wave / 2f
             drawLine(
                 color = color,
                 start = Offset(x, cy - half),
                 end = Offset(x, cy + half),
-                strokeWidth = stroke,
+                strokeWidth = line,
                 cap = StrokeCap.Round,
             )
         }
-        // 声波弧：向麦克风方向收窄汇入，透明度随律动流转
+        // 两道声波弧：向右收窄汇入麦克风，渐淡（原型第二道更淡）
         for (i in 0 until 2) {
-            val x = size.width * (0.47f + i * 0.09f)
-            val spread = size.height * (0.34f - i * 0.11f)
-            val flow = 0.45f + 0.55f *
+            val x = size.width * (0.48f + i * 0.075f)
+            val spread = size.height * (0.30f - i * 0.08f)
+            val flow = (0.35f - i * 0.12f) + 0.25f *
                 (0.5f + 0.5f * kotlin.math.sin(
-                    (phase * 2f * Math.PI - (bars + i) * 0.95).toFloat()))
+                    (phase * 2f * Math.PI - (4 + i) * 0.9).toFloat()))
             val path = Path().apply {
                 moveTo(x, cy - spread)
-                quadraticBezierTo(x + size.width * 0.055f, cy, x, cy + spread)
+                quadraticBezierTo(x + size.width * 0.045f, cy, x, cy + spread)
             }
             drawPath(
                 path = path,
-                color = color.copy(alpha = flow),
-                style = Stroke(width = stroke * 0.85f, cap = StrokeCap.Round),
+                color = color.copy(alpha = flow.coerceIn(0.12f, 0.65f)),
+                style = Stroke(width = line * 0.9f, cap = StrokeCap.Round),
             )
         }
-        // 右侧收音麦克风：话筒头 + 托架弧 + 支杆 + 底座
-        val micCx = size.width * 0.82f
-        val headW = size.width * 0.15f
-        val headH = size.height * 0.58f
+        // 右侧收音麦克风：椭圆话筒头描边（不填充）+ U托架 + 支杆 + 底座
+        val micCx = size.width * 0.75f
+        val headW = size.width * 0.16f
+        val headH = size.height * 0.52f
         drawRoundRect(
             color = color,
-            topLeft = Offset(micCx - headW / 2f, cy - headH / 2f - size.height * 0.08f),
+            topLeft = Offset(micCx - headW / 2f, cy - headH / 2f - size.height * 0.10f),
             size = Size(headW, headH),
             cornerRadius = CornerRadius(headW / 2f, headW / 2f),
+            style = Stroke(width = line),
         )
         val cradle = Path().apply {
-            moveTo(micCx - headW * 0.95f, cy - size.height * 0.02f)
+            moveTo(micCx - headW * 0.95f, cy - size.height * 0.08f)
             quadraticBezierTo(
-                micCx, cy + size.height * 0.52f,
-                micCx + headW * 0.95f, cy - size.height * 0.02f,
+                micCx, cy + size.height * 0.42f,
+                micCx + headW * 0.95f, cy - size.height * 0.08f,
             )
         }
         drawPath(
             path = cradle,
             color = color,
-            style = Stroke(width = stroke * 0.9f, cap = StrokeCap.Round),
+            style = Stroke(width = line, cap = StrokeCap.Round),
         )
         drawLine(
             color = color,
-            start = Offset(micCx, cy + size.height * 0.34f),
-            end = Offset(micCx, cy + size.height * 0.46f),
-            strokeWidth = stroke * 0.9f,
+            start = Offset(micCx, cy + size.height * 0.26f),
+            end = Offset(micCx, cy + size.height * 0.38f),
+            strokeWidth = line,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = color,
+            start = Offset(micCx - headW * 0.55f, cy + size.height * 0.40f),
+            end = Offset(micCx + headW * 0.55f, cy + size.height * 0.40f),
+            strokeWidth = line,
             cap = StrokeCap.Round,
         )
     }
@@ -404,7 +424,7 @@ fun DiscoverScreen(
                     onClick = onOpenRecognition,
                     shape = RoundedCornerShape(999.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = tokens.card,
+                        containerColor = Color.Transparent,
                         contentColor = tokens.primary,
                     ),
                 ) {

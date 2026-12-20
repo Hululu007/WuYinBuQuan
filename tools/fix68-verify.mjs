@@ -1,0 +1,11 @@
+import { readFileSync } from "node:fs";
+const d = readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt", import.meta.url), "utf8");
+const g = readFileSync(new URL("../android/app/build.gradle.kts", import.meta.url), "utf8");
+let n=0; const ok=(c,m)=>{ if(!c) throw new Error(m); n++; };
+ok(d.includes("size(width = 86.dp, height = 40.dp)"), "capsule 86x40");
+ok(d.includes("alpha = 0.55f"), "capsule border");
+ok(d.includes("listOf(0.30f, 0.55f, 0.68f, 0.30f)"), "four bars prototype heights");
+ok(d.includes("style = Stroke(width = line)"), "mic outline not filled");
+ok(g.includes('?: "0.2.3"'), "versionName 0.2.3");
+ok(g.includes("?: 203000"), "versionCode 203000");
+console.log(`fix68 verify ${n} checks ok`);

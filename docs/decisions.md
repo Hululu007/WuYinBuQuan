@@ -101,3 +101,4 @@
 - 产物命名一致：APK文件名含版本号 wuyinbuquan-<versionName>-debug.apk（archivesName随versionName走，fix66为wuyinbuquan-0.2.2-debug.apk），打包/交付名称与安装包内版本对应。
 - fix66 审计瘦身：删零引用依赖 navigation-compose/ui-tooling-preview/lifecycle-runtime-compose/media3-session（后台Session未接入，接入再加）；APK体积大头为WebRTC四ABI native（AAR约43.7MB），debug保持全ABI universal，release用-PabiFilters只留ARM双ABI瘦身，minify暂不开（无proguard规则未真机验证）。server CI verify改逐脚本annotation标注失败脚本名+尾行、跑完全部汇总、TZ=Asia/Shanghai与本地一致。
 - artifact命名一致（2026-12-21用户指出）：CI artifact压缩包名与APK名一致含版本号 wuyinbuquan-<versionName>-debug（原写死android-debug作废），versionName从build.gradle.kts动态读、VERSION_NAME环境变量优先，不写死。
+- fix68：识曲入口图标严格按原型图1复刻（86x40dp胶囊描边框、四柱波形短/高/最高/短、两道渐淡声波弧、描边麦克风不填充、线宽3dp），纠正fix65自由发挥版（无框/小尺寸/实心话筒）；版本号0.2.3（versionCode 203000）。
