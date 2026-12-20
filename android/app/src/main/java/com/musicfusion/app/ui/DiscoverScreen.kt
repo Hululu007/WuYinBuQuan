@@ -236,12 +236,11 @@ internal fun discoverDownloadKey(
 }
 
 /**
- * 听歌识曲入口（fix68 严格按原型图1复刻，不自由发挥）：
- * 深色胶囊描边框内，左侧四柱波形（短/高/最高/短）+ 两道
- * 向右的声波弧（渐淡）汇入右侧描边收音麦克风（椭圆话筒头
- * 描边 + U形托架 + 支杆 + 底座）。比例/间距/线宽/颜色对齐
- * 原型：胶囊 86x40dp、描边1.5dp、图标线宽3dp、主色描绘。
- * 律动仅做柱高与弧透明度的轻微自左向右流动，不改几何。
+ * 听歌识曲入口（fix69 按用户图2效果，作废 fix68 大胶囊框）：
+ * 无框小尺寸一体图标（56x28dp），左侧四柱精致波形 + 两道
+ * 声波弧汇入右侧小麦克风；线宽收细（波形2.2dp/弧与托架
+ * 1.8dp），比例协调不粗大。律动仅柱高与弧透明度轻微
+ * 自左向右流动，不改几何。原型说明同步此口径。
  */
 @Composable
 private fun RecognitionEntryIcon(color: Color) {
@@ -257,88 +256,76 @@ private fun RecognitionEntryIcon(color: Color) {
     )
     Canvas(
         modifier = Modifier
-            .size(width = 86.dp, height = 40.dp)
+            .size(width = 56.dp, height = 28.dp)
             .semantics { contentDescription = "听歌识曲" },
     ) {
         val cy = size.height / 2f
-        val line = 3.dp.toPx()
-        // 胶囊框：原型深青底 + 主色半透明描边
-        drawRoundRect(
-            color = color.copy(alpha = 0.12f),
-            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
-        )
-        drawRoundRect(
-            color = color.copy(alpha = 0.55f),
-            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
-            style = Stroke(width = 1.5.dp.toPx()),
-        )
-        // 左侧四柱波形：短/高/最高/短（原型柱高比）
-        val barHeights = listOf(0.30f, 0.55f, 0.68f, 0.30f)
+        // 左侧四柱波形：短/高/最高/短，细线圆头
+        val barHeights = listOf(0.34f, 0.58f, 0.72f, 0.42f)
         barHeights.forEachIndexed { i, h ->
-            val x = size.width * (0.20f + i * 0.065f)
-            val wave = 0.88f + 0.12f *
+            val x = size.width * (0.07f + i * 0.075f)
+            val wave = 0.90f + 0.10f *
                 kotlin.math.sin((phase * 2f * Math.PI - i * 0.9).toFloat())
             val half = size.height * h * wave / 2f
             drawLine(
                 color = color,
                 start = Offset(x, cy - half),
                 end = Offset(x, cy + half),
-                strokeWidth = line,
+                strokeWidth = 2.2.dp.toPx(),
                 cap = StrokeCap.Round,
             )
         }
-        // 两道声波弧：向右收窄汇入麦克风，渐淡（原型第二道更淡）
+        // 两道声波弧：向右收窄汇入麦克风，渐淡
         for (i in 0 until 2) {
-            val x = size.width * (0.48f + i * 0.075f)
-            val spread = size.height * (0.30f - i * 0.08f)
-            val flow = (0.35f - i * 0.12f) + 0.25f *
+            val x = size.width * (0.42f + i * 0.085f)
+            val spread = size.height * (0.30f - i * 0.09f)
+            val flow = (0.40f - i * 0.14f) + 0.25f *
                 (0.5f + 0.5f * kotlin.math.sin(
                     (phase * 2f * Math.PI - (4 + i) * 0.9).toFloat()))
             val path = Path().apply {
                 moveTo(x, cy - spread)
-                quadraticBezierTo(x + size.width * 0.045f, cy, x, cy + spread)
+                quadraticBezierTo(x + size.width * 0.05f, cy, x, cy + spread)
             }
             drawPath(
                 path = path,
-                color = color.copy(alpha = flow.coerceIn(0.12f, 0.65f)),
-                style = Stroke(width = line * 0.9f, cap = StrokeCap.Round),
+                color = color.copy(alpha = flow.coerceIn(0.15f, 0.70f)),
+                style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round),
             )
         }
-        // 右侧收音麦克风：椭圆话筒头描边（不填充）+ U托架 + 支杆 + 底座
-        val micCx = size.width * 0.75f
-        val headW = size.width * 0.16f
+        // 右侧小麦克风：实心圆角话筒头 + U托架 + 支杆 + 底座
+        val micCx = size.width * 0.80f
+        val headW = size.width * 0.15f
         val headH = size.height * 0.52f
         drawRoundRect(
             color = color,
             topLeft = Offset(micCx - headW / 2f, cy - headH / 2f - size.height * 0.10f),
             size = Size(headW, headH),
             cornerRadius = CornerRadius(headW / 2f, headW / 2f),
-            style = Stroke(width = line),
         )
         val cradle = Path().apply {
-            moveTo(micCx - headW * 0.95f, cy - size.height * 0.08f)
+            moveTo(micCx - headW * 0.95f, cy - size.height * 0.06f)
             quadraticBezierTo(
-                micCx, cy + size.height * 0.42f,
-                micCx + headW * 0.95f, cy - size.height * 0.08f,
+                micCx, cy + size.height * 0.40f,
+                micCx + headW * 0.95f, cy - size.height * 0.06f,
             )
         }
         drawPath(
             path = cradle,
             color = color,
-            style = Stroke(width = line, cap = StrokeCap.Round),
+            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round),
         )
         drawLine(
             color = color,
-            start = Offset(micCx, cy + size.height * 0.26f),
+            start = Offset(micCx, cy + size.height * 0.24f),
             end = Offset(micCx, cy + size.height * 0.38f),
-            strokeWidth = line,
+            strokeWidth = 1.8.dp.toPx(),
             cap = StrokeCap.Round,
         )
         drawLine(
             color = color,
             start = Offset(micCx - headW * 0.55f, cy + size.height * 0.40f),
             end = Offset(micCx + headW * 0.55f, cy + size.height * 0.40f),
-            strokeWidth = line,
+            strokeWidth = 1.8.dp.toPx(),
             cap = StrokeCap.Round,
         )
     }
@@ -359,7 +346,7 @@ fun DiscoverScreen(
     onDownload: (MergedTrackUi, DownloadTarget) -> Unit,
     /** 无可搜索插件时引导去「设置」导入 MusicFree 插件。 */
     onGoMine: () -> Unit = {},
-    /** 听歌识曲入口（标题行右侧波形胶囊，fix38）。 */
+    /** 听歌识曲入口（标题行右侧小尺寸波形图标，fix69）。 */
     onOpenRecognition: () -> Unit = {},
     /** MV预览开关（设置›界面与导航›发现页，关则隐藏 MV推荐）。 */
     mvPreviewEnabled: Boolean = true,
@@ -419,7 +406,7 @@ fun DiscoverScreen(
             onNasStatusClick = onNasStatusClick,
             title = "发现音乐",
             trailing = {
-                // 听歌识曲快捷入口：标题行最右侧原型波形+收音话筒图标胶囊（fix38/fix65）
+                // 听歌识曲快捷入口：标题行最右侧小尺寸波形+收音话筒图标（fix69图2效果，无大胶囊框）
                 Card(
                     onClick = onOpenRecognition,
                     shape = RoundedCornerShape(999.dp),
@@ -428,10 +415,12 @@ fun DiscoverScreen(
                         contentColor = tokens.primary,
                     ),
                 ) {
-                    // 一体图标（fix65 确认原型）：歌声波形渐收汇入收音
+                    // 一体图标（fix69 图2效果）：歌声波形渐收汇入收音
                     // 麦克风，自左向右律动；无文字、无分隔符，
                     // 「听歌识曲」只作点入页面标题
-                    RecognitionEntryIcon(color = tokens.primary)
+                    Box(modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp)) {
+                        RecognitionEntryIcon(color = tokens.primary)
+                    }
                 }
             },
         )

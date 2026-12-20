@@ -1,0 +1,15 @@
+import { readFileSync } from "node:fs";
+const d = readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt", import.meta.url), "utf8");
+const g = readFileSync(new URL("../android/app/build.gradle.kts", import.meta.url), "utf8");
+const dec = readFileSync(new URL("../docs/decisions.md", import.meta.url), "utf8");
+let n=0; const ok=(c,m)=>{ if(!c) throw new Error(m); n++; };
+ok(d.includes("size(width = 56.dp, height = 28.dp)"), "small icon 56x28");
+ok(!d.includes("size(width = 86.dp, height = 40.dp)"), "no big capsule");
+ok(!d.includes("86x40dp胶囊描边框，四柱") , "no capsule spec");
+ok(d.includes("listOf(0.34f, 0.58f, 0.72f, 0.42f)"), "four delicate bars");
+ok(d.includes("strokeWidth = 2.2.dp.toPx()"), "bar stroke 2.2");
+ok(d.includes("1.8.dp.toPx()"), "arc/cradle stroke 1.8");
+ok(dec.includes("fix69") && dec.includes("作废fix68大胶囊框"), "decisions fix69");
+ok(g.includes('?: "0.2.4"'), "versionName 0.2.4");
+ok(g.includes("?: 204000"), "versionCode 204000");
+console.log(`fix69 verify ${n} checks ok`);

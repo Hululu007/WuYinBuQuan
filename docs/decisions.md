@@ -102,3 +102,4 @@
 - fix66 审计瘦身：删零引用依赖 navigation-compose/ui-tooling-preview/lifecycle-runtime-compose/media3-session（后台Session未接入，接入再加）；APK体积大头为WebRTC四ABI native（AAR约43.7MB），debug保持全ABI universal，release用-PabiFilters只留ARM双ABI瘦身，minify暂不开（无proguard规则未真机验证）。server CI verify改逐脚本annotation标注失败脚本名+尾行、跑完全部汇总、TZ=Asia/Shanghai与本地一致。
 - artifact命名一致（2026-12-21用户指出）：CI artifact压缩包名与APK名一致含版本号 wuyinbuquan-<versionName>-debug（原写死android-debug作废），versionName从build.gradle.kts动态读、VERSION_NAME环境变量优先，不写死。
 - fix68：识曲入口图标严格按原型图1复刻（86x40dp胶囊描边框、四柱波形短/高/最高/短、两道渐淡声波弧、描边麦克风不填充、线宽3dp），纠正fix65自由发挥版（无框/小尺寸/实心话筒）；版本号0.2.3（versionCode 203000）。
+- fix69：识曲入口图标改判（2026-12-21用户图2效果，作废fix68大胶囊框）：去掉86x40dp胶囊描边框，改56x28dp无框小尺寸一体图标，四柱波形线宽2.2dp、声波弧与麦克风托架1.8dp、实心小话筒头，比例协调不粗大；原型说明同步此口径。版本号0.2.4（versionCode 204000）。
