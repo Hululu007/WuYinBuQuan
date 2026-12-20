@@ -1,0 +1,16 @@
+import { readFileSync } from "node:fs";
+const mv = readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app/ui/MvChannelScreen.kt", import.meta.url), "utf8");
+const nav = readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt", import.meta.url), "utf8");
+const gradle = readFileSync(new URL("../android/app/build.gradle.kts", import.meta.url), "utf8");
+let n=0; const ok=(c,m)=>{ if(!c) throw new Error(m); n++; };
+ok(mv.includes("fun MvCandidatePage"), "MV page exists");
+ok(!mv.includes("AlertDialog"), "no transparent dialog");
+ok(mv.includes("themeGlowBackground(tokens)"), "solid theme background");
+ok(nav.includes("MvCandidatePage("), "nav uses page");
+ok(gradle.includes('?: "0.2.0"'), "versionName 0.2.0");
+ok(gradle.includes("?: 200000"), "versionCode 200000");
+const karaoke = readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app/ui/viewmodel/KaraokeViewModel.kt", import.meta.url), "utf8");
+ok(karaoke.includes("enterFromPlayer"), "karaoke enterFromPlayer");
+ok(karaoke.includes("searchAccompaniment(keyword)"), "karaoke auto search");
+ok(nav.includes("enterFromPlayer(track)"), "nav karaoke auto");
+console.log(`fix64 verify ${n} checks ok`);

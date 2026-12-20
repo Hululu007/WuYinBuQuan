@@ -297,6 +297,22 @@ class KaraokeViewModel(
 
     // ---- 点歌队列 ----
 
+    /** fix64 播放页切K歌：自动带入歌名+歌手并搜索伴奏候选，不只切界面。 */
+    fun enterFromPlayer(track: MergedTrackUi) {
+        val keyword = listOf(track.title, track.artists.joinToString(" "))
+            .filter { it.isNotBlank() }.joinToString(" ")
+        _state.update { it.copy(songSearchKeyword = keyword) }
+        val added = enqueue(track)
+        val current = currentKaraokeItem(queueState)
+        if (!added && current != null &&
+            current.title == track.title) {
+            searchAccompaniment(keyword)
+        } else if (added && current?.title == track.title) {
+            // enqueue 已触发搜索；带关键词重搜确保候选按歌名+歌手出结果
+            searchAccompaniment(keyword)
+        }
+    }
+
     fun enqueue(track: MergedTrackUi, requestedBy: String? = null): Boolean {
         val recordingId = track.recordingId
             ?: track.sources.firstOrNull()?.locator

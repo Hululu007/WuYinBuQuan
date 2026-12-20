@@ -564,7 +564,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         // 当前曲点入 K 歌队列（重复点歌由 ViewModel
                         // message 提示），退出播放页切到 K歌 tab
                         container.playerViewModel.currentTrack()?.let { track ->
-                            container.karaokeViewModel.enqueue(track)
+                            container.karaokeViewModel.enterFromPlayer(track)
                         }
                         playerExpanded = false
                         current = Tab.KARAOKE
@@ -583,13 +583,13 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 highlightVisualizerNonce++
             },
         )
-        // MV 多候选列表弹层：以播放页生效风格包裹，与播放页同双主题令牌
+        // fix64 MV 选项卡页：实底全屏覆盖播放详情，自动搜索候选
         MusicFusionTheme(
             style = themeSettings.playerStyle.resolve(themeSettings.themeStyle),
             mode = themeSettings.themeMode,
             customAccent = themeSettings.customAccent,
         ) {
-            MvCandidateListPickerDialog(
+            MvCandidatePage(
                 state = mvPickerState,
                 serverConnected = container.syncManager.isConnected,
                 onKeywordChange =
@@ -775,7 +775,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     },
                     // 行内 K歌快捷：点歌入队并切 K歌页（同播放页口径）
                     onKaraoke = { track ->
-                        container.karaokeViewModel.enqueue(track)
+                        container.karaokeViewModel.enterFromPlayer(track)
                         current = Tab.KARAOKE
                     },
                     // 空载推荐本地分区点播：分区为队列，文件不可用

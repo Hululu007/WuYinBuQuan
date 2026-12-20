@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicfusion.app.sync.NasMvRecording
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
+import com.musicfusion.app.ui.theme.themeGlowBackground
 
 /**
  * MV 频道页（二期，静态代码，未编译验证；工具页双主题共用布局只换令牌）：
@@ -50,7 +50,7 @@ import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
  * - 本地 MV 库：服务端 GET /api/mv（未连接提示独立模式，在线候选仍可用）；
  * - 在线候选：行内一键播放 + 「下载」下拉菜单（本地离线 / NAS 服务器）；
  * - 本机 MV：已下载到本机的 MV 离线列表，一键播放。
- * 播放页多候选列表弹层 [MvCandidateListPickerDialog] 复用同一候选卡片。
+ * 播放详情页 MV 选项卡页 [MvCandidatePage] 复用同一候选卡片。
  */
 data class MvCandidateUi(
     val key: String,
@@ -523,14 +523,11 @@ private fun NasMvCard(recording: NasMvRecording, onClick: () -> Unit) {
 }
 
 /**
- * 播放页 MV 多候选列表弹层：自定义搜索词输入 + 重搜，候选卡片复用
- * [MvCandidateCard]（NAS 来源由 ViewModel 置首），行内一键
- * 播放一键 + 下载下拉菜单；播放取链与下载提交的
- * 结果经 [MvPickerUiState] 回显（取链中 / 错误 / 提示），弹层不先行关闭。
- * 双主题只读令牌（调用方以播放页生效风格包裹，与播放页同令牌）。
+ * 播放详情页 MV 选项卡页（fix64）：点顶部 MV 直接进入本页（实底主题背景），
+ * 自动以歌名+歌手搜索候选，不再弹透明候选框。候选卡片复用 [MvCandidateCard]。
  */
 @Composable
-fun MvCandidateListPickerDialog(
+fun MvCandidatePage(
     state: MvPickerUiState,
     serverConnected: Boolean,
     onKeywordChange: (String) -> Unit,
@@ -543,108 +540,95 @@ fun MvCandidateListPickerDialog(
     if (!state.visible) return
     val tokens = LocalMusicFusionTokens.current
     val error = state.error
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = tokens.surface,
-        titleContentColor = tokens.onSurface,
-        textContentColor = tokens.onSurface,
-        title = { Text("选择 MV 候选", fontSize = tokens.sectionTitleSize) },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+    androidx.activity.compose.BackHandler { onDismiss() }
+    Box(
+        modifier = Modifier.fillMaxSize()
+            .themeGlowBackground(tokens)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(tokens.screenPadding),
+            verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDismiss) { Text("‹ 听歌") }
+                Text("MV", fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold, color = tokens.onBackground)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
             ) {
-                Row(
+                OutlinedTextField(
+                    value = state.keyword,
+                    onValueChange = onKeywordChange,
+                    label = { Text("歌名 歌手 MV") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        if (!state.searching && state.keyword.isNotBlank() &&
+                            state.resolvingKey == null) onResearch()
+                    }),
+                )
+                TextButton(
+                    onClick = onResearch,
+                    enabled = !state.searching && state.keyword.isNotBlank() &&
+                        state.resolvingKey == null,
+                ) { Text("重搜") }
+            }
+            state.message?.let {
+                Text(it, fontSize = tokens.bodySize, color = tokens.onSurfaceMuted)
+            }
+            when {
+                state.searching -> Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement =
-                        Arrangement.spacedBy(tokens.chipSpacing),
+                    horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
                 ) {
-                    OutlinedTextField(
-                        value = state.keyword,
-                        onValueChange = onKeywordChange,
-                        label = { Text("自定义搜索词（歌名 歌手 MV）") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                        keyboardOptions = KeyboardOptions(
-                            imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = {
-                            if (!state.searching && state.keyword.isNotBlank() &&
-                                state.resolvingKey == null) onResearch()
-                        }),
+                    CircularProgressIndicator(
+                        color = tokens.primary,
+                        modifier = Modifier.size(tokens.sectionTitleSize.value.dp),
                     )
-                    TextButton(
-                        onClick = onResearch,
-                        enabled = !state.searching &&
-                            state.keyword.isNotBlank() &&
-                            state.resolvingKey == null,
-                    ) { Text("重搜") }
-                }
-                state.message?.let {
-                    Text(it, fontSize = tokens.bodySize,
-                        color = tokens.onSurfaceMuted)
-                }
-                when {
-                    state.searching -> Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement =
-                            Arrangement.spacedBy(tokens.chipSpacing),
-                    ) {
-                        CircularProgressIndicator(
-                            color = tokens.primary,
-                            modifier = Modifier.size(tokens.sectionTitleSize.value.dp),
-                        )
-                        Text(
-                            if (state.pluginCount > 0)
-                                "正在向 ${state.pluginCount} 个插件并行搜索 MV 候选…"
-                            else "正在搜索 MV 候选…",
-                            fontSize = tokens.bodySize,
-                            color = tokens.onSurfaceMuted,
-                        )
-                    }
-                    error != null && state.candidates.isEmpty() -> Text(
-                        error, fontSize = tokens.bodySize,
-                        fontWeight = FontWeight.Medium, color = tokens.onSurface,
-                    )
-                    state.candidates.isEmpty() -> Text(
-                        "未找到 MV 候选，换个搜索词重搜试试",
+                    Text(
+                        if (state.pluginCount > 0)
+                            "正在向 ${state.pluginCount} 个插件并行搜索 MV 候选…"
+                        else "正在搜索 MV 候选…",
                         fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
                     )
                 }
-                if (state.candidates.isNotEmpty()) {
-                    LazyColumn(
-                        verticalArrangement =
-                            Arrangement.spacedBy(tokens.itemSpacing),
-                        modifier = Modifier.fillMaxWidth()
-                            .heightIn(max = tokens.dialogListMaxHeight),
-                    ) {
-                        items(state.candidates, key = { it.key }) { candidate ->
-                            MvCandidateCard(
-                                candidate,
-                                serverConnected = serverConnected,
-                                downloading =
-                                    candidate.key in state.downloadingKeys,
-                                resolving = state.resolvingKey == candidate.key,
-                                onPlay = {
-                                    if (state.resolvingKey == null)
-                                        onPlayCandidate(candidate)
-                                },
-                                onDownloadLocal = {
-                                    onDownloadLocal(candidate)
-                                },
-                                onDownloadNas = { onDownloadNas(candidate) },
-                            )
-                        }
+                error != null && state.candidates.isEmpty() -> Text(
+                    error, fontSize = tokens.bodySize,
+                    fontWeight = FontWeight.Medium, color = tokens.onSurface,
+                )
+                state.candidates.isEmpty() -> Text(
+                    "未找到 MV 候选，换个搜索词重搜试试",
+                    fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
+                )
+            }
+            if (state.candidates.isNotEmpty()) {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                ) {
+                    items(state.candidates, key = { it.key }) { candidate ->
+                        MvCandidateCard(
+                            candidate,
+                            serverConnected = serverConnected,
+                            downloading = candidate.key in state.downloadingKeys,
+                            resolving = state.resolvingKey == candidate.key,
+                            onPlay = {
+                                if (state.resolvingKey == null)
+                                    onPlayCandidate(candidate)
+                            },
+                            onDownloadLocal = { onDownloadLocal(candidate) },
+                            onDownloadNas = { onDownloadNas(candidate) },
+                        )
                     }
                 }
-                error?.takeIf { state.candidates.isNotEmpty() }?.let {
-                    Text(it, fontSize = tokens.bodySize,
-                        fontWeight = FontWeight.Medium, color = tokens.onSurface)
-                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
-
+            error?.takeIf { state.candidates.isNotEmpty() }?.let {
+                Text(it, fontSize = tokens.bodySize,
+                    fontWeight = FontWeight.Medium, color = tokens.onSurface)
+            }
+        }
+    }
 }

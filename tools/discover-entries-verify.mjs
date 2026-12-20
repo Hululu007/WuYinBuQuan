@@ -49,7 +49,7 @@ check("行内 MV 无音源置灰标注", discover.includes('"MV（无）"') &&
   discover.includes("enabled = track.hasMv || track.mvId != null"));
 check("行内 MV 接线进剧院", nav.includes("container.playerViewModel.enterMv()") &&
   nav.includes("onPlayMv = { _, index ->"));
-check("行内 K歌点歌切页", nav.includes("container.karaokeViewModel.enqueue(track)") &&
+check("行内 K歌点歌切页", nav.includes("container.karaokeViewModel.enterFromPlayer(track)") &&
   discover.includes('Text("K歌")'));
 
 console.log(`discover-entries-verify: ${passed} checks passed`);
