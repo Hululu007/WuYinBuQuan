@@ -76,10 +76,21 @@ jobs:
       - name: Lint (placeholder, non-blocking)
         continue-on-error: true
         run: gradle :app:lintDebug --stacktrace
+      # artifact 压缩包名与 APK 名一致（含版本号）：APK 为
+      # wuyinbuquan-<versionName>-debug.apk，artifact 同名去 .apk。
+      # versionName 从 build.gradle.kts 动态读（VERSION_NAME 环境变量优先，
+      # 与 build.gradle.kts 的 gradlePropertyOrEnv 口径一致），不写死。
+      - name: Resolve artifact name
+        id: artifact
+        if: always()
+        run: |
+          version="${VERSION_NAME:-$(grep -oE '\?: "[0-9]+\.[0-9]+\.[0-9]+[^"]*"' app/build.gradle.kts | head -n 1 | sed -E 's/.*"(.*)"/\1/')}"
+          test -n "$version"
+          echo "name=wuyinbuquan-${version}-debug" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-debug
+          name: ${{ steps.artifact.outputs.name }}
           path: |
             android/app/build/outputs/apk/debug/*.apk
             android/app/build/reports/lint-results-debug.html

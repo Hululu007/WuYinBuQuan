@@ -100,3 +100,4 @@
 - fix66 加载慢治理：eval优先级分层（取链10>用户搜索/详情8>歌词5>发现页后台刷新-5，后台执行超时收紧12~15s、等锁封顶5s、取消宽限800ms）；发现页在线区同key合并去重（切页/搜索不再重复排队）、三段并发分段上屏、搜索不再触发在线区重拉、搜索逐插件渐进出结果；空缓存负缓存60s（不永久隐藏不反复排队）；外层超时与内层对齐20s防误杀。版本号0.2.2（versionCode 202000）。
 - 产物命名一致：APK文件名含版本号 wuyinbuquan-<versionName>-debug.apk（archivesName随versionName走，fix66为wuyinbuquan-0.2.2-debug.apk），打包/交付名称与安装包内版本对应。
 - fix66 审计瘦身：删零引用依赖 navigation-compose/ui-tooling-preview/lifecycle-runtime-compose/media3-session（后台Session未接入，接入再加）；APK体积大头为WebRTC四ABI native（AAR约43.7MB），debug保持全ABI universal，release用-PabiFilters只留ARM双ABI瘦身，minify暂不开（无proguard规则未真机验证）。server CI verify改逐脚本annotation标注失败脚本名+尾行、跑完全部汇总、TZ=Asia/Shanghai与本地一致。
+- artifact命名一致（2026-12-21用户指出）：CI artifact压缩包名与APK名一致含版本号 wuyinbuquan-<versionName>-debug（原写死android-debug作废），versionName从build.gradle.kts动态读、VERSION_NAME环境变量优先，不写死。
