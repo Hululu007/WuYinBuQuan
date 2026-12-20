@@ -36,8 +36,8 @@ check("Tab 改名 我的/设置", nav.includes('LIBRARY("我的"') &&
 // fix37：六页统一页眉标题
 check("页面标题 我的/设置", library.includes('title = "我的"') &&
   mine.includes('title = "设置"'));
-check("常驻文案同步", mine.includes("发现/我的/设置常驻") &&
-  !mine.includes("onNavTabToggle(Tab.LIBRARY"));
+check("常驻文案同步", mine.includes("设置固定最后") &&
+  mine.includes("我的曲库"));
 check("引导文案去设置", discover.includes("去「设置」导入 MusicFree 插件") &&
   discoverVm.includes("搜索请到「设置」"));
 
@@ -134,9 +134,9 @@ check("来源显示勾选设置", discover.includes("visibleScopes") &&
 check("全部固定其余可调序", discover.includes("全部固定首位") &&
   discoverVm.includes("settings.order"));
 check("最近播放卡滚动定位", discover.includes("animateScrollToItem"));
-check("继续听提示收进上标信息图标", discover.includes("infoText =") &&
+check("继续听提示收进行内信息图标", discover.includes("infoText =") &&
   discover.includes("infoText: String? = null") &&
-  discover.includes('"i", fontSize = 10.sp') &&
+  discover.includes('tokens.captionSize * 0.75f') &&
   discover.includes("AlertDialog("));
 check("六页播放胶囊深色半透明底整行外侧透明（fix50）", player.includes("transparentBackground") &&
   player.includes("color = Color(0xE61A2038),") &&

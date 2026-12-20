@@ -38,19 +38,20 @@ check("行内 MV/K歌保留", discover.includes('"MV（无）"') &&
 check("四键齐全", ["nav.library_enabled", "nav.mv_enabled",
   "nav.karaoke_enabled", "nav.radio_enabled"]
   .every((k) => store.includes(`"${k}"`)));
-check("缺键默认启用", (store.match(/!= "false"/g) || []).length === 4);
+check("缺键默认启用", (store.match(/!= "false"/g) || []).length === 5);
 check("容器装配", container.includes("val navSettingsStore = NavSettingsStore("));
 
 // 3) AppNav 可见过滤与回发现
-check("发现/我的/设置常驻", nav.includes("Tab.DISCOVER, Tab.LIBRARY, Tab.MINE -> true"));
-check("MV/K歌/电台按开关过滤", !nav.includes("Tab.LIBRARY -> navSettings.libraryEnabled") &&
+check("设置固定最后", nav.includes("} + Tab.MINE"));
+check("五页按开关过滤", nav.includes("Tab.LIBRARY -> navSettings.libraryEnabled") &&
+  nav.includes("Tab.DISCOVER -> navSettings.discoverEnabled") &&
   nav.includes("Tab.MV -> navSettings.mvEnabled") &&
   nav.includes("Tab.KARAOKE -> navSettings.karaokeEnabled") &&
   nav.includes("Tab.RADIO -> navSettings.radioEnabled"));
 check("底部菜单只渲染可见项", nav.includes("visibleTabs.forEach { tab ->"));
-check("当前页被关回发现", nav.includes("LaunchedEffect(visibleTabs)") &&
+check("当前页被关回第一个可见", nav.includes("LaunchedEffect(visibleTabs)") &&
   nav.includes("if (current !in visibleTabs)") &&
-  nav.includes("current = Tab.DISCOVER"));
+  nav.includes("current = visibleTabs.first()"));
 
 // 4) TV 左栏同口径
 check("TV 左栏可见集参数", tv.includes("visibleTabs: List<Tab> = Tab.entries") &&
@@ -60,13 +61,10 @@ check("TV 左栏可见集参数", tv.includes("visibleTabs: List<Tab> = Tab.entr
 // 5) 设置页三开关（发现/我的/设置常驻无开关）
 check("我的页底部菜单卡", mine.includes('"底部菜单"') &&
   mine.includes("NavTabToggleRow("));
-check("三开关接线", ["Tab.MV", "Tab.KARAOKE", "Tab.RADIO"]
-  .every((t) => mine.includes(`onNavTabToggle(${t}, it)`)) &&
-  !mine.includes("onNavTabToggle(Tab.LIBRARY"));
-check("常驻项无开关", !mine.includes("onNavTabToggle(Tab.DISCOVER") &&
-  !mine.includes("onNavTabToggle(Tab.LIBRARY") &&
-  !mine.includes("onNavTabToggle(Tab.MINE") &&
-  mine.includes("发现/我的/设置常驻"));
+check("五开关拖放接线", mine.includes("NavTabOrderEditor(") &&
+  mine.includes("detectDragGesturesAfterLongPress"));
+check("设置固定无开关", mine.includes("设置（固定最后）") &&
+  mine.includes("enabled = false"));
 check("AppNav 开关分发", nav.includes("setLibraryEnabled(enabled)") &&
   nav.includes("setMvEnabled(enabled)") &&
   nav.includes("setKaraokeEnabled(enabled)") &&

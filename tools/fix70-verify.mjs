@@ -1,0 +1,23 @@
+import { readFileSync } from "node:fs";
+const d=readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt",import.meta.url),"utf8");
+const g=readFileSync(new URL("../android/app/build.gradle.kts",import.meta.url),"utf8");
+let n=0;const ok=(c,m)=>{if(!c)throw new Error(m);n++;};
+ok(d.includes("size(width = 53.dp, height = 27.dp)"),"capsule 53x27");
+ok(d.includes("listOf(0.30f, 0.48f, 0.64f, 0.48f, 0.30f)"),"five symmetric bars");
+ok(d.includes("Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)"),"hollow ear stroke");
+ok(g.includes('?: "0.2.5"'),"version 0.2.5");
+const gear=readFileSync(new URL("../android/app/src/main/res/drawable/ic_tab_settings.xml",import.meta.url),"utf8");
+ok(gear.includes("M19.4,15"),"settings gear toothed ring");
+ok(gear.includes("M12,9a3,3"),"settings gear center circle");
+ok(!gear.includes("M12,2.6v2.2"),"settings no sun rays");
+console.log(`fix70 verify ${n} checks ok`);
+
+const mine=readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt",import.meta.url),"utf8");
+const nav=readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt",import.meta.url),"utf8");
+const store=readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app/settings/NavSettingsStore.kt",import.meta.url),"utf8");
+ok(mine.includes('"我的曲库"'),"my library entry");
+ok(mine.includes("detectDragGesturesAfterLongPress"),"drag reorder");
+ok(mine.includes("设置（固定最后）"),"settings fixed last");
+ok(nav.includes("current = visibleTabs.first()"),"fallback first visible");
+ok(store.includes("nav.tab_order")&&store.includes("nav.discover_enabled"),"order+discover persisted");
+console.log(`fix70 extra ${n} checks ok`);
