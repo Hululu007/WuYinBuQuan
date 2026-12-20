@@ -1,6 +1,10 @@
 package com.musicfusion.app.ui
 
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +31,14 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -115,6 +127,8 @@ data class PlayerUiState(
     val durationMs: Long = 0,
     val lyricLines: List<LyricLineUi> = emptyList(),
     val lyricStatus: LyricStatus = LyricStatus.NONE,
+    /** 手动绑定歌词来源标注（如 QQ音乐（手动搜索匹配）/本地文件（x.lrc））。 */
+    val lyricSourceLabel: String? = null,
     val favorite: Boolean = false,
     /** 封面来源（resolveCover 解析：在线 pic/本地内嵌/NAS 接口），空走占位。 */
     val coverSource: CoverSource = CoverSource(null),
@@ -126,6 +140,26 @@ data class PlayerUiState(
     val isLoading: Boolean = false,
     /** 播放失败原因（全部来源失败时显示，不再静默保留上一首）。 */
     val playbackError: String? = null,
+)
+
+/** 歌词搜索候选（跨插件）：点选后由 ViewModel 取词绑定当前歌曲。 */
+data class LyricCandidateUi(
+    val key: String,
+    val pluginName: String,
+    val title: String,
+    val artistText: String,
+    val album: String? = null,
+    val durationText: String = "",
+)
+
+/** 播放页歌词搜索弹层状态。 */
+data class LyricPickerUiState(
+    val open: Boolean = false,
+    val loading: Boolean = false,
+    val keyword: String = "",
+    val candidates: List<LyricCandidateUi> = emptyList(),
+    val error: String? = null,
+    val applyingKey: String? = null,
 )
 
 enum class PlayMode(val label: String) {
@@ -170,6 +204,13 @@ fun PlayerScreen(
     visualizerDemoMode: Boolean = false,
     /** 打开独立可视化窗口（顶栏入口，宿主处理权限/数据源）。 */
     onOpenVisualizer: () -> Unit = {},
+    /** fix63 歌词兜底：搜索候选/本地上传，宿主接 PlayerViewModel。 */
+    lyricPicker: LyricPickerUiState = LyricPickerUiState(),
+    onOpenLyricSearch: () -> Unit = {},
+    onLyricSearch: (String) -> Unit = {},
+    onPickLyricCandidate: (LyricCandidateUi) -> Unit = {},
+    onCloseLyricSearch: () -> Unit = {},
+    onUploadLyric: (fileName: String, text: String) -> Unit = { _, _ -> },
 ) {
     val effective = playerStyle.resolve(themeStyle)
     // 两个播放界面：带封面的播放详情页 / 点歌词进入的全屏歌词页
@@ -201,6 +242,8 @@ fun PlayerScreen(
                     onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
                     onBack = { lyricFullscreen = false },
                     playerControlSettings = playerControlSettings,
+                    onOpenLyricSearch = onOpenLyricSearch,
+                    onUploadLyric = onUploadLyric,
                 )
             } else when (effective) {
                 // 圆角/原型风格播放页用经典布局，靠令牌大圆角/配色区分
@@ -213,6 +256,8 @@ fun PlayerScreen(
                     visualizerEnabled, visualizerHeightDp,
                     playerControlSettings,
                     onOpenLyrics = { lyricFullscreen = true },
+                    onOpenLyricSearch = onOpenLyricSearch,
+                    onUploadLyric = onUploadLyric,
                 )
                 ThemeStyle.STAGE -> StagePlayer(
                     state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
@@ -222,6 +267,8 @@ fun PlayerScreen(
                     onOpenVisualizer, visualizerEnabled, visualizerHeightDp,
                     playerControlSettings,
                     onOpenLyrics = { lyricFullscreen = true },
+                    onOpenLyricSearch = onOpenLyricSearch,
+                    onUploadLyric = onUploadLyric,
                 )
             }
             }
@@ -229,6 +276,14 @@ fun PlayerScreen(
                 MvBackgroundContainer(mvPlayer) { content() }
             } else {
                 content()
+            }
+            if (lyricPicker.open) {
+                LyricSearchDialog(
+                    picker = lyricPicker, tokens = tokens,
+                    onSearch = onLyricSearch,
+                    onPick = onPickLyricCandidate,
+                    onClose = onCloseLyricSearch,
+                )
             }
         }
     }
@@ -257,6 +312,8 @@ private fun ClassicPlayer(
     visualizerHeightDp: Int = 72,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
     onOpenLyrics: () -> Unit = {},
+    onOpenLyricSearch: () -> Unit = {},
+    onUploadLyric: (String, String) -> Unit = { _, _ -> },
 ) {
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected, onOpenVisualizer)
@@ -294,6 +351,8 @@ private fun ClassicPlayer(
         Box(modifier = Modifier.fillMaxWidth().clickable { onOpenLyrics() }) {
             LyricBlock(state, tokens, centered = false)
         }
+        LyricFallbackActions(state, tokens, centered = false,
+            onOpenLyricSearch, onUploadLyric)
         Spacer(Modifier.weight(1f))
         PlayerControls(
             state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
@@ -330,6 +389,8 @@ private fun StagePlayer(
     visualizerHeightDp: Int = 72,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
     onOpenLyrics: () -> Unit = {},
+    onOpenLyricSearch: () -> Unit = {},
+    onUploadLyric: (String, String) -> Unit = { _, _ -> },
 ) {
     val gradient = coverPalette?.let { stageGradientFrom(it) }
     // 切歌取色到达后渐变平滑过渡（原直接换色跳变；取色未到时保留
@@ -403,6 +464,8 @@ private fun StagePlayer(
                     muted = gradient?.muted,
                 )
             }
+            LyricFallbackActions(state, tokens, centered = true,
+                onOpenLyricSearch, onUploadLyric)
             Spacer(Modifier.weight(1f))
             PlayerControls(
                 state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
@@ -434,6 +497,8 @@ private fun FullscreenLyricPlayer(
     onOpenQueue: () -> Unit,
     onBack: () -> Unit,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
+    onOpenLyricSearch: () -> Unit = {},
+    onUploadLyric: (String, String) -> Unit = { _, _ -> },
 ) {
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         Row(
@@ -470,7 +535,11 @@ private fun FullscreenLyricPlayer(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            LyricBlock(state, tokens, centered = true, expanded = true)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                LyricBlock(state, tokens, centered = true, expanded = true)
+                LyricFallbackActions(state, tokens, centered = true,
+                    onOpenLyricSearch, onUploadLyric)
+            }
         }
         PlayerControls(
             state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
@@ -479,6 +548,203 @@ private fun FullscreenLyricPlayer(
             showActions = false,
         )
     }
+}
+
+
+/**
+ * fix63 歌词兜底入口（原型口径）：暂无歌词显示两个大按钮；
+ * 已有歌词收起为小字入口可换一份，并标注手动绑定来源。
+ * 上传走系统文件选择器读 .lrc/.txt 文本（上限 1MB 防误选大文件），
+ * 解析与绑定在 ViewModel；读失败以空文本回调由 VM 明示。
+ */
+@Composable
+private fun LyricFallbackActions(
+    state: PlayerUiState,
+    tokens: MusicFusionTokens,
+    centered: Boolean,
+    onOpenLyricSearch: () -> Unit,
+    onUploadLyric: (String, String) -> Unit,
+) {
+    val context = LocalContext.current
+    val uploadLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val name = runCatching {
+            context.contentResolver.query(
+                uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull() ?: "本地歌词"
+        val text = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val bytes = input.readBytes()
+                if (bytes.size > 1024 * 1024) "" else
+                    String(bytes, Charsets.UTF_8)
+            } ?: ""
+        }.getOrDefault("")
+        onUploadLyric(name, text)
+    }
+    val align = if (centered) Arrangement.Center else Arrangement.Start
+    when {
+        state.lyricStatus == LyricStatus.NONE -> {
+            Spacer(Modifier.height(tokens.itemSpacing))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = align,
+            ) {
+                Button(onClick = onOpenLyricSearch) { Text("搜索歌词") }
+                OutlinedButton(
+                    onClick = { uploadLauncher.launch(arrayOf("*/*")) },
+                    modifier = Modifier.padding(start = 12.dp),
+                ) { Text("上传本地歌词") }
+            }
+        }
+        state.lyricStatus == LyricStatus.LOADED -> {
+            Spacer(Modifier.height(tokens.itemSpacing))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = if (centered)
+                    Alignment.CenterHorizontally else Alignment.Start,
+            ) {
+                state.lyricSourceLabel?.let { label ->
+                    Text(
+                        "歌词 · $label",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+                Row(horizontalArrangement = align) {
+                    Text(
+                        "歌词不对？",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                    TextButton(onClick = onOpenLyricSearch) {
+                        Text("搜索歌词", fontSize = tokens.captionSize)
+                    }
+                    TextButton(
+                        onClick = { uploadLauncher.launch(arrayOf("*/*")) },
+                    ) { Text("上传本地歌词", fontSize = tokens.captionSize) }
+                }
+            }
+        }
+        else -> Unit
+    }
+}
+
+/** fix63 歌词搜索弹层：关键词预填歌名+歌手，跨插件候选点选绑定。 */
+@Composable
+private fun LyricSearchDialog(
+    picker: LyricPickerUiState,
+    tokens: MusicFusionTokens,
+    onSearch: (String) -> Unit,
+    onPick: (LyricCandidateUi) -> Unit,
+    onClose: () -> Unit,
+) {
+    var keyword by remember(picker.keyword) { mutableStateOf(picker.keyword) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("搜索歌词") },
+        text = {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = keyword,
+                        onValueChange = { keyword = it },
+                        label = { Text("歌名 歌手") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        enabled = keyword.isNotBlank() && !picker.loading,
+                        onClick = { onSearch(keyword.trim()) },
+                    ) { Text("搜索") }
+                }
+                when {
+                    picker.loading -> Text(
+                        "正在跨插件搜索歌词…",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                    picker.error != null -> Text(
+                        picker.error,
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                    picker.candidates.isEmpty() -> Text(
+                        "没有找到歌词候选，换个关键词再试",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .padding(top = 8.dp),
+                    ) {
+                        items(picker.candidates, key = { it.key }) { cand ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .clickable(
+                                        enabled = picker.applyingKey == null,
+                                    ) { onPick(cand) },
+                                shape = RoundedCornerShape(tokens.cardRadius),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = tokens.card,
+                                    contentColor = tokens.onSurface,
+                                ),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(
+                                        tokens.cardPadding),
+                                ) {
+                                    Text(
+                                        cand.title,
+                                        fontSize = tokens.itemTitleSize,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        listOfNotNull(
+                                            cand.artistText
+                                                .takeIf { it.isNotBlank() },
+                                            cand.album
+                                                ?.takeIf { it.isNotBlank() },
+                                            cand.durationText
+                                                .takeIf { it.isNotBlank() },
+                                        ).joinToString(" · "),
+                                        fontSize = tokens.captionSize,
+                                        color = tokens.onSurfaceMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        if (picker.applyingKey == cand.key)
+                                            "正在取词绑定…"
+                                        else "使用 ${cand.pluginName} 的歌词",
+                                        fontSize = tokens.captionSize,
+                                        color = tokens.primary,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onClose) { Text("关闭") }
+        },
+    )
 }
 
 /** 顶栏：返回图标 + 模式切换（听歌|MV|K歌，两风格共用）。MV 当前曲有来源时可用。 */

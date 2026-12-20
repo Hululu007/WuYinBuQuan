@@ -1,6 +1,9 @@
 package com.musicfusion.app.plugin
 
 import kotlinx.coroutines.CancellationException
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URL
 
 /**
  * 插件导入与启停管理（静态骨架，未编译验证）。
@@ -23,6 +26,10 @@ data class InstalledPlugin(
     val scriptPath: String,
     /** 导入来源：文件 / URL（URL 导入保留地址供检查更新）。 */
     val sourceUrl: String? = null,
+    /** fix63 订阅地址（清单或单文件），一键更新按此拉取。 */
+    val subscriptionUrl: String? = null,
+    /** fix63 最近检查到的远程版本，与 version 对比判可更新。 */
+    val remoteVersion: String? = null,
     val enabled: Boolean = true,
     /** 历史取链成功率 0~1，换源排序用；新插件默认 0.5。 */
     val reliability: Double = 0.5,
@@ -67,6 +74,8 @@ class PluginManager(
     suspend fun importFromText(
         source: String,
         sourceUrl: String? = null,
+        subscriptionUrl: String? = null,
+        remoteVersion: String? = null,
     ): InstalledPlugin {
         val format = PluginFormatDetector.detect(source)
             ?: throw PluginImportException("无法识别插件格式（需 MusicFree 或 LX 自定义源）")
@@ -74,6 +83,9 @@ class PluginManager(
         val loaded = engine.loadPlugin(source, format)
         val manifest = loaded.manifest
         val now = clock()
+        // 更新已有插件保留启停/可靠性/安装时间/订阅来源（fix63），
+        // 一键更新不能把用户停用的插件擅自启用
+        val existing = storage.list().firstOrNull { it.id == manifest.id }
         val record = InstalledPlugin(
             id = manifest.id,
             name = manifest.name,
@@ -82,12 +94,16 @@ class PluginManager(
             author = manifest.author,
             capabilities = manifest.capabilities,
             scriptPath = "plugins/${manifest.id}.js",
-            sourceUrl = sourceUrl,
-            enabled = true,
-            installedAtMs = now,
+            sourceUrl = sourceUrl ?: existing?.sourceUrl,
+            subscriptionUrl = subscriptionUrl ?: existing?.subscriptionUrl,
+            remoteVersion = remoteVersion ?: manifest.version,
+            enabled = existing?.enabled ?: true,
+            reliability = existing?.reliability ?: 0.5,
+            installedAtMs = existing?.installedAtMs ?: now,
             updatedAtMs = now,
         )
         storage.upsert(record, source)
+        if (!record.enabled) engine.unloadPlugin(record.id)
         return record
     }
 
@@ -95,7 +111,284 @@ class PluginManager(
         val resp = network.request(url)
         if (resp.status !in 200..299)
             throw PluginImportException("下载插件失败：HTTP ${resp.status}")
-        return importFromText(resp.body, sourceUrl = url)
+        return importFromText(resp.body, sourceUrl = url, subscriptionUrl = url)
+    }
+
+    // ---- fix63 插件在线订阅：单文件/清单导入 + 一键更新 ----
+
+    /** 订阅清单条目（清单 JSON 解析结果，相对地址已转绝对）。 */
+    data class SubscriptionEntry(
+        val url: String,
+        val name: String? = null,
+        val version: String? = null,
+    )
+
+    data class SubscriptionImportResult(
+        val added: List<InstalledPlugin>,
+        val updated: List<InstalledPlugin>,
+        val failures: List<String>,
+    ) {
+        val successCount: Int get() = added.size + updated.size
+    }
+
+    data class SubscriptionUpdateResult(
+        val updated: List<InstalledPlugin>,
+        val upToDate: Int,
+        val failures: List<String>,
+    )
+
+    /**
+     * 订阅导入：地址内容是插件脚本则单文件导入；是 JSON 清单
+     * （数组，或 {plugins|items|list|data:[...]}，条目为地址字符串
+     * 或 {url|downloadUrl|scriptUrl|src,name?,version?}）则逐个
+     * 下载导入，单个失败不中断其余。订阅来源与条目地址一并保留，
+     * 供一键更新与版本对比。
+     */
+    suspend fun importSubscription(url: String): SubscriptionImportResult {
+        val body = fetchText(url, "订阅地址")
+        if (PluginFormatDetector.detect(body) != null) {
+            val existed = storage.list().any { it.sourceUrl == url }
+            val plugin = importFromText(
+                body, sourceUrl = url, subscriptionUrl = url)
+            return if (existed) SubscriptionImportResult(
+                emptyList(), listOf(plugin), emptyList())
+            else SubscriptionImportResult(
+                listOf(plugin), emptyList(), emptyList())
+        }
+        val entries = parseSubscriptionManifest(body, url)
+            ?: throw PluginImportException(
+                "订阅内容既不是插件脚本也不是订阅清单 JSON")
+        if (entries.isEmpty())
+            throw PluginImportException("订阅清单为空，没有可导入的插件")
+        val existingIds = storage.list().map { it.id }.toMutableSet()
+        val added = mutableListOf<InstalledPlugin>()
+        val updated = mutableListOf<InstalledPlugin>()
+        val failures = mutableListOf<String>()
+        for (entry in entries) {
+            try {
+                val script = fetchText(entry.url, "插件 ${entry.name ?: entry.url}")
+                val plugin = importFromText(
+                    script, sourceUrl = entry.url,
+                    subscriptionUrl = url, remoteVersion = entry.version)
+                if (plugin.id in existingIds) updated += plugin
+                else { added += plugin; existingIds += plugin.id }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures += "${entry.name ?: entry.url}：" +
+                    (e.message ?: "导入失败")
+            }
+        }
+        return SubscriptionImportResult(added, updated, failures)
+    }
+
+    /**
+     * 检查更新（不装新脚本）：拉各订阅清单/单文件版本提示，
+     * 回写 remoteVersion 供 UI 显「可更新」；返回可更新个数。
+     * 单个订阅失败静默跳过（离线打开设置页不报错刷屏）。
+     */
+    suspend fun checkSubscriptionUpdates(): Int {
+        val installed = storage.list()
+        val subscriptions = installed
+            .mapNotNull { it.subscriptionUrl ?: it.sourceUrl }
+            .distinct()
+        var updatable = 0
+        for (sub in subscriptions) {
+            val members = installed.filter {
+                (it.subscriptionUrl ?: it.sourceUrl) == sub
+            }
+            val body = runCatching { fetchText(sub, "订阅地址") }
+                .getOrNull() ?: continue
+            if (PluginFormatDetector.detect(body) != null) {
+                val remote = extractVersionHint(body) ?: continue
+                for (member in members) {
+                    persistRemoteVersion(member, remote)
+                    if (compareVersions(remote, member.version) > 0)
+                        updatable++
+                }
+                continue
+            }
+            val entries = parseSubscriptionManifest(body, sub) ?: continue
+            for (member in members) {
+                val entry = entries.firstOrNull { it.url == member.sourceUrl }
+                    ?: entries.firstOrNull {
+                        it.name != null && it.name == member.name
+                    } ?: continue
+                val remote = entry.version ?: continue
+                persistRemoteVersion(member, remote)
+                if (compareVersions(remote, member.version) > 0) updatable++
+            }
+        }
+        return updatable
+    }
+
+    /**
+     * 一键更新全部订阅插件：按订阅分组重拉清单/单文件，
+     * 只更新本机已装的订阅插件（清单新增插件不擅自安装，
+     * 需重新订阅导入）；版本相同计入已是最新不重装脚本。
+     */
+    suspend fun updateAllSubscriptions(): SubscriptionUpdateResult {
+        val installed = storage.list()
+        val subscriptions = installed
+            .mapNotNull { it.subscriptionUrl ?: it.sourceUrl }
+            .distinct()
+        if (subscriptions.isEmpty()) throw PluginImportException(
+            "没有订阅插件：先用订阅地址导入，或用 URL 导入插件")
+        val updated = mutableListOf<InstalledPlugin>()
+        var upToDate = 0
+        val failures = mutableListOf<String>()
+        for (sub in subscriptions) {
+            val members = installed.filter {
+                (it.subscriptionUrl ?: it.sourceUrl) == sub
+            }
+            try {
+                val body = fetchText(sub, "订阅地址")
+                if (PluginFormatDetector.detect(body) != null) {
+                    val remote = extractVersionHint(body)
+                    for (member in members) {
+                        if (remote != null &&
+                            compareVersions(remote, member.version) <= 0
+                        ) {
+                            persistRemoteVersion(member, remote)
+                            upToDate++
+                        } else {
+                            updated += importFromText(
+                                body, sourceUrl = member.sourceUrl ?: sub,
+                                subscriptionUrl = sub, remoteVersion = remote)
+                        }
+                    }
+                    continue
+                }
+                val entries = parseSubscriptionManifest(body, sub)
+                    ?: throw PluginImportException("订阅清单解析失败")
+                for (member in members) {
+                    val entry = entries.firstOrNull {
+                        it.url == member.sourceUrl
+                    } ?: entries.firstOrNull {
+                        it.name != null && it.name == member.name
+                    }
+                    if (entry == null) {
+                        failures += "${member.name}：订阅清单中已无此插件"
+                        continue
+                    }
+                    if (entry.version != null &&
+                        compareVersions(entry.version, member.version) <= 0
+                    ) {
+                        persistRemoteVersion(member, entry.version)
+                        upToDate++
+                        continue
+                    }
+                    try {
+                        val script = fetchText(entry.url, "插件 ${member.name}")
+                        updated += importFromText(
+                            script, sourceUrl = entry.url,
+                            subscriptionUrl = sub,
+                            remoteVersion = entry.version)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failures += "${member.name}：" +
+                            (e.message ?: "更新失败")
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures += "$sub：" + (e.message ?: "更新失败")
+            }
+        }
+        return SubscriptionUpdateResult(updated, upToDate, failures)
+    }
+
+    private suspend fun persistRemoteVersion(
+        plugin: InstalledPlugin, remote: String,
+    ) {
+        if (plugin.remoteVersion == remote) return
+        val script = storage.readScript(plugin.id) ?: return
+        storage.upsert(plugin.copy(remoteVersion = remote), script)
+    }
+
+    private suspend fun fetchText(url: String, what: String): String {
+        if (!url.startsWith("http://") && !url.startsWith("https://"))
+            throw PluginImportException("$what 不是 http(s) 地址：$url")
+        val resp = network.request(url)
+        if (resp.status !in 200..299)
+            throw PluginImportException("下载$what 失败：HTTP ${resp.status}")
+        return resp.body
+    }
+
+    companion object {
+        /** 版本号比较：按 ._- 分段数值比较，非数值段按字符串。 */
+        fun compareVersions(a: String, b: String): Int {
+            fun parts(v: String) = v.trim().trimStart('v', 'V')
+                .split('.', '-', '_').filter { it.isNotEmpty() }
+            val pa = parts(a); val pb = parts(b)
+            for (i in 0 until maxOf(pa.size, pb.size)) {
+                val x = pa.getOrNull(i) ?: "0"
+                val y = pb.getOrNull(i) ?: "0"
+                val xn = x.toLongOrNull(); val yn = y.toLongOrNull()
+                val cmp = if (xn != null && yn != null) xn.compareTo(yn)
+                    else x.compareTo(y)
+                if (cmp != 0) return cmp
+            }
+            return 0
+        }
+
+        /** 脚本头版本提示：LX @version / MusicFree version 字段。 */
+        fun extractVersionHint(script: String): String? {
+            val head = script.take(4096)
+            Regex("""@version\s+([0-9][\w.\-]*)""").find(head)
+                ?.let { return it.groupValues[1] }
+            Regex("""version\s*[:=]\s*['"]([0-9][\w.\-]*)['"]""")
+                .find(head)?.let { return it.groupValues[1] }
+            return null
+        }
+
+        /** 订阅清单解析；非清单返回 null，相对地址按订阅地址解析。 */
+        fun parseSubscriptionManifest(
+            body: String, baseUrl: String,
+        ): List<SubscriptionEntry>? {
+            val trimmed = body.trim()
+            val array: JSONArray = when {
+                trimmed.startsWith("[") ->
+                    runCatching { JSONArray(trimmed) }.getOrNull()
+                        ?: return null
+                trimmed.startsWith("{") -> {
+                    val obj = runCatching { JSONObject(trimmed) }
+                        .getOrNull() ?: return null
+                    listOf("plugins", "items", "list", "data")
+                        .firstNotNullOfOrNull { obj.optJSONArray(it) }
+                        ?: return null
+                }
+                else -> return null
+            }
+            val entries = mutableListOf<SubscriptionEntry>()
+            for (i in 0 until array.length()) {
+                when (val item = array.opt(i)) {
+                    is String -> entries += SubscriptionEntry(
+                        resolveUrl(baseUrl, item))
+                    is JSONObject -> {
+                        val rawUrl = listOf(
+                            "url", "downloadUrl", "scriptUrl", "src", "link",
+                        ).firstNotNullOfOrNull {
+                            item.optString(it).takeIf { v -> v.isNotBlank() }
+                        } ?: continue
+                        entries += SubscriptionEntry(
+                            url = resolveUrl(baseUrl, rawUrl),
+                            name = item.optString("name")
+                                .takeIf { it.isNotBlank() },
+                            version = item.optString("version")
+                                .takeIf { it.isNotBlank() },
+                        )
+                    }
+                }
+            }
+            return entries
+        }
+
+        private fun resolveUrl(base: String, raw: String): String =
+            runCatching { URL(URL(base), raw).toString() }
+                .getOrDefault(raw)
     }
 
     /**
@@ -122,6 +415,7 @@ class PluginManager(
                 format = record.format,
                 author = record.author,
                 sourceUrl = record.sourceUrl,
+                subscriptionUrl = record.subscriptionUrl,
                 enabled = record.enabled,
                 script = script,
             )
@@ -150,7 +444,9 @@ class PluginManager(
         val failures = parsed.failures.toMutableList()
         for (entry in parsed.entries) {
             try {
-                val plugin = importFromText(entry.script, sourceUrl = entry.sourceUrl)
+                val plugin = importFromText(
+                    entry.script, sourceUrl = entry.sourceUrl,
+                    subscriptionUrl = entry.subscriptionUrl)
                 // 新增/覆盖以脚本 manifest 的实际 id 判定
                 // （备份 id 仅作元数据，脚本才是恢复的真相）
                 val wasExisting = plugin.id in existingIds

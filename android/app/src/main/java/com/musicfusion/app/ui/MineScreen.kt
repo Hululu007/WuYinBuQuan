@@ -102,6 +102,8 @@ data class MineUiState(
     val storage: StorageStats? = null,
     /** 插件清单同步提示（有新版本/服务端有本机未装等，见 PluginSyncDiff.hints）。 */
     val pluginSyncHints: List<String> = emptyList(),
+    /** fix63 订阅可更新个数（进设置页检查后回填，按钮标注）。 */
+    val pluginUpdatableCount: Int = 0,
     /** 底部菜单入口开关（发现/设置常驻不可关，见 NavSettingsStore）。 */
     val navLibraryEnabled: Boolean = true,
     val navMvEnabled: Boolean = true,
@@ -147,6 +149,9 @@ fun MineScreen(
     onExportPluginBackup: () -> Unit = {},
     /** 导入插件备份（SAF 选备份文件，AppNav 接线）。 */
     onImportPluginBackup: () -> Unit = {},
+    /** fix63 在线订阅导入（单文件/清单）与一键更新全部。 */
+    onImportSubscription: (String) -> Unit = {},
+    onUpdateAllSubscriptions: () -> Unit = {},
     /** 底部菜单入口开关切换（仅我的/MV/K歌/电台，发现/设置常驻）。 */
     onNavTabToggle: (Tab, Boolean) -> Unit = { _, _ -> },
     /** NAS 状态点按直达：nonce 变化时滚动到曲库与存储 NAS 卡并高亮。 */
@@ -630,6 +635,61 @@ fun MineScreen(
             }
         }
         item {
+            // fix63 在线订阅（原型口径）：输入订阅地址导入
+            // （单文件/清单），一键更新全部订阅插件
+            var subscriptionUrl by remember { mutableStateOf("") }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(modifier = Modifier.padding(tokens.cardPadding)) {
+                    Text(
+                        "在线订阅", fontSize = tokens.itemTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Row(
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = subscriptionUrl,
+                            onValueChange = { subscriptionUrl = it },
+                            label = { Text("订阅地址（单文件或清单）") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            enabled = subscriptionUrl.trim()
+                                .startsWith("http"),
+                            onClick = {
+                                onImportSubscription(subscriptionUrl.trim())
+                                subscriptionUrl = ""
+                            },
+                        ) { Text("订阅导入") }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "订阅插件保留来源与版本对比",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                        TextButton(onClick = onUpdateAllSubscriptions) {
+                            Text(
+                                if (state.pluginUpdatableCount > 0)
+                                    "一键更新全部" +
+                                        "（${state.pluginUpdatableCount} 可更新）"
+                                else "一键更新全部")
+                        }
+                    }
+                }
+            }
+        }
+        item {
             // 插件备份：卸载/换机前导出、重装后导入恢复，避免
             // 逐个重新导入。无插件时入口仍显示（导入恢复正是在
             // 空列表时用；导出无插件由 AppNav 提示不写空文件）。
@@ -720,6 +780,28 @@ fun MineScreen(
                                 .joinToString("、") { capabilityLabel(it) },
                             fontSize = tokens.captionSize,
                             color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    // fix63 订阅来源与版本对比：远程更新版本明示
+                    val subUrl = plugin.subscriptionUrl ?: plugin.sourceUrl
+                    if (subUrl != null) {
+                        val remote = plugin.remoteVersion
+                        val updatable = remote != null &&
+                            com.musicfusion.app.plugin.PluginManager
+                                .compareVersions(remote, plugin.version) > 0
+                        Text(
+                            "订阅来源：$subUrl" +
+                                if (updatable)
+                                    " · 可更新 $remote（当前 ${plugin.version}）"
+                                else if (remote != null) " · 已是最新"
+                                else "",
+                            fontSize = tokens.captionSize,
+                            color = if (updatable) tokens.primary
+                                else tokens.onSurfaceMuted,
+                            fontWeight = if (updatable)
+                                FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     TextButton(onClick = { pendingRemove = plugin }) { Text("移除") }

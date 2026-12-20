@@ -56,7 +56,9 @@ class RoomPluginStorage(
                 runCatching { PluginCapability.valueOf(arr.getString(it)) }.getOrNull()
             }.toSet()
         },
-        scriptPath = scriptPath, sourceUrl = sourceUrl, enabled = enabled,
+        scriptPath = scriptPath, sourceUrl = sourceUrl,
+        subscriptionUrl = subscriptionUrl, remoteVersion = remoteVersion,
+        enabled = enabled,
         reliability = reliability,
         installedAtMs = installedAtMs, updatedAtMs = updatedAtMs,
     )
@@ -66,7 +68,9 @@ class RoomPluginStorage(
         format = if (format == PluginFormat.LX) "lx" else "musicfree",
         author = author,
         capabilitiesJson = JSONArray(capabilities.map { it.name }).toString(),
-        scriptPath = scriptPath, sourceUrl = sourceUrl, enabled = enabled,
+        scriptPath = scriptPath, sourceUrl = sourceUrl,
+        subscriptionUrl = subscriptionUrl, remoteVersion = remoteVersion,
+        enabled = enabled,
         reliability = reliability,
         installedAtMs = installedAtMs, updatedAtMs = updatedAtMs,
     )

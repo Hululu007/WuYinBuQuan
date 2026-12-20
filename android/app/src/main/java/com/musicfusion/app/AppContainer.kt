@@ -570,6 +570,35 @@ class AppContainer(context: Context) {
 /** 歌词本地缓存：LyricDao 适配，recordingId 命中优先于插件拉取。 */
 class LocalLyricCache(private val database: AppDatabase) :
     PlayerViewModel.LyricCache {
+    // fix63 手动绑定存 app_settings（键 lyric_manual:<trackKey>，
+    // 值 JSON {linesJson,sourceLabel}），不改表结构、覆盖升级保留
+    override suspend fun getManual(
+        trackKey: String,
+    ): PlayerViewModel.ManualLyric? {
+        val raw = database.settings().get("lyric_manual:$trackKey")
+            ?: return null
+        val obj = runCatching { org.json.JSONObject(raw) }.getOrNull()
+            ?: return null
+        val linesJson = obj.optString("linesJson")
+        if (linesJson.isBlank()) return null
+        return PlayerViewModel.ManualLyric(
+            linesJson, obj.optString("sourceLabel", "手动匹配"))
+    }
+
+    override suspend fun putManual(
+        trackKey: String, lyric: PlayerViewModel.ManualLyric,
+    ) {
+        database.settings().put(
+            com.musicfusion.app.data.db.AppSettingRow(
+                key = "lyric_manual:$trackKey",
+                value = org.json.JSONObject()
+                    .put("linesJson", lyric.linesJson)
+                    .put("sourceLabel", lyric.sourceLabel)
+                    .toString(),
+            ),
+        )
+    }
+
     override suspend fun get(recordingId: String): String? =
         database.lyrics().ofRecording(recordingId)?.linesJson
 

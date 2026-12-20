@@ -131,6 +131,10 @@ data class InstalledPluginRow(
     @ColumnInfo(name = "capabilities_json") val capabilitiesJson: String = "[]",
     @ColumnInfo(name = "script_path") val scriptPath: String,
     @ColumnInfo(name = "source_url") val sourceUrl: String? = null,
+    /** fix63 订阅地址（清单/单文件）；一键更新按此分组拉取。 */
+    @ColumnInfo(name = "subscription_url") val subscriptionUrl: String? = null,
+    /** fix63 最近一次检查到的远程版本（与本地 version 对比显可更新）。 */
+    @ColumnInfo(name = "remote_version") val remoteVersion: String? = null,
     val enabled: Boolean = true,
     /** 取链成功率 0~1（换源排序），本地统计不同步。 */
     val reliability: Double = 0.5,

@@ -133,6 +133,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val karaokeState by container.karaokeViewModel.state.collectAsState()
     val playerState by container.playerViewModel.state.collectAsState()
     val mvPickerState by container.playerViewModel.mvPicker.collectAsState()
+    val lyricPickerState by container.playerViewModel.lyricPicker.collectAsState()
     val serverConfig by container.serverConfigStore.state.collectAsState()
     val syncStatus by container.syncManager.status.collectAsState()
     val nasState by container.syncManager.nasState.collectAsState()
@@ -213,6 +214,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         mutableStateOf<PluginBackupExport?>(null)
     }
     var pluginSyncHints by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pluginUpdatableCount by remember { mutableStateOf(0) }
     val scope = container.appScope
     val context = LocalContext.current
     val tokens = LocalMusicFusionTokens.current
@@ -225,6 +227,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         if (current == Tab.MINE) {
             storageStats = runCatching { container.storageManager.stats() }
                 .getOrNull()
+            // fix63 进设置页静默检查订阅更新（失败不打扰）
+            pluginUpdatableCount = runCatching {
+                container.pluginManager.checkSubscriptionUpdates()
+            }.getOrDefault(pluginUpdatableCount)
         }
     }
 
@@ -527,6 +533,18 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             },
             onOpenQueue = { /* 队列页一期后续步 */ },
             onCollapse = { playerExpanded = false },
+            lyricPicker = lyricPickerState,
+            onOpenLyricSearch = { container.playerViewModel.openLyricSearch() },
+            onLyricSearch = { container.playerViewModel.searchLyrics(it) },
+            onPickLyricCandidate = {
+                container.playerViewModel.pickLyricCandidate(it)
+            },
+            onCloseLyricSearch = {
+                container.playerViewModel.closeLyricPicker()
+            },
+            onUploadLyric = { name, text ->
+                container.playerViewModel.uploadLyric(name, text)
+            },
             themeStyle = themeSettings.themeStyle,
             themeMode = themeSettings.themeMode,
             customAccent = themeSettings.customAccent,
@@ -1400,6 +1418,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             sleepTimer = sleepTimer,
                             storage = storageStats,
                             pluginSyncHints = pluginSyncHints,
+                            pluginUpdatableCount = pluginUpdatableCount,
                             navLibraryEnabled = navSettings.libraryEnabled,
                             navMvEnabled = navSettings.mvEnabled,
                             navKaraokeEnabled = navSettings.karaokeEnabled,
@@ -1414,6 +1433,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     capabilities = parseCapabilities(row),
                                     scriptPath = row.scriptPath,
                                     sourceUrl = row.sourceUrl,
+                                    subscriptionUrl = row.subscriptionUrl,
+                                    remoteVersion = row.remoteVersion,
                                     enabled = row.enabled,
                                     reliability = row.reliability,
                                     installedAtMs = row.installedAtMs,
@@ -1518,6 +1539,75 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             pluginBackupImportLauncher.launch(
                                 arrayOf("*/*"),
                             )
+                        },
+                        onImportSubscription = { url ->
+                            scope.launch {
+                                mineMessage = "正在订阅导入插件…"
+                                mineMessage = runCatching {
+                                    val r = container.pluginManager
+                                        .importSubscription(url)
+                                    for (plugin in r.added + r.updated) {
+                                        container.pluginManifestSync
+                                            .pushManifest(plugin)
+                                    }
+                                    container.discoverViewModel
+                                        .refreshSources()
+                                    pluginUpdatableCount = runCatching {
+                                        container.pluginManager
+                                            .checkSubscriptionUpdates()
+                                    }.getOrDefault(0)
+                                    buildString {
+                                        append("订阅导入完成：新增 ")
+                                        append(r.added.size)
+                                        append("，更新 ")
+                                        append(r.updated.size)
+                                        if (r.failures.isNotEmpty()) {
+                                            append("，失败 ")
+                                            append(r.failures.size)
+                                            append("（")
+                                            append(r.failures
+                                                .joinToString("；"))
+                                            append("）")
+                                        }
+                                    }
+                                }.getOrElse {
+                                    "订阅导入失败：" +
+                                        (it.message ?: "未知错误")
+                                }
+                            }
+                        },
+                        onUpdateAllSubscriptions = {
+                            scope.launch {
+                                mineMessage = "正在更新订阅插件…"
+                                mineMessage = runCatching {
+                                    val r = container.pluginManager
+                                        .updateAllSubscriptions()
+                                    for (plugin in r.updated) {
+                                        container.pluginManifestSync
+                                            .pushManifest(plugin)
+                                    }
+                                    container.discoverViewModel
+                                        .refreshSources()
+                                    pluginUpdatableCount = 0
+                                    buildString {
+                                        append("订阅更新完成：已更新 ")
+                                        append(r.updated.size)
+                                        append("，已是最新 ")
+                                        append(r.upToDate)
+                                        if (r.failures.isNotEmpty()) {
+                                            append("，失败 ")
+                                            append(r.failures.size)
+                                            append("（")
+                                            append(r.failures
+                                                .joinToString("；"))
+                                            append("）")
+                                        }
+                                    }
+                                }.getOrElse {
+                                    "订阅更新失败：" +
+                                        (it.message ?: "未知错误")
+                                }
+                            }
                         },
                         onRemovePlugin = { plugin ->
                             scope.launch {

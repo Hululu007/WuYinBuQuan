@@ -21,7 +21,9 @@ import com.musicfusion.app.plugin.MvCandidate
 import com.musicfusion.app.plugin.PluginManager
 import com.musicfusion.app.plugin.PluginTrack
 import com.musicfusion.app.plugin.QualityTier
+import com.musicfusion.app.ui.LyricCandidateUi
 import com.musicfusion.app.ui.LyricLineUi
+import com.musicfusion.app.ui.LyricPickerUiState
 import com.musicfusion.app.ui.MvCandidateUi
 import com.musicfusion.app.ui.MvPickerUiState
 import com.musicfusion.app.ui.PlayerUiState
@@ -39,6 +41,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 播放页 ViewModel（静态代码，未编译验证）：
@@ -98,7 +101,13 @@ class PlayerViewModel(
     interface LyricCache {
         suspend fun get(recordingId: String): String?
         suspend fun put(recordingId: String, linesJson: String, wordTimed: Boolean)
+        /** fix63 手动绑定（搜索选词/本地上传）：按歌曲稳定键存取，
+         *  含来源标注；优先于自动歌词，换一份即覆盖。 */
+        suspend fun getManual(trackKey: String): ManualLyric? = null
+        suspend fun putManual(trackKey: String, lyric: ManualLyric) = Unit
     }
+
+    data class ManualLyric(val linesJson: String, val sourceLabel: String)
 
     interface NasLyricStore {
         suspend fun get(recordingId: String): String?
@@ -168,6 +177,7 @@ class PlayerViewModel(
         currentBadge = badge
         // 切歌候选失效：关多候选弹层并取消在途搜索/取链
         closeMvPicker()
+        closeLyricPicker()
         // 切歌 MV 失效回纯听歌（同歌同队列，MV 随歌走）
         if (_state.value.mvState.mode != MvMode.AUDIO) {
             mvPlayer?.stop()
@@ -183,6 +193,7 @@ class PlayerViewModel(
                     track.sources.any { it.kind == BadgeKind.MV } ||
                     pluginManager.mvPlugins().isNotEmpty(),
                 lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADING,
+                lyricSourceLabel = null,
                 isLoading = false, playbackError = null)
         }
         startProgressPolling()
@@ -211,6 +222,15 @@ class PlayerViewModel(
     private var mvResolveJob: Job? = null
     /** 搜索/取链代次：重搜、关弹层、切歌后旧结果丢弃。 */
     private var mvPickerGeneration = 0
+
+    private val _lyricPicker = MutableStateFlow(LyricPickerUiState())
+    /** fix63 歌词搜索弹层状态，AppNav 播放页收集渲染。 */
+    val lyricPicker: StateFlow<LyricPickerUiState> = _lyricPicker
+    /** 候选 key -> (插件, 原始歌曲)，点选取词回传 rawJson。 */
+    private val lyricCandidateIndex =
+        mutableMapOf<String, Pair<LoadedPlugin, PluginTrack>>()
+    private var lyricSearchJob: Job? = null
+    private var lyricPickerGeneration = 0
 
     /**
      * 在线候选原始对象（AppNav 下载入库 submit 复用，与频道页同名接口）；
@@ -617,6 +637,7 @@ class PlayerViewModel(
                     durationMs = track.durationMs ?: 0,
                     lyricLines = emptyList(),
                     lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADING,
+                lyricSourceLabel = null,
                     coverSource = track.sources.firstOrNull()
                         ?.let { badge -> coverResolver(track, badge) }
                         ?: it.coverSource,
@@ -647,6 +668,7 @@ class PlayerViewModel(
                 durationMs = track.durationMs ?: 0,
                 lyricLines = emptyList(),
                 lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADING,
+                lyricSourceLabel = null,
                 coverSource = track.sources.firstOrNull()
                     ?.let { badge -> coverResolver(track, badge) }
                     ?: it.coverSource,
@@ -810,7 +832,236 @@ class PlayerViewModel(
         }
     }
 
+
+    // ---- fix63 歌词兜底：跨插件搜索选词 / 本地 LRC·TXT 上传 ----
+
+    /** 歌曲稳定键：手动绑定复用（纯在线无 recordingId 也能存）。 */
+    private fun lyricTrackKey(track: MergedTrackUi): String =
+        track.recordingId?.let { "rec:$it" }
+            ?: track.sources.firstOrNull { it.kind == BadgeKind.ONLINE }
+                ?.let { "online:${it.locator}" }
+            ?: "meta:${track.title}|${track.artists.joinToString("/")}|" +
+                "${track.durationMs ?: 0}"
+
+    fun openLyricSearch() {
+        val track = current ?: return
+        val keyword = (track.title + " " +
+            track.artists.joinToString(" ")).trim()
+        _lyricPicker.value = LyricPickerUiState(
+            open = true, loading = true, keyword = keyword)
+        searchLyrics(keyword)
+    }
+
+    fun closeLyricPicker() {
+        lyricPickerGeneration++
+        lyricSearchJob?.cancel()
+        lyricSearchJob = null
+        if (_lyricPicker.value.open) _lyricPicker.value = LyricPickerUiState()
+    }
+
+    /** 跨已启用且支持搜索+歌词的插件并行搜候选（单插件超时隔离）。 */
+    fun searchLyrics(keyword: String) {
+        val track = current ?: return
+        val generation = ++lyricPickerGeneration
+        lyricSearchJob?.cancel()
+        _lyricPicker.update {
+            it.copy(open = true, loading = true, keyword = keyword,
+                candidates = emptyList(), error = null, applyingKey = null)
+        }
+        lyricSearchJob = viewModelScope.launch {
+            val plugins = pluginManager.searchPlugins().filter {
+                com.musicfusion.app.plugin.PluginCapability.LYRIC in
+                    it.manifest.capabilities
+            }
+            if (plugins.isEmpty()) {
+                if (generation == lyricPickerGeneration) _lyricPicker.update {
+                    it.copy(loading = false,
+                        error = "没有支持歌词搜索的插件，请先导入 MusicFree 插件")
+                }
+                return@launch
+            }
+            val perPlugin = plugins.map { plugin ->
+                async {
+                    val page = withTimeoutOrNull(15_000) {
+                        runCatching { plugin.search(keyword, 1) }.getOrNull()
+                    }
+                    plugin to (page?.tracks ?: emptyList())
+                }
+            }.awaitAll()
+            if (generation != lyricPickerGeneration || current !== track)
+                return@launch
+            lyricCandidateIndex.clear()
+            val candidates = mutableListOf<LyricCandidateUi>()
+            for ((plugin, tracks) in perPlugin) {
+                // 同名优先，其余按插件原序；每插件最多 3 条防刷屏
+                val ranked = tracks.sortedByDescending {
+                    it.title.trim().equals(track.title.trim(), true)
+                }.take(3)
+                for (hit in ranked) {
+                    val key = plugin.manifest.id + ":" + hit.platformSongId +
+                        ":" + candidates.size
+                    lyricCandidateIndex[key] = plugin to hit
+                    candidates += LyricCandidateUi(
+                        key = key,
+                        pluginName = plugin.manifest.name,
+                        title = hit.title,
+                        artistText = hit.artists.joinToString(" / "),
+                        album = hit.album,
+                        durationText = hit.durationMs?.let { ms ->
+                            "%d:%02d".format(ms / 60_000, ms % 60_000 / 1000)
+                        } ?: "",
+                    )
+                }
+            }
+            _lyricPicker.update {
+                it.copy(loading = false, candidates = candidates,
+                    error = if (candidates.isEmpty())
+                        "没有找到歌词候选，换个关键词再试" else null)
+            }
+        }
+    }
+
+    /** 点选候选：取词成功即绑定当前歌曲保存复用，失败留在弹层明示。 */
+    fun pickLyricCandidate(candidate: LyricCandidateUi) {
+        val track = current ?: return
+        val (plugin, hit) = lyricCandidateIndex[candidate.key] ?: return
+        val generation = lyricPickerGeneration
+        _lyricPicker.update { it.copy(applyingKey = candidate.key, error = null) }
+        viewModelScope.launch {
+            val json = withTimeoutOrNull(25_000) {
+                runCatching { plugin.lyricJson(hit) }.getOrNull()
+            }
+            val lines = json?.let {
+                runCatching { parseLyricJson(it) }.getOrNull()
+            }
+            if (generation != lyricPickerGeneration || current !== track)
+                return@launch
+            if (json.isNullOrBlank() || lines.isNullOrEmpty()) {
+                _lyricPicker.update {
+                    it.copy(applyingKey = null,
+                        error = "「${candidate.pluginName}」这首没有取到歌词，换一条试试")
+                }
+                return@launch
+            }
+            bindManualLyric(
+                track, json, "${candidate.pluginName}（手动搜索匹配）")
+            closeLyricPicker()
+        }
+    }
+
+    /** 本地上传歌词：解析 LRC（时间戳）/TXT（无戳按时长均分）后绑定。 */
+    fun uploadLyric(fileName: String, text: String) {
+        val track = current ?: return
+        val json = parseLocalLyricText(text, track.durationMs)
+        if (json == null) {
+            _state.update {
+                it.copy(playbackError =
+                    "歌词文件解析失败：请选择 .lrc/.txt 歌词文件（上限 1MB）")
+            }
+            return
+        }
+        viewModelScope.launch {
+            bindManualLyric(track, json, "本地文件（$fileName）")
+        }
+    }
+
+    private suspend fun bindManualLyric(
+        track: MergedTrackUi, linesJson: String, sourceLabel: String,
+    ) {
+        val lines = runCatching { parseLyricJson(linesJson) }.getOrNull()
+            ?: return
+        runCatching {
+            lyricCache.putManual(
+                lyricTrackKey(track), ManualLyric(linesJson, sourceLabel))
+        }
+        // 有 recordingId 同步落歌词缓存表，NAS/曲库路径一并复用
+        track.recordingId?.let { recordingId ->
+            runCatching {
+                lyricCache.put(recordingId, linesJson,
+                    wordTimed = lines.any { it.words.isNotEmpty() })
+            }
+        }
+        if (current === track) _state.update {
+            it.copy(lyricLines = withPseudoWords(lines),
+                lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADED,
+                lyricSourceLabel = sourceLabel, playbackError = null)
+        }
+    }
+
+    /**
+     * LRC/TXT 解析为 LyricLine[] JSON：支持多时间戳行与 [offset:]；
+     * 元数据标签行跳过；无时间戳纯文本按歌曲时长均分（每行至少 3s，
+     * 时长未知按 4s/行）。无有效行返回 null。
+     */
+    private fun parseLocalLyricText(
+        text: String, durationMs: Long?,
+    ): String? {
+        if (text.isBlank()) return null
+        val stamp = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
+        var offsetMs = 0L
+        val timed = mutableListOf<Pair<Long, String>>()
+        val plain = mutableListOf<String>()
+        for (rawLine in text.lineSequence()) {
+            val line = rawLine.trim().trimStart('\uFEFF')
+            if (line.isEmpty()) continue
+            val offsetMatch = Regex("""\[offset:\s*([+-]?\d+)\s*]""",
+                RegexOption.IGNORE_CASE).find(line)
+            if (offsetMatch != null) {
+                offsetMs = offsetMatch.groupValues[1].toLongOrNull() ?: 0L
+                continue
+            }
+            val stamps = stamp.findAll(line).toList()
+            if (stamps.isEmpty()) {
+                // [ti:]/[ar:] 等元数据行不进歌词
+                if (!line.startsWith("[")) plain += line
+                continue
+            }
+            val content = line.replace(stamp, "").trim()
+            if (content.isEmpty()) continue
+            for (m in stamps) {
+                val min = m.groupValues[1].toLong()
+                val sec = m.groupValues[2].toLong()
+                val frac = m.groupValues[3].padEnd(3, '0')
+                    .take(3).toLongOrNull() ?: 0L
+                timed += ((min * 60 + sec) * 1000 + frac) to content
+            }
+        }
+        val rows: List<Pair<Long, String>> = if (timed.isNotEmpty()) {
+            timed.map { (it.first + offsetMs).coerceAtLeast(0) to it.second }
+                .sortedBy { it.first }
+        } else if (plain.isNotEmpty()) {
+            val total = durationMs?.takeIf { it > 0 }
+                ?: plain.size * 4_000L
+            val step = maxOf(3_000L, total / plain.size)
+            plain.mapIndexed { i, line -> i * step to line }
+        } else return null
+        val arr = JSONArray()
+        rows.forEachIndexed { i, (start, content) ->
+            arr.put(JSONObject()
+                .put("startMs", start)
+                .put("endMs", rows.getOrNull(i + 1)?.first
+                    ?.takeIf { it > start } ?: start + 5_000)
+                .put("text", content))
+        }
+        return arr.toString()
+    }
+
     private suspend fun loadLyric(track: MergedTrackUi, badge: SourceBadgeUi) {
+        // 0) fix63 手动绑定优先：用户选过/上传过的歌词直接复用
+        val manual = runCatching {
+            lyricCache.getManual(lyricTrackKey(track))
+        }.getOrNull()
+        val manualLines = manual?.let {
+            runCatching { parseLyricJson(it.linesJson) }.getOrNull()
+        }
+        if (manual != null && !manualLines.isNullOrEmpty()) {
+            if (currentBadge == badge) _state.update {
+                it.copy(lyricLines = withPseudoWords(manualLines),
+                    lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADED,
+                    lyricSourceLabel = manual.sourceLabel)
+            }
+            return
+        }
         // 1) 本地缓存命中直接用（独立模式离线可看歌词）
         val recordingId = track.recordingId
         if (recordingId != null) {
@@ -1008,6 +1259,7 @@ class PlayerViewModel(
         sleepJob?.cancel()
         mvSearchJob?.cancel()
         mvResolveJob?.cancel()
+        lyricSearchJob?.cancel()
         queue.release()
     }
 

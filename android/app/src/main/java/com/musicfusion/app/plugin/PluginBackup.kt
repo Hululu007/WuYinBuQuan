@@ -52,6 +52,8 @@ data class PluginBackupEntry(
     val format: PluginFormat,
     val author: String? = null,
     val sourceUrl: String? = null,
+    /** fix63 订阅地址（可缺省，旧备份无此字段照常恢复）。 */
+    val subscriptionUrl: String? = null,
     val enabled: Boolean = true,
     val script: String,
 )
@@ -118,6 +120,7 @@ object PluginBackupCodec {
             // org.json 的 put(key, null) 会删键，故可空字段有值才写
             entry.author?.let { obj.put("author", it) }
             entry.sourceUrl?.let { obj.put("sourceUrl", it) }
+            entry.subscriptionUrl?.let { obj.put("subscriptionUrl", it) }
             plugins.put(obj)
         }
         return JSONObject()
@@ -220,9 +223,12 @@ object PluginBackupCodec {
             ?: return reject("作者字段非法（author 应为字符串）")
         val sourceUrl = optionalString(obj, "sourceUrl")
             ?: return reject("来源地址字段非法（sourceUrl 应为字符串）")
+        val subscriptionUrl = optionalString(obj, "subscriptionUrl")
+            ?: return reject("订阅地址字段非法（subscriptionUrl 应为字符串）")
         return PluginBackupEntry(
             id = id, name = name, version = version, format = format,
             author = author.value, sourceUrl = sourceUrl.value,
+            subscriptionUrl = subscriptionUrl.value,
             enabled = enabled, script = script,
         ) to null
     }
