@@ -57,7 +57,8 @@ check("搜索点按直达子页高亮", mine.includes("settingsPage = entry.page
 
 // 4) 识曲入口：发现页标题行右侧波形胶囊 → 识曲界面三态，未配置不造假
 check("发现页识曲胶囊", discover.includes("onOpenRecognition") &&
-  discover.includes('"识曲"'));
+  discover.includes("RecognitionEntryIcon") &&
+  !discover.includes('"识曲"'));
 check("AppNav 接线识曲页", nav.includes("RecognitionScreen(") &&
   nav.includes("recognitionOpen"));
 check("识曲三态+未配置明示", recognition.includes("正在聆听") &&

@@ -1,5 +1,12 @@
 package com.musicfusion.app.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,8 +52,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
@@ -220,6 +235,95 @@ internal fun discoverDownloadKey(
     return "$trackKey|${target.name}"
 }
 
+/**
+ * 听歌识曲一体图标（fix65 确认原型）：左侧歌声波形由高渐收，
+ * 两道声波弧随之收窄汇入右侧收音麦克风，自左向右依次律动，
+ * 像歌声正被话筒收进去。无文字、无分隔符。
+ */
+@Composable
+private fun RecognitionEntryIcon(color: Color) {
+    val transition = rememberInfiniteTransition(label = "recognitionEntry")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "recognitionPhase",
+    )
+    Canvas(
+        modifier = Modifier
+            .size(width = 46.dp, height = 22.dp)
+            .semantics { contentDescription = "听歌识曲" },
+    ) {
+        val cy = size.height / 2f
+        val stroke = size.height * 0.11f
+        // 左侧波形：柱高由左向右渐收，律动波自左向右传播
+        val bars = 5
+        for (i in 0 until bars) {
+            val x = size.width * (0.04f + i * 0.075f)
+            val taper = 1f - i * 0.16f
+            val wave = 0.72f + 0.28f *
+                kotlin.math.sin((phase * 2f * Math.PI - i * 0.95).toFloat())
+            val half = size.height * 0.44f * taper * wave
+            drawLine(
+                color = color,
+                start = Offset(x, cy - half),
+                end = Offset(x, cy + half),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
+        // 声波弧：向麦克风方向收窄汇入，透明度随律动流转
+        for (i in 0 until 2) {
+            val x = size.width * (0.47f + i * 0.09f)
+            val spread = size.height * (0.34f - i * 0.11f)
+            val flow = 0.45f + 0.55f *
+                (0.5f + 0.5f * kotlin.math.sin(
+                    (phase * 2f * Math.PI - (bars + i) * 0.95).toFloat()))
+            val path = Path().apply {
+                moveTo(x, cy - spread)
+                quadraticBezierTo(x + size.width * 0.055f, cy, x, cy + spread)
+            }
+            drawPath(
+                path = path,
+                color = color.copy(alpha = flow),
+                style = Stroke(width = stroke * 0.85f, cap = StrokeCap.Round),
+            )
+        }
+        // 右侧收音麦克风：话筒头 + 托架弧 + 支杆 + 底座
+        val micCx = size.width * 0.82f
+        val headW = size.width * 0.15f
+        val headH = size.height * 0.58f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(micCx - headW / 2f, cy - headH / 2f - size.height * 0.08f),
+            size = Size(headW, headH),
+            cornerRadius = CornerRadius(headW / 2f, headW / 2f),
+        )
+        val cradle = Path().apply {
+            moveTo(micCx - headW * 0.95f, cy - size.height * 0.02f)
+            quadraticBezierTo(
+                micCx, cy + size.height * 0.52f,
+                micCx + headW * 0.95f, cy - size.height * 0.02f,
+            )
+        }
+        drawPath(
+            path = cradle,
+            color = color,
+            style = Stroke(width = stroke * 0.9f, cap = StrokeCap.Round),
+        )
+        drawLine(
+            color = color,
+            start = Offset(micCx, cy + size.height * 0.34f),
+            end = Offset(micCx, cy + size.height * 0.46f),
+            strokeWidth = stroke * 0.9f,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
 @Composable
 fun DiscoverScreen(
     state: DiscoverUiState,
@@ -295,7 +399,7 @@ fun DiscoverScreen(
             onNasStatusClick = onNasStatusClick,
             title = "发现音乐",
             trailing = {
-                // 听歌识曲快捷入口：标题行最右侧波形图标胶囊（fix38）
+                // 听歌识曲快捷入口：标题行最右侧原型波形+收音话筒图标胶囊（fix38/fix65）
                 Card(
                     onClick = onOpenRecognition,
                     shape = RoundedCornerShape(999.dp),
@@ -304,35 +408,10 @@ fun DiscoverScreen(
                         contentColor = tokens.primary,
                     ),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement =
-                            Arrangement.spacedBy(tokens.chipSpacing),
-                        modifier = Modifier.padding(
-                            horizontal = tokens.cardPadding,
-                            vertical = tokens.chipSpacing,
-                        ),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            listOf(8, 16, 12).forEach { h ->
-                                Box(
-                                    modifier = Modifier.width(3.dp)
-                                        .height(h.dp)
-                                        .background(
-                                            tokens.primary,
-                                            RoundedCornerShape(2.dp),
-                                        ),
-                                )
-                            }
-                        }
-                        Text(
-                            "识曲", fontSize = tokens.captionSize,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
+                    // 一体图标（fix65 确认原型）：歌声波形渐收汇入收音
+                    // 麦克风，自左向右律动；无文字、无分隔符，
+                    // 「听歌识曲」只作点入页面标题
+                    RecognitionEntryIcon(color = tokens.primary)
                 }
             },
         )

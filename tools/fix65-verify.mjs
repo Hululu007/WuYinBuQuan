@@ -1,0 +1,22 @@
+// fix65 验证：识曲一体图标波形渐收汇入麦克风、自左向右律动、无文字无分隔符、标题听歌识曲、版本0.2.1
+import { readFileSync } from "node:fs";
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+let fail = 0;
+const ok = (c, m) => { console.log(`${c ? "ok" : "FAIL"} ${m}`); if (!c) fail++; };
+const discover = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
+const recognition = read("android/app/src/main/java/com/musicfusion/app/ui/RecognitionScreen.kt");
+const gradle = read("android/app/build.gradle.kts");
+ok(discover.includes("RecognitionEntryIcon"), "一体图标组件");
+ok(discover.includes("rememberInfiniteTransition"), "律动动画");
+ok(discover.includes("taper"), "波形渐收");
+ok(discover.includes("quadraticBezierTo"), "声波弧汇入麦克风");
+ok(!discover.includes('"识曲"'), "入口无识曲文字");
+ok(discover.includes('contentDescription = "听歌识曲"'), "无障碍描述听歌识曲");
+ok(recognition.includes('"听歌识曲"'), "页面标题听歌识曲");
+ok(gradle.includes('?: "0.2.1"'), "versionName 0.2.1");
+ok(gradle.includes("?: 201000"), "versionCode 201000");
+const mv = read("android/app/src/main/res/drawable/ic_tab_mv.xml");
+const radio = read("android/app/src/main/res/drawable/ic_tab_radio.xml");
+ok(mv.includes("M10.2,8.8L15.8,12L10.2,15.2Z") && !mv.includes("M8,5v14"), "MV屏幕+播放三角无底座非胶片条");
+ok(radio.includes("M6,9l9,-6") && radio.includes("M14,12.5h4"), "电台原型收音机");
+process.exit(fail ? 1 : 0);
