@@ -20,9 +20,27 @@ jobs:
         run: npx -y -p typescript@5.6 tsc --noEmit -p protocol/tsconfig.json
       - name: Run all verify scripts
         shell: bash
+        env:
+          # 与本地开发时区一致，消除日期/定时类用例的 CI 环境差异
+          TZ: Asia/Shanghai
         run: |
-          set -euo pipefail
+          # fix66：逐脚本标注失败名。旧口径 set -e 首个失败即停、
+          # annotation 只有 exit code 1，看不出哪个脚本红；
+          # 现跑完全部、每个失败脚本一条 annotation（脚本名+尾行）。
+          failed=""
           for f in tools/*-verify.mjs; do
             echo "== $f"
-            node "$f"
+            log="$RUNNER_TEMP/verify-$(basename "$f").log"
+            if node "$f" >"$log" 2>&1; then
+              tail -n 2 "$log"
+            else
+              failed="$failed $f"
+              tail -n 20 "$log"
+              msg=$(tail -n 5 "$log" | tr '\n' ' ' | cut -c1-800 | sed -e 's/%/%25/g')
+              printf '::error title=verify failed %s::%s\n' "$f" "$msg"
+            fi
           done
+          if [ -n "$failed" ]; then
+            echo "::error title=verify summary::failed scripts:$failed"
+            exit 1
+          fi

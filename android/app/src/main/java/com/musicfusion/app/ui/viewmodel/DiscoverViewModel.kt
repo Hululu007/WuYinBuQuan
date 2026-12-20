@@ -13,6 +13,7 @@ import com.musicfusion.app.data.db.AppDatabase
 import com.musicfusion.app.ui.DiscoverUiState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -63,9 +64,10 @@ class DiscoverViewModel(
 
     init {
         restoreOnlineCache()
+        // refreshSources 内部已 loadOnlineSection；旧代码 init 再调
+        // 一次，两路并发重复 eval 同一插件队列（fix66 去重）。
         refreshSources()
         observeLocalRecommendations()
-        loadOnlineSection()
     }
 
     /**
@@ -172,6 +174,7 @@ class DiscoverViewModel(
 
     private companion object {
         const val ONLINE_CACHE_KEY = "discover.online_cache"
+        const val NEGATIVE_CACHE_TTL_MS = 60_000L
     }
 
     /**
@@ -240,6 +243,13 @@ class DiscoverViewModel(
         var mvs: List<com.musicfusion.app.plugin.MvCandidate>? = null
         /** tagId（null 键为 "") -> 已累积歌单 + 下一页 + 是否到底。 */
         val playlistsByTag = mutableMapOf<String, PlaylistAccum>()
+        // fix66 负缓存时间戳：空结果只缓存 60s。旧口径 charts/tags/
+        // playlists 空结果永久缓存，首拉超时后整段再不重试；
+        // 无负缓存又会每次切页重复排队打失败插件。
+        var chartsAt = 0L
+        var tagsAt = 0L
+        var mvsAt = 0L
+        val playlistsAt = mutableMapOf<String, Long>()
     }
 
     private class PlaylistAccum(
@@ -272,10 +282,22 @@ class DiscoverViewModel(
      * 单插件 = 全部榜单 + 标签分类 + 当前标签歌单分页 + MV 推荐。
      * 不截取上限：榜单全量、歌单/详情靠分页拉完。
      */
+    /** 在途在线区加载：同 key 合并，防切页/搜索反复触发重复 eval。 */
+    private var onlineJob: Job? = null
+    private var onlineKey: String? = null
+
     fun loadOnlineSection() {
         val plugins = pluginManager.searchPlugins()
         val selectedName = _state.value.selectedOnlinePlugin
         val selected = plugins.firstOrNull { it.manifest.name == selectedName }
+        // fix66 合并去重：refreshSources 被切页/搜索/导入多处调用，
+        // 旧口径每次都新起一路加载，同一插件队列里堆重复的
+        // charts/playlists/mvs eval，用户搜索排在后面干等。
+        val key = (selected?.manifest?.name ?: "ALL") + "|" +
+            _state.value.selectedTagIndex + "|" +
+            plugins.joinToString(",") { it.manifest.id }
+        if (onlineJob?.isActive == true && onlineKey == key) return
+        onlineKey = key
         _state.update {
             it.copy(
                 onlinePlugins = plugins.map { p -> p.manifest.name },
@@ -283,86 +305,118 @@ class DiscoverViewModel(
                 playlistsLoading = true,
             )
         }
-        viewModelScope.launch {
-            if (selected == null) {
-                // 全部：各插件首榜起交错、推荐歌单首页面交错、MV 交错
-                val perCharts = plugins.map { plugin ->
-                    async { plugin to fetchCharts(plugin) }
-                }.awaitAll()
-                // fix41：全部时每插件只列一个代表榜，所有平台列出
-                chartSources = perCharts.mapNotNull { (plugin, charts) ->
-                    charts.firstOrNull()?.let { plugin to it }
-                }
-                val perPlaylists = plugins.map { plugin ->
-                    async {
-                        plugin to fetchPlaylists(plugin, null).items
-                    }
-                }.awaitAll()
-                playlistSources = interleave(perPlaylists.map {
-                        (plugin, sheets) -> sheets.map { plugin to it } })
-                val perMvs = plugins.map { plugin ->
-                    async { plugin to fetchMvs(plugin) }
-                }.awaitAll()
-                mvSources = interleave(perMvs.map { (plugin, mvs) ->
-                    mvs.map { plugin to it }
-                })
-                if (_state.value.selectedOnlinePlugin != null) return@launch
-                _state.update {
-                    // 刷新全空（插件未就绪/全失败）保留缓存展示，
-                    // 不把已展示内容闪没（fix45）
-                    val freshCharts = chartSources.mapIndexed { i, (p, c) ->
-                        chartCardUi(i, p, c)
-                    }
-                    val freshPlaylists =
-                        playlistSources.mapIndexed { i, (p, s) ->
-                            playlistCardUi(i, p, s)
+        // fix66 分段上屏：三段并发、哪段先回哪段先显示。旧口径
+        // charts->playlists->mvs 三阶段串行 awaitAll 且最后才
+        // 一次性更新 UI，任一插件慢/超时整页等满三段超时叠加。
+        onlineJob = viewModelScope.launch {
+            coroutineScope {
+                if (selected == null) {
+                    launch {
+                        val perCharts = plugins.map { plugin ->
+                            async { plugin to fetchCharts(plugin) }
+                        }.awaitAll()
+                        if (onlineKey != key) return@launch
+                        // 全部时每插件只列一个代表榜，所有平台列出
+                        chartSources = perCharts.mapNotNull { (plugin, charts) ->
+                            charts.firstOrNull()?.let { plugin to it }
                         }
-                    val freshMvs = mvSources.mapIndexed { i, (p, m) ->
-                        mvCardUi(i, p, m)
+                        val fresh = chartSources.mapIndexed { i, (pl, c) ->
+                            chartCardUi(i, pl, c)
+                        }
+                        _state.update {
+                            it.copy(chartCards =
+                                fresh.ifEmpty { it.chartCards })
+                        }
+                        persistOnlineCache()
                     }
-                    it.copy(
-                        playlistTags = emptyList(), selectedTagIndex = -1,
-                        playlistsHasMore = false, playlistsLoading = false,
-                        chartCards = freshCharts.ifEmpty { it.chartCards },
-                        recommendedPlaylists =
-                            freshPlaylists.ifEmpty {
-                                it.recommendedPlaylists
-                            },
-                        mvRecommendations =
-                            freshMvs.ifEmpty { it.mvRecommendations },
-                    )
-                }
-                persistOnlineCache()
-            } else {
-                val charts = fetchCharts(selected)
-                val tags = fetchTags(selected)
-                val tagIndex = _state.value.selectedTagIndex
-                    .takeIf { it in tags.indices } ?: if (tags.isEmpty()) -1 else 0
-                val tag = tags.getOrNull(tagIndex)
-                val accum = fetchPlaylists(selected, tag)
-                val mvs = fetchMvs(selected)
-                if (_state.value.selectedOnlinePlugin !=
-                    selected.manifest.name) return@launch
-                chartSources = charts.map { selected to it }
-                playlistSources = accum.items.map { selected to it }
-                mvSources = mvs.map { selected to it }
-                _state.update {
-                    it.copy(
-                        playlistTags = tags.map { t -> t.title },
-                        selectedTagIndex = tagIndex,
-                        playlistsHasMore = !accum.isEnd,
-                        playlistsLoading = false,
-                        chartCards = chartSources.mapIndexed { i, (p, c) ->
-                            chartCardUi(i, p, c)
-                        },
-                        recommendedPlaylists =
-                            playlistSources.mapIndexed { i, (p, s) ->
-                                playlistCardUi(i, p, s)
-                            },
-                        mvRecommendations = mvSources.mapIndexed { i, (p, m) ->
-                            mvCardUi(i, p, m)
-                        },
-                    )
+                    launch {
+                        val perPlaylists = plugins.map { plugin ->
+                            async {
+                                plugin to fetchPlaylists(plugin, null).items
+                            }
+                        }.awaitAll()
+                        if (onlineKey != key) return@launch
+                        playlistSources = interleave(perPlaylists.map {
+                                (plugin, sheets) -> sheets.map { plugin to it } })
+                        val fresh = playlistSources.mapIndexed { i, (pl, s) ->
+                            playlistCardUi(i, pl, s)
+                        }
+                        _state.update {
+                            it.copy(
+                                playlistTags = emptyList(),
+                                selectedTagIndex = -1,
+                                playlistsHasMore = false,
+                                playlistsLoading = false,
+                                recommendedPlaylists =
+                                    fresh.ifEmpty {
+                                        it.recommendedPlaylists
+                                    },
+                            )
+                        }
+                        persistOnlineCache()
+                    }
+                    launch {
+                        val perMvs = plugins.map { plugin ->
+                            async { plugin to fetchMvs(plugin) }
+                        }.awaitAll()
+                        if (onlineKey != key) return@launch
+                        mvSources = interleave(perMvs.map { (plugin, mvs) ->
+                            mvs.map { plugin to it }
+                        })
+                        val fresh = mvSources.mapIndexed { i, (pl, m) ->
+                            mvCardUi(i, pl, m)
+                        }
+                        _state.update {
+                            it.copy(mvRecommendations =
+                                fresh.ifEmpty { it.mvRecommendations })
+                        }
+                        persistOnlineCache()
+                    }
+                } else {
+                    launch {
+                        val charts = fetchCharts(selected)
+                        if (onlineKey != key) return@launch
+                        chartSources = charts.map { selected to it }
+                        _state.update {
+                            it.copy(chartCards =
+                                chartSources.mapIndexed { i, (pl, c) ->
+                                    chartCardUi(i, pl, c)
+                                })
+                        }
+                    }
+                    launch {
+                        val tags = fetchTags(selected)
+                        val tagIndex = _state.value.selectedTagIndex
+                            .takeIf { it in tags.indices }
+                            ?: if (tags.isEmpty()) -1 else 0
+                        val tag = tags.getOrNull(tagIndex)
+                        val accum = fetchPlaylists(selected, tag)
+                        if (onlineKey != key) return@launch
+                        playlistSources = accum.items.map { selected to it }
+                        _state.update {
+                            it.copy(
+                                playlistTags = tags.map { tg -> tg.title },
+                                selectedTagIndex = tagIndex,
+                                playlistsHasMore = !accum.isEnd,
+                                playlistsLoading = false,
+                                recommendedPlaylists =
+                                    playlistSources.mapIndexed { i, (pl, s) ->
+                                        playlistCardUi(i, pl, s)
+                                    },
+                            )
+                        }
+                    }
+                    launch {
+                        val mvs = fetchMvs(selected)
+                        if (onlineKey != key) return@launch
+                        mvSources = mvs.map { selected to it }
+                        _state.update {
+                            it.copy(mvRecommendations =
+                                mvSources.mapIndexed { i, (pl, m) ->
+                                    mvCardUi(i, pl, m)
+                                })
+                        }
+                    }
                 }
             }
         }
@@ -386,11 +440,18 @@ class DiscoverViewModel(
         plugin: LoadedPlugin,
     ): List<com.musicfusion.app.plugin.PluginChart> {
         val cache = cacheOf(plugin)
-        cache.charts?.let { return it }
-        val charts = withTimeoutOrNull(15_000) {
+        cache.charts?.let {
+            if (it.isNotEmpty() ||
+                System.currentTimeMillis() - cache.chartsAt <
+                NEGATIVE_CACHE_TTL_MS) return it
+        }
+        // 外层超时须 > 等锁封顶5s+执行12s，否则未执行先被外层
+        // 取消、空结果进负缓存（旧口径外层15s叠内层必误杀慢插件）
+        val charts = withTimeoutOrNull(20_000) {
             runCatching { plugin.charts() }.getOrNull()
         }.orEmpty()
         cache.charts = charts
+        cache.chartsAt = System.currentTimeMillis()
         return charts
     }
 
@@ -398,11 +459,16 @@ class DiscoverViewModel(
         plugin: LoadedPlugin,
     ): List<com.musicfusion.app.plugin.PluginPlaylistTag> {
         val cache = cacheOf(plugin)
-        cache.tags?.let { return it }
-        val tags = withTimeoutOrNull(15_000) {
+        cache.tags?.let {
+            if (it.isNotEmpty() ||
+                System.currentTimeMillis() - cache.tagsAt <
+                NEGATIVE_CACHE_TTL_MS) return it
+        }
+        val tags = withTimeoutOrNull(20_000) {
             runCatching { plugin.playlistTags() }.getOrNull()
         }.orEmpty()
         cache.tags = tags
+        cache.tagsAt = System.currentTimeMillis()
         return tags
     }
 
@@ -410,13 +476,17 @@ class DiscoverViewModel(
         plugin: LoadedPlugin,
     ): List<com.musicfusion.app.plugin.MvCandidate> {
         val cache = cacheOf(plugin)
-        cache.mvs?.let { return it }
-        val mvs = withTimeoutOrNull(30_000) {
+        cache.mvs?.let {
+            if (it.isNotEmpty() ||
+                System.currentTimeMillis() - cache.mvsAt <
+                NEGATIVE_CACHE_TTL_MS) return it
+        }
+        val mvs = withTimeoutOrNull(20_000) {
             runCatching { plugin.recommendedMvs() }.getOrNull()
         }.orEmpty()
-        // 空结果不缓存：插件未就绪/首拉超时后下次刷新重试，
-        // 否则 MV推荐整段永久隐藏（fix55）。
-        if (mvs.isNotEmpty()) cache.mvs = mvs
+        // 空结果负缓存60s（fix55 不永久隐藏 + fix66 不反复排队）
+        cache.mvs = mvs
+        cache.mvsAt = System.currentTimeMillis()
         return mvs
     }
 
@@ -427,8 +497,13 @@ class DiscoverViewModel(
     ): PlaylistAccum {
         val cache = cacheOf(plugin)
         val key = tag?.id.orEmpty()
-        cache.playlistsByTag[key]?.let { return it }
-        val page = withTimeoutOrNull(15_000) {
+        cache.playlistsByTag[key]?.let {
+            if (it.items.isNotEmpty() ||
+                System.currentTimeMillis() -
+                (cache.playlistsAt[key] ?: 0L) <
+                NEGATIVE_CACHE_TTL_MS) return it
+        }
+        val page = withTimeoutOrNull(20_000) {
             runCatching { plugin.recommendedPlaylists(tag, 1) }.getOrNull()
         }
         val accum = PlaylistAccum(
@@ -437,6 +512,7 @@ class DiscoverViewModel(
             isEnd = page?.isEnd ?: true,
         )
         cache.playlistsByTag[key] = accum
+        cache.playlistsAt[key] = System.currentTimeMillis()
         return accum
     }
 
@@ -475,9 +551,11 @@ class DiscoverViewModel(
             val tag = tags.getOrNull(_state.value.selectedTagIndex)
             val accum = fetchPlaylists(plugin, tag)
             if (!accum.isEnd) {
-                val page = withTimeoutOrNull(15_000) {
+                val page = withTimeoutOrNull(20_000) {
                     runCatching {
-                        plugin.recommendedPlaylists(tag, accum.nextPage)
+                        plugin.recommendedPlaylists(
+                            tag, accum.nextPage,
+                            com.musicfusion.app.plugin.EvalPriority.USER)
                     }.getOrNull()
                 }
                 if (page == null || page.items.isEmpty()) {
@@ -600,7 +678,7 @@ class DiscoverViewModel(
             )
         }
         viewModelScope.launch {
-            val page = withTimeoutOrNull(15_000) {
+            val page = withTimeoutOrNull(20_000) {
                 runCatching { loader(1) }.getOrNull()
             }
             if (generation != detailGeneration) return@launch
@@ -635,7 +713,7 @@ class DiscoverViewModel(
             it.copy(detail = it.detail?.copy(loading = true))
         }
         viewModelScope.launch {
-            val page = withTimeoutOrNull(15_000) {
+            val page = withTimeoutOrNull(20_000) {
                 runCatching { loader(pageToLoad) }.getOrNull()
             }
             if (generation != detailGeneration) return@launch
@@ -768,7 +846,7 @@ class DiscoverViewModel(
         )
     }
 
-    fun refreshSources() {
+    fun refreshSources(reloadOnline: Boolean = true) {
         val names = pluginManager.searchPlugins().map { it.manifest.name }
         val linkOnly = pluginManager.linkOnlyPlugins().map { it.manifest.name }
         _state.update {
@@ -783,7 +861,9 @@ class DiscoverViewModel(
                 serverConnected = serverConnected(),
             )
         }
-        loadOnlineSection()
+        // 搜索时只同步来源名单、不重拉在线区：旧口径 onSearch 先
+        // refreshSources 触发后台歌单/榜单/MV eval 排在搜索前面。
+        if (reloadOnline) loadOnlineSection()
     }
 
     /**
@@ -872,7 +952,7 @@ class DiscoverViewModel(
             _state.update { it.copy(searchMessage = "请输入歌名、歌手或专辑再搜索") }
             return
         }
-        refreshSources()
+        refreshSources(reloadOnline = false)
         val scope = _state.value.scope
         // 只选在线音乐 = 只搜在线曲库；全部 = 勾选来源聚合
         val wantOnline = scope == com.musicfusion.app.ui.DiscoverScope.ONLINE ||
@@ -918,50 +998,65 @@ class DiscoverViewModel(
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             val localResults = searchLocalLibrary(keyword, scope)
+            // fix66 渐进出结果：哪个插件先回先上屏，不等最慢插件
+            // awaitAll（旧口径一个插件卡满超时，全部结果一起迟到）。
+            val accumulated =
+                mutableListOf<Pair<LoadedPlugin, PluginTrack>>()
             var failed = 0
             var anyHasMore = false
-            val perPlugin = plugins.map { plugin ->
-                async {
-                    val page = withTimeoutOrNull(15_000) {
-                        runCatching { plugin.search(keyword) }.getOrNull()
+            var remaining = plugins.size
+            fun publish() {
+                val onlineResults = merge(accumulated)
+                // 本地/NAS 在前；同歌在线来源并入本地条目，不重复列
+                val results = localResults.map { local ->
+                    val match = onlineResults.firstOrNull {
+                        normalize(it.title) == normalize(local.title) &&
+                            normalize(it.artists.firstOrNull().orEmpty()) ==
+                            normalize(local.artists.firstOrNull().orEmpty())
                     }
-                    if (page == null) failed++
-                    if (page?.hasMore == true) anyHasMore = true
-                    page?.tracks.orEmpty().map { plugin to it }
+                    if (match == null) local
+                    else local.copy(sources = local.sources + match.sources)
+                } + onlineResults.filter { online ->
+                    localResults.none {
+                        normalize(it.title) == normalize(online.title) &&
+                            normalize(it.artists.firstOrNull().orEmpty()) ==
+                            normalize(online.artists.firstOrNull().orEmpty())
+                    }
                 }
-            }.awaitAll().flatten()
-            val onlineResults = merge(perPlugin)
-            // 本地/NAS 在前；同歌在线来源并入本地条目（换源可用），不重复列
-            val results = localResults.map { local ->
-                val match = onlineResults.firstOrNull {
-                    normalize(it.title) == normalize(local.title) &&
-                        normalize(it.artists.firstOrNull().orEmpty()) ==
-                        normalize(local.artists.firstOrNull().orEmpty())
-                }
-                if (match == null) local
-                else local.copy(sources = local.sources + match.sources)
-            } + onlineResults.filter { online ->
-                localResults.none {
-                    normalize(it.title) == normalize(online.title) &&
-                        normalize(it.artists.firstOrNull().orEmpty()) ==
-                        normalize(online.artists.firstOrNull().orEmpty())
+                val done = remaining == 0
+                _state.update {
+                    it.copy(
+                        searching = !done, results = results,
+                        searchHasMore = anyHasMore,
+                        searchMessage = if (!done) null else when {
+                            results.isNotEmpty() && failed > 0 ->
+                                "有 $failed 个来源搜索失败/超时，结果可能不全"
+                            results.isEmpty() && plugins.isNotEmpty() &&
+                                failed == plugins.size ->
+                                "全部来源搜索失败/超时，请检查网络或插件是否可用"
+                            results.isEmpty() ->
+                                "未搜到「$keyword」，换个关键词试试"
+                            else -> null
+                        },
+                    )
                 }
             }
-            _state.update {
-                it.copy(
-                    searching = false, results = results,
-                    searchHasMore = anyHasMore,
-                    searchMessage = when {
-                        results.isNotEmpty() && failed > 0 ->
-                            "有 $failed 个来源搜索失败/超时，结果可能不全"
-                        results.isEmpty() && plugins.isNotEmpty() &&
-                            failed == plugins.size ->
-                            "全部来源搜索失败/超时，请检查网络或插件是否可用"
-                        results.isEmpty() ->
-                            "未搜到「$keyword」，换个关键词试试"
-                        else -> null
-                    },
-                )
+            if (plugins.isEmpty()) publish()
+            coroutineScope {
+                plugins.forEach { plugin ->
+                    launch {
+                        val page = withTimeoutOrNull(20_000) {
+                            runCatching { plugin.search(keyword) }
+                                .getOrNull()
+                        }
+                        if (page == null) failed++
+                        if (page?.hasMore == true) anyHasMore = true
+                        accumulated += page?.tracks.orEmpty()
+                            .map { plugin to it }
+                        remaining--
+                        publish()
+                    }
+                }
             }
         }
     }
@@ -976,34 +1071,40 @@ class DiscoverViewModel(
         _state.update { it.copy(searchLoadingMore = true) }
         searchJob = viewModelScope.launch {
             val nextPage = searchPageNum + 1
-            var anyHasMore = false
-            val perPlugin = plugins.map { plugin ->
-                async {
-                    val page = withTimeoutOrNull(15_000) {
-                        runCatching {
-                            plugin.search(keyword, nextPage)
-                        }.getOrNull()
-                    }
-                    if (page?.hasMore == true) anyHasMore = true
-                    page?.tracks.orEmpty().map { plugin to it }
-                }
-            }.awaitAll().flatten()
             searchPageNum = nextPage
-            val more = merge(perPlugin)
-            _state.update { state ->
-                val known = state.results.map {
-                    normalize(it.title) + "|" +
-                        normalize(it.artists.firstOrNull().orEmpty())
-                }.toSet()
-                state.copy(
-                    searchLoadingMore = false,
-                    searchHasMore = anyHasMore,
-                    results = state.results + more.filter {
-                        normalize(it.title) + "|" +
-                            normalize(it.artists.firstOrNull().orEmpty()) !in
-                            known
-                    },
-                )
+            var anyHasMore = false
+            var remaining = plugins.size
+            coroutineScope {
+                plugins.forEach { plugin ->
+                    launch {
+                        val page = withTimeoutOrNull(20_000) {
+                            runCatching {
+                                plugin.search(keyword, nextPage)
+                            }.getOrNull()
+                        }
+                        if (page?.hasMore == true) anyHasMore = true
+                        val more = merge(page?.tracks.orEmpty()
+                            .map { plugin to it })
+                        remaining--
+                        _state.update { state ->
+                            val known = state.results.map {
+                                normalize(it.title) + "|" +
+                                    normalize(
+                                        it.artists.firstOrNull().orEmpty())
+                            }.toSet()
+                            state.copy(
+                                searchLoadingMore = remaining > 0,
+                                searchHasMore = anyHasMore,
+                                results = state.results + more.filter {
+                                    normalize(it.title) + "|" +
+                                        normalize(
+                                            it.artists.firstOrNull()
+                                                .orEmpty()) !in known
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
     }

@@ -202,7 +202,7 @@ check("fix45插件加载中不误报无插件", discover.includes("pluginsLoadin
 check("fix45发现页缓存先展示后刷新", discoverVm.includes("restoreOnlineCache()") &&
   discoverVm.includes("persistOnlineCache()") &&
   discoverVm.includes("discover.online_cache") &&
-  discoverVm.includes("freshCharts.ifEmpty { it.chartCards }"));
+  discoverVm.includes("fresh.ifEmpty { it.chartCards }"));
 check("fix45封面磁盘缓存", mainActivity.includes("cover_cache") &&
   mainActivity.includes("DiskCache.Builder()") &&
   coverImage.includes("diskCachePolicy"));

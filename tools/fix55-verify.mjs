@@ -8,6 +8,6 @@ ok(q.includes('alias("mvUrl"') && q.includes('"getVideoUrl"'),"mvUrl aliases");
 ok(q.includes('alias("recommendedMvs"') && q.includes('"getHotMv"'),"recommend aliases");
 ok(a.includes('"热门MV"') && a.includes('p.search(kw, 1, type)'),"search mv fallback");
 ok(a.includes("r.mvs || r.videos"),"nested list parse");
-ok(v.includes("if (mvs.isNotEmpty()) cache.mvs = mvs"),"empty mv not cached");
-ok(v.includes("withTimeoutOrNull(30_000)"),"mv fetch timeout");
+ok(v.includes("NEGATIVE_CACHE_TTL_MS") && v.includes("cache.mvsAt"),"empty mv negative-cached 60s not permanent");
+ok(v.includes("withTimeoutOrNull(20_000)"),"mv fetch timeout");
 console.log(`fix55-verify ${n} checks passed`);

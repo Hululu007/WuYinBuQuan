@@ -97,3 +97,6 @@
 - fix65一体图标定版：波形渐收+声波弧收窄汇入收音麦克风，自左向右律动，无文字无分隔符；点入页标题「听歌识曲」。
 - fix65追加：底部六菜单图标按原型1:1复刻（发现指南针/我的人物/MV胶片条/K歌麦克风/电台收音机斜天线/设置齿轮），线性描边不填充。
 - MV图标改判（2026-12-20用户定，取代上一条MV胶片条）：底部MV用屏幕+播放三角、去掉电脑底座，不用原型胶片条（更像电影）；其余五图标保持原型。原型说明同步此口径。
+- fix66 加载慢治理：eval优先级分层（取链10>用户搜索/详情8>歌词5>发现页后台刷新-5，后台执行超时收紧12~15s、等锁封顶5s、取消宽限800ms）；发现页在线区同key合并去重（切页/搜索不再重复排队）、三段并发分段上屏、搜索不再触发在线区重拉、搜索逐插件渐进出结果；空缓存负缓存60s（不永久隐藏不反复排队）；外层超时与内层对齐20s防误杀。版本号0.2.2（versionCode 202000）。
+- 产物命名一致：APK文件名含版本号 wuyinbuquan-<versionName>-debug.apk（archivesName随versionName走，fix66为wuyinbuquan-0.2.2-debug.apk），打包/交付名称与安装包内版本对应。
+- fix66 审计瘦身：删零引用依赖 navigation-compose/ui-tooling-preview/lifecycle-runtime-compose/media3-session（后台Session未接入，接入再加）；APK体积大头为WebRTC四ABI native（AAR约43.7MB），debug保持全ABI universal，release用-PabiFilters只留ARM双ABI瘦身，minify暂不开（无proguard规则未真机验证）。server CI verify改逐脚本annotation标注失败脚本名+尾行、跑完全部汇总、TZ=Asia/Shanghai与本地一致。

@@ -18,6 +18,21 @@ interface JsRuntime {
     fun close()
 }
 
+/**
+ * eval 优先级（fix66）：同一插件 QuickJS 上下文串行求值，队列按
+ * 优先级插队。旧口径只有取链10/歌词5、其余全0——发现页后台
+ * 歌单/榜单/MV 多路刷新与用户搜索同级 FIFO 排队，搜索点歌
+ * 等后台跑完才轮到。分层：取链10 > 用户主动（搜索/详情/
+ * MV/K歌候选）8 > 歌词5 > 发现页后台刷新-5。运行中的 eval
+ * 不可抢占，靠后台超时收紧（12~15s）封顶阻塞。
+ */
+object EvalPriority {
+    const val PLAYBACK = 10
+    const val USER = 8
+    const val LYRIC = 5
+    const val BACKGROUND = -5
+}
+
 class PluginTimeoutException(message: String) : Exception(message)
 class PluginCapabilityException(message: String) : Exception(message)
 class PluginCallException(message: String) : Exception(message)
@@ -184,7 +199,7 @@ class MusicFreeAdapter(
         val kw = JSONObject.quote(keyword)
         val json = runtime.evalJson(
             "return await globalThis.__mfPlugin.search($kw, $page, \"music\");",
-            timeoutMs = 15_000,
+            timeoutMs = 15_000, priority = EvalPriority.USER,
         )
         val root = JSONObject(json)
         val data = root.optJSONArray("data") ?: JSONArray()
@@ -208,7 +223,7 @@ class MusicFreeAdapter(
             if (item.url) return { url: item.url };
             return null;
             """.trimIndent(),
-            timeoutMs = 30_000, priority = 10,
+            timeoutMs = 30_000, priority = EvalPriority.PLAYBACK,
         )
         if (json == "null") throw PluginCallException("${manifest.name} 取链返回空")
         val root = JSONObject(json)
@@ -241,7 +256,7 @@ class MusicFreeAdapter(
         // 超时 20s 容插件串行多次请求（旧 10s 慢网络必超时）。
         val json = runtime.evalJson(
             "return await globalThis.__mfPlugin.getLyric(${track.rawJson});",
-            timeoutMs = 20_000, priority = 5,
+            timeoutMs = 20_000, priority = EvalPriority.LYRIC,
         )
         if (json == "null") return null
         return musicFreeLyricJson(json)
@@ -287,7 +302,7 @@ class MusicFreeAdapter(
             }
             return [];
             """.trimIndent(),
-            timeoutMs = 15_000,
+            timeoutMs = 15_000, priority = EvalPriority.USER,
         )
         val arr = org.json.JSONArray(json)
         return (0 until arr.length()).map { i ->
@@ -338,7 +353,7 @@ class MusicFreeAdapter(
             }
             return null;
             """.trimIndent(),
-            timeoutMs = 10_000,
+            timeoutMs = 10_000, priority = EvalPriority.PLAYBACK,
         )
         if (json == "null") return null
         val o = JSONObject(json)
@@ -382,7 +397,7 @@ class MusicFreeAdapter(
             const r = await fn.call(p, ${track.rawJson}, $kw);
             return Array.isArray(r) ? r : (r && r.data) || [];
             """.trimIndent(),
-            timeoutMs = 15_000,
+            timeoutMs = 15_000, priority = EvalPriority.USER,
         )
         val arr = JSONArray(json)
         return (0 until arr.length()).mapNotNull { i ->
@@ -448,7 +463,7 @@ class MusicFreeAdapter(
             if (typeof fn !== "function") return null;
             return await fn.call(p, ${candidate.rawJson}, $q);
             """.trimIndent(),
-            timeoutMs = 10_000,
+            timeoutMs = 10_000, priority = EvalPriority.PLAYBACK,
         )
         if (json == "null") return null
         val o = JSONObject(json)
@@ -529,7 +544,7 @@ class MusicFreeAdapter(
                 }
                 return out;
                 """.trimIndent(),
-                timeoutMs = 15_000,
+                timeoutMs = 12_000, priority = EvalPriority.BACKGROUND,
             )
         }.getOrNull() ?: return emptyList()
         val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
@@ -563,7 +578,7 @@ class MusicFreeAdapter(
                 return { music: Array.isArray(music) ? music : [],
                   isEnd: !detail || detail.isEnd !== false };
                 """.trimIndent(),
-                timeoutMs = 15_000,
+                timeoutMs = 15_000, priority = EvalPriority.USER,
             )
         }.getOrNull()
         return parseTrackPage(json, page)
@@ -600,7 +615,7 @@ class MusicFreeAdapter(
                 }
                 return out;
                 """.trimIndent(),
-                timeoutMs = 15_000,
+                timeoutMs = 12_000, priority = EvalPriority.BACKGROUND,
             )
         }.getOrNull() ?: return emptyList()
         val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
@@ -623,6 +638,7 @@ class MusicFreeAdapter(
     override suspend fun recommendedPlaylists(
         tag: PluginPlaylistTag?,
         page: Int,
+        priority: Int,
     ): PluginPage<PluginPlaylist> {
         val tagJson = tag?.rawJson ?: "null"
         val json = runCatching {
@@ -658,7 +674,7 @@ class MusicFreeAdapter(
                 return { data: Array.isArray(data) ? data : [],
                   isEnd: !result || result.isEnd !== false };
                 """.trimIndent(),
-                timeoutMs = 15_000,
+                timeoutMs = 12_000, priority = priority,
             )
         }.getOrNull()
         val root = json?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -706,7 +722,7 @@ class MusicFreeAdapter(
                 return { music: Array.isArray(music) ? music : [],
                   isEnd: !detail || detail.isEnd !== false };
                 """.trimIndent(),
-                timeoutMs = 15_000,
+                timeoutMs = 15_000, priority = EvalPriority.USER,
             )
         }.getOrNull()
         return parseTrackPage(json, page)
@@ -764,7 +780,7 @@ class MusicFreeAdapter(
                 }
                 return [];
                 """.trimIndent(),
-                timeoutMs = 25_000,
+                timeoutMs = 15_000, priority = EvalPriority.BACKGROUND,
             )
         }.getOrNull() ?: return emptyList()
         val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
@@ -956,7 +972,7 @@ class LxAdapter(
             )
         val json = runtime.evalJson(
             "return await globalThis.__mfLxHandler($payload);",
-            timeoutMs = 20_000, priority = 10,
+            timeoutMs = 20_000, priority = EvalPriority.PLAYBACK,
         )
         val url = runCatching { JSONObject(json).optStringOrNull("url") }.getOrNull()
             ?: json.trim().removeSurrounding("\"").ifBlank { null }
@@ -978,7 +994,7 @@ class LxAdapter(
             .put("info", JSONObject().put("musicInfo", JSONObject(track.rawJson)))
         val json = runtime.evalJson(
             "return await globalThis.__mfLxHandler($payload);",
-            timeoutMs = 20_000, priority = 5,
+            timeoutMs = 20_000, priority = EvalPriority.LYRIC,
         )
         if (json == "null") return null
         return lxLyricToLinesJson(JSONObject(json))

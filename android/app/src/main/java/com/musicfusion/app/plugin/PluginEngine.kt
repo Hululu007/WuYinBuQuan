@@ -261,6 +261,7 @@ interface LoadedPlugin {
     suspend fun recommendedPlaylists(
         tag: PluginPlaylistTag?,
         page: Int,
+        priority: Int = EvalPriority.BACKGROUND,
     ): PluginPage<PluginPlaylist> = PluginPage(emptyList(), page, isEnd = true)
 
     suspend fun recommendedPlaylists(): List<PluginPlaylist> =

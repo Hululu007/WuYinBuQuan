@@ -658,7 +658,11 @@ class QuickJsRuntime(
         // 全部排队干等（等锁 40s+执行 22s），界面停在「正在取链」
         // 一分钟无反馈。封顶后快速失败报错，用户可重试/换源。
         try {
-            withTimeout(minOf(timeoutMs + 20_000, 30_000)) {
+            // 后台刷新等锁封顶更短：排太久的后台结果已过期，
+            // 不如快速失败让位（负缓存 TTL 内不重试，见 Discover）。
+            withTimeout(
+                if (priority < 0) 5_000
+                else minOf(timeoutMs + 20_000, 30_000)) {
                 evalLock(priority)
             }
         } catch (e: TimeoutCancellationException) {
@@ -676,7 +680,7 @@ class QuickJsRuntime(
         fun handOffLock() {
             handedOff = true
             CoroutineScope(Dispatchers.Default).launch {
-                withTimeoutOrNull(3_000) {
+                withTimeoutOrNull(if (priority < 0) 800 else 3_000) {
                     runCatching { deferred.await() }
                 }
                 evalResults.remove(id)
