@@ -17,11 +17,19 @@ import kotlinx.coroutines.launch
  * 仍可达对应功能。
  */
 data class NavSettings(
+    val discoverEnabled: Boolean = true,
     val libraryEnabled: Boolean = true,
     val mvEnabled: Boolean = true,
     val karaokeEnabled: Boolean = true,
     val radioEnabled: Boolean = true,
-)
+    /** 底部菜单顺序（设置固定最后不在内）：discover/library/mv/karaoke/radio。 */
+    val tabOrder: List<String> = DEFAULT_ORDER,
+) {
+    companion object {
+        val DEFAULT_ORDER =
+            listOf("discover", "library", "mv", "karaoke", "radio")
+    }
+}
 
 /**
  * 入口开关持久化：app_settings 四键（nav.*_enabled 存
@@ -46,13 +54,35 @@ class NavSettingsStore(
 
     suspend fun load() {
         // 落盘值只有 "false" 视为关闭，其余（缺键/脏值）默认启用
+        val order = dao.get(KEY_ORDER)?.split(",")
+            ?.filter { it in NavSettings.DEFAULT_ORDER }?.distinct()
+            ?.let { it + NavSettings.DEFAULT_ORDER.filterNot { k -> k in it } }
+            ?: NavSettings.DEFAULT_ORDER
         val loaded = NavSettings(
+            discoverEnabled = dao.get(KEY_DISCOVER) != "false",
             libraryEnabled = dao.get(KEY_LIBRARY) != "false",
             mvEnabled = dao.get(KEY_MV) != "false",
             karaokeEnabled = dao.get(KEY_KARAOKE) != "false",
             radioEnabled = dao.get(KEY_RADIO) != "false",
+            tabOrder = order,
         )
         if (!userChanged) _state.value = loaded
+    }
+
+    fun setDiscoverEnabled(enabled: Boolean) =
+        update(KEY_DISCOVER, enabled) { it.copy(discoverEnabled = enabled) }
+
+    fun setTabOrder(order: List<String>) {
+        val clean = order.filter { it in NavSettings.DEFAULT_ORDER }
+            .distinct()
+            .let { it + NavSettings.DEFAULT_ORDER.filterNot { k -> k in it } }
+        userChanged = true
+        _state.update { it.copy(tabOrder = clean) }
+        scope.launch {
+            runCatching {
+                dao.put(AppSettingRow(KEY_ORDER, clean.joinToString(",")))
+            }
+        }
     }
 
     fun setLibraryEnabled(enabled: Boolean) =
@@ -80,6 +110,8 @@ class NavSettingsStore(
     }
 
     companion object {
+        const val KEY_DISCOVER = "nav.discover_enabled"
+        const val KEY_ORDER = "nav.tab_order"
         const val KEY_LIBRARY = "nav.library_enabled"
         const val KEY_MV = "nav.mv_enabled"
         const val KEY_KARAOKE = "nav.karaoke_enabled"

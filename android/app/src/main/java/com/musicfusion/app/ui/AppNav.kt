@@ -169,21 +169,28 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         container.discoverViewModel
             .onSourceSettingsChange(discoverSourceSettings)
     }
-    // 底部菜单可见入口：发现/我的/设置常驻为主，MV/K歌/电台按开关隐藏
-    val visibleTabs = Tab.entries.filter { tab ->
-        when (tab) {
-            Tab.DISCOVER, Tab.LIBRARY, Tab.MINE -> true
-            Tab.MV -> navSettings.mvEnabled
-            Tab.KARAOKE -> navSettings.karaokeEnabled
-            Tab.RADIO -> navSettings.radioEnabled
-        }
-    }
-    // 入口被关且当前页正是该页（如启动恢复到已关入口）自动回发现；
-    // 只随可见集变化触发，行内 MV/K歌等上下文入口仍可进入隐藏页
+    // 底部菜单（fix70）：除设置固定最后不可关外，其余五页可开关
+    // 拖放排序；电视左栏共用 visibleTabs 同步顺序与显隐
+    val tabByKey = mapOf(
+        "discover" to Tab.DISCOVER, "library" to Tab.LIBRARY,
+        "mv" to Tab.MV, "karaoke" to Tab.KARAOKE, "radio" to Tab.RADIO,
+    )
+    val visibleTabs = navSettings.tabOrder.mapNotNull { tabByKey[it] }
+        .filter { tab ->
+            when (tab) {
+                Tab.DISCOVER -> navSettings.discoverEnabled
+                Tab.LIBRARY -> navSettings.libraryEnabled
+                Tab.MV -> navSettings.mvEnabled
+                Tab.KARAOKE -> navSettings.karaokeEnabled
+                Tab.RADIO -> navSettings.radioEnabled
+                Tab.MINE -> true
+            }
+        } + Tab.MINE
+    // 关当前页回第一个可见页（全关只剩设置则停设置）
     LaunchedEffect(visibleTabs) {
         if (current !in visibleTabs) {
             openPlaylistId = null
-            current = Tab.DISCOVER
+            current = visibleTabs.first()
         }
     }
     val sleepTimer by container.playerViewModel.sleepTimer.collectAsState()
@@ -1419,7 +1426,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             storage = storageStats,
                             pluginSyncHints = pluginSyncHints,
                             pluginUpdatableCount = pluginUpdatableCount,
+                            navDiscoverEnabled = navSettings.discoverEnabled,
                             navLibraryEnabled = navSettings.libraryEnabled,
+                            navTabOrder = navSettings.tabOrder.mapNotNull { tabByKey[it] },
                             navMvEnabled = navSettings.mvEnabled,
                             navKaraokeEnabled = navSettings.karaokeEnabled,
                             navRadioEnabled = navSettings.radioEnabled,
@@ -1677,6 +1686,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         },
                         onNavTabToggle = { tab, enabled ->
                             when (tab) {
+                                Tab.DISCOVER -> container.navSettingsStore
+                                    .setDiscoverEnabled(enabled)
                                 Tab.LIBRARY -> container.navSettingsStore
                                     .setLibraryEnabled(enabled)
                                 Tab.MV -> container.navSettingsStore
@@ -1685,10 +1696,16 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     .setKaraokeEnabled(enabled)
                                 Tab.RADIO -> container.navSettingsStore
                                     .setRadioEnabled(enabled)
-                                // 发现/设置常驻，Mine 页不提供开关
-                                Tab.DISCOVER, Tab.MINE -> Unit
+                                Tab.MINE -> Unit // 设置固定不可关
                             }
                         },
+                        onNavOrderChange = { order ->
+                            val keyByTab = tabByKey.entries
+                                .associate { it.value to it.key }
+                            container.navSettingsStore.setTabOrder(
+                                order.mapNotNull { keyByTab[it] })
+                        },
+                        onOpenMyLibrary = { current = Tab.LIBRARY },
                         onClearCompletedDownloads = {
                             scope.launch {
                                 mineMessage = runCatching {

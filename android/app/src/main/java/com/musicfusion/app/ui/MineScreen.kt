@@ -13,6 +13,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -105,7 +108,10 @@ data class MineUiState(
     /** fix63 订阅可更新个数（进设置页检查后回填，按钮标注）。 */
     val pluginUpdatableCount: Int = 0,
     /** 底部菜单入口开关（发现/设置常驻不可关，见 NavSettingsStore）。 */
+    val navDiscoverEnabled: Boolean = true,
     val navLibraryEnabled: Boolean = true,
+    val navTabOrder: List<Tab> = listOf(
+        Tab.DISCOVER, Tab.LIBRARY, Tab.MV, Tab.KARAOKE, Tab.RADIO),
     val navMvEnabled: Boolean = true,
     val navKaraokeEnabled: Boolean = true,
     val navRadioEnabled: Boolean = true,
@@ -154,6 +160,9 @@ fun MineScreen(
     onUpdateAllSubscriptions: () -> Unit = {},
     /** 底部菜单入口开关切换（仅我的/MV/K歌/电台，发现/设置常驻）。 */
     onNavTabToggle: (Tab, Boolean) -> Unit = { _, _ -> },
+    onNavOrderChange: (List<Tab>) -> Unit = {},
+    /** 设置顶部「我的曲库」快捷入口（底部我的关闭后仍可达）。 */
+    onOpenMyLibrary: () -> Unit = {},
     /** NAS 状态点按直达：nonce 变化时滚动到曲库与存储 NAS 卡并高亮。 */
     highlightNasNonce: Int = 0,
     /** 播放页可视化按钮直达（fix47）：nonce 变化时进界面与导航定位播放可视化卡。 */
@@ -220,6 +229,9 @@ fun MineScreen(
         val keywords: String, val page: SettingsPage, val index: Int,
     )
     val settingsEntries = listOf(
+        SettingsEntry("我的曲库", "设置",
+            "我的曲库 歌单 收藏 本地 NAS 下载",
+            SettingsPage.HOME, sectionBase),
         SettingsEntry("底部菜单", "设置 › 界面与导航",
             "底部菜单 MV K歌 电台 入口开关 导航",
             SettingsPage.UI_NAV, sectionBase + 1),
@@ -341,6 +353,38 @@ fun MineScreen(
         }
         // 一级目录（fix38）：界面与导航/插件与音源/曲库与存储/播放/关于
         if (settingsPage == SettingsPage.HOME) {
+            item {
+                Card(
+                    onClick = onOpenMyLibrary,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = cardShape, colors = cardColors,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(tokens.cardPadding),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(
+                                "我的曲库",
+                                fontSize = tokens.itemTitleSize,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                "歌单 · 收藏 · 本地 · NAS · 下载",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                        Text(
+                            "›", fontSize = tokens.sectionTitleSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                }
+            }
             listOf(
                 Triple(SettingsPage.UI_NAV, "界面与导航",
                     "底部菜单 · 发现页 · 主题与播放控制"),
@@ -414,21 +458,25 @@ fun MineScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "关闭后底部菜单隐藏对应入口（电视左栏同口径）；" +
-                            "发现/我的/设置常驻为主。只隐藏入口不删功能，" +
-                            "歌曲行内 MV/K歌、播放页切换仍可用",
+                        "除设置固定最后不可开关外，其余可开关显隐、" +
+                            "长按拖放排序（电视左栏同步）；" +
+                            "只隐藏入口不删功能",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
-                    NavTabToggleRow(
-                        "MV", state.navMvEnabled,
-                    ) { onNavTabToggle(Tab.MV, it) }
-                    NavTabToggleRow(
-                        "K歌", state.navKaraokeEnabled,
-                    ) { onNavTabToggle(Tab.KARAOKE, it) }
-                    NavTabToggleRow(
-                        "电台", state.navRadioEnabled,
-                    ) { onNavTabToggle(Tab.RADIO, it) }
+                    NavTabOrderEditor(
+                        order = state.navTabOrder,
+                        enabled = mapOf(
+                            Tab.DISCOVER to state.navDiscoverEnabled,
+                            Tab.LIBRARY to state.navLibraryEnabled,
+                            Tab.MV to state.navMvEnabled,
+                            Tab.KARAOKE to state.navKaraokeEnabled,
+                            Tab.RADIO to state.navRadioEnabled,
+                        ),
+                        onToggle = onNavTabToggle,
+                        onOrderChange = onNavOrderChange,
+                    )
+                    NavTabToggleRow("设置（固定最后）", true, enabled = false) {}
                 }
             }
         }
@@ -1226,11 +1274,90 @@ fun MineScreen(
     }
 }
 
+
+/** 底部菜单拖放排序：长按行拖动，越过半行与相邻项交换。 */
+@Composable
+private fun NavTabOrderEditor(
+    order: List<Tab>,
+    enabled: Map<Tab, Boolean>,
+    onToggle: (Tab, Boolean) -> Unit,
+    onOrderChange: (List<Tab>) -> Unit,
+) {
+    var localOrder by remember(order) { mutableStateOf(order) }
+    var dragTab by remember { mutableStateOf<Tab?>(null) }
+    var dragOffset by remember { mutableStateOf(0f) }
+    val rowHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        52.dp.toPx()
+    }
+    Column {
+        localOrder.forEach { tab ->
+            val isDragging = dragTab == tab
+            Row(
+                modifier = Modifier.fillMaxWidth().height(52.dp)
+                    .offset {
+                        androidx.compose.ui.unit.IntOffset(
+                            0, if (isDragging) dragOffset.toInt() else 0)
+                    }
+                    .pointerInput(tab) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                dragTab = tab; dragOffset = 0f
+                            },
+                            onDragEnd = {
+                                dragTab = null; dragOffset = 0f
+                                onOrderChange(localOrder)
+                            },
+                            onDragCancel = {
+                                dragTab = null; dragOffset = 0f
+                                localOrder = order
+                            },
+                        ) { change, dragAmount ->
+                            change.consume()
+                            dragOffset += dragAmount.y
+                            val idx = localOrder.indexOf(tab)
+                            when {
+                                dragOffset > rowHeightPx / 2 &&
+                                    idx < localOrder.lastIndex -> {
+                                    localOrder = localOrder.toMutableList()
+                                        .also {
+                                            it[idx] = it[idx + 1]
+                                            it[idx + 1] = tab
+                                        }
+                                    dragOffset -= rowHeightPx
+                                }
+                                dragOffset < -rowHeightPx / 2 && idx > 0 -> {
+                                    localOrder = localOrder.toMutableList()
+                                        .also {
+                                            it[idx] = it[idx - 1]
+                                            it[idx - 1] = tab
+                                        }
+                                    dragOffset += rowHeightPx
+                                }
+                            }
+                        }
+                    },
+                verticalAlignment =
+                    androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Text("≡", modifier = Modifier.padding(end = 10.dp))
+                Text(
+                    tab.label, modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = enabled[tab] ?: true,
+                    onCheckedChange = { onToggle(tab, it) },
+                )
+            }
+        }
+    }
+}
+
 /** 底部菜单入口开关行：名称 + Switch，长名让出开关固定宽度。 */
 @Composable
 private fun NavTabToggleRow(
     label: String,
-    enabled: Boolean,
+    checked: Boolean,
+    enabled: Boolean = true,
     onToggle: (Boolean) -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
@@ -1242,7 +1369,7 @@ private fun NavTabToggleRow(
             label, fontSize = tokens.bodySize,
             modifier = Modifier.weight(1f).padding(end = 8.dp),
         )
-        Switch(checked = enabled, onCheckedChange = onToggle)
+        Switch(checked = checked, onCheckedChange = onToggle, enabled = enabled)
     }
 }
 
