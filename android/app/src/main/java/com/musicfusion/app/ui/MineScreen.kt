@@ -46,6 +46,12 @@ import com.musicfusion.app.settings.DiscoverSourceSettings
 import com.musicfusion.app.settings.PlayerControlSettings
 import com.musicfusion.app.settings.ProgressStyle
 import com.musicfusion.app.settings.ProgressThumbStyle
+import com.musicfusion.app.settings.APPEARANCE_COMBOS
+import com.musicfusion.app.settings.AppearanceCombo
+import com.musicfusion.app.settings.ControlBarStyle
+import com.musicfusion.app.settings.CoverEffect
+import com.musicfusion.app.settings.PlayerAppearanceSettings
+import com.musicfusion.app.settings.ThemeAppearanceBinding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
@@ -93,6 +99,8 @@ data class MineUiState(
     /** 播放控制个性化（进度条样式等）。 */
     val playerControlSettings: PlayerControlSettings =
         PlayerControlSettings(),
+    /** fix73 播放外观三拆分（封面/控制条/主题绑定）。 */
+    val appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
     /** 播放页独立风格（默认跟随全局）。 */
     val playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
     /** 省流模式（NAS 转码选源，见 TranscodeTier）。 */
@@ -143,6 +151,11 @@ fun MineScreen(
     onDiscoverSourceSettingsChange: (DiscoverSourceSettings) -> Unit = {},
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
     onPlayerStyleChange: (PlayerStyle) -> Unit = {},
+    onCoverEffectChange: (CoverEffect) -> Unit = {},
+    onControlBarStyleChange: (ControlBarStyle) -> Unit = {},
+    onAppearanceBindingChange: (ThemeStyle, ThemeAppearanceBinding) -> Unit =
+        { _, _ -> },
+    onApplyAppearanceCombo: (AppearanceCombo) -> Unit = {},
     onDataSaverChange: (DataSaverMode) -> Unit = {},
     onManualBitrateChange: (Int?) -> Unit = {},
     /** 歌曲睡眠定时：分钟数，null = 取消。 */
@@ -239,7 +252,7 @@ fun MineScreen(
             "发现页 MV预览 搜索来源 在线音乐 本地音乐 NAS曲库 调序",
             SettingsPage.UI_NAV, sectionBase + 2),
         SettingsEntry("主题", "设置 › 界面与导航 › 主题与播放控制",
-            "主题 风格 颜色 白天 黑夜 强调色 预设",
+            "主题 风格 颜色 白天 黑夜 强调色 预设 封面效果 留声机 黑胶 打碟 音响 控制条 绑定 一键组合",
             SettingsPage.UI_NAV, sectionBase + 3),
         SettingsEntry("播放可视化", "设置 › 界面与导航 › 主题与播放控制",
             "可视化 频谱 波形", SettingsPage.UI_NAV, sectionBase + 4),
@@ -596,6 +609,16 @@ fun MineScreen(
                         color = tokens.onSurfaceMuted,
                     )
                     PlayerStyleChips(state.playerStyle, onPlayerStyleChange)
+                    // fix73 三拆分：封面/可视化/控制条分别选择、分别绑定主题
+                    AppearanceEditor(
+                        appearance = state.appearance,
+                        visualizerSettings = state.visualizerSettings,
+                        onCoverEffectChange = onCoverEffectChange,
+                        onControlBarStyleChange = onControlBarStyleChange,
+                        onVisualizerSettingsChange = onVisualizerSettingsChange,
+                        onBindingChange = onAppearanceBindingChange,
+                        onApplyCombo = onApplyAppearanceCombo,
+                    )
                 }
             }
         }
@@ -1747,6 +1770,189 @@ private fun PlayerControlEditor(
                 onChange(settings.copy(controlHintEnabled = it))
             },
         )
+    }
+}
+
+
+/**
+ * fix73 播放外观三拆分编辑器：封面效果 / 音频可视化 / 控制条外观
+ * 三节各自选择；每主题三项分别绑定（可不绑定）；一键组合同时
+ * 换主题+封面+可视化+控制条。改动即时保存。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppearanceEditor(
+    appearance: PlayerAppearanceSettings,
+    visualizerSettings: VisualizerSettings,
+    onCoverEffectChange: (CoverEffect) -> Unit,
+    onControlBarStyleChange: (ControlBarStyle) -> Unit,
+    onVisualizerSettingsChange: (VisualizerSettings) -> Unit,
+    onBindingChange: (ThemeStyle, ThemeAppearanceBinding) -> Unit,
+    onApplyCombo: (AppearanceCombo) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Text(
+        "封面效果（播放详情页原位置，只换呈现）",
+        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        CoverEffect.entries.forEach { effect ->
+            FilterChip(
+                selected = appearance.coverEffect == effect,
+                onClick = { onCoverEffectChange(effect) },
+                label = { Text(effect.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Text(
+        "音频可视化（播放控制条正上方）",
+        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        listOf(
+            VisualizerEffect.BARS to "频谱柱",
+            VisualizerEffect.WAVE to "波形",
+            VisualizerEffect.CIRCULAR to "声波圈",
+        ).forEach { (effect, label) ->
+            FilterChip(
+                selected = visualizerSettings.enabled &&
+                    visualizerSettings.params.effect == effect,
+                onClick = {
+                    onVisualizerSettingsChange(
+                        visualizerSettings.copy(
+                            enabled = true,
+                            params = visualizerSettings.params.copy(effect = effect),
+                        ),
+                    )
+                },
+                label = { Text(label, fontSize = tokens.bodySize) },
+            )
+        }
+        FilterChip(
+            selected = !visualizerSettings.enabled,
+            onClick = {
+                onVisualizerSettingsChange(visualizerSettings.copy(enabled = false))
+            },
+            label = { Text("关闭", fontSize = tokens.bodySize) },
+        )
+    }
+    Text(
+        "播放控制条外观",
+        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        ControlBarStyle.entries.forEach { style ->
+            FilterChip(
+                selected = appearance.controlBarStyle == style,
+                onClick = { onControlBarStyleChange(style) },
+                label = { Text(style.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Text(
+        "一键组合（主题+封面+可视化+控制条成套切换）",
+        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        APPEARANCE_COMBOS.forEach { combo ->
+            FilterChip(
+                selected = false,
+                onClick = { onApplyCombo(combo) },
+                label = { Text(combo.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    // 分别绑定：先选要绑定的主题，再逐项选绑定值或不绑定；
+    // 切到该主题时已绑定项自动切换，未绑定项保持当前选择
+    var bindTheme by remember { mutableStateOf(ThemeStyle.PROTOTYPE) }
+    val binding = appearance.bindingFor(bindTheme)
+    Text(
+        "绑定到主题（切主题自动切换已绑定项）",
+        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        ThemeStyle.entries.forEach { style ->
+            FilterChip(
+                selected = bindTheme == style,
+                onClick = { bindTheme = style },
+                label = { Text(style.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Text("绑定封面", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        FilterChip(
+            selected = binding.coverEffect == null,
+            onClick = { onBindingChange(bindTheme, binding.copy(coverEffect = null)) },
+            label = { Text("不绑定", fontSize = tokens.bodySize) },
+        )
+        CoverEffect.entries.forEach { effect ->
+            FilterChip(
+                selected = binding.coverEffect == effect,
+                onClick = {
+                    onBindingChange(bindTheme, binding.copy(coverEffect = effect))
+                },
+                label = { Text(effect.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Text("绑定可视化", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        FilterChip(
+            selected = binding.vizEnabled == null && binding.vizEffect == null,
+            onClick = {
+                onBindingChange(
+                    bindTheme,
+                    binding.copy(vizEnabled = null, vizEffect = null),
+                )
+            },
+            label = { Text("不绑定", fontSize = tokens.bodySize) },
+        )
+        listOf(
+            VisualizerEffect.BARS to "频谱柱",
+            VisualizerEffect.WAVE to "波形",
+            VisualizerEffect.CIRCULAR to "声波圈",
+        ).forEach { (effect, label) ->
+            FilterChip(
+                selected = binding.vizEnabled == true && binding.vizEffect == effect,
+                onClick = {
+                    onBindingChange(
+                        bindTheme,
+                        binding.copy(vizEnabled = true, vizEffect = effect),
+                    )
+                },
+                label = { Text(label, fontSize = tokens.bodySize) },
+            )
+        }
+        FilterChip(
+            selected = binding.vizEnabled == false,
+            onClick = {
+                onBindingChange(
+                    bindTheme,
+                    binding.copy(vizEnabled = false, vizEffect = null),
+                )
+            },
+            label = { Text("关闭", fontSize = tokens.bodySize) },
+        )
+    }
+    Text("绑定控制条", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        FilterChip(
+            selected = binding.controlBarStyle == null,
+            onClick = {
+                onBindingChange(bindTheme, binding.copy(controlBarStyle = null))
+            },
+            label = { Text("不绑定", fontSize = tokens.bodySize) },
+        )
+        ControlBarStyle.entries.forEach { style ->
+            FilterChip(
+                selected = binding.controlBarStyle == style,
+                onClick = {
+                    onBindingChange(bindTheme, binding.copy(controlBarStyle = style))
+                },
+                label = { Text(style.label, fontSize = tokens.bodySize) },
+            )
+        }
     }
 }
 

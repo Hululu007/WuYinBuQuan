@@ -165,6 +165,20 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         container.discoverSourceSettingsStore.state.collectAsState()
     val playerControlSettings by
         container.playerControlSettingsStore.state.collectAsState()
+    val appearance by
+        container.playerAppearanceSettingsStore.state.collectAsState()
+    // fix73 切主题应用分别绑定：已绑定项自动切换，未绑定保持
+    val applyThemeWithBinding: (ThemeStyle) -> Unit = { style ->
+        container.themeStore.setThemeStyle(style)
+        val (vizEnabled, vizEffect) =
+            container.playerAppearanceSettingsStore.applyBinding(style)
+        vizEnabled?.let { container.visualizerSettingsStore.setEnabled(it) }
+        vizEffect?.let {
+            container.visualizerSettingsStore.setParams(
+                visualizerSettings.params.copy(effect = it),
+            )
+        }
+    }
     androidx.compose.runtime.LaunchedEffect(discoverSourceSettings) {
         container.discoverViewModel
             .onSourceSettingsChange(discoverSourceSettings)
@@ -559,6 +573,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             visualizerHeightDp = visualizerSettings.heightDp,
             visualizerParams = visualizerSettings.params,
             playerControlSettings = playerControlSettings,
+            appearance = appearance,
             playerStyle = themeSettings.playerStyle,
             coverPalette = coverPalette,
             onPlayModeSelected = { mode ->
@@ -1419,6 +1434,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             visualizerSettings = visualizerSettings,
                             discoverSourceSettings = discoverSourceSettings,
                             playerControlSettings = playerControlSettings,
+                            appearance = appearance,
                             playerStyle = themeSettings.playerStyle,
                             dataSaver = playbackSettings.dataSaver,
                             manualBitrateKbps = playbackSettings.manualBitrateKbps,
@@ -1648,7 +1664,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     container.syncManager.syncNow())
                             }
                         },
-                        onThemeStyleChange = container.themeStore::setThemeStyle,
+                        onThemeStyleChange = applyThemeWithBinding,
                         onThemeModeChange = container.themeStore::setThemeMode,
                         onCustomAccentChange =
                             container.themeStore::setCustomAccent,
@@ -1665,6 +1681,28 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 .setEnabled(next.enabled)
                         },
                         onPlayerStyleChange = container.themeStore::setPlayerStyle,
+                        onCoverEffectChange =
+                            container.playerAppearanceSettingsStore::setCoverEffect,
+                        onControlBarStyleChange =
+                            container.playerAppearanceSettingsStore::setControlBarStyle,
+                        onAppearanceBindingChange = { style, binding ->
+                            container.playerAppearanceSettingsStore
+                                .setBinding(style, binding)
+                        },
+                        onApplyAppearanceCombo = { combo ->
+                            // 一键组合成套切换（不改各主题绑定本身）
+                            container.themeStore.setThemeStyle(combo.themeStyle)
+                            container.playerAppearanceSettingsStore
+                                .setCoverEffect(combo.coverEffect)
+                            container.playerAppearanceSettingsStore
+                                .setControlBarStyle(combo.controlBarStyle)
+                            container.visualizerSettingsStore.setEnabled(true)
+                            container.visualizerSettingsStore.setParams(
+                                visualizerSettings.params.copy(
+                                    effect = combo.vizEffect,
+                                ),
+                            )
+                        },
                         onDataSaverChange =
                             container.playbackSettingsStore::setDataSaver,
                         onManualBitrateChange =

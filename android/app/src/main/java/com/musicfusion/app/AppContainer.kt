@@ -21,6 +21,7 @@ import com.musicfusion.app.settings.PlaybackSettingsStore
 import com.musicfusion.app.settings.VisualizerSettingsStore
 import com.musicfusion.app.settings.DiscoverSourceSettingsStore
 import com.musicfusion.app.settings.PlayerControlSettingsStore
+import com.musicfusion.app.settings.PlayerAppearanceSettingsStore
 import com.musicfusion.app.ui.viewmodel.PlaylistDetailViewModel
 import com.musicfusion.app.radio.RadioBrowserClient
 import com.musicfusion.app.radio.RadioPlayer
@@ -109,6 +110,10 @@ class AppContainer(context: Context) {
     // 播放控制个性化：进度条样式/滑块/时间/提示，存 app_settings
     val playerControlSettingsStore =
         PlayerControlSettingsStore(database.settings(), appScope)
+
+    // fix73 播放外观三拆分：封面效果/控制条外观/主题绑定，存 app_settings
+    val playerAppearanceSettingsStore =
+        PlayerAppearanceSettingsStore(database.settings(), appScope)
 
     // 存储管理：下载目录占用统计 + 清理（目录与 downloader 同源）
     val storageManager = StorageManager(

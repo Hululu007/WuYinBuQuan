@@ -5,6 +5,7 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -84,6 +95,9 @@ import com.musicfusion.app.player.MvState
 import com.musicfusion.app.player.VisualizerFrameSource
 import com.musicfusion.app.player.VisualizerParams
 import com.musicfusion.app.settings.PlayerControlSettings
+import com.musicfusion.app.settings.ControlBarStyle
+import com.musicfusion.app.settings.CoverEffect
+import com.musicfusion.app.settings.PlayerAppearanceSettings
 import com.musicfusion.app.settings.ProgressStyle
 import com.musicfusion.app.settings.ProgressThumbStyle
 import androidx.compose.foundation.border
@@ -98,7 +112,7 @@ import androidx.compose.foundation.border
  * 迷你播放条属工具页层，始终随全局风格。
  * 封面取色：调用方经 CoverPaletteExtractor 取色后传入 coverPalette，
  * 舞台页以 stageGradientFrom 生成渐变；为空回落令牌占位渐变。
- * 可视化（增强项）：舞台页封面下方频谱条接入点，宿主传入
+ * 可视化（fix73）：播放控制条正上方频谱条接入点，宿主传入
  * visualizerFrameSource（真实音频帧，挂播放器音频会话，
  * 见 ui/VisualizerHost.kt）或开启 visualizerDemoMode
  * （演示数据、画面标注）时才显示；顶栏「可视化」进独立
@@ -190,6 +204,7 @@ fun PlayerScreen(
     visualizerEnabled: Boolean = true,
     visualizerHeightDp: Int = 72,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
+    appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
     playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
     coverPalette: CoverPalette? = null,
     /** 模式切换回调：MV 宿主驱动 MvState 状态机，K歌点入队列切 tab。 */
@@ -242,6 +257,12 @@ fun PlayerScreen(
                     onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
                     onBack = { lyricFullscreen = false },
                     playerControlSettings = playerControlSettings,
+                    appearance = appearance,
+                    visualizerEnabled = visualizerEnabled,
+                    visualizerHeightDp = visualizerHeightDp,
+                    visualizerFrameSource = visualizerFrameSource,
+                    visualizerParams = visualizerParams,
+                    visualizerDemoMode = visualizerDemoMode,
                     onOpenLyricSearch = onOpenLyricSearch,
                     onUploadLyric = onUploadLyric,
                 )
@@ -254,7 +275,7 @@ fun PlayerScreen(
                     onCollapse, onPlayModeSelected, onOpenVisualizer,
                     visualizerFrameSource, visualizerParams, visualizerDemoMode,
                     visualizerEnabled, visualizerHeightDp,
-                    playerControlSettings,
+                    playerControlSettings, appearance,
                     onOpenLyrics = { lyricFullscreen = true },
                     onOpenLyricSearch = onOpenLyricSearch,
                     onUploadLyric = onUploadLyric,
@@ -265,7 +286,7 @@ fun PlayerScreen(
                     onCollapse, coverPalette, onPlayModeSelected,
                     visualizerFrameSource, visualizerParams, visualizerDemoMode,
                     onOpenVisualizer, visualizerEnabled, visualizerHeightDp,
-                    playerControlSettings,
+                    playerControlSettings, appearance,
                     onOpenLyrics = { lyricFullscreen = true },
                     onOpenLyricSearch = onOpenLyricSearch,
                     onUploadLyric = onUploadLyric,
@@ -311,6 +332,7 @@ private fun ClassicPlayer(
     visualizerEnabled: Boolean = true,
     visualizerHeightDp: Int = 72,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
+    appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
     onOpenLyrics: () -> Unit = {},
     onOpenLyricSearch: () -> Unit = {},
     onUploadLyric: (String, String) -> Unit = { _, _ -> },
@@ -330,21 +352,9 @@ private fun ClassicPlayer(
             color = tokens.onSurfaceMuted,
         )
         Spacer(Modifier.height(tokens.sectionSpacing))
+        // fix73 封面原位不动，只换呈现效果；可视化已移控制条上方
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            CoverImage(state.coverSource, state.title, 220.dp,
-                modifier = Modifier.size(220.dp))
-        }
-        if (visualizerEnabled &&
-            (visualizerFrameSource != null || visualizerDemoMode)
-        ) {
-            Spacer(Modifier.height(tokens.sectionSpacing))
-            VisualizerView(
-                modifier = Modifier.fillMaxWidth()
-                    .height(visualizerHeightDp.dp),
-                params = visualizerParams,
-                frameSource = visualizerFrameSource,
-                demoMode = visualizerDemoMode,
-            )
+            CoverEffectView(state, tokens, 220.dp, appearance.coverEffect)
         }
         Spacer(Modifier.height(tokens.sectionSpacing * 2))
         // 点歌词进入独立全屏歌词页（与带封面详情页区分）
@@ -354,10 +364,15 @@ private fun ClassicPlayer(
         LyricFallbackActions(state, tokens, centered = false,
             onOpenLyricSearch, onUploadLyric)
         Spacer(Modifier.weight(1f))
+        PlayerVisualizerStrip(
+            visualizerEnabled, visualizerHeightDp, visualizerFrameSource,
+            visualizerParams, visualizerDemoMode,
+        )
         PlayerControls(
             state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
             onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
             controlSettings = playerControlSettings,
+            controlBarStyle = appearance.controlBarStyle,
         )
     }
 }
@@ -388,6 +403,7 @@ private fun StagePlayer(
     visualizerEnabled: Boolean = true,
     visualizerHeightDp: Int = 72,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
+    appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
     onOpenLyrics: () -> Unit = {},
     onOpenLyricSearch: () -> Unit = {},
     onUploadLyric: (String, String) -> Unit = { _, _ -> },
@@ -437,23 +453,7 @@ private fun StagePlayer(
             )
             Spacer(Modifier.height(tokens.sectionSpacing))
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CoverImage(state.coverSource, state.title, 180.dp,
-                    modifier = Modifier.size(180.dp), corner = 16.dp)
-            }
-            // 可视化频谱条：有真实帧入口或演示模式开启时才占位显示，
-            // 默认关时舞台页布局与此前一致（不留空占位条）
-            if (visualizerEnabled &&
-                (visualizerFrameSource != null || visualizerDemoMode)
-            ) {
-                Spacer(Modifier.height(tokens.sectionSpacing))
-                VisualizerView(
-                    modifier = Modifier.fillMaxWidth()
-                        .height(visualizerHeightDp.dp),
-                    params = visualizerParams,
-                    frameSource = visualizerFrameSource,
-                    coverPalette = coverPalette,
-                    demoMode = visualizerDemoMode,
-                )
+                CoverEffectView(state, tokens, 180.dp, appearance.coverEffect)
             }
             Spacer(Modifier.weight(1f))
             Box(modifier = Modifier.fillMaxWidth().clickable { onOpenLyrics() }) {
@@ -467,12 +467,17 @@ private fun StagePlayer(
             LyricFallbackActions(state, tokens, centered = true,
                 onOpenLyricSearch, onUploadLyric)
             Spacer(Modifier.weight(1f))
+            PlayerVisualizerStrip(
+                visualizerEnabled, visualizerHeightDp, visualizerFrameSource,
+                visualizerParams, visualizerDemoMode, coverPalette,
+            )
             PlayerControls(
                 state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
                 onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
                 accent = gradient?.lyricActive,
                 muted = gradient?.muted,
                 controlSettings = playerControlSettings,
+                controlBarStyle = appearance.controlBarStyle,
             )
         }
     }
@@ -497,6 +502,12 @@ private fun FullscreenLyricPlayer(
     onOpenQueue: () -> Unit,
     onBack: () -> Unit,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
+    appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
+    visualizerEnabled: Boolean = true,
+    visualizerHeightDp: Int = 72,
+    visualizerFrameSource: VisualizerFrameSource? = null,
+    visualizerParams: VisualizerParams = VisualizerParams(),
+    visualizerDemoMode: Boolean = false,
     onOpenLyricSearch: () -> Unit = {},
     onUploadLyric: (String, String) -> Unit = { _, _ -> },
 ) {
@@ -541,15 +552,187 @@ private fun FullscreenLyricPlayer(
                     onOpenLyricSearch, onUploadLyric)
             }
         }
+        // fix73 歌词全屏与详情同位：可视化在控制条正上方，封面收起
+        PlayerVisualizerStrip(
+            visualizerEnabled, visualizerHeightDp, visualizerFrameSource,
+            visualizerParams, visualizerDemoMode,
+        )
         PlayerControls(
             state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
             onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
             controlSettings = playerControlSettings,
+            controlBarStyle = appearance.controlBarStyle,
             showActions = false,
         )
     }
 }
 
+
+
+/**
+ * fix73 可视化条：固定在播放控制条正上方（详情/歌词全屏同位）。
+ * 关或无帧源且非演示时不占位。效果本体（频谱柱/波形/环形
+ * 声波圈）由 VisualizerSettings.params.effect 决定。
+ */
+@Composable
+private fun PlayerVisualizerStrip(
+    enabled: Boolean,
+    heightDp: Int,
+    frameSource: VisualizerFrameSource?,
+    params: VisualizerParams,
+    demoMode: Boolean,
+    coverPalette: CoverPalette? = null,
+) {
+    if (enabled && (frameSource != null || demoMode)) {
+        VisualizerView(
+            modifier = Modifier.fillMaxWidth().height(heightDp.dp),
+            params = params,
+            frameSource = frameSource,
+            coverPalette = coverPalette,
+            demoMode = demoMode,
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/**
+ * fix73 封面效果（原位呈现，与可视化独立）：原图方形 / 黑胶旋转 /
+ * 老式留声机（喇叭弧+唱针）/ 音响振动（箱体+声波圈随播放脉动）/
+ * 打碟（双盘）/ 光晕 / 隐藏。全部 Canvas/Box 线描，不用 emoji。
+ */
+@Composable
+private fun CoverEffectView(
+    state: PlayerUiState,
+    tokens: MusicFusionTokens,
+    size: Dp,
+    effect: CoverEffect,
+) {
+    if (effect == CoverEffect.HIDDEN) return
+    val transition = rememberInfiniteTransition(label = "coverEffect")
+    val rotation by transition.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            tween(9000, easing = LinearEasing), RepeatMode.Restart,
+        ),
+        label = "coverRotation",
+    )
+    val pulse by transition.animateFloat(
+        initialValue = 0.96f, targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            tween(520, easing = LinearEasing), RepeatMode.Reverse,
+        ),
+        label = "coverPulse",
+    )
+    val spin = if (state.isPlaying) rotation else 0f
+    Box(
+        modifier = Modifier.size(size),
+        contentAlignment = Alignment.Center,
+    ) {
+        when (effect) {
+            CoverEffect.ORIGINAL -> CoverImage(
+                state.coverSource, state.title, size,
+                modifier = Modifier.size(size),
+            )
+            CoverEffect.GLOW -> {
+                Box(
+                    Modifier.size(size).background(
+                        Brush.radialGradient(
+                            listOf(
+                                tokens.primary.copy(alpha = 0.55f),
+                                Color.Transparent,
+                            ),
+                        ),
+                        CircleShape,
+                    ),
+                )
+                CoverImage(
+                    state.coverSource, state.title, size * 0.86f,
+                    modifier = Modifier.size(size * 0.86f), corner = 16.dp,
+                )
+            }
+            CoverEffect.VINYL, CoverEffect.DJ -> {
+                if (effect == CoverEffect.DJ) {
+                    // 打碟双盘：左右小盘垫底，主盘居中
+                    listOf(Alignment.CenterStart, Alignment.CenterEnd)
+                        .forEach { align ->
+                            Box(
+                                Modifier.size(size * 0.52f).align(align)
+                                    .graphicsLayer { rotationZ = -spin }
+                                    .background(Color(0xFF17181F), CircleShape)
+                                    .border(2.dp, tokens.primary, CircleShape),
+                            )
+                        }
+                }
+                Box(
+                    Modifier.size(size * 0.94f)
+                        .graphicsLayer { rotationZ = spin }
+                        .background(Color(0xFF101116), CircleShape)
+                        .border(1.dp, tokens.outline, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CoverImage(
+                        state.coverSource, state.title, size * 0.52f,
+                        modifier = Modifier.size(size * 0.52f)
+                            .clip(CircleShape),
+                        corner = size * 0.26f,
+                    )
+                }
+            }
+            CoverEffect.GRAMOPHONE -> {
+                CoverImage(
+                    state.coverSource, state.title, size * 0.78f,
+                    modifier = Modifier.size(size * 0.78f)
+                        .align(Alignment.BottomStart),
+                    corner = 12.dp,
+                )
+                Canvas(Modifier.fillMaxSize()) {
+                    val horn = Offset(this.size.width * 0.78f, this.size.height * 0.20f)
+                    // 喇叭口双弧 + 唱针臂线描
+                    drawCircle(
+                        color = Color(0xFFC9A227), radius = this.size.minDimension * 0.17f,
+                        center = horn, style = Stroke(width = 5f),
+                    )
+                    drawCircle(
+                        color = Color(0xFFC9A227), radius = this.size.minDimension * 0.10f,
+                        center = horn, style = Stroke(width = 4f),
+                    )
+                    drawLine(
+                        color = Color(0xFFC9A227), start = horn,
+                        end = Offset(this.size.width * 0.42f, this.size.height * 0.62f),
+                        strokeWidth = 5f,
+                    )
+                }
+            }
+            CoverEffect.SPEAKER -> {
+                Box(
+                    Modifier.size(size * 0.92f)
+                        .background(tokens.card, RoundedCornerShape(20.dp))
+                        .border(1.dp, tokens.outline, RoundedCornerShape(20.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(size * 0.72f)
+                            .graphicsLayer {
+                                val sc = if (state.isPlaying) pulse else 1f
+                                scaleX = sc; scaleY = sc
+                            }
+                            .background(Color.Transparent, CircleShape)
+                            .border(3.dp, tokens.primary, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CoverImage(
+                            state.coverSource, state.title, size * 0.52f,
+                            modifier = Modifier.size(size * 0.52f)
+                                .clip(CircleShape),
+                            corner = size * 0.26f,
+                        )
+                    }
+                }
+            }
+            CoverEffect.HIDDEN -> Unit
+        }
+    }
+}
 
 /**
  * fix63 歌词兜底入口（原型口径）：暂无歌词显示两个大按钮；
@@ -995,6 +1178,7 @@ private fun PlayerControls(
     accent: Color? = null,
     muted: Color? = null,
     controlSettings: PlayerControlSettings = PlayerControlSettings(),
+    controlBarStyle: ControlBarStyle = ControlBarStyle.SIMPLE,
     /** 全屏歌词页只留进度与播放控件，隐藏收藏/换源/下载/队列行。 */
     showActions: Boolean = true,
 ) {
@@ -1013,7 +1197,28 @@ private fun PlayerControls(
             controlHint = null
         }
     }
-    Column {
+    // fix73 控制条外观：简洁无底 / 毛玻璃胶囊 / 霓虹光带边框 /
+    // 复古暖棕 / 打碟台深色面板（只换外观，不改控件逻辑）
+    val barModifier = when (controlBarStyle) {
+        ControlBarStyle.SIMPLE -> Modifier.fillMaxWidth()
+        ControlBarStyle.GLASS -> Modifier.fillMaxWidth()
+            .background(tokens.card.copy(alpha = 0.55f), RoundedCornerShape(28.dp))
+            .border(1.dp, tokens.outline.copy(alpha = 0.5f), RoundedCornerShape(28.dp))
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+        ControlBarStyle.NEON -> Modifier.fillMaxWidth()
+            .background(tokens.card.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
+            .border(2.dp, accentColor, RoundedCornerShape(24.dp))
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+        ControlBarStyle.RETRO -> Modifier.fillMaxWidth()
+            .background(Color(0xFF3A2A1E).copy(alpha = 0.85f), RoundedCornerShape(20.dp))
+            .border(1.dp, Color(0xFFC9A227), RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+        ControlBarStyle.DJ -> Modifier.fillMaxWidth()
+            .background(Color(0xFF14161F).copy(alpha = 0.92f), RoundedCornerShape(20.dp))
+            .border(1.dp, accentColor.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    }
+    Column(modifier = barModifier) {
         when {
             state.playbackError != null -> Text(
                 state.playbackError,
