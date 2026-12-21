@@ -9,9 +9,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** 进度条样式（设置-界面-播放控制个性化）。 */
+/**
+ * 进度条形状（fix74 原型确认，只调进度条本身，不换整个
+ * 控制功能区）：细线/粗圆角/波浪/分段/胶囊。name 即落盘值；
+ * 旧 GRADIENT（渐变光带）已作废，load 时映射胶囊粗条。
+ */
 enum class ProgressStyle(val label: String) {
-    SLIM("简洁细线"), THICK("粗圆角"), GRADIENT("渐变光带"), SEGMENT("分段刻度"),
+    SLIM("简洁细线"), THICK("粗圆角"), WAVE("波浪形"),
+    SEGMENT("分段刻度"), CAPSULE("胶囊粗条"),
+}
+
+/** 进度条动态效果（fix74，与形状独立可调、可分别绑主题）。 */
+enum class ProgressDynamic(val label: String) {
+    STATIC("静止"), FLOW("流光流动"), BREATH("呼吸光晕"), BEAT("节拍脉动"),
 }
 
 /** 进度滑块样式。 */
@@ -25,6 +35,7 @@ enum class ProgressThumbStyle(val label: String) {
  */
 data class PlayerControlSettings(
     val progressStyle: ProgressStyle = ProgressStyle.SLIM,
+    val progressDynamic: ProgressDynamic = ProgressDynamic.STATIC,
     val thumbStyle: ProgressThumbStyle = ProgressThumbStyle.DOT,
     val showTimeLabels: Boolean = true,
     val controlHintEnabled: Boolean = true,
@@ -45,9 +56,15 @@ class PlayerControlSettingsStore(
 
     suspend fun load() {
         val loaded = PlayerControlSettings(
-            progressStyle = ProgressStyle.entries.firstOrNull {
-                it.name == dao.get(KEY_STYLE)
-            } ?: ProgressStyle.SLIM,
+            progressStyle = when (dao.get(KEY_STYLE)) {
+                "GRADIENT" -> ProgressStyle.CAPSULE
+                else -> ProgressStyle.entries.firstOrNull {
+                    it.name == dao.get(KEY_STYLE)
+                } ?: ProgressStyle.SLIM
+            },
+            progressDynamic = ProgressDynamic.entries.firstOrNull {
+                it.name == dao.get(KEY_DYNAMIC)
+            } ?: ProgressDynamic.STATIC,
             thumbStyle = ProgressThumbStyle.entries.firstOrNull {
                 it.name == dao.get(KEY_THUMB)
             } ?: ProgressThumbStyle.DOT,
@@ -61,6 +78,7 @@ class PlayerControlSettingsStore(
         userChanged = true
         _state.update { settings }
         persist(KEY_STYLE, settings.progressStyle.name)
+        persist(KEY_DYNAMIC, settings.progressDynamic.name)
         persist(KEY_THUMB, settings.thumbStyle.name)
         persist(KEY_TIME, settings.showTimeLabels.toString())
         persist(KEY_HINT, settings.controlHintEnabled.toString())
@@ -72,6 +90,7 @@ class PlayerControlSettingsStore(
 
     companion object {
         const val KEY_STYLE = "player.progress_style"
+        const val KEY_DYNAMIC = "player.progress_dynamic"
         const val KEY_THUMB = "player.progress_thumb"
         const val KEY_TIME = "player.show_time_labels"
         const val KEY_HINT = "player.control_hint"

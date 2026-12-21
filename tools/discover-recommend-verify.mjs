@@ -94,8 +94,8 @@ check("搜索结果单独页不被推荐遮挡", discover.includes("state.search
 
 // 4) 本地推荐数据源 Flow + 榜单通道
 check("本地推荐三 Flow", discoverVm.includes("observeRecent(10)") &&
-  discoverVm.includes('observeFavorites("local")') &&
-  discoverVm.includes("recordings().observeAll()"));
+  discoverVm.includes('observeFavoritesLimit("local", 10)') &&
+  discoverVm.includes("observeLocalRecordingsLimit(10)"));
 check("榜单默认空实现（LX 不受影响）",
   engine.includes("suspend fun chartTracks(): List<PluginTrack> = emptyList()"));
 check("MusicFree 榜单防御式解析", adapters.includes("getTopLists") &&
@@ -121,7 +121,7 @@ check("本地NAS参与搜索", discoverVm.includes("searchLocalLibrary") &&
   discoverVm.includes('"nas_file"') && discoverVm.includes("onScopeChange"));
 check("在线播放物化最近播放", container.includes('"online:" + badge.locator') &&
   container.includes("rawJson = pluginTrack?.rawJson"));
-check("本地分区只认local_file", discoverVm.includes("observeLocalFiles"));
+check("本地分区只认local_file", discoverVm.includes("observeLocalRecordingsLimit(10)"));
 check("最近播放排在榜单后", discover.indexOf('title = "最近播放", rows') >
   discover.indexOf('title = "榜单"'));
 check("混合卡标全部行动态标记", discover.includes('pill = "全部"') &&

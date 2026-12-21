@@ -48,7 +48,7 @@ import com.musicfusion.app.settings.ProgressStyle
 import com.musicfusion.app.settings.ProgressThumbStyle
 import com.musicfusion.app.settings.APPEARANCE_COMBOS
 import com.musicfusion.app.settings.AppearanceCombo
-import com.musicfusion.app.settings.ControlBarStyle
+import com.musicfusion.app.settings.ProgressDynamic
 import com.musicfusion.app.settings.CoverEffect
 import com.musicfusion.app.settings.PlayerAppearanceSettings
 import com.musicfusion.app.settings.ThemeAppearanceBinding
@@ -99,7 +99,7 @@ data class MineUiState(
     /** 播放控制个性化（进度条样式等）。 */
     val playerControlSettings: PlayerControlSettings =
         PlayerControlSettings(),
-    /** fix73 播放外观三拆分（封面/控制条/主题绑定）。 */
+    /** fix73 三拆分 + fix74 进度条绑定（封面/可视化/进度条）。 */
     val appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
     /** 播放页独立风格（默认跟随全局）。 */
     val playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
@@ -152,7 +152,6 @@ fun MineScreen(
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
     onPlayerStyleChange: (PlayerStyle) -> Unit = {},
     onCoverEffectChange: (CoverEffect) -> Unit = {},
-    onControlBarStyleChange: (ControlBarStyle) -> Unit = {},
     onAppearanceBindingChange: (ThemeStyle, ThemeAppearanceBinding) -> Unit =
         { _, _ -> },
     onApplyAppearanceCombo: (AppearanceCombo) -> Unit = {},
@@ -249,10 +248,10 @@ fun MineScreen(
             "底部菜单 MV K歌 电台 入口开关 导航",
             SettingsPage.UI_NAV, sectionBase + 1),
         SettingsEntry("发现页", "设置 › 界面与导航",
-            "发现页 MV预览 搜索来源 在线音乐 本地音乐 NAS曲库 调序",
+            "发现页 MV预览 搜索来源 在线音乐 本地音乐 NAS曲库 拖放排序",
             SettingsPage.UI_NAV, sectionBase + 2),
         SettingsEntry("主题", "设置 › 界面与导航 › 主题与播放控制",
-            "主题 风格 颜色 白天 黑夜 强调色 预设 封面效果 留声机 黑胶 打碟 音响 控制条 绑定 一键组合",
+            "主题 风格 颜色 白天 黑夜 强调色 预设 封面效果 留声机 黑胶 打碟 音响 进度条 形状 动态 波浪 流光 绑定 一键组合",
             SettingsPage.UI_NAV, sectionBase + 3),
         SettingsEntry("播放可视化", "设置 › 界面与导航 › 主题与播放控制",
             "可视化 频谱 波形", SettingsPage.UI_NAV, sectionBase + 4),
@@ -511,7 +510,7 @@ fun MineScreen(
                         "勾选哪些来源显示在「发现」界面，默认四类全显示；" +
                             "「全部」位置固定并自动绑定勾选来源做聚合搜索，" +
                             "只选「在线音乐」时只搜索在线曲库；" +
-                            "其余三个来源可用上移/下移调整位置",
+                            "其余三个来源长按拖放排序",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
@@ -609,12 +608,14 @@ fun MineScreen(
                         color = tokens.onSurfaceMuted,
                     )
                     PlayerStyleChips(state.playerStyle, onPlayerStyleChange)
-                    // fix73 三拆分：封面/可视化/控制条分别选择、分别绑定主题
+                    // fix73 三拆分 + fix74 进度条形状/动态分别绑定
                     AppearanceEditor(
                         appearance = state.appearance,
                         visualizerSettings = state.visualizerSettings,
+                        playerControlSettings = state.playerControlSettings,
                         onCoverEffectChange = onCoverEffectChange,
-                        onControlBarStyleChange = onControlBarStyleChange,
+                        onPlayerControlSettingsChange =
+                            onPlayerControlSettingsChange,
                         onVisualizerSettingsChange = onVisualizerSettingsChange,
                         onBindingChange = onAppearanceBindingChange,
                         onApplyCombo = onApplyAppearanceCombo,
@@ -1652,65 +1653,114 @@ private fun VisualizerSettingsEditor(
     }
 }
 
-/** 发现页来源显示勾选：全部/本地/NAS/在线四开关，至少保留一项。 */
+/**
+ * 发现页来源显示勾选（fix74 拖放排序）：「全部」固定首位，
+ * 本地/NAS/在线三来源长按拖放排序（同底部菜单手势），
+ * 每行带开关；去掉上移/下移按钮。
+ */
 @Composable
 private fun DiscoverSourceEditor(
     settings: DiscoverSourceSettings,
     onChange: (DiscoverSourceSettings) -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
-    val rows = listOf(
-        Triple("全部", settings.showAll) { v: Boolean ->
-            onChange(settings.copy(showAll = v))
-        },
-        Triple("本地音乐", settings.showLocal) { v: Boolean ->
-            onChange(settings.copy(showLocal = v))
-        },
-        Triple("NAS曲库", settings.showNas) { v: Boolean ->
-            onChange(settings.copy(showNas = v))
-        },
-        Triple("在线音乐", settings.showOnline) { v: Boolean ->
-            onChange(settings.copy(showOnline = v))
-        },
-    )
-    rows.forEach { (label, checked, toggle) ->
-        Row(
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(label, fontSize = tokens.bodySize, modifier = Modifier.weight(1f))
-            Switch(checked = checked, onCheckedChange = toggle)
-        }
+    Row(
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().height(52.dp),
+    ) {
+        Text(
+            "全部（固定首位）", fontSize = tokens.bodySize,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = settings.showAll,
+            onCheckedChange = { onChange(settings.copy(showAll = it)) },
+        )
     }
-    // 其余三来源调序（全部固定首位）：按当前顺序列出上移/下移
     val labels = mapOf(
         "LOCAL" to "本地音乐", "NAS" to "NAS曲库", "ONLINE" to "在线音乐",
     )
-    settings.order.forEachIndexed { index, key ->
-        Row(
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                "${index + 1}. ${labels[key] ?: key}",
-                fontSize = tokens.bodySize, modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                enabled = index > 0,
-                onClick = {
-                    val next = settings.order.toMutableList()
-                    next[index - 1] = next[index].also { next[index] = next[index - 1] }
-                    onChange(settings.copy(order = next))
-                },
-            ) { Text("上移", fontSize = tokens.captionSize) }
-            TextButton(
-                enabled = index < settings.order.lastIndex,
-                onClick = {
-                    val next = settings.order.toMutableList()
-                    next[index + 1] = next[index].also { next[index] = next[index + 1] }
-                    onChange(settings.copy(order = next))
-                },
-            ) { Text("下移", fontSize = tokens.captionSize) }
+    val checkedOf = mapOf(
+        "LOCAL" to settings.showLocal,
+        "NAS" to settings.showNas,
+        "ONLINE" to settings.showOnline,
+    )
+    var localOrder by remember(settings.order) {
+        mutableStateOf(settings.order)
+    }
+    var dragKey by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableStateOf(0f) }
+    val rowHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        52.dp.toPx()
+    }
+    Column {
+        localOrder.forEach { key ->
+            val isDragging = dragKey == key
+            Row(
+                modifier = Modifier.fillMaxWidth().height(52.dp)
+                    .offset {
+                        androidx.compose.ui.unit.IntOffset(
+                            0, if (isDragging) dragOffset.toInt() else 0)
+                    }
+                    .pointerInput(key) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                dragKey = key; dragOffset = 0f
+                            },
+                            onDragEnd = {
+                                dragKey = null; dragOffset = 0f
+                                onChange(settings.copy(order = localOrder))
+                            },
+                            onDragCancel = {
+                                dragKey = null; dragOffset = 0f
+                                localOrder = settings.order
+                            },
+                        ) { change, dragAmount ->
+                            change.consume()
+                            dragOffset += dragAmount.y
+                            val idx = localOrder.indexOf(key)
+                            when {
+                                dragOffset > rowHeightPx / 2 &&
+                                    idx < localOrder.lastIndex -> {
+                                    localOrder = localOrder.toMutableList()
+                                        .also {
+                                            it[idx] = it[idx + 1]
+                                            it[idx + 1] = key
+                                        }
+                                    dragOffset -= rowHeightPx
+                                }
+                                dragOffset < -rowHeightPx / 2 && idx > 0 -> {
+                                    localOrder = localOrder.toMutableList()
+                                        .also {
+                                            it[idx] = it[idx - 1]
+                                            it[idx - 1] = key
+                                        }
+                                    dragOffset += rowHeightPx
+                                }
+                            }
+                        }
+                    },
+                verticalAlignment =
+                    androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Text("≡", modifier = Modifier.padding(end = 10.dp))
+                Text(
+                    labels[key] ?: key, fontSize = tokens.bodySize,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = checkedOf[key] ?: true,
+                    onCheckedChange = { v ->
+                        onChange(
+                            when (key) {
+                                "LOCAL" -> settings.copy(showLocal = v)
+                                "NAS" -> settings.copy(showNas = v)
+                                else -> settings.copy(showOnline = v)
+                            },
+                        )
+                    },
+                )
+            }
         }
     }
 }
@@ -1723,16 +1773,7 @@ private fun PlayerControlEditor(
     onChange: (PlayerControlSettings) -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
-    Text("进度条样式", fontSize = tokens.bodySize, fontWeight = FontWeight.Medium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        ProgressStyle.entries.forEach { style ->
-            FilterChip(
-                selected = settings.progressStyle == style,
-                onClick = { onChange(settings.copy(progressStyle = style)) },
-                label = { Text(style.label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
+    // 进度条形状/动态在上方主题区 AppearanceEditor（可绑主题）
     Text("进度滑块", fontSize = tokens.bodySize, fontWeight = FontWeight.Medium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
         ProgressThumbStyle.entries.forEach { thumb ->
@@ -1775,17 +1816,19 @@ private fun PlayerControlEditor(
 
 
 /**
- * fix73 播放外观三拆分编辑器：封面效果 / 音频可视化 / 控制条外观
- * 三节各自选择；每主题三项分别绑定（可不绑定）；一键组合同时
- * 换主题+封面+可视化+控制条。改动即时保存。
+ * fix73 三拆分 + fix74 纠正编辑器：封面效果 / 音频可视化 /
+ * 进度条形状 / 进度条动态各自选择（只调进度条本身，
+ * 不换整个控制功能区）；每主题分别绑定（可不绑定）；
+ * 一键组合同时换主题+封面+可视化+进度条。改动即时保存。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppearanceEditor(
     appearance: PlayerAppearanceSettings,
     visualizerSettings: VisualizerSettings,
+    playerControlSettings: PlayerControlSettings,
     onCoverEffectChange: (CoverEffect) -> Unit,
-    onControlBarStyleChange: (ControlBarStyle) -> Unit,
+    onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit,
     onVisualizerSettingsChange: (VisualizerSettings) -> Unit,
     onBindingChange: (ThemeStyle, ThemeAppearanceBinding) -> Unit,
     onApplyCombo: (AppearanceCombo) -> Unit,
@@ -1837,20 +1880,41 @@ private fun AppearanceEditor(
         )
     }
     Text(
-        "播放控制条外观",
+        "进度条形状（只调进度条本身）",
         fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        ControlBarStyle.entries.forEach { style ->
+        ProgressStyle.entries.forEach { style ->
             FilterChip(
-                selected = appearance.controlBarStyle == style,
-                onClick = { onControlBarStyleChange(style) },
+                selected = playerControlSettings.progressStyle == style,
+                onClick = {
+                    onPlayerControlSettingsChange(
+                        playerControlSettings.copy(progressStyle = style),
+                    )
+                },
                 label = { Text(style.label, fontSize = tokens.bodySize) },
             )
         }
     }
     Text(
-        "一键组合（主题+封面+可视化+控制条成套切换）",
+        "进度条动态效果",
+        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        ProgressDynamic.entries.forEach { dynamic ->
+            FilterChip(
+                selected = playerControlSettings.progressDynamic == dynamic,
+                onClick = {
+                    onPlayerControlSettingsChange(
+                        playerControlSettings.copy(progressDynamic = dynamic),
+                    )
+                },
+                label = { Text(dynamic.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Text(
+        "一键组合（主题+封面+可视化+进度条成套切换）",
         fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
@@ -1935,22 +1999,43 @@ private fun AppearanceEditor(
             label = { Text("关闭", fontSize = tokens.bodySize) },
         )
     }
-    Text("绑定控制条", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+    Text("绑定进度条形状", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
         FilterChip(
-            selected = binding.controlBarStyle == null,
+            selected = binding.progressStyle == null,
             onClick = {
-                onBindingChange(bindTheme, binding.copy(controlBarStyle = null))
+                onBindingChange(bindTheme, binding.copy(progressStyle = null))
             },
             label = { Text("不绑定", fontSize = tokens.bodySize) },
         )
-        ControlBarStyle.entries.forEach { style ->
+        ProgressStyle.entries.forEach { style ->
             FilterChip(
-                selected = binding.controlBarStyle == style,
+                selected = binding.progressStyle == style,
                 onClick = {
-                    onBindingChange(bindTheme, binding.copy(controlBarStyle = style))
+                    onBindingChange(bindTheme, binding.copy(progressStyle = style))
                 },
                 label = { Text(style.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Text("绑定进度条动态", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        FilterChip(
+            selected = binding.progressDynamic == null,
+            onClick = {
+                onBindingChange(bindTheme, binding.copy(progressDynamic = null))
+            },
+            label = { Text("不绑定", fontSize = tokens.bodySize) },
+        )
+        ProgressDynamic.entries.forEach { dynamic ->
+            FilterChip(
+                selected = binding.progressDynamic == dynamic,
+                onClick = {
+                    onBindingChange(
+                        bindTheme, binding.copy(progressDynamic = dynamic),
+                    )
+                },
+                label = { Text(dynamic.label, fontSize = tokens.bodySize) },
             )
         }
     }

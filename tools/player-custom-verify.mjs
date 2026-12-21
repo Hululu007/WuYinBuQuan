@@ -35,7 +35,7 @@ check("自定义主题保存", theme.includes('"theme.custom_accent"') &&
 check("在线收藏物化", player.length > 0);
 check("封面居中", player.includes("contentAlignment = Alignment.Center"));
 check("进度条定制保存", mine.includes('"播放控制"') &&
-  mine.includes("ProgressStyle") && player.includes("ProgressStyle.GRADIENT") &&
+  mine.includes("ProgressStyle") && player.includes("ProgressStyle.WAVE") &&
   player.includes("ProgressThumbStyle.RING"));
 check("收起改返回图标", existsSync(join(root,
   "android/app/src/main/res/drawable/ic_player_back.xml")) &&

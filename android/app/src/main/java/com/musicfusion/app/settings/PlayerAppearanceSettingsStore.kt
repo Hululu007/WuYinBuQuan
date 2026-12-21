@@ -13,11 +13,12 @@ import kotlinx.coroutines.launch
 
 /**
  * fix73 播放外观三拆分（原型确认）：封面效果 / 音频可视化 /
- * 播放控制条是三个独立功能，可分别选择、分别绑定主题，
+ * 进度条是三个独立功能，可分别选择、分别绑定主题，
  * 也可一键组合成一套。封面仍在播放详情页原位置，只换呈现；
- * 可视化移到播放控制条正上方（详情/歌词全屏两态同位）；
- * 控制条本身可换外观。可视化效果本体复用 VisualizerSettings
- * （频谱柱/波形/环形声波圈/关），本店只管封面、控制条与绑定。
+ * 可视化移到播放控制条正上方（详情/歌词全屏两态同位）。
+ * fix74 纠正：定制只调进度条形状+动态，不换整个控制功能区
+ * （fix73 整区换肤作废）。可视化本体复用 VisualizerSettings，
+ * 进度条本体复用 PlayerControlSettings，本店只管封面与绑定。
  */
 
 /** 封面效果（原位呈现，name 即落盘值勿改名）。 */
@@ -31,15 +32,6 @@ enum class CoverEffect(val label: String) {
     HIDDEN("隐藏"),
 }
 
-/** 播放控制条外观（name 即落盘值勿改名）。 */
-enum class ControlBarStyle(val label: String) {
-    SIMPLE("简洁"),
-    GLASS("毛玻璃胶囊"),
-    NEON("霓虹光带"),
-    RETRO("复古留声机"),
-    DJ("打碟台"),
-}
-
 /**
  * 某主题的绑定：三项各自可空，null = 不绑定（切到该主题时
  * 该项保持当前选择不变）。vizEnabled=false 表示绑定为关闭。
@@ -48,12 +40,12 @@ data class ThemeAppearanceBinding(
     val coverEffect: CoverEffect? = null,
     val vizEffect: VisualizerEffect? = null,
     val vizEnabled: Boolean? = null,
-    val controlBarStyle: ControlBarStyle? = null,
+    val progressStyle: ProgressStyle? = null,
+    val progressDynamic: ProgressDynamic? = null,
 )
 
 data class PlayerAppearanceSettings(
     val coverEffect: CoverEffect = CoverEffect.ORIGINAL,
-    val controlBarStyle: ControlBarStyle = ControlBarStyle.SIMPLE,
     val bindings: Map<ThemeStyle, ThemeAppearanceBinding> = emptyMap(),
 ) {
     fun bindingFor(style: ThemeStyle): ThemeAppearanceBinding =
@@ -66,25 +58,26 @@ data class AppearanceCombo(
     val themeStyle: ThemeStyle,
     val coverEffect: CoverEffect,
     val vizEffect: VisualizerEffect,
-    val controlBarStyle: ControlBarStyle,
+    val progressStyle: ProgressStyle,
+    val progressDynamic: ProgressDynamic,
 )
 
 val APPEARANCE_COMBOS: List<AppearanceCombo> = listOf(
     AppearanceCombo(
         "原型频谱", ThemeStyle.PROTOTYPE, CoverEffect.ORIGINAL,
-        VisualizerEffect.BARS, ControlBarStyle.GLASS,
+        VisualizerEffect.BARS, ProgressStyle.SLIM, ProgressDynamic.FLOW,
     ),
     AppearanceCombo(
         "复古留声机", ThemeStyle.CLASSIC, CoverEffect.GRAMOPHONE,
-        VisualizerEffect.WAVE, ControlBarStyle.RETRO,
+        VisualizerEffect.WAVE, ProgressStyle.CAPSULE, ProgressDynamic.STATIC,
     ),
     AppearanceCombo(
         "清新音响", ThemeStyle.ROUNDED, CoverEffect.SPEAKER,
-        VisualizerEffect.CIRCULAR, ControlBarStyle.SIMPLE,
+        VisualizerEffect.CIRCULAR, ProgressStyle.THICK, ProgressDynamic.BREATH,
     ),
     AppearanceCombo(
         "舞台打碟", ThemeStyle.STAGE, CoverEffect.DJ,
-        VisualizerEffect.BARS, ControlBarStyle.DJ,
+        VisualizerEffect.BARS, ProgressStyle.WAVE, ProgressDynamic.BEAT,
     ),
 )
 
@@ -115,8 +108,11 @@ class PlayerAppearanceSettingsStore(
                     "false" -> false
                     else -> null
                 },
-                controlBarStyle = ControlBarStyle.entries.firstOrNull {
-                    it.name == dao.get(bindingKey(style, "control"))
+                progressStyle = ProgressStyle.entries.firstOrNull {
+                    it.name == dao.get(bindingKey(style, "progress_shape"))
+                },
+                progressDynamic = ProgressDynamic.entries.firstOrNull {
+                    it.name == dao.get(bindingKey(style, "progress_dynamic"))
                 },
             )
         }.filterValues { it != ThemeAppearanceBinding() }
@@ -124,9 +120,6 @@ class PlayerAppearanceSettingsStore(
             coverEffect = CoverEffect.entries.firstOrNull {
                 it.name == dao.get(KEY_COVER)
             } ?: CoverEffect.ORIGINAL,
-            controlBarStyle = ControlBarStyle.entries.firstOrNull {
-                it.name == dao.get(KEY_CONTROL)
-            } ?: ControlBarStyle.SIMPLE,
             bindings = bindings,
         )
         if (!userChanged) _state.value = loaded
@@ -136,12 +129,6 @@ class PlayerAppearanceSettingsStore(
         userChanged = true
         _state.update { it.copy(coverEffect = effect) }
         persist(KEY_COVER, effect.name)
-    }
-
-    fun setControlBarStyle(style: ControlBarStyle) {
-        userChanged = true
-        _state.update { it.copy(controlBarStyle = style) }
-        persist(KEY_CONTROL, style.name)
     }
 
     /** 分别绑定：只改该主题的一项，其余绑定保持。 */
@@ -157,20 +144,31 @@ class PlayerAppearanceSettingsStore(
             binding.vizEnabled?.toString() ?: "",
         )
         persist(
-            bindingKey(style, "control"),
-            binding.controlBarStyle?.name ?: "",
+            bindingKey(style, "progress_shape"),
+            binding.progressStyle?.name ?: "",
+        )
+        persist(
+            bindingKey(style, "progress_dynamic"),
+            binding.progressDynamic?.name ?: "",
         )
     }
 
-    /**
-     * 切主题时应用绑定（宿主在主题切换回调里调用）：
-     * 返回需要同步到可视化设置的一对（开关, 效果），无绑定项为 null。
-     */
-    fun applyBinding(style: ThemeStyle): Pair<Boolean?, VisualizerEffect?> {
+    /** 切主题应用绑定后需宿主同步的外部设置（无绑定项为 null）。 */
+    data class BindingApply(
+        val vizEnabled: Boolean?,
+        val vizEffect: VisualizerEffect?,
+        val progressStyle: ProgressStyle?,
+        val progressDynamic: ProgressDynamic?,
+    )
+
+    /** 切主题时应用绑定（宿主在主题切换回调里调用）。 */
+    fun applyBinding(style: ThemeStyle): BindingApply {
         val binding = _state.value.bindingFor(style)
         binding.coverEffect?.let { setCoverEffect(it) }
-        binding.controlBarStyle?.let { setControlBarStyle(it) }
-        return binding.vizEnabled to binding.vizEffect
+        return BindingApply(
+            binding.vizEnabled, binding.vizEffect,
+            binding.progressStyle, binding.progressDynamic,
+        )
     }
 
     private fun persist(key: String, value: String) {
@@ -179,7 +177,6 @@ class PlayerAppearanceSettingsStore(
 
     companion object {
         const val KEY_COVER = "player.cover_effect"
-        const val KEY_CONTROL = "player.control_bar_style"
         fun bindingKey(style: ThemeStyle, part: String): String =
             "theme.binding.${style.name.lowercase()}.$part"
     }

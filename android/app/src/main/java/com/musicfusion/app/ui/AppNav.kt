@@ -167,15 +167,29 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         container.playerControlSettingsStore.state.collectAsState()
     val appearance by
         container.playerAppearanceSettingsStore.state.collectAsState()
-    // fix73 切主题应用分别绑定：已绑定项自动切换，未绑定保持
+    // fix73/74 切主题应用分别绑定：已绑定项自动切换，未绑定保持
     val applyThemeWithBinding: (ThemeStyle) -> Unit = { style ->
         container.themeStore.setThemeStyle(style)
-        val (vizEnabled, vizEffect) =
+        val applied =
             container.playerAppearanceSettingsStore.applyBinding(style)
-        vizEnabled?.let { container.visualizerSettingsStore.setEnabled(it) }
-        vizEffect?.let {
+        applied.vizEnabled?.let {
+            container.visualizerSettingsStore.setEnabled(it)
+        }
+        applied.vizEffect?.let {
             container.visualizerSettingsStore.setParams(
                 visualizerSettings.params.copy(effect = it),
+            )
+        }
+        if (applied.progressStyle != null ||
+            applied.progressDynamic != null
+        ) {
+            container.playerControlSettingsStore.set(
+                playerControlSettings.copy(
+                    progressStyle = applied.progressStyle
+                        ?: playerControlSettings.progressStyle,
+                    progressDynamic = applied.progressDynamic
+                        ?: playerControlSettings.progressDynamic,
+                ),
             )
         }
     }
@@ -1683,8 +1697,6 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         onPlayerStyleChange = container.themeStore::setPlayerStyle,
                         onCoverEffectChange =
                             container.playerAppearanceSettingsStore::setCoverEffect,
-                        onControlBarStyleChange =
-                            container.playerAppearanceSettingsStore::setControlBarStyle,
                         onAppearanceBindingChange = { style, binding ->
                             container.playerAppearanceSettingsStore
                                 .setBinding(style, binding)
@@ -1694,8 +1706,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             container.themeStore.setThemeStyle(combo.themeStyle)
                             container.playerAppearanceSettingsStore
                                 .setCoverEffect(combo.coverEffect)
-                            container.playerAppearanceSettingsStore
-                                .setControlBarStyle(combo.controlBarStyle)
+                            container.playerControlSettingsStore.set(
+                                playerControlSettings.copy(
+                                    progressStyle = combo.progressStyle,
+                                    progressDynamic = combo.progressDynamic,
+                                ),
+                            )
                             container.visualizerSettingsStore.setEnabled(true)
                             container.visualizerSettingsStore.setParams(
                                 visualizerSettings.params.copy(

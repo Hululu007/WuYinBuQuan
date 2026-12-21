@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -95,7 +96,7 @@ import com.musicfusion.app.player.MvState
 import com.musicfusion.app.player.VisualizerFrameSource
 import com.musicfusion.app.player.VisualizerParams
 import com.musicfusion.app.settings.PlayerControlSettings
-import com.musicfusion.app.settings.ControlBarStyle
+import com.musicfusion.app.settings.ProgressDynamic
 import com.musicfusion.app.settings.CoverEffect
 import com.musicfusion.app.settings.PlayerAppearanceSettings
 import com.musicfusion.app.settings.ProgressStyle
@@ -372,7 +373,6 @@ private fun ClassicPlayer(
             state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
             onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
             controlSettings = playerControlSettings,
-            controlBarStyle = appearance.controlBarStyle,
         )
     }
 }
@@ -477,8 +477,7 @@ private fun StagePlayer(
                 accent = gradient?.lyricActive,
                 muted = gradient?.muted,
                 controlSettings = playerControlSettings,
-                controlBarStyle = appearance.controlBarStyle,
-            )
+                )
         }
     }
 }
@@ -561,7 +560,6 @@ private fun FullscreenLyricPlayer(
             state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
             onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
             controlSettings = playerControlSettings,
-            controlBarStyle = appearance.controlBarStyle,
             showActions = false,
         )
     }
@@ -1178,7 +1176,6 @@ private fun PlayerControls(
     accent: Color? = null,
     muted: Color? = null,
     controlSettings: PlayerControlSettings = PlayerControlSettings(),
-    controlBarStyle: ControlBarStyle = ControlBarStyle.SIMPLE,
     /** 全屏歌词页只留进度与播放控件，隐藏收藏/换源/下载/队列行。 */
     showActions: Boolean = true,
 ) {
@@ -1197,28 +1194,18 @@ private fun PlayerControls(
             controlHint = null
         }
     }
-    // fix73 控制条外观：简洁无底 / 毛玻璃胶囊 / 霓虹光带边框 /
-    // 复古暖棕 / 打碟台深色面板（只换外观，不改控件逻辑）
-    val barModifier = when (controlBarStyle) {
-        ControlBarStyle.SIMPLE -> Modifier.fillMaxWidth()
-        ControlBarStyle.GLASS -> Modifier.fillMaxWidth()
-            .background(tokens.card.copy(alpha = 0.55f), RoundedCornerShape(28.dp))
-            .border(1.dp, tokens.outline.copy(alpha = 0.5f), RoundedCornerShape(28.dp))
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-        ControlBarStyle.NEON -> Modifier.fillMaxWidth()
-            .background(tokens.card.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
-            .border(2.dp, accentColor, RoundedCornerShape(24.dp))
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-        ControlBarStyle.RETRO -> Modifier.fillMaxWidth()
-            .background(Color(0xFF3A2A1E).copy(alpha = 0.85f), RoundedCornerShape(20.dp))
-            .border(1.dp, Color(0xFFC9A227), RoundedCornerShape(20.dp))
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-        ControlBarStyle.DJ -> Modifier.fillMaxWidth()
-            .background(Color(0xFF14161F).copy(alpha = 0.92f), RoundedCornerShape(20.dp))
-            .border(1.dp, accentColor.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-    }
-    Column(modifier = barModifier) {
+    // fix74 进度条动态相位：播放中才动，暂停静止不耗电
+    val progressTransition = rememberInfiniteTransition(label = "progress")
+    val progressPhase by progressTransition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(1600, easing = LinearEasing), RepeatMode.Restart,
+        ),
+        label = "progressPhase",
+    )
+    val dynamicPhase = if (state.isPlaying) progressPhase else 0f
+    // fix74 控制功能区保持原样，只定制进度条形状/动态
+    Column(modifier = Modifier.fillMaxWidth()) {
         when {
             state.playbackError != null -> Text(
                 state.playbackError,
@@ -1259,60 +1246,115 @@ private fun PlayerControls(
                     }
                 },
                 track = { sliderState ->
-                    // material3 1.3.1 (BOM 2024.12.01): track lambda 参数为
-                    // SliderState，无 activeRange；由 value/valueRange 算比例
+                    // material3 1.3.1: 由 value/valueRange 算比例
                     val range = sliderState.valueRange
                     val fraction = if (range.endInclusive > range.start) {
                         ((sliderState.value - range.start) /
                             (range.endInclusive - range.start)).coerceIn(0f, 1f)
                     } else 0f
-                    val trackHeight = when (controlSettings.progressStyle) {
+                    // fix74 形状：细线4/粗圆角10/波浪/分段8/胶囊14
+                    val baseHeight = when (controlSettings.progressStyle) {
                         ProgressStyle.SLIM -> 4.dp
                         ProgressStyle.THICK -> 10.dp
-                        ProgressStyle.GRADIENT -> 8.dp
+                        ProgressStyle.WAVE -> 6.dp
                         ProgressStyle.SEGMENT -> 8.dp
+                        ProgressStyle.CAPSULE -> 14.dp
                     }
-                    Box(
-                        Modifier.fillMaxWidth().height(trackHeight)
-                            .background(
-                                tokens.outline,
-                                RoundedCornerShape(trackHeight / 2),
-                            ),
-                    ) {
-                        Box(
-                            Modifier.fillMaxWidth(fraction)
-                                .height(trackHeight)
-                                .background(
-                                    when (controlSettings.progressStyle) {
-                                        ProgressStyle.GRADIENT ->
-                                            Brush.horizontalGradient(
-                                                listOf(
-                                                    accentColor.copy(alpha = 0.45f),
-                                                    accentColor,
-                                                    tokens.secondary,
-                                                ),
-                                            )
-                                        else -> Brush.horizontalGradient(
-                                            listOf(accentColor, accentColor),
-                                        )
-                                    },
-                                    RoundedCornerShape(trackHeight / 2),
-                                ),
-                        )
-                        if (controlSettings.progressStyle ==
-                            ProgressStyle.SEGMENT
+                    // 动态：呼吸改透明度、节拍改高度脉动、流光改渐变
+                    val pulse = kotlin.math.sin(
+                        dynamicPhase * 2f * Math.PI.toFloat(),
+                    ) * 0.5f + 0.5f
+                    val trackHeight = if (
+                        controlSettings.progressDynamic ==
+                            ProgressDynamic.BEAT && state.isPlaying
+                    ) baseHeight * (1f + pulse * 0.45f) else baseHeight
+                    val activeAlpha = if (
+                        controlSettings.progressDynamic ==
+                            ProgressDynamic.BREATH && state.isPlaying
+                    ) 0.55f + pulse * 0.45f else 1f
+                    val activeBrush = if (
+                        controlSettings.progressDynamic ==
+                            ProgressDynamic.FLOW && state.isPlaying
+                    ) Brush.horizontalGradient(
+                        listOf(
+                            accentColor.copy(alpha = 0.35f),
+                            accentColor,
+                            tokens.secondary,
+                            accentColor,
+                        ),
+                        startX = -400f + dynamicPhase * 800f,
+                        endX = dynamicPhase * 800f,
+                    ) else Brush.horizontalGradient(
+                        listOf(
+                            accentColor.copy(alpha = activeAlpha),
+                            accentColor.copy(alpha = activeAlpha),
+                        ),
+                    )
+                    if (controlSettings.progressStyle == ProgressStyle.WAVE) {
+                        Canvas(
+                            Modifier.fillMaxWidth().height(18.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth()
-                                    .height(trackHeight),
-                                horizontalArrangement =
-                                    Arrangement.SpaceEvenly,
+                            val midY = size.height / 2f
+                            val amp = size.height * 0.32f
+                            val wave = androidx.compose.ui.graphics.Path()
+                            val steps = 72
+                            for (i in 0..steps) {
+                                val x = size.width * i / steps
+                                val y = midY + kotlin.math.sin(
+                                    i * 0.55f +
+                                        dynamicPhase * 6.283f,
+                                ) * amp
+                                if (i == 0) wave.moveTo(x, y)
+                                else wave.lineTo(x, y)
+                            }
+                            drawPath(
+                                wave, tokens.outline,
+                                style = Stroke(width = 3.dp.toPx()),
+                            )
+                            clipRect(right = size.width * fraction) {
+                                drawPath(
+                                    wave, activeBrush,
+                                    style = Stroke(width = 4.dp.toPx()),
+                                )
+                            }
+                        }
+                    } else {
+                        Box(
+                            Modifier.fillMaxWidth().height(18.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Box(
+                                Modifier.fillMaxWidth().height(trackHeight)
+                                    .background(
+                                        tokens.outline,
+                                        RoundedCornerShape(trackHeight / 2),
+                                    ),
+                            )
+                            Box(
+                                Modifier.fillMaxWidth(fraction)
+                                    .height(trackHeight)
+                                    .background(
+                                        activeBrush,
+                                        RoundedCornerShape(trackHeight / 2),
+                                    ),
+                            )
+                            if (controlSettings.progressStyle ==
+                                ProgressStyle.SEGMENT
                             ) {
-                                repeat(19) {
-                                    Box(
-                                        Modifier.size(width = 2.dp, height = trackHeight)
-                                            .background(tokens.background),
-                                    )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .height(trackHeight),
+                                    horizontalArrangement =
+                                        Arrangement.SpaceEvenly,
+                                ) {
+                                    repeat(19) {
+                                        Box(
+                                            Modifier.size(
+                                                width = 2.dp,
+                                                height = trackHeight,
+                                            ).background(tokens.background),
+                                        )
+                                    }
                                 }
                             }
                         }

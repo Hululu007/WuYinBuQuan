@@ -435,8 +435,12 @@ class AppContainer(context: Context) {
         startId: String,
         fallbackToFirst: Boolean = false,
     ): Boolean {
+        // fix74 队列来源一次批量查询（最近/收藏点播不再逐首串行查库）
+        val sourcesById = if (recordings.isEmpty()) emptyMap() else
+            database.sources().ofRecordings(recordings.map { it.id })
+                .groupBy { it.recordingId }
         val tracks = recordings.mapNotNull { row ->
-            val candidates = database.sources().ofRecording(row.id)
+            val candidates = sourcesById[row.id].orEmpty()
                 .filter {
                     (it.kind == "local_file" || it.kind == "nas_file" ||
                         it.kind == "online") &&

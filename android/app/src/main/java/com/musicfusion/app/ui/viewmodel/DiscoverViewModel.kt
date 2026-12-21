@@ -185,27 +185,35 @@ class DiscoverViewModel(
         val db = database ?: return
         viewModelScope.launch {
             db.playHistory().observeRecent(10).collect { rows ->
-                val labels = rows.associate { it.id to sourceLabel(db, it) }
+                // fix74 来源标记一次批量查询，不再逐首串行查库
+                val kindsById = if (rows.isEmpty()) emptyMap() else
+                    db.sources().ofRecordings(rows.map { it.id })
+                        .groupBy({ it.recordingId }, { it.kind })
+                val labels = rows.associate { row ->
+                    val kinds = kindsById[row.id].orEmpty()
+                    row.id to when {
+                        "local_file" in kinds -> "本地音乐"
+                        "nas_file" in kinds -> "NAS曲库"
+                        else -> "在线音乐"
+                    }
+                }
                 _state.update {
                     it.copy(recentTracks = rows, recentSourceLabels = labels)
                 }
             }
         }
         viewModelScope.launch {
-            db.favorites().observeFavorites("local").collect { rows ->
-                _state.update { it.copy(favoriteTracks = rows.take(10)) }
-            }
+            db.favorites().observeFavoritesLimit("local", 10)
+                .collect { rows ->
+                    _state.update { it.copy(favoriteTracks = rows) }
+                }
         }
         viewModelScope.launch {
             // 本地歌曲只认 local_file 来源：在线物化行（最近播放）
             // 与 NAS 行不混入本地分区
-            kotlinx.coroutines.flow.combine(
-                db.recordings().observeAll(),
-                db.sources().observeLocalFiles(),
-            ) { recordings, localFiles ->
-                val localIds = localFiles.map { it.recordingId }.toSet()
-                recordings.filter { it.id in localIds }.take(10)
-            }.collect { rows ->
+            // fix74 本地分区 SQL 直查前 10，不再全表观察+内存过滤
+            db.recordings().observeLocalRecordingsLimit(10)
+                .collect { rows ->
                 _state.update { it.copy(localTracks = rows) }
             }
         }
@@ -221,19 +229,6 @@ class DiscoverViewModel(
      * 不支持 getTopLists 的插件返回空自动跳过），归并后取前 10。
      * 同一批插件只拉一次；插件增减后 refreshSources 触发重拉。
      */
-    /** 单曲真实来源标记：本地音乐优先，次 NAS，再在线音乐。 */
-    private suspend fun sourceLabel(
-        db: AppDatabase,
-        row: com.musicfusion.app.data.db.RecordingRow,
-    ): String {
-        val kinds = db.sources().ofRecording(row.id).map { it.kind }
-        return when {
-            "local_file" in kinds -> "本地音乐"
-            "nas_file" in kinds -> "NAS曲库"
-            else -> "在线音乐"
-        }
-    }
-
     // ---- 在线音乐（插件子分类：全部交错预览 / 单插件全量）----
     // 按插件缓存：切回不重拉；单插件失败只空自己，不拖垮整段。
 

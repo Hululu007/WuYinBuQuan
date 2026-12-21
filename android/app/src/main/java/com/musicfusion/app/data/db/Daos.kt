@@ -28,6 +28,15 @@ interface RecordingDao {
     )
     fun observeLocalRecordings(): Flow<List<RecordingRow>>
 
+    /** fix74 发现页本地分区只取前 N，不全表观察再内存过滤。 */
+    @Query(
+        "SELECT DISTINCT r.* FROM recordings r " +
+            "JOIN sources s ON s.recording_id = r.id " +
+            "WHERE s.kind = 'local_file' ORDER BY r.updated_at DESC " +
+            "LIMIT :limit"
+    )
+    fun observeLocalRecordingsLimit(limit: Int): Flow<List<RecordingRow>>
+
     /**
      * NAS 曲库：只列有 nas_file 来源（服务端同步入库）的录音，
      * 与发现页搜索 NAS曲库范围同源（fix44 我的 NAS 选项卡）。
@@ -78,6 +87,10 @@ interface SourceDao {
 
     @Query("SELECT * FROM sources WHERE recording_id = :recordingId")
     suspend fun ofRecording(recordingId: String): List<SourceRow>
+
+    /** fix74 批量取多首来源（最近/收藏点播组队列一次查询）。 */
+    @Query("SELECT * FROM sources WHERE recording_id IN (:recordingIds)")
+    suspend fun ofRecordings(recordingIds: List<String>): List<SourceRow>
 
     @Query("SELECT * FROM sources WHERE kind = :kind AND locator = :locator LIMIT 1")
     suspend fun byKindLocator(kind: String, locator: String): SourceRow?
@@ -198,6 +211,15 @@ interface FavoriteDao {
             "WHERE f.user_id = :userId ORDER BY f.created_at DESC"
     )
     fun observeFavorites(userId: String): Flow<List<RecordingRow>>
+
+    /** fix74 发现页收藏分区只取前 N，不全量拉回再 take。 */
+    @Query(
+        "SELECT r.* FROM recordings r JOIN favorites f ON f.recording_id = r.id " +
+            "WHERE f.user_id = :userId ORDER BY f.created_at DESC LIMIT :limit"
+    )
+    fun observeFavoritesLimit(
+        userId: String, limit: Int,
+    ): Flow<List<RecordingRow>>
 }
 
 @Dao
