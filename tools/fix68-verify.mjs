@@ -4,7 +4,7 @@ const g = readFileSync(new URL("../android/app/build.gradle.kts", import.meta.ur
 let n=0; const ok=(c,m)=>{ if(!c) throw new Error(m); n++; };
 ok(/size\(width = \d+\.dp, height = \d+\.dp\)/.test(d), "icon size present (fix69 superseded capsule)");
 ok(d.includes("RecognitionEntryIcon"), "recognition icon present");
-ok(d.includes("listOf(0.30f, 0.48f, 0.64f, 0.48f, 0.30f)"), "five bars");
+ok(d.includes("11.5f to (4f to 20f)"), "five bars");
 ok(d.includes("drawRoundRect"), "mic head drawn");
 ok(/\?: "0\.2\.\d+"/.test(g), "versionName 0.2.x");
 ok(/\?: 20\d000/.test(g), "versionCode 20x000");

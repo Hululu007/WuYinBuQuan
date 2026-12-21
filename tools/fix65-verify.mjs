@@ -8,7 +8,7 @@ const recognition = read("android/app/src/main/java/com/musicfusion/app/ui/Recog
 const gradle = read("android/app/build.gradle.kts");
 ok(discover.includes("RecognitionEntryIcon"), "一体图标组件");
 ok(discover.includes("rememberInfiniteTransition"), "律动动画");
-ok(discover.includes("barHeights"), "bars");
+ok(discover.includes("bars"), "bars");
 ok(discover.includes("quadraticBezierTo"), "声波弧汇入麦克风");
 ok(!discover.includes('"识曲"'), "入口无识曲文字");
 ok(discover.includes('contentDescription = "听歌识曲"'), "无障碍描述听歌识曲");

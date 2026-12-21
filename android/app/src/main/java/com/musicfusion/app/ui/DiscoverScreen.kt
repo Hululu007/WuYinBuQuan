@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -251,54 +252,95 @@ private fun RecognitionEntryIcon(color: Color) {
     val phase by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = LinearEasing),
+            animation = tween(durationMillis = 1700, easing = LinearEasing),
             repeatMode = RepeatMode.Restart),
         label = "recognitionPhase")
     Canvas(modifier = Modifier.size(width = 53.dp, height = 27.dp)
         .semantics { contentDescription = "听歌识曲" }) {
-        val cy = size.height / 2f
+        // 原型 1:1：胶囊 53x27，内 SVG viewBox 0 0 56 24 显示 35x15 居中，
+        // 坐标等比映射（scale=35/56=15/24=0.625），路径照原型 SVG 原样。
         drawRoundRect(color = color.copy(alpha = 0.12f),
             cornerRadius = CornerRadius(size.height / 2f, size.height / 2f))
-        drawRoundRect(color = color.copy(alpha = 0.55f),
+        drawRoundRect(color = color.copy(alpha = 0.5f),
             cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
-            style = Stroke(width = 1.2.dp.toPx()))
-        val barHeights = listOf(0.30f, 0.48f, 0.64f, 0.48f, 0.30f)
-        barHeights.forEachIndexed { i, h ->
-            val x = size.width * (0.27f + i * 0.048f)
-            val wave = 0.92f + 0.08f * kotlin.math.sin(
-                (phase * 2f * Math.PI - i * 0.7).toFloat())
-            val half = size.height * h * wave / 2f
-            drawLine(color = color.copy(alpha = 0.85f),
-                start = Offset(x, cy - half), end = Offset(x, cy + half),
-                strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round)
+            style = Stroke(width = 1.dp.toPx()))
+        val scale = 35f / 56f
+        val ox = (size.width - 35.dp.toPx()) / 2f
+        val oy = (size.height - 15.dp.toPx()) / 2f
+        fun x(v: Float) = ox + v * scale * density
+        fun y(v: Float) = oy + v * scale * density
+        val stroke = Stroke(width = 2f * scale * density, cap = StrokeCap.Round)
+        // 五根对称竖线：M2.5 9.5v5 / M7 6.5v11 / M11.5 4v16 / M16 6.5v11 / M20.5 9.5v5
+        val bars = listOf(
+            2.5f to (9.5f to 14.5f), 7f to (6.5f to 17.5f),
+            11.5f to (4f to 20f), 16f to (6.5f to 17.5f),
+            20.5f to (9.5f to 14.5f))
+        bars.forEachIndexed { i, (bx, ys) ->
+            val wave = 0.85f + 0.15f * kotlin.math.sin(
+                (phase * 2f * Math.PI - i * 0.8).toFloat())
+            val cy = (ys.first + ys.second) / 2f
+            val half = (ys.second - ys.first) / 2f * wave
+            drawLine(color, Offset(x(bx), y(cy - half)),
+                Offset(x(bx), y(cy + half)),
+                strokeWidth = stroke.width, cap = StrokeCap.Round)
         }
-        for (i in 0 until 2) {
-            val x = size.width * (0.545f + i * 0.055f)
-            val spread = size.height * (0.22f - i * 0.07f)
-            val path = Path().apply {
-                moveTo(x, cy - spread)
-                quadraticBezierTo(x + size.width * 0.035f, cy, x, cy + spread)
+        // 声波弧：M25 5.5Q30.5 12 25 18.5 / M31.5 8Q35 12 31.5 16
+        listOf(Triple(25f, 30.5f, 5.5f), Triple(31.5f, 35f, 8f))
+            .forEachIndexed { i, (ax, qx, ay) ->
+                val alpha = 0.45f + 0.55f * (0.5f + 0.5f * kotlin.math.sin(
+                    (phase * 2f * Math.PI - (5 + i) * 0.8).toFloat()))
+                val arc = Path().apply {
+                    moveTo(x(ax), y(ay))
+                    quadraticBezierTo(x(qx), y(12f), x(ax), y(24f - ay))
+                }
+                drawPath(arc, color.copy(alpha = alpha), style = stroke)
             }
-            drawPath(path = path, color = color.copy(alpha = 0.55f - i * 0.15f),
-                style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round))
+        // 空心耳朵：原型 g translate(33.5 1.2) scale(.9) 两条路径原样
+        fun ex(v: Float) = x(33.5f + v * 0.9f)
+        fun ey(v: Float) = y(1.2f + v * 0.9f)
+        fun er(v: Float) = v * 0.9f * scale * density
+        val earOuter = Path().apply {
+            moveTo(ex(6f), ey(8.5f))
+            // a6.5 6.5 0 1 1 13 0（上半圆）
+            arcTo(Rect(ex(6f), ey(2f), ex(19f), ey(15f)), 180f, 180f, false)
+            // c0 6-6 6-6 10
+            cubicTo(ex(19f), ey(14.5f), ex(13f), ey(14.5f), ex(13f), ey(18.5f))
+            // a3.5 3.5 0 1 1-7 0（下半圆）
+            arcTo(Rect(ex(6f), ey(15f), ex(13f), ey(22f)), 0f, 180f, false)
         }
-        // 右侧空心耳朵（改判：歌声汇入耳朵听歌识曲）
-        val ex = size.width * 0.66f; val ey = cy - size.height * 0.30f
-        val ew = size.width * 0.13f; val eh = size.height * 0.62f
-        val ear = Path().apply {
-            moveTo(ex + ew * 0.45f, ey)
-            cubicTo(ex + ew, ey, ex + ew * 1.1f, ey + eh * 0.4f, ex + ew * 0.8f, ey + eh * 0.75f)
-            cubicTo(ex + ew * 0.6f, ey + eh, ex + ew * 0.15f, ey + eh, ex + ew * 0.1f, ey + eh * 0.82f)
-            cubicTo(ex, ey + eh * 0.6f, ex - ew * 0.05f, ey + eh * 0.45f, ex, ey + eh * 0.25f)
-            cubicTo(ex + ew * 0.05f, ey + eh * 0.08f, ex + ew * 0.25f, ey, ex + ew * 0.45f, ey)
+        drawPath(earOuter, color, style = stroke)
+        val earInner = Path().apply {
+            moveTo(ex(15f), ey(8.5f))
+            // a2.5 2.5 0 0 0-5 0（上半圆，逆时针）
+            arcTo(Rect(ex(10f), ey(6f), ex(15f), ey(11f)), 0f, -180f, false)
+            lineTo(ex(10f), ey(9.5f))
+            // a2 2 1 1 0 4（右半圆）
+            arcTo(Rect(ex(8f), ey(9.5f), ex(12f), ey(13.5f)), -90f, 180f, false)
         }
-        drawPath(ear, color, style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round))
-        val inner = Path().apply {
-            moveTo(ex + ew * 0.5f, ey + eh * 0.22f)
-            cubicTo(ex + ew * 0.8f, ey + eh * 0.25f, ex + ew * 0.85f, ey + eh * 0.55f, ex + ew * 0.55f, ey + eh * 0.68f)
-            cubicTo(ex + ew * 0.35f, ey + eh * 0.75f, ex + ew * 0.25f, ey + eh * 0.62f, ex + ew * 0.3f, ey + eh * 0.5f)
+        drawPath(earInner, color, style = stroke)
+    }
+}
+
+/** 语音输入话筒（原型 i-mic 线描）：rect 9,3,6x11 rx3 + 托弧 + 支杆，19dp。 */
+@Composable
+private fun VoiceMicIcon(color: Color) {
+    Canvas(modifier = Modifier.size(19.dp)
+        .semantics { contentDescription = "语音输入" }) {
+        val scale = size.width / 24f
+        fun x(v: Float) = v * scale
+        fun y(v: Float) = v * scale
+        val stroke = Stroke(width = 1.8f * scale, cap = StrokeCap.Round)
+        drawRoundRect(color = color,
+            topLeft = Offset(x(9f), y(3f)),
+            size = Size(x(6f), y(11f)),
+            cornerRadius = CornerRadius(x(3f), x(3f)), style = stroke)
+        val cradle = Path().apply {
+            moveTo(x(5.5f), y(11f))
+            arcTo(Rect(x(5.5f), y(4.5f), x(18.5f), y(17.5f)), 180f, -180f, false)
         }
-        drawPath(inner, color, style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(cradle, color, style = stroke)
+        drawLine(color, Offset(x(12f), y(17.5f)), Offset(x(12f), y(21f)),
+            strokeWidth = stroke.width, cap = StrokeCap.Round)
     }
 }
 
@@ -431,7 +473,7 @@ fun DiscoverScreen(
                             putExtra(RecognizerIntent.EXTRA_PROMPT, "说出歌名或歌手")
                         }
                         runCatching { voiceLauncher.launch(intent) }
-                    }) { Text("🎤", fontSize = 16.sp) }
+                    }) { VoiceMicIcon(color = tokens.onSurfaceMuted) }
                     TextButton(onClick = onSearch) { Text("搜索") }
                 }
             },
@@ -1673,7 +1715,7 @@ private fun SearchResultsPage(
                             putExtra(RecognizerIntent.EXTRA_PROMPT, "说出歌名或歌手")
                         }
                         runCatching { voiceLauncher.launch(intent) }
-                    }) { Text("🎤", fontSize = 16.sp) }
+                    }) { VoiceMicIcon(color = tokens.onSurfaceMuted) }
                     TextButton(onClick = onSearch) { Text("搜索") }
                 }
             },

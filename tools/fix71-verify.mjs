@@ -1,0 +1,11 @@
+import { readFileSync } from "node:fs";
+const d=readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt",import.meta.url),"utf8");
+const g=readFileSync(new URL("../android/app/build.gradle.kts",import.meta.url),"utf8");
+let n=0;const ok=(c,m)=>{if(!c)throw new Error(m);n++;};
+ok(d.includes("val scale = 35f / 56f"),"prototype viewBox mapping");
+ok(d.includes("arcTo(Rect(ex(6f), ey(2f), ex(19f), ey(15f)), 180f, 180f"),"ear outer arc prototype");
+ok(d.includes("arcTo(Rect(ex(10f), ey(6f), ex(15f), ey(11f)), 0f, -180f"),"ear inner arc prototype");
+ok(d.includes("VoiceMicIcon")&&!d.includes("🎤"),"voice mic line icon no emoji");
+ok((d.match(/VoiceMicIcon\(color/g)||[]).length===3,"voice mic both search boxes");
+ok(g.includes('?: "0.2.6"'),"version 0.2.6");
+console.log(`fix71 verify ${n} checks ok`);

@@ -6,7 +6,7 @@ let n=0; const ok=(c,m)=>{ if(!c) throw new Error(m); n++; };
 ok(d.includes("RecognitionEntryIcon"), "icon present");
 ok(!d.includes("size(width = 86.dp, height = 40.dp)"), "no big capsule");
 ok(!d.includes("86x40dp胶囊描边框，四柱") , "no capsule spec");
-ok(d.includes("barHeights"), "bars present");
+ok(d.includes("bars"), "bars present");
 ok(d.includes("StrokeCap.Round"), "round caps");
 ok(d.includes("ear"), "cradle present");
 ok(dec.includes("fix69") && dec.includes("作废fix68大胶囊框"), "decisions fix69");
