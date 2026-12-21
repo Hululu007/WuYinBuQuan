@@ -612,11 +612,27 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 container.playerViewModel.toggleMvBackground()
             },
             visualizerFrameSource = visualizerFrameSource,
-            // fix47：播放页可视化图标按钮直达设置播放可视化卡
-            onOpenVisualizer = {
-                playerExpanded = false
-                current = Tab.MINE
-                highlightVisualizerNonce++
+            // fix75 可视化按钮点开界面自定义面板，与设置同一套保存
+            onCoverEffectChange =
+                container.playerAppearanceSettingsStore::setCoverEffect,
+            onLyricEffectChange =
+                container.playerAppearanceSettingsStore::setLyricEffect,
+            onVisualizerEffectChange = { effect ->
+                if (effect == null) {
+                    container.visualizerSettingsStore.setEnabled(false)
+                } else {
+                    container.visualizerSettingsStore.setEnabled(true)
+                    container.visualizerSettingsStore.setParams(
+                        visualizerSettings.params.copy(effect = effect),
+                    )
+                }
+            },
+            onPlayerControlSettingsChange =
+                container.playerControlSettingsStore::set,
+            sleepTimerRemainingMinutes =
+                sleepTimer?.remainingMinutes,
+            onSleepTimer = { minutes ->
+                container.playerViewModel.setSleepTimer(minutes)
             },
         )
         // fix64 MV 选项卡页：实底全屏覆盖播放详情，自动搜索候选
@@ -1697,6 +1713,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         onPlayerStyleChange = container.themeStore::setPlayerStyle,
                         onCoverEffectChange =
                             container.playerAppearanceSettingsStore::setCoverEffect,
+                        onLyricEffectChange =
+                            container.playerAppearanceSettingsStore::setLyricEffect,
                         onAppearanceBindingChange = { style, binding ->
                             container.playerAppearanceSettingsStore
                                 .setBinding(style, binding)
@@ -1706,6 +1724,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             container.themeStore.setThemeStyle(combo.themeStyle)
                             container.playerAppearanceSettingsStore
                                 .setCoverEffect(combo.coverEffect)
+                            container.playerAppearanceSettingsStore
+                                .setLyricEffect(combo.lyricEffect)
                             container.playerControlSettingsStore.set(
                                 playerControlSettings.copy(
                                     progressStyle = combo.progressStyle,

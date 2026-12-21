@@ -13,7 +13,7 @@ ok(discover.includes("quadraticBezierTo"), "声波弧汇入麦克风");
 ok(!discover.includes('"识曲"'), "入口无识曲文字");
 ok(discover.includes('contentDescription = "听歌识曲"'), "无障碍描述听歌识曲");
 ok(recognition.includes('"听歌识曲"'), "页面标题听歌识曲");
-ok(/\?: "0\.2\.\d+"/.test(gradle), "versionName 0.2.x");
+ok(/\?: "0\.[2-9]\.\d+"/.test(gradle), "versionName 0.2.x");
 ok(/\?: 20\d000/.test(gradle), "versionCode 20x000");
 const mv = read("android/app/src/main/res/drawable/ic_tab_mv.xml");
 const radio = read("android/app/src/main/res/drawable/ic_tab_radio.xml");

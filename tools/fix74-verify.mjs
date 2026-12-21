@@ -32,5 +32,5 @@ ok(vm.includes("ofRecordings(rows.map")&&vm.includes("observeFavoritesLimit(\"lo
 ok(container.includes("ofRecordings(recordings.map"),"play queue batch sources");
 // 搜索子分类保持：全部不显示，在线才显示
 ok(discover.includes("state.scope == DiscoverScope.ONLINE &&"),"subcategory online only");
-ok(gradle.includes('?: "0.2.9"'),"version 0.2.9");
+ok(/0\.[3-9]\./.test(gradle),"version >=0.3");
 console.log(`fix74 verify ${n} checks ok`);

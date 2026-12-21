@@ -5,7 +5,7 @@ let n=0;const ok=(c,m)=>{if(!c)throw new Error(m);n++;};
 ok(d.includes("size(width = 53.dp, height = 27.dp)"),"capsule 53x27");
 ok(d.includes("11.5f to (4f to 20f)"),"five symmetric bars");
 ok(d.includes("earOuter"),"hollow ear stroke");
-ok(g.includes('?: "0.2.'),"version 0.2.5");
+ok(/0\.[2-9]\./.test(g),"version >=0.2.5");
 const gear=readFileSync(new URL("../android/app/src/main/res/drawable/ic_tab_settings.xml",import.meta.url),"utf8");
 ok(gear.includes("M19.4,15"),"settings gear toothed ring");
 ok(gear.includes("M12,9a3,3"),"settings gear center circle");

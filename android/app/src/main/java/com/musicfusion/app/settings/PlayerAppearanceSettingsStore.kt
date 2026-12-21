@@ -32,6 +32,12 @@ enum class CoverEffect(val label: String) {
     HIDDEN("隐藏"),
 }
 
+/** 歌词展现特效（fix75 播放详情界面自定义，name 即落盘值）。 */
+enum class LyricEffect(val label: String) {
+    SWEEP("逐字扫光"), LINE("整行高亮"), FOCUS("放大聚焦"),
+    GLOW("呼吸光晕"), BOUNCE("逐字跳动"), PLAIN("纯净"),
+}
+
 /**
  * 某主题的绑定：三项各自可空，null = 不绑定（切到该主题时
  * 该项保持当前选择不变）。vizEnabled=false 表示绑定为关闭。
@@ -42,10 +48,12 @@ data class ThemeAppearanceBinding(
     val vizEnabled: Boolean? = null,
     val progressStyle: ProgressStyle? = null,
     val progressDynamic: ProgressDynamic? = null,
+    val lyricEffect: LyricEffect? = null,
 )
 
 data class PlayerAppearanceSettings(
     val coverEffect: CoverEffect = CoverEffect.ORIGINAL,
+    val lyricEffect: LyricEffect = LyricEffect.SWEEP,
     val bindings: Map<ThemeStyle, ThemeAppearanceBinding> = emptyMap(),
 ) {
     fun bindingFor(style: ThemeStyle): ThemeAppearanceBinding =
@@ -60,6 +68,7 @@ data class AppearanceCombo(
     val vizEffect: VisualizerEffect,
     val progressStyle: ProgressStyle,
     val progressDynamic: ProgressDynamic,
+    val lyricEffect: LyricEffect = LyricEffect.SWEEP,
 )
 
 val APPEARANCE_COMBOS: List<AppearanceCombo> = listOf(
@@ -114,12 +123,18 @@ class PlayerAppearanceSettingsStore(
                 progressDynamic = ProgressDynamic.entries.firstOrNull {
                     it.name == dao.get(bindingKey(style, "progress_dynamic"))
                 },
+                lyricEffect = LyricEffect.entries.firstOrNull {
+                    it.name == dao.get(bindingKey(style, "lyric_effect"))
+                },
             )
         }.filterValues { it != ThemeAppearanceBinding() }
         val loaded = PlayerAppearanceSettings(
             coverEffect = CoverEffect.entries.firstOrNull {
                 it.name == dao.get(KEY_COVER)
             } ?: CoverEffect.ORIGINAL,
+            lyricEffect = LyricEffect.entries.firstOrNull {
+                it.name == dao.get(KEY_LYRIC_EFFECT)
+            } ?: LyricEffect.SWEEP,
             bindings = bindings,
         )
         if (!userChanged) _state.value = loaded
@@ -129,6 +144,12 @@ class PlayerAppearanceSettingsStore(
         userChanged = true
         _state.update { it.copy(coverEffect = effect) }
         persist(KEY_COVER, effect.name)
+    }
+
+    fun setLyricEffect(effect: LyricEffect) {
+        userChanged = true
+        _state.update { it.copy(lyricEffect = effect) }
+        persist(KEY_LYRIC_EFFECT, effect.name)
     }
 
     /** 分别绑定：只改该主题的一项，其余绑定保持。 */
@@ -151,6 +172,10 @@ class PlayerAppearanceSettingsStore(
             bindingKey(style, "progress_dynamic"),
             binding.progressDynamic?.name ?: "",
         )
+        persist(
+            bindingKey(style, "lyric_effect"),
+            binding.lyricEffect?.name ?: "",
+        )
     }
 
     /** 切主题应用绑定后需宿主同步的外部设置（无绑定项为 null）。 */
@@ -165,6 +190,7 @@ class PlayerAppearanceSettingsStore(
     fun applyBinding(style: ThemeStyle): BindingApply {
         val binding = _state.value.bindingFor(style)
         binding.coverEffect?.let { setCoverEffect(it) }
+        binding.lyricEffect?.let { setLyricEffect(it) }
         return BindingApply(
             binding.vizEnabled, binding.vizEffect,
             binding.progressStyle, binding.progressDynamic,
@@ -177,6 +203,7 @@ class PlayerAppearanceSettingsStore(
 
     companion object {
         const val KEY_COVER = "player.cover_effect"
+        const val KEY_LYRIC_EFFECT = "player.lyric_effect"
         fun bindingKey(style: ThemeStyle, part: String): String =
             "theme.binding.${style.name.lowercase()}.$part"
     }

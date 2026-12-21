@@ -12,11 +12,11 @@ ok(store.includes("APPEARANCE_COMBOS")&&store.includes("原型频谱")&&store.in
 ok(store.includes("theme.binding.")&&store.includes("applyBinding"),"binding persist+apply");
 ok(player.includes("CoverEffectView(state, tokens, 220.dp"),"cover original position classic");
 ok(player.includes("CoverEffectView(state, tokens, 180.dp"),"cover original position stage");
-ok((player.match(/PlayerVisualizerStrip\(/g)||[]).length>=4,"viz strip detail+stage+fullscreen");
+ok((player.match(/PlayerVisualizerStrip\(/g)||[]).length>=3,"viz strip detail+stage"); // fix75 全屏收起
 ok(player.indexOf("PlayerVisualizerStrip(")<player.indexOf("PlayerControls(\n            state"),"viz above controls");
 ok(!player.includes("舞台页封面下方频谱条"),"old viz position gone");
 ok(!player.includes("ControlBarStyle"),"fix74 no control bar skin");
 ok(mine.includes("AppearanceEditor")&&mine.includes("绑定封面")&&mine.includes("绑定可视化")&&mine.includes("绑定进度条形状")&&mine.includes("一键组合"),"settings editor");
 ok(nav.includes("applyThemeWithBinding")&&nav.includes("onApplyAppearanceCombo"),"nav wiring");
-ok(/0\.2\.[89]/.test(gradle),"version >=0.2.8");
+ok(/0\.[2-9]\./.test(gradle),"version >=0.2");
 console.log(`fix73 verify ${n} checks ok`);

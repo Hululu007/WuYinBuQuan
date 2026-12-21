@@ -7,5 +7,5 @@ ok(p.includes("if (desktopLyricOn) Color(0xFF7EE0C3)"),"on same color as play");
 ok(p.includes("else Color(0xFFB9C4DE)"),"off grey");
 ok(p.includes("if (!desktopLyricOn)")&&p.includes(".height(1.5.dp)")&&p.includes(".align(Alignment.Center)"),"horizontal strikethrough center");
 ok(!p.includes("ic_desktop_lyric"),"old icon removed from capsule");
-ok(/0\.2\.[7-9]/.test(g),"version >=0.2.7");
+ok(/0\.[2-9]\./.test(g),"version >=0.2");
 console.log(`fix72 verify ${n} checks ok`);

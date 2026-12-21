@@ -50,6 +50,7 @@ import com.musicfusion.app.settings.APPEARANCE_COMBOS
 import com.musicfusion.app.settings.AppearanceCombo
 import com.musicfusion.app.settings.ProgressDynamic
 import com.musicfusion.app.settings.CoverEffect
+import com.musicfusion.app.settings.LyricEffect
 import com.musicfusion.app.settings.PlayerAppearanceSettings
 import com.musicfusion.app.settings.ThemeAppearanceBinding
 import androidx.compose.ui.graphics.Color
@@ -152,6 +153,7 @@ fun MineScreen(
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
     onPlayerStyleChange: (PlayerStyle) -> Unit = {},
     onCoverEffectChange: (CoverEffect) -> Unit = {},
+    onLyricEffectChange: (LyricEffect) -> Unit = {},
     onAppearanceBindingChange: (ThemeStyle, ThemeAppearanceBinding) -> Unit =
         { _, _ -> },
     onApplyAppearanceCombo: (AppearanceCombo) -> Unit = {},
@@ -614,6 +616,7 @@ fun MineScreen(
                         visualizerSettings = state.visualizerSettings,
                         playerControlSettings = state.playerControlSettings,
                         onCoverEffectChange = onCoverEffectChange,
+                        onLyricEffectChange = onLyricEffectChange,
                         onPlayerControlSettingsChange =
                             onPlayerControlSettingsChange,
                         onVisualizerSettingsChange = onVisualizerSettingsChange,
@@ -1828,6 +1831,7 @@ private fun AppearanceEditor(
     visualizerSettings: VisualizerSettings,
     playerControlSettings: PlayerControlSettings,
     onCoverEffectChange: (CoverEffect) -> Unit,
+    onLyricEffectChange: (LyricEffect) -> Unit,
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit,
     onVisualizerSettingsChange: (VisualizerSettings) -> Unit,
     onBindingChange: (ThemeStyle, ThemeAppearanceBinding) -> Unit,
@@ -1843,6 +1847,19 @@ private fun AppearanceEditor(
             FilterChip(
                 selected = appearance.coverEffect == effect,
                 onClick = { onCoverEffectChange(effect) },
+                label = { Text(effect.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Text(
+        "歌词展现特效",
+        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        LyricEffect.entries.forEach { effect ->
+            FilterChip(
+                selected = appearance.lyricEffect == effect,
+                onClick = { onLyricEffectChange(effect) },
                 label = { Text(effect.label, fontSize = tokens.bodySize) },
             )
         }
@@ -1955,6 +1972,23 @@ private fun AppearanceEditor(
                 selected = binding.coverEffect == effect,
                 onClick = {
                     onBindingChange(bindTheme, binding.copy(coverEffect = effect))
+                },
+                label = { Text(effect.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Text("绑定歌词特效", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        FilterChip(
+            selected = binding.lyricEffect == null,
+            onClick = { onBindingChange(bindTheme, binding.copy(lyricEffect = null)) },
+            label = { Text("不绑定", fontSize = tokens.bodySize) },
+        )
+        LyricEffect.entries.forEach { effect ->
+            FilterChip(
+                selected = binding.lyricEffect == effect,
+                onClick = {
+                    onBindingChange(bindTheme, binding.copy(lyricEffect = effect))
                 },
                 label = { Text(effect.label, fontSize = tokens.bodySize) },
             )

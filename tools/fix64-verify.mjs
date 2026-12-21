@@ -7,7 +7,7 @@ ok(mv.includes("fun MvCandidatePage"), "MV page exists");
 ok(!mv.includes("AlertDialog"), "no transparent dialog");
 ok(mv.includes("themeGlowBackground(tokens)"), "solid theme background");
 ok(nav.includes("MvCandidatePage("), "nav uses page");
-ok(/\?: "0\.2\.\d+"/.test(gradle), "versionName 0.2.x");
+ok(/\?: "0\.[2-9]\.\d+"/.test(gradle), "versionName 0.2.x");
 ok(/\?: 20\d000/.test(gradle), "versionCode 20x000");
 const karaoke = readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app/ui/viewmodel/KaraokeViewModel.kt", import.meta.url), "utf8");
 ok(karaoke.includes("enterFromPlayer"), "karaoke enterFromPlayer");

@@ -1,5 +1,11 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M4,10h2.5v7H4zM8.25,6H10.75v13H8.25zM12.5,13h2.5v4h-2.5zM16.75,8h2.5v11h-2.5z" android:fillColor="#FF000000"/>
+    <!-- fix75 照原型：五根圆角律动柱居中对齐（短/高/中/最高/短），
+         线宽 2.4、圆头，不再用底对齐粗方柱 -->
+    <path
+        android:pathData="M3.6,9.5v5M7.8,5.5v13M12,8.5v7M16.2,4v16M20.4,10v4"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"/>
 </vector>

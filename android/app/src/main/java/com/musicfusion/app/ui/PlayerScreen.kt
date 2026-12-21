@@ -37,6 +37,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.LocalContext
@@ -98,6 +103,8 @@ import com.musicfusion.app.player.VisualizerParams
 import com.musicfusion.app.settings.PlayerControlSettings
 import com.musicfusion.app.settings.ProgressDynamic
 import com.musicfusion.app.settings.CoverEffect
+import com.musicfusion.app.settings.LyricEffect
+import com.musicfusion.app.player.VisualizerEffect
 import com.musicfusion.app.settings.PlayerAppearanceSettings
 import com.musicfusion.app.settings.ProgressStyle
 import com.musicfusion.app.settings.ProgressThumbStyle
@@ -117,7 +124,7 @@ import androidx.compose.foundation.border
  * visualizerFrameSource（真实音频帧，挂播放器音频会话，
  * 见 ui/VisualizerHost.kt）或开启 visualizerDemoMode
  * （演示数据、画面标注）时才显示；顶栏「可视化」进独立
- * 全屏窗口（onOpenVisualizer，宿主处理权限与数据源）。
+ * 面板（fix75 点开界面自定义）。
  */
 
 /** 逐字歌词行（与 protocol LyricLine 同构；无字级时间戳时宿主生成伪逐字）。 */
@@ -218,8 +225,14 @@ fun PlayerScreen(
     visualizerParams: VisualizerParams = VisualizerParams(),
     /** 可视化演示模式（合成数据、画面标注），默认关。 */
     visualizerDemoMode: Boolean = false,
-    /** 打开独立可视化窗口（顶栏入口，宿主处理权限/数据源）。 */
-    onOpenVisualizer: () -> Unit = {},
+    /** fix75 顶栏可视化按钮点开界面自定义面板（不再跳设置）。 */
+    onCoverEffectChange: (CoverEffect) -> Unit = {},
+    onLyricEffectChange: (LyricEffect) -> Unit = {},
+    onVisualizerEffectChange: (VisualizerEffect?) -> Unit = {},
+    onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
+    /** 歌词全屏快捷：睡眠定时剩余分钟（null 未设定）与设定/取消。 */
+    sleepTimerRemainingMinutes: Int? = null,
+    onSleepTimer: (Int?) -> Unit = {},
     /** fix63 歌词兜底：搜索候选/本地上传，宿主接 PlayerViewModel。 */
     lyricPicker: LyricPickerUiState = LyricPickerUiState(),
     onOpenLyricSearch: () -> Unit = {},
@@ -259,11 +272,9 @@ fun PlayerScreen(
                     onBack = { lyricFullscreen = false },
                     playerControlSettings = playerControlSettings,
                     appearance = appearance,
-                    visualizerEnabled = visualizerEnabled,
-                    visualizerHeightDp = visualizerHeightDp,
-                    visualizerFrameSource = visualizerFrameSource,
-                    visualizerParams = visualizerParams,
-                    visualizerDemoMode = visualizerDemoMode,
+                    sleepTimerRemainingMinutes =
+                        sleepTimerRemainingMinutes,
+                    onSleepTimer = onSleepTimer,
                     onOpenLyricSearch = onOpenLyricSearch,
                     onUploadLyric = onUploadLyric,
                 )
@@ -273,10 +284,12 @@ fun PlayerScreen(
                 ThemeStyle.PROTOTYPE -> ClassicPlayer(
                     state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
                     onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
-                    onCollapse, onPlayModeSelected, onOpenVisualizer,
+                    onCollapse, onPlayModeSelected,
                     visualizerFrameSource, visualizerParams, visualizerDemoMode,
                     visualizerEnabled, visualizerHeightDp,
                     playerControlSettings, appearance,
+                    onCoverEffectChange, onLyricEffectChange,
+                    onVisualizerEffectChange, onPlayerControlSettingsChange,
                     onOpenLyrics = { lyricFullscreen = true },
                     onOpenLyricSearch = onOpenLyricSearch,
                     onUploadLyric = onUploadLyric,
@@ -286,8 +299,10 @@ fun PlayerScreen(
                     onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
                     onCollapse, coverPalette, onPlayModeSelected,
                     visualizerFrameSource, visualizerParams, visualizerDemoMode,
-                    onOpenVisualizer, visualizerEnabled, visualizerHeightDp,
+                    visualizerEnabled, visualizerHeightDp,
                     playerControlSettings, appearance,
+                    onCoverEffectChange, onLyricEffectChange,
+                    onVisualizerEffectChange, onPlayerControlSettingsChange,
                     onOpenLyrics = { lyricFullscreen = true },
                     onOpenLyricSearch = onOpenLyricSearch,
                     onUploadLyric = onUploadLyric,
@@ -326,7 +341,6 @@ private fun ClassicPlayer(
     onOpenQueue: () -> Unit,
     onCollapse: () -> Unit,
     onPlayModeSelected: (PlayMode) -> Unit = {},
-    onOpenVisualizer: () -> Unit = {},
     visualizerFrameSource: VisualizerFrameSource? = null,
     visualizerParams: VisualizerParams = VisualizerParams(),
     visualizerDemoMode: Boolean = false,
@@ -334,12 +348,24 @@ private fun ClassicPlayer(
     visualizerHeightDp: Int = 72,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
     appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
+    onCoverEffectChange: (CoverEffect) -> Unit = {},
+    onLyricEffectChange: (LyricEffect) -> Unit = {},
+    onVisualizerEffectChange: (VisualizerEffect?) -> Unit = {},
+    onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
     onOpenLyrics: () -> Unit = {},
     onOpenLyricSearch: () -> Unit = {},
     onUploadLyric: (String, String) -> Unit = { _, _ -> },
 ) {
+    var customizeOpen by rememberSaveable { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
-        PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected, onOpenVisualizer)
+        PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected,
+            onToggleCustomize = { customizeOpen = !customizeOpen })
+        if (customizeOpen) CustomizePanel(
+            tokens, appearance, visualizerEnabled, visualizerParams,
+            playerControlSettings, onCoverEffectChange,
+            onLyricEffectChange, onVisualizerEffectChange,
+            onPlayerControlSettingsChange,
+        )
         Spacer(Modifier.height(tokens.sectionSpacing))
         Text(
             state.title,
@@ -360,7 +386,8 @@ private fun ClassicPlayer(
         Spacer(Modifier.height(tokens.sectionSpacing * 2))
         // 点歌词进入独立全屏歌词页（与带封面详情页区分）
         Box(modifier = Modifier.fillMaxWidth().clickable { onOpenLyrics() }) {
-            LyricBlock(state, tokens, centered = false)
+            LyricBlock(state, tokens, centered = false,
+                lyricEffect = appearance.lyricEffect)
         }
         LyricFallbackActions(state, tokens, centered = false,
             onOpenLyricSearch, onUploadLyric)
@@ -399,11 +426,14 @@ private fun StagePlayer(
     visualizerFrameSource: VisualizerFrameSource? = null,
     visualizerParams: VisualizerParams = VisualizerParams(),
     visualizerDemoMode: Boolean = false,
-    onOpenVisualizer: () -> Unit = {},
     visualizerEnabled: Boolean = true,
     visualizerHeightDp: Int = 72,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
     appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
+    onCoverEffectChange: (CoverEffect) -> Unit = {},
+    onLyricEffectChange: (LyricEffect) -> Unit = {},
+    onVisualizerEffectChange: (VisualizerEffect?) -> Unit = {},
+    onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
     onOpenLyrics: () -> Unit = {},
     onOpenLyricSearch: () -> Unit = {},
     onUploadLyric: (String, String) -> Unit = { _, _ -> },
@@ -432,8 +462,16 @@ private fun StagePlayer(
                 ),
             ),
         )
+        var customizeOpen by rememberSaveable { mutableStateOf(false) }
         Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
-            PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected, onOpenVisualizer)
+            PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected,
+                onToggleCustomize = { customizeOpen = !customizeOpen })
+            if (customizeOpen) CustomizePanel(
+                tokens, appearance, visualizerEnabled, visualizerParams,
+                playerControlSettings, onCoverEffectChange,
+                onLyricEffectChange, onVisualizerEffectChange,
+                onPlayerControlSettingsChange,
+            )
             Spacer(Modifier.height(tokens.sectionSpacing))
             Text(
                 state.title,
@@ -462,6 +500,7 @@ private fun StagePlayer(
                     lyricActive = gradient?.lyricActive,
                     lyricInactive = gradient?.lyricInactive,
                     muted = gradient?.muted,
+                    lyricEffect = appearance.lyricEffect,
                 )
             }
             LyricFallbackActions(state, tokens, centered = true,
@@ -502,11 +541,8 @@ private fun FullscreenLyricPlayer(
     onBack: () -> Unit,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
     appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
-    visualizerEnabled: Boolean = true,
-    visualizerHeightDp: Int = 72,
-    visualizerFrameSource: VisualizerFrameSource? = null,
-    visualizerParams: VisualizerParams = VisualizerParams(),
-    visualizerDemoMode: Boolean = false,
+    sleepTimerRemainingMinutes: Int? = null,
+    onSleepTimer: (Int?) -> Unit = {},
     onOpenLyricSearch: () -> Unit = {},
     onUploadLyric: (String, String) -> Unit = { _, _ -> },
 ) {
@@ -546,16 +582,41 @@ private fun FullscreenLyricPlayer(
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                LyricBlock(state, tokens, centered = true, expanded = true)
+                LyricBlock(state, tokens, centered = true, expanded = true,
+                    lyricEffect = appearance.lyricEffect)
                 LyricFallbackActions(state, tokens, centered = true,
                     onOpenLyricSearch, onUploadLyric)
             }
         }
-        // fix73 歌词全屏与详情同位：可视化在控制条正上方，封面收起
-        PlayerVisualizerStrip(
-            visualizerEnabled, visualizerHeightDp, visualizerFrameSource,
-            visualizerParams, visualizerDemoMode,
-        )
+        // fix75 歌词全屏只留歌词+歌词设置+播放快捷：无封面/
+        // 可视化/界面自定义/模式切换；快捷行快退快进+睡眠定时
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = {
+                onSeek((state.positionMs - 10_000).coerceAtLeast(0))
+            }) { Text("-10秒", color = tokens.onBackground) }
+            TextButton(onClick = {
+                if (sleepTimerRemainingMinutes != null) onSleepTimer(null)
+                else onSleepTimer(30)
+            }) {
+                Text(
+                    sleepTimerRemainingMinutes?.let { "睡眠 ${it}分" }
+                        ?: "睡眠定时",
+                    color = if (sleepTimerRemainingMinutes != null)
+                        tokens.primary else tokens.onBackground,
+                )
+            }
+            TextButton(onClick = {
+                val target = state.positionMs + 10_000
+                onSeek(
+                    if (state.durationMs > 0)
+                        target.coerceAtMost(state.durationMs) else target,
+                )
+            }) { Text("+10秒", color = tokens.onBackground) }
+        }
         PlayerControls(
             state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
             onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
@@ -928,6 +989,147 @@ private fun LyricSearchDialog(
     )
 }
 
+
+/**
+ * fix75 可视化与界面自定义面板：藏在顶部「K歌」最右侧可视化
+ * 按钮里（详情页不再单独占行）。首节音频可视化，其后界面
+ * 自定义三节：播放封面 / 歌词展现特效 / 进度条样式，与设置
+ * 同一套选择、两处同步保存。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CustomizePanel(
+    tokens: MusicFusionTokens,
+    appearance: PlayerAppearanceSettings,
+    visualizerEnabled: Boolean,
+    visualizerParams: VisualizerParams,
+    controlSettings: PlayerControlSettings,
+    onCoverEffectChange: (CoverEffect) -> Unit,
+    onLyricEffectChange: (LyricEffect) -> Unit,
+    onVisualizerEffectChange: (VisualizerEffect?) -> Unit,
+    onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth()
+            .padding(vertical = tokens.itemSpacing),
+        shape = RoundedCornerShape(tokens.cardRadius),
+        colors = CardDefaults.cardColors(
+            containerColor = tokens.card,
+            contentColor = tokens.onSurface,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .heightIn(max = 380.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(tokens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+        ) {
+            Text(
+                "可视化与界面自定义",
+                fontSize = tokens.bodySize, fontWeight = FontWeight.Bold,
+            )
+            Text("音频可视化（播放控制条正上方）",
+                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+            FlowRow(horizontalArrangement =
+                Arrangement.spacedBy(tokens.chipSpacing)) {
+                listOf(
+                    VisualizerEffect.BARS to "频谱柱",
+                    VisualizerEffect.WAVE to "波形",
+                    VisualizerEffect.CIRCULAR to "声波圈",
+                ).forEach { (effect, label) ->
+                    FilterChip(
+                        selected = visualizerEnabled &&
+                            visualizerParams.effect == effect,
+                        onClick = { onVisualizerEffectChange(effect) },
+                        label = { Text(label, fontSize = tokens.bodySize) },
+                    )
+                }
+                FilterChip(
+                    selected = !visualizerEnabled,
+                    onClick = { onVisualizerEffectChange(null) },
+                    label = { Text("关闭", fontSize = tokens.bodySize) },
+                )
+            }
+            Text("播放封面（原位置不动，只换呈现）",
+                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+            FlowRow(horizontalArrangement =
+                Arrangement.spacedBy(tokens.chipSpacing)) {
+                CoverEffect.entries.forEach { effect ->
+                    FilterChip(
+                        selected = appearance.coverEffect == effect,
+                        onClick = { onCoverEffectChange(effect) },
+                        label = { Text(effect.label,
+                            fontSize = tokens.bodySize) },
+                    )
+                }
+            }
+            Text("歌词展现特效",
+                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+            FlowRow(horizontalArrangement =
+                Arrangement.spacedBy(tokens.chipSpacing)) {
+                LyricEffect.entries.forEach { effect ->
+                    FilterChip(
+                        selected = appearance.lyricEffect == effect,
+                        onClick = { onLyricEffectChange(effect) },
+                        label = { Text(effect.label,
+                            fontSize = tokens.bodySize) },
+                    )
+                }
+            }
+            Text("进度条样式（形状）",
+                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+            FlowRow(horizontalArrangement =
+                Arrangement.spacedBy(tokens.chipSpacing)) {
+                ProgressStyle.entries.forEach { style ->
+                    FilterChip(
+                        selected = controlSettings.progressStyle == style,
+                        onClick = {
+                            onPlayerControlSettingsChange(
+                                controlSettings.copy(progressStyle = style))
+                        },
+                        label = { Text(style.label,
+                            fontSize = tokens.bodySize) },
+                    )
+                }
+            }
+            Text("进度条样式（动态）",
+                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+            FlowRow(horizontalArrangement =
+                Arrangement.spacedBy(tokens.chipSpacing)) {
+                ProgressDynamic.entries.forEach { dynamic ->
+                    FilterChip(
+                        selected = controlSettings.progressDynamic == dynamic,
+                        onClick = {
+                            onPlayerControlSettingsChange(
+                                controlSettings.copy(
+                                    progressDynamic = dynamic))
+                        },
+                        label = { Text(dynamic.label,
+                            fontSize = tokens.bodySize) },
+                    )
+                }
+            }
+            Text("进度条样式（滑块）",
+                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+            FlowRow(horizontalArrangement =
+                Arrangement.spacedBy(tokens.chipSpacing)) {
+                ProgressThumbStyle.entries.forEach { thumb ->
+                    FilterChip(
+                        selected = controlSettings.thumbStyle == thumb,
+                        onClick = {
+                            onPlayerControlSettingsChange(
+                                controlSettings.copy(thumbStyle = thumb))
+                        },
+                        label = { Text(thumb.label,
+                            fontSize = tokens.bodySize) },
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** 顶栏：返回图标 + 模式切换（听歌|MV|K歌，两风格共用）。MV 当前曲有来源时可用。 */
 @Composable
 private fun PlayerTopBar(
@@ -935,7 +1137,7 @@ private fun PlayerTopBar(
     state: PlayerUiState,
     onCollapse: () -> Unit,
     onPlayModeSelected: (PlayMode) -> Unit,
-    onOpenVisualizer: () -> Unit = {},
+    onToggleCustomize: () -> Unit = {},
 ) {
     val content = tokens.onBackground.copy(alpha = tokens.controlAlpha)
     val currentMode = when (state.mvState.mode) {
@@ -982,11 +1184,12 @@ private fun PlayerTopBar(
                 }
             }
         }
-        // 独立可视化窗口入口（fix47 改图标功能按钮，真实频谱需录音权限）
-        IconButton(onClick = onOpenVisualizer) {
+        // fix75 可视化按钮在顶部「K歌」标签最右侧，点开
+        // 「可视化与界面自定义」面板（藏封面/歌词特效/进度条）
+        IconButton(onClick = onToggleCustomize) {
             Icon(
                 painterResource(R.drawable.ic_visualizer),
-                contentDescription = "可视化",
+                contentDescription = "可视化与界面自定义",
                 tint = content,
                 modifier = Modifier.size(24.dp),
             )
@@ -1031,6 +1234,8 @@ private fun LyricBlock(
     muted: Color? = null,
     /** 全屏歌词页：字号放大、前后行更多，与详情页歌词块区分。 */
     expanded: Boolean = false,
+    /** fix75 歌词展现特效（详情界面自定义选择）。 */
+    lyricEffect: LyricEffect = LyricEffect.SWEEP,
 ) {
     val activeColor = lyricActive ?: tokens.lyricActive
     val inactiveColor = lyricInactive ?: tokens.lyricInactive
@@ -1054,8 +1259,19 @@ private fun LyricBlock(
     }
     val posMs = if (state.isPlaying) framePosMs else state.positionMs
     val align = if (centered) TextAlign.Center else TextAlign.Start
-    val currentSize = if (expanded)
+    val baseCurrentSize = if (expanded)
         (tokens.lyricCurrentSize.value + 8).sp else tokens.lyricCurrentSize
+    // 放大聚焦：当前行再放大；呼吸光晕：当前行透明度呼吸
+    val currentSize = if (lyricEffect == LyricEffect.FOCUS)
+        (baseCurrentSize.value * 1.18f).sp else baseCurrentSize
+    val lyricTransition = rememberInfiniteTransition(label = "lyricFx")
+    val lyricPulse by lyricTransition.animateFloat(
+        initialValue = 0.72f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(900, easing = LinearEasing), RepeatMode.Reverse,
+        ),
+        label = "lyricPulse",
+    )
     val nextSize = if (expanded)
         (tokens.lyricNextSize.value + 3).sp else tokens.lyricNextSize
     val lineModifier = Modifier.fillMaxWidth()
@@ -1099,12 +1315,19 @@ private fun LyricBlock(
             }
         val current = state.lyricLines.getOrNull(currentIndex)
         if (current != null) {
-            if (current.words.isEmpty()) {
+            if (current.words.isEmpty() ||
+                lyricEffect == LyricEffect.PLAIN ||
+                lyricEffect == LyricEffect.LINE
+            ) {
+                // 纯净：整行常色不扫光；整行高亮：到行整行亮起
                 Text(
                     current.text,
                     fontSize = currentSize,
                     fontWeight = FontWeight.Bold,
-                    color = activeColor,
+                    color = if (lyricEffect == LyricEffect.PLAIN)
+                        inactiveColor else activeColor.copy(
+                        alpha = if (lyricEffect == LyricEffect.GLOW &&
+                            state.isPlaying) lyricPulse else 1f),
                     textAlign = align,
                     modifier = lineModifier,
                 )
@@ -1120,8 +1343,18 @@ private fun LyricBlock(
                             withStyle(
                                 SpanStyle(
                                     color = lerp(
-                                        inactiveColor, activeColor, fraction),
+                                        inactiveColor, activeColor, fraction)
+                                        .copy(alpha = if (
+                                            lyricEffect == LyricEffect.GLOW &&
+                                            state.isPlaying
+                                        ) lyricPulse else 1f),
                                     fontWeight = FontWeight.Bold,
+                                    // 逐字跳动：唱到的字放大
+                                    fontSize = if (
+                                        lyricEffect == LyricEffect.BOUNCE &&
+                                        fraction in 0.01f..0.99f
+                                    ) (currentSize.value * 1.22f).sp
+                                    else currentSize,
                                 ),
                             ) { append(word.text) }
                         }
@@ -1216,6 +1449,18 @@ private fun PlayerControls(
                 fontSize = tokens.bodySize, color = mutedColor,
             )
         }
+        // fix75 计时与进度条合并一行：当前时间左端、总时长右端，
+        // 不再单独占一行，给歌词腾空间（详情/歌词全屏共用）
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+        if (controlSettings.showTimeLabels) Text(
+            formatMs(dragMs?.toLong() ?: state.positionMs),
+            fontSize = tokens.captionSize, color = mutedColor,
+            modifier = Modifier.padding(end = 8.dp),
+        )
+        Box(modifier = Modifier.weight(1f)) {
         if (state.durationMs > 0) {
             // 自定义圆形滑块+细轨道：M3 默认竖条 thumb 真机观感像渲染异常
             Slider(
@@ -1370,18 +1615,12 @@ private fun PlayerControls(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        if (controlSettings.showTimeLabels) Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                formatMs(dragMs?.toLong() ?: state.positionMs),
-                fontSize = tokens.captionSize, color = mutedColor,
-            )
-            Text(
-                formatMs(state.durationMs),
-                fontSize = tokens.captionSize, color = mutedColor,
-            )
+        }
+        if (controlSettings.showTimeLabels) Text(
+            formatMs(state.durationMs),
+            fontSize = tokens.captionSize, color = mutedColor,
+            modifier = Modifier.padding(start = 8.dp),
+        )
         }
         // 提示位固定高度，出现/消失不顶动控件行
         // 提示锚定被点按钮位置：上一首靠左、播放居中、下一首靠右

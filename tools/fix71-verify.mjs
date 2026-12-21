@@ -7,5 +7,5 @@ ok(d.includes("arcTo(Rect(ex(6f), ey(2f), ex(19f), ey(15f)), 180f, 180f"),"ear o
 ok(d.includes("arcTo(Rect(ex(10f), ey(6f), ex(15f), ey(11f)), 0f, -180f"),"ear inner arc prototype");
 ok(d.includes("VoiceMicIcon")&&!d.includes("🎤"),"voice mic line icon no emoji");
 ok((d.match(/VoiceMicIcon\(color/g)||[]).length===3,"voice mic both search boxes");
-ok(/0\.2\.[6-9]/.test(g),"version >=0.2.6");
+ok(/0\.[2-9]\./.test(g),"version >=0.2");
 console.log(`fix71 verify ${n} checks ok`);

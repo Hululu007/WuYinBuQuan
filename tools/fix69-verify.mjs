@@ -10,6 +10,6 @@ ok(d.includes("bars"), "bars present");
 ok(d.includes("StrokeCap.Round"), "round caps");
 ok(d.includes("ear"), "cradle present");
 ok(dec.includes("fix69") && dec.includes("作废fix68大胶囊框"), "decisions fix69");
-ok(/\?: "0\.2\.\d+"/.test(g), "versionName 0.2.x");
+ok(/\?: "0\.[2-9]\.\d+"/.test(g), "versionName 0.2.x");
 ok(/20\d000/.test(g), "versionCode 20x000");
 console.log(`fix69 verify ${n} checks ok`);
