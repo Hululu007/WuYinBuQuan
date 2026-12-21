@@ -1297,13 +1297,27 @@ fun MiniPlayerBar(
             hintSeq++
             onToggleDesktopLyric()
         }) {
-            Icon(
-                painterResource(R.drawable.ic_desktop_lyric),
-                contentDescription = "桌面歌词",
-                tint = if (desktopLyricOn) Color(0xFF7EE0C3)
-                    else Color(0xFFB9C4DE),
-                modifier = Modifier.size(24.dp),
-            )
+            // fix72 照原型：开 LRC 与播放键同色无删除线；关灰色 LRC
+            // 水平删除线从字母中间穿过（不遮挡字母上下）。
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    "LRC",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp,
+                    color = if (desktopLyricOn) Color(0xFF7EE0C3)
+                        else Color(0xFFB9C4DE),
+                )
+                if (!desktopLyricOn) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = 1.dp)
+                            .height(1.5.dp)
+                            .align(Alignment.Center)
+                            .background(Color(0xFFB9C4DE)),
+                    )
+                }
+            }
         }
         IconButton(onClick = {
             hint = if (state.isPlaying) "已暂停" else "播放中"

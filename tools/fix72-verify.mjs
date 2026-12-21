@@ -1,0 +1,11 @@
+import { readFileSync } from "node:fs";
+const p=readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt",import.meta.url),"utf8");
+const g=readFileSync(new URL("../android/app/build.gradle.kts",import.meta.url),"utf8");
+let n=0;const ok=(c,m)=>{if(!c)throw new Error(m);n++;};
+ok(p.includes('"LRC"')&&p.includes("FontWeight.Bold"),"LRC text");
+ok(p.includes("if (desktopLyricOn) Color(0xFF7EE0C3)"),"on same color as play");
+ok(p.includes("else Color(0xFFB9C4DE)"),"off grey");
+ok(p.includes("if (!desktopLyricOn)")&&p.includes(".height(1.5.dp)")&&p.includes(".align(Alignment.Center)"),"horizontal strikethrough center");
+ok(!p.includes("ic_desktop_lyric"),"old icon removed from capsule");
+ok(g.includes('?: "0.2.7"'),"version 0.2.7");
+console.log(`fix72 verify ${n} checks ok`);

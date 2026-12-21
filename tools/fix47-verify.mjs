@@ -15,7 +15,7 @@ const appNav = read("ui/AppNav.kt");
 const mine = read("ui/MineScreen.kt");
 let passed = 0;
 const check = (n, c) => { assert(c, n); passed++; console.log(`ok - ${n}`); };
-check("胶囊桌面歌词图标", player.includes("R.drawable.ic_desktop_lyric"));
+check("胶囊桌面歌词图标", player.includes('"LRC"'));
 check("胶囊播放暂停图标", player.includes("ic_player_pause") && player.includes("ic_player_play"));
 check("点按提示5秒淡出", player.includes("delay(5_000)") && player.includes("fadeOut"));
 check("胶囊深色半透明底(fix50口径)", player.includes("color = Color(0xE61A2038),") && !player.includes("navigationBar ?: tokens.card"));
