@@ -858,34 +858,22 @@ private fun LyricFallbackActions(
                         color = tokens.onSurfaceMuted,
                     )
                 }
-                // fix77 描边浅底圆角功能框：三段水平排列、垂直
-                // 居中对齐、同字号（去掉 padding(top) 对齐 hack）
+                // fix79 照原型：描边+浅底(卡片原alpha白5.5%,禁copy改alpha成大灰块)
+                // 圆角12dp,三段同字号水平垂直对齐,纯文本可点去TextButton默认高
                 Row(
-                    horizontalArrangement = align,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(tokens.cardRadius))
-                        .background(
-                            tokens.card.copy(alpha = 0.6f),
-                            RoundedCornerShape(tokens.cardRadius),
-                        )
-                        .border(
-                            1.dp, tokens.outline,
-                            RoundedCornerShape(tokens.cardRadius),
-                        )
-                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(tokens.card, RoundedCornerShape(12.dp))
+                        .border(1.dp, tokens.outline, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
                 ) {
-                    Text(
-                        "歌词不对？",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    TextButton(onClick = onOpenLyricSearch) {
-                        Text("搜索歌词", fontSize = tokens.captionSize)
-                    }
-                    TextButton(
-                        onClick = { uploadLauncher.launch(arrayOf("*/*")) },
-                    ) { Text("上传本地歌词", fontSize = tokens.captionSize) }
+                    Text("歌词不对？", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted, maxLines = 1)
+                    Text("搜索歌词", fontSize = tokens.captionSize, color = tokens.primary, maxLines = 1,
+                        modifier = Modifier.clickable { onOpenLyricSearch() })
+                    Text("上传本地歌词", fontSize = tokens.captionSize, color = tokens.primary, maxLines = 1,
+                        modifier = Modifier.clickable { uploadLauncher.launch(arrayOf("*/*")) })
                 }
             }
         }

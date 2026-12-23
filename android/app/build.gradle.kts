@@ -18,14 +18,14 @@ plugins {
 // 注入方式（优先级：Gradle property > 环境变量 > 本地缺省）：
 //   gradle :app:assembleRelease -PversionName=0.2.0 -PversionCode=200000
 //   或 VERSION_NAME=0.2.0 VERSION_CODE=200000 gradle :app:assembleRelease
-// 缺省 0.3.3 / 303000 供本地与 debug CI（fix78，每批递增）（现有 android.yml 不传参，行为不变）；
+// 缺省 0.3.4 / 304000 供本地与 debug CI（fix79，每批递增）（现有 android.yml 不传参，行为不变）；
 // 正式发布由 .github/workflows/release.yml 按上式算码后注入，不要手填错位。
 fun gradlePropertyOrEnv(name: String, envName: String): String? =
     (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() }
         ?: System.getenv(envName)?.takeIf { it.isNotBlank() }
 
 val appVersionName: String =
-    gradlePropertyOrEnv("versionName", "VERSION_NAME") ?: "0.3.3"
+    gradlePropertyOrEnv("versionName", "VERSION_NAME") ?: "0.3.4"
 val appVersionCode: Int =
     gradlePropertyOrEnv("versionCode", "VERSION_CODE")?.let { raw ->
         raw.toIntOrNull()
@@ -33,7 +33,7 @@ val appVersionCode: Int =
                 "versionCode 必须是正整数，收到 \"$raw\"" +
                     "（-PversionCode 或环境变量 VERSION_CODE，推导公式见 docs/release-signing.md）"
             )
-    } ?: 303000
+    } ?: 304000
 if (appVersionCode <= 0) {
     throw GradleException("versionCode 必须 > 0，收到 $appVersionCode")
 }

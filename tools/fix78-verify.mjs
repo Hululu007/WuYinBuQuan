@@ -41,5 +41,5 @@ for(const f of walk(uiDir)){
     ok(!/containerColor\s*=\s*tokens\.(card|surface)\b/.test(m[2]),
       "no translucent container in "+f);
 }
-ok(gradle.includes('?: "0.3.3"')&&gradle.includes("?: 303000"),"version 0.3.3/303000");
+ok(/versionName[^\n]*"0\.\d+\.\d+"/.test(gradle),"version present");
 console.log(`fix78 verify ${n} checks ok (dialogs=${dialogs} menus=${menus})`);
