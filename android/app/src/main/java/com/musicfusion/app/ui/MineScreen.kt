@@ -56,6 +56,8 @@ import com.musicfusion.app.settings.ThemeAppearanceBinding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
+import com.musicfusion.app.sync.JellyfinConfig
+import com.musicfusion.app.sync.NasServerKind
 import com.musicfusion.app.ui.theme.PlayerStyle
 import com.musicfusion.app.ui.theme.ThemeMode
 import com.musicfusion.app.ui.theme.ThemeStyle
@@ -83,6 +85,8 @@ data class MineUiState(
     val nasState: com.musicfusion.app.sync.NasConnectionState =
         com.musicfusion.app.sync.NasConnectionState.UNCONFIGURED,
     val serverUrl: String = "",
+    /** fix76 Jellyfin/Navidrome 已连接配置（null 未连接）。 */
+    val jellyfinConfig: JellyfinConfig? = null,
     val syncLabel: String? = null,
     /** 操作结果回显：插件导入成功/失败、连接/同步结果等。 */
     val message: String? = null,
@@ -144,6 +148,10 @@ fun MineScreen(
     onRemovePlugin: (InstalledPlugin) -> Unit,
     onConnectServer: (url: String, username: String, password: String) -> Unit,
     onDisconnectServer: () -> Unit,
+    /** fix76 Jellyfin/Navidrome 测试连接并保存（只存 token）。 */
+    onConnectJellyfin: (NasServerKind, String, String, String, Int) -> Unit =
+        { _, _, _, _, _ -> },
+    onDisconnectJellyfin: () -> Unit = {},
     onSyncNow: () -> Unit = {},
     onThemeStyleChange: (ThemeStyle) -> Unit = {},
     onThemeModeChange: (ThemeMode) -> Unit = {},
@@ -221,7 +229,7 @@ fun MineScreen(
         if (highlightNasNonce > 0) {
             // NAS 入口直达填写界面（fix38）：未连接直接弹连接弹窗；
             // 已连接进曲库与存储子页定位 NAS 卡（同步/断开在卡上）
-            if (state.serverConnected) {
+            if (state.serverConnected || state.jellyfinConfig != null) {
                 settingsPage = SettingsPage.LIBRARY
                 highlightItem(nasIndex)
             } else {
@@ -264,7 +272,7 @@ fun MineScreen(
             "插件 音源 导入 MusicFree LX 备份",
             SettingsPage.PLUGINS, sectionBase + 1),
         SettingsEntry("NAS服务器", "设置 › 曲库与存储",
-            "NAS 服务器 连接 同步 曲库 Jellyfin Subsonic",
+            "NAS 服务器 连接 同步 曲库 Jellyfin Navidrome Subsonic 只读",
             SettingsPage.LIBRARY, nasIndex),
         SettingsEntry("存储管理", "设置 › 曲库与存储",
             "存储 下载目录 清理 占用", SettingsPage.LIBRARY, nasIndex + 1),
@@ -302,7 +310,8 @@ fun MineScreen(
                 PageHeader(
                     nasState = state.nasState,
                     onNasStatusClick = {
-                        if (state.serverConnected) {
+                        if (state.serverConnected ||
+                            state.jellyfinConfig != null) {
                             settingsPage = SettingsPage.LIBRARY
                             highlightItem(nasIndex)
                         } else showConnect = true
@@ -919,6 +928,21 @@ fun MineScreen(
                     NasStatusRow(state.nasState, onClick = {
                         if (!state.serverConnected) showConnect = true
                     })
+                    state.jellyfinConfig?.let { cfg ->
+                        Text(
+                            "已连接 ${cfg.displayName}（只读）：" +
+                                cfg.baseUrl,
+                        )
+                        Text(
+                            "浏览/搜索/播放/歌词/MV 只读；" +
+                                "存 NAS、删除、改标签、改歌单不可用",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                        TextButton(onClick = onDisconnectJellyfin) {
+                            Text("断开 ${cfg.displayName}")
+                        }
+                    }
                     if (state.serverConnected) {
                         Text("已连接：${state.serverUrl}")
                         state.syncLabel?.let { Text(it) }
@@ -1210,27 +1234,97 @@ fun MineScreen(
         )
     }
     if (showConnect) {
+        // fix76 三选一：五音不全服务器 / Jellyfin / Navidrome，
+        // 后两者同形表单，测试连接认证成功只存 token 不存密码
+        var kind by remember { mutableStateOf(NasServerKind.WUYIN) }
         var url by remember { mutableStateOf(state.serverUrl) }
         var username by remember { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
+        var transcodeKbps by remember { mutableStateOf(0) }
         AlertDialog(
             onDismissRequest = { showConnect = false },
-            title = { Text("连接服务端") },
+            title = { Text("配置NAS服务器") },
             text = {
-                Column {
-                    OutlinedTextField(url, { url = it }, label = { Text("服务端地址") })
-                    OutlinedTextField(username, { username = it }, label = { Text("账号") })
-                    OutlinedTextField(password, { password = it }, label = { Text("密码") })
+                Column(
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        NasServerKind.entries.forEach { k ->
+                            FilterChip(
+                                selected = kind == k,
+                                onClick = { kind = k },
+                                label = { Text(k.label) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        url, { url = it },
+                        label = {
+                            Text(
+                                if (kind == NasServerKind.NAVIDROME)
+                                    "服务器地址（自动补 /jellyfin）"
+                                else "服务器地址",
+                            )
+                        },
+                    )
+                    OutlinedTextField(username, { username = it },
+                        label = { Text("用户名") })
+                    OutlinedTextField(password, { password = it },
+                        label = { Text("密码（只用于登录，不保存）") })
+                    if (kind == NasServerKind.NAVIDROME) {
+                        Text(
+                            "需管理员开启实验性 Jellyfin API；" +
+                                "Navidrome 无视频，MV 不可用",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    if (kind != NasServerKind.WUYIN) {
+                        Text(
+                            "转码（只读播放）",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                        Row(
+                            horizontalArrangement =
+                                Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(
+                                0 to "原画直出", 320 to "320k",
+                                192 to "192k",
+                            ).forEach { (kbps, label) ->
+                                FilterChip(
+                                    selected = transcodeKbps == kbps,
+                                    onClick = { transcodeKbps = kbps },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = url.startsWith("http") && username.isNotBlank(),
+                    enabled = url.isNotBlank() && username.isNotBlank(),
                     onClick = {
-                        onConnectServer(url.trim(), username.trim(), password)
+                        if (kind == NasServerKind.WUYIN) {
+                            onConnectServer(
+                                url.trim(), username.trim(), password)
+                        } else {
+                            onConnectJellyfin(
+                                kind, url.trim(), username.trim(),
+                                password, transcodeKbps,
+                            )
+                        }
                         showConnect = false
                     },
-                ) { Text("连接并同步") }
+                ) {
+                    Text(
+                        if (kind == NasServerKind.WUYIN) "连接并同步"
+                        else "测试连接",
+                    )
+                }
             },
             dismissButton = {
                 TextButton(onClick = { showConnect = false }) { Text("取消") }

@@ -23,6 +23,8 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +40,11 @@ import com.musicfusion.app.data.db.DownloadTaskRow
 import com.musicfusion.app.data.db.PlaylistRow
 import com.musicfusion.app.data.db.RecordingRow
 import com.musicfusion.app.sync.NasConnectionState
+import com.musicfusion.app.data.MergedTrackUi
+import com.musicfusion.app.sync.JellyfinBrowseState
+import com.musicfusion.app.sync.JellyfinCategory
+import com.musicfusion.app.sync.JellyfinConfig
+import com.musicfusion.app.sync.JellyfinItem
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 import kotlinx.coroutines.launch
 
@@ -60,6 +67,9 @@ data class LibraryUiState(
     val playlistCounts: Map<String, Int> = emptyMap(),
     val favorites: List<RecordingRow> = emptyList(),
     val downloads: List<DownloadTaskRow> = emptyList(),
+    /** fix76 Jellyfin/Navidrome 只读浏览（null 未连接）。 */
+    val jellyfinConfig: JellyfinConfig? = null,
+    val jellyfinBrowse: JellyfinBrowseState = JellyfinBrowseState(),
     /** 操作反馈（新建/删除歌单、取消收藏、下载重试/移除、扫描结果）。 */
     val message: String? = null,
 )
@@ -84,6 +94,10 @@ fun LibraryScreen(
     onRemoveFavorite: (RecordingRow) -> Unit = {},
     /** NAS 选项卡显示时回调（fix45 拉服务端曲库刷新镜像）。 */
     onNasTabShown: () -> Unit = {},
+    onJellyfinCategory: (JellyfinCategory) -> Unit = {},
+    onJellyfinOpen: (JellyfinItem) -> Unit = {},
+    onJellyfinCloseCollection: () -> Unit = {},
+    onPlayJellyfin: (List<MergedTrackUi>, Int) -> Unit = { _, _ -> },
     /** 继续听卡直达选项卡请求（nonce 变化时切到该页）。 */
     tabRequest: LibraryTab? = null,
     tabRequestNonce: Int = 0,
@@ -275,7 +289,22 @@ fun LibraryScreen(
                         }
                     }
                     LibraryTab.NAS -> {
-                        if (state.nasState != NasConnectionState.CONNECTED) {
+                        // fix76 Jellyfin/Navidrome 四类只读浏览
+                        if (state.jellyfinConfig != null) {
+                            item {
+                                JellyfinNasSection(
+                                    config = state.jellyfinConfig,
+                                    browse = state.jellyfinBrowse,
+                                    onCategory = onJellyfinCategory,
+                                    onOpen = onJellyfinOpen,
+                                    onCloseCollection =
+                                        onJellyfinCloseCollection,
+                                    onPlay = onPlayJellyfin,
+                                )
+                            }
+                        }
+                        if (state.nasState != NasConnectionState.CONNECTED &&
+                            state.jellyfinConfig == null) {
                             item {
                                 EmptyHint(
                                     if (state.nasState ==
@@ -292,7 +321,8 @@ fun LibraryScreen(
                                     Text("配置NAS服务器")
                                 }
                             }
-                        } else {
+                        } else if (state.nasTracks.isNotEmpty() ||
+                            state.jellyfinConfig == null) {
                             item {
                                 SectionTitle(
                                     "NAS曲库 · 共 ${state.nasTracks.size} 首",
@@ -652,4 +682,134 @@ private fun downloadStatusText(task: DownloadTaskRow): String = when (task.statu
     }
     "failed" -> "失败：${task.error ?: "未知错误"}"
     else -> task.status
+}
+
+/** fix76 Jellyfin/Navidrome 只读浏览：专辑/歌手/歌曲/歌单四类。 */
+@Composable
+private fun JellyfinNasSection(
+    config: JellyfinConfig,
+    browse: JellyfinBrowseState,
+    onCategory: (JellyfinCategory) -> Unit,
+    onOpen: (JellyfinItem) -> Unit,
+    onCloseCollection: () -> Unit,
+    onPlay: (List<MergedTrackUi>, Int) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Column(verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
+        SectionTitle("${config.displayName}曲库（只读）")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            JellyfinCategory.entries.forEach { cat ->
+                FilterChip(
+                    selected = browse.category == cat &&
+                        browse.collectionTitle == null,
+                    onClick = { onCategory(cat) },
+                    label = { Text(cat.label) },
+                )
+            }
+        }
+        if (browse.loading) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        browse.message?.let { EmptyHint(it) }
+        val collection = browse.collectionTitle
+        if (collection != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onCloseCollection) { Text("‹ 返回") }
+                Text(
+                    collection, fontWeight = FontWeight.SemiBold,
+                    color = tokens.onBackground,
+                )
+            }
+            browse.songs.forEachIndexed { index, song ->
+                JellyfinSongRow(song, config.displayName) {
+                    onPlay(browse.songs, index)
+                }
+            }
+        } else if (browse.category == JellyfinCategory.SONGS) {
+            // 歌曲类点开进歌曲层点播（完整流地址在管理器组装）
+            browse.items.forEach { item ->
+                JellyfinItemRow(item, config.displayName) { onOpen(item) }
+            }
+            if (browse.items.isEmpty() && !browse.loading &&
+                browse.message == null
+            ) EmptyHint("点「歌曲」加载服务器歌曲")
+        } else {
+            browse.items.forEach { item ->
+                JellyfinItemRow(item, config.displayName) { onOpen(item) }
+            }
+        }
+        Text(
+            "只读：存 NAS / 删除 / 改标签 / 改歌单不可用",
+            fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+        )
+    }
+}
+
+@Composable
+private fun JellyfinItemRow(
+    item: JellyfinItem,
+    stampLabel: String,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+        shape = RoundedCornerShape(tokens.cardRadius),
+        colors = CardDefaults.cardColors(
+            containerColor = tokens.card, contentColor = tokens.onSurface,
+        ),
+    ) {
+        Box {
+            SourceStampRowWatermark(stampLabel)
+            Column(modifier = Modifier.padding(tokens.cardPadding)) {
+                Text(item.name, fontWeight = FontWeight.SemiBold)
+                val sub = listOfNotNull(
+                    item.artists.joinToString(" / ")
+                        .takeIf { it.isNotBlank() },
+                    item.album,
+                    item.childCount?.let { "$it 首" },
+                ).joinToString(" · ")
+                if (sub.isNotBlank()) {
+                    Text(
+                        sub, fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JellyfinSongRow(
+    song: MergedTrackUi,
+    stampLabel: String,
+    onPlay: () -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { onPlay() },
+        shape = RoundedCornerShape(tokens.cardRadius),
+        colors = CardDefaults.cardColors(
+            containerColor = tokens.card, contentColor = tokens.onSurface,
+        ),
+    ) {
+        Box {
+            SourceStampRowWatermark(stampLabel)
+            Column(modifier = Modifier.padding(tokens.cardPadding)) {
+                Text(song.title, fontWeight = FontWeight.SemiBold)
+                val sub = listOfNotNull(
+                    song.artistText.takeIf { it.isNotBlank() },
+                    song.album,
+                    song.durationText.takeIf { it.isNotBlank() },
+                ).joinToString(" · ")
+                if (sub.isNotBlank()) {
+                    Text(
+                        sub, fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+            }
+        }
+    }
 }

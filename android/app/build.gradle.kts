@@ -25,7 +25,7 @@ fun gradlePropertyOrEnv(name: String, envName: String): String? =
         ?: System.getenv(envName)?.takeIf { it.isNotBlank() }
 
 val appVersionName: String =
-    gradlePropertyOrEnv("versionName", "VERSION_NAME") ?: "0.3.0"
+    gradlePropertyOrEnv("versionName", "VERSION_NAME") ?: "0.3.1"
 val appVersionCode: Int =
     gradlePropertyOrEnv("versionCode", "VERSION_CODE")?.let { raw ->
         raw.toIntOrNull()

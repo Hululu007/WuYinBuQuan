@@ -78,10 +78,10 @@ check("法律全文关键句与 docs 一致",
   legalDoc.includes("不内置任何音乐版权音源文件") &&
   legal.includes("AGPL-3.0"));
 
-// 6) NAS 直达填写弹窗：未配置直接弹，已连接定位 NAS 卡
-check("AppNav 全局连接弹窗", nav.includes("showNasConnect = true") &&
-  nav.includes('title = { Text("连接服务端") }') &&
-  nav.includes("serverConfig == null"));
+// 6) NAS 直达填写弹窗：fix76 直达设置三选一表单
+check("AppNav 全局连接弹窗", nav.includes("highlightNasNonce++") &&
+  mine.includes('title = { Text("配置NAS服务器") }') &&
+  mine.includes("NasServerKind.entries"));
 check("设置页 NAS 直达弹窗", mine.includes("showConnect = true") &&
   mine.includes("SettingsPage.LIBRARY"));
 check("我的提示卡共用同入口", nav.includes("onNasStatusClick = onNasStatusClick"));

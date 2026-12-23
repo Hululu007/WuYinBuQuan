@@ -37,6 +37,10 @@ class DiscoverViewModel(
     private val serverConnected: () -> Boolean = { false },
     /** 空载推荐本地数据源（最近播放/收藏/本地歌曲）；null 时只出榜单。 */
     private val database: AppDatabase? = null,
+    /** fix76 Jellyfin/Navidrome 只读搜索（逐条列不合并）。 */
+    private val jellyfinSearch: suspend (String) -> List<MergedTrackUi> =
+        { emptyList() },
+    private val jellyfinConnected: () -> Boolean = { false },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DiscoverUiState())
@@ -997,9 +1001,15 @@ class DiscoverViewModel(
             // awaitAll（旧口径一个插件卡满超时，全部结果一起迟到）。
             val accumulated =
                 mutableListOf<Pair<LoadedPlugin, PluginTrack>>()
+            // fix76 Jellyfin 结果单独逐条列，不与本地/在线合并
+            var jellyfinResults: List<MergedTrackUi> = emptyList()
+            val wantJellyfin = jellyfinConnected() && (
+                scope == com.musicfusion.app.ui.DiscoverScope.NAS ||
+                    (scope == com.musicfusion.app.ui.DiscoverScope.ALL &&
+                        sourceSettings.showNas))
             var failed = 0
             var anyHasMore = false
-            var remaining = plugins.size
+            var remaining = plugins.size + if (wantJellyfin) 1 else 0
             fun publish() {
                 val onlineResults = merge(accumulated)
                 // 本地/NAS 在前；同歌在线来源并入本地条目，不重复列
@@ -1017,7 +1027,7 @@ class DiscoverViewModel(
                             normalize(it.artists.firstOrNull().orEmpty()) ==
                             normalize(online.artists.firstOrNull().orEmpty())
                     }
-                }
+                } + jellyfinResults
                 val done = remaining == 0
                 _state.update {
                     it.copy(
@@ -1036,8 +1046,17 @@ class DiscoverViewModel(
                     )
                 }
             }
-            if (plugins.isEmpty()) publish()
+            if (plugins.isEmpty() && !wantJellyfin) publish()
             coroutineScope {
+                if (wantJellyfin) launch {
+                    jellyfinResults = runCatching {
+                        withTimeoutOrNull(20_000) {
+                            jellyfinSearch(keyword)
+                        } ?: emptyList()
+                    }.getOrDefault(emptyList())
+                    remaining--
+                    publish()
+                }
                 plugins.forEach { plugin ->
                     launch {
                         val page = withTimeoutOrNull(20_000) {

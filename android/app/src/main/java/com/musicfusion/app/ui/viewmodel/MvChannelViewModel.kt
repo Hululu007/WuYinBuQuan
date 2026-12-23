@@ -36,6 +36,9 @@ class MvChannelViewModel(
     private val clientProvider: () -> ServerClient?,
     private val serverConnected: () -> Boolean = { false },
     private val database: AppDatabase? = null,
+    /** fix76 Jellyfin MV 只读（Navidrome 无视频返回空）。 */
+    private val jellyfinMvProvider: suspend () -> List<NasMvRecording> =
+        { emptyList() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(MvChannelUiState())
@@ -123,19 +126,29 @@ class MvChannelViewModel(
     fun loadNas() {
         val generation = ++nasGeneration
         val client = clientProvider()
-        if (client == null) {
-            _state.update {
-                it.copy(nasRecordings = emptyList(), nasLoading = false,
-                    serverConnected = false, selectedArtist = null)
-            }
-            return
+        _state.update {
+            it.copy(nasLoading = true, serverConnected = client != null)
         }
-        _state.update { it.copy(nasLoading = true, serverConnected = true) }
         viewModelScope.launch {
+            // fix76 自研 NAS MV + Jellyfin MV 合并只读列表
+            val jellyfinMvs = runCatching { jellyfinMvProvider() }
+                .getOrDefault(emptyList())
+            if (client == null) {
+                if (generation != nasGeneration) return@launch
+                _state.update {
+                    it.copy(
+                        nasRecordings = jellyfinMvs, nasLoading = false,
+                        serverConnected = jellyfinMvs.isNotEmpty(),
+                        selectedArtist = null,
+                    )
+                }
+                return@launch
+            }
             runCatching { client.listMv() }
                 .onSuccess { recordings ->
                     if (generation != nasGeneration) return@launch
-                    val distinct = recordings.distinctBy { it.id }
+                    val distinct = (recordings + jellyfinMvs)
+                        .distinctBy { it.id }
                     _state.update { state ->
                         state.copy(
                             nasLoading = false, nasRecordings = distinct,

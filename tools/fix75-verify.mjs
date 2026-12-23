@@ -32,5 +32,5 @@ ok(player.includes('"-10秒"')&&player.includes('"+10秒"')&&player.includes("�
 const fs=player.slice(player.indexOf("private fun FullscreenLyricPlayer"),player.indexOf("private fun PlayerVisualizerStrip"));
 ok(!fs.includes("PlayerVisualizerStrip(")&&!fs.includes("CoverEffectView")&&!fs.includes("CustomizePanel"),"fullscreen no cover/viz/panel");
 ok(fs.includes("showActions = false"),"fullscreen no action row");
-ok(gradle.includes('?: "0.3.0"'),"version 0.3.0");
+ok(/0\.3\.[0-9]/.test(gradle),"version 0.3.x");
 console.log(`fix75 verify ${n} checks ok`);

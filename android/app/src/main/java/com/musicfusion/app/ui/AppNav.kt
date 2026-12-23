@@ -136,7 +136,28 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val lyricPickerState by container.playerViewModel.lyricPicker.collectAsState()
     val serverConfig by container.serverConfigStore.state.collectAsState()
     val syncStatus by container.syncManager.status.collectAsState()
-    val nasState by container.syncManager.nasState.collectAsState()
+    val syncNasState by container.syncManager.nasState.collectAsState()
+    // fix76 Jellyfin/Navidrome 状态与自研服务端合并三态
+    val jellyfinConfig by container.jellyfinManager.config
+        .collectAsState()
+    val jellyfinBrowse by container.jellyfinManager.browse
+        .collectAsState()
+    val jellyfinNasState by container.jellyfinManager.nasState
+        .collectAsState()
+    val nasState = when {
+        syncNasState == com.musicfusion.app.sync
+            .NasConnectionState.CONNECTED ||
+            jellyfinNasState == com.musicfusion.app.sync
+                .NasConnectionState.CONNECTED ->
+            com.musicfusion.app.sync.NasConnectionState.CONNECTED
+        syncNasState == com.musicfusion.app.sync
+            .NasConnectionState.DISCONNECTED ||
+            jellyfinNasState == com.musicfusion.app.sync
+                .NasConnectionState.DISCONNECTED ->
+            com.musicfusion.app.sync.NasConnectionState.DISCONNECTED
+        else -> com.musicfusion.app.sync
+            .NasConnectionState.UNCONFIGURED
+    }
     /** NAS 状态点按直达填写界面（fix38）：未配置直接弹连接服务端
      *  弹窗（发现页页眉/我的提示卡/设置三处一致，不多跳一步）；
      *  已连接进设置曲库与存储定位 NAS 卡（同步/断开在卡上）。 */
@@ -145,12 +166,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     var showNasConnect by rememberSaveable { mutableStateOf(false) }
     var recognitionOpen by rememberSaveable { mutableStateOf(false) }
     val onNasStatusClick: () -> Unit = {
-        if (serverConfig == null) {
-            showNasConnect = true
-        } else {
-            current = Tab.MINE
-            highlightNasNonce++
-        }
+        // fix76 直达设置三选一表单（五音/Jellyfin/Navidrome）
+        current = Tab.MINE
+        highlightNasNonce++
     }
     /** 继续听卡直达「我的」对应选项卡请求。 */
     var libraryTabRequest by rememberSaveable {
@@ -1072,7 +1090,26 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 },
                                 favorites = favorites, downloads = downloads,
                                 message = libraryMessage,
+                                jellyfinConfig = jellyfinConfig,
+                                jellyfinBrowse = jellyfinBrowse,
                             ),
+                            onJellyfinCategory = { cat ->
+                                container.jellyfinManager
+                                    .selectCategory(cat)
+                            },
+                            onJellyfinOpen = { item ->
+                                container.jellyfinManager
+                                    .openCollection(item)
+                            },
+                            onJellyfinCloseCollection = {
+                                container.jellyfinManager
+                                    .closeCollection()
+                            },
+                            onPlayJellyfin = { tracks, index ->
+                                container.playerViewModel
+                                    .playQueue(tracks, index)
+                                playerExpanded = true
+                            },
                             onNasStatusClick = onNasStatusClick,
                             onNasTabShown = {
                                 scope.launch {
@@ -1455,6 +1492,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             serverConnected = serverConfig != null,
                             nasState = nasState,
                             serverUrl = serverConfig?.serverUrl ?: "",
+                            jellyfinConfig = jellyfinConfig,
                             syncLabel = syncStatus
                                 ?: serverConfig?.lastSyncAt?.let { "上次同步 $it" },
                             message = mineMessage,
@@ -1685,6 +1723,44 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 container.syncManager.disconnect()
                                 mineMessage = "已断开 NAS 服务器（本地数据保留）"
                                 container.discoverViewModel.refreshSources()
+                            }
+                        },
+                        onConnectJellyfin =
+                            { kind, url, username, password, kbps ->
+                                scope.launch {
+                                    mineMessage =
+                                        "正在测试连接 ${kind.label}…"
+                                    val result = container
+                                        .jellyfinManager.connect(
+                                            kind, url, username,
+                                            password, kbps,
+                                        )
+                                    mineMessage = result.fold(
+                                        onSuccess = {
+                                            "已连接 ${it.displayName}" +
+                                                "（只读，只存 token）"
+                                        },
+                                        onFailure = {
+                                            "连接失败：${it.message}"
+                                        },
+                                    )
+                                    if (result.isSuccess) {
+                                        container.jellyfinManager
+                                            .selectCategory(
+                                                com.musicfusion.app.sync
+                                                    .JellyfinCategory
+                                                    .ALBUMS)
+                                        container.mvChannelViewModel
+                                            .refresh()
+                                    }
+                                }
+                            },
+                        onDisconnectJellyfin = {
+                            scope.launch {
+                                container.jellyfinManager.disconnect()
+                                mineMessage =
+                                    "已断开 Jellyfin/Navidrome" +
+                                        "（本地数据保留）"
                             }
                         },
                         onSyncNow = {
@@ -2179,16 +2255,22 @@ private fun playNasMv(
         onMessage("该 MV 文件不可用，无法播放")
         return false
     }
-    val config = container.serverConfigStore.current ?: run {
+    // fix76 Jellyfin MV streamUrl 为完整直链（含 api_key）
+    val direct = source.streamUrl.startsWith("http")
+    val config = container.serverConfigStore.current
+    if (!direct && config == null) {
         onMessage("未连接服务端，无法播放 NAS MV")
         return false
     }
-    val headers = config.token?.takeIf { it.isNotBlank() }
-        ?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
+    val headers = if (direct) emptyMap() else
+        config?.token?.takeIf { it.isNotBlank() }
+            ?.let { mapOf("Authorization" to "Bearer $it") }
+            ?: emptyMap()
     container.playerViewModel.playMvDirect(
         title = recording.title,
         artistText = recording.artists.joinToString(" / "),
-        url = config.serverUrl.trimEnd('/') + source.streamUrl,
+        url = if (direct) source.streamUrl
+            else config!!.serverUrl.trimEnd('/') + source.streamUrl,
         headers = headers,
         offsetMs = source.offsetMs ?: 0,
         hasAudioTrack = source.hasAudioTrack,

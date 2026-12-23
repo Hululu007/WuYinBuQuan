@@ -13,6 +13,7 @@ import com.musicfusion.app.data.db.SourceRow
 import com.musicfusion.app.sync.ServerConfigStore
 import com.musicfusion.app.sync.PluginManifestSync
 import com.musicfusion.app.sync.SyncManager
+import com.musicfusion.app.sync.JellyfinManager
 import com.musicfusion.app.download.LocalDownloader
 import com.musicfusion.app.download.StorageManager
 import com.musicfusion.app.library.LocalLibraryImporter
@@ -82,6 +83,9 @@ class AppContainer(context: Context) {
     val serverConfigStore = ServerConfigStore(database.settings())
     val syncManager = SyncManager(database, serverConfigStore)
 
+    // fix76 Jellyfin/Navidrome 只读适配器（一套协议，只存 token）
+    val jellyfinManager = JellyfinManager(database.settings(), appScope)
+
     // 插件清单同步：服务端只存清单，启停双向、更新只提示不自动装脚本
     val pluginManifestSync = PluginManifestSync(
         storage = pluginStorage,
@@ -130,6 +134,8 @@ class AppContainer(context: Context) {
         pluginManager,
         serverConnected = { syncManager.isConnected },
         database = database,
+        jellyfinSearch = { keyword -> jellyfinManager.search(keyword) },
+        jellyfinConnected = { jellyfinManager.isConnected },
     )
 
     // 二期 MV 频道页：NAS MV 库走服务端 /api/mv，在线候选走插件 mvSearch
@@ -138,6 +144,7 @@ class AppContainer(context: Context) {
         clientProvider = { syncManager.client() },
         serverConnected = { syncManager.isConnected },
         database = database,
+        jellyfinMvProvider = { jellyfinManager.mvRecordings() },
     )
 
     // 电台录制：服务端拉流录制下单/列表/停止/删除（独立模式不可用）
@@ -315,16 +322,21 @@ class AppContainer(context: Context) {
             },
             nasLyricStore = object : PlayerViewModel.NasLyricStore {
                 override suspend fun get(recordingId: String): String? =
-                    syncManager.nasLyrics(recordingId)
+                    // fix76 Jellyfin 曲目歌词服务器有则取，只读不回存
+                    if (recordingId.startsWith("jellyfin:"))
+                        jellyfinManager.lyrics(recordingId)
+                    else syncManager.nasLyrics(recordingId)
                 override suspend fun put(recordingId: String,
                                          linesJson: String): Boolean =
-                    syncManager.putNasLyrics(recordingId, linesJson)
+                    if (recordingId.startsWith("jellyfin:")) false
+                    else syncManager.putNasLyrics(recordingId, linesJson)
             },
         )
         appScope.launch {
             // 回收进程被杀留下的僵尸下载任务（标 failed 可重试）
             runCatching { downloader.reconcileStaleTasks() }
             serverConfigStore.load() // 恢复连接配置（不自动同步，用户触发/连接时同步）
+            jellyfinManager.load() // fix76 恢复 Jellyfin/Navidrome 配置
             syncManager.refreshNasState() // 健康检查定 NAS 三态（未配置/已连接/已断开）
             pluginManager.restoreEnabled()
             discoverViewModel.refreshSources()
