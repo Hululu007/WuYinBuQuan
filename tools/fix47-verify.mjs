@@ -17,7 +17,7 @@ let passed = 0;
 const check = (n, c) => { assert(c, n); passed++; console.log(`ok - ${n}`); };
 check("胶囊桌面歌词图标", player.includes('"LRC"'));
 check("胶囊播放暂停图标", player.includes("ic_player_pause") && player.includes("ic_player_play"));
-check("点按提示5秒淡出", player.includes("delay(5_000)") && player.includes("fadeOut"));
+check("点按提示3秒淡出", player.includes("delay(3_000)") && !player.includes("delay(5_000)") && player.includes("fadeOut"));
 check("胶囊深色半透明底(fix50口径)", player.includes("color = Color(0xE61A2038),") && !player.includes("navigationBar ?: tokens.card"));
 check("可视化图标按钮", player.includes("R.drawable.ic_visualizer"));
 check("无platform不拒导入", !engine.includes("未导出 platform") && engine.includes("inferMusicFreePlatform"));

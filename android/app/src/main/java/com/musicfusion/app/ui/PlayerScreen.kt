@@ -1885,12 +1885,12 @@ fun MiniPlayerBar(
 ) {
     if (state.title.isEmpty()) return
     val tokens = LocalMusicFusionTokens.current
-    // fix47：图标按钮点按文字提示，5 秒后淡出消失
+    // fix47：图标按钮点按文字提示，3 秒后淡出消失（fix81 与播放控制提示统一）
     var hint by remember { mutableStateOf<String?>(null) }
     var hintSeq by remember { mutableStateOf(0) }
     LaunchedEffect(hintSeq) {
         if (hint != null) {
-            delay(5_000)
+            delay(3_000)
             hint = null
         }
     }
