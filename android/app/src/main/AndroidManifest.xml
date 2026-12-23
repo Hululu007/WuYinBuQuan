@@ -21,6 +21,10 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 本地曲库 MediaStore 扫描 -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- fix80 设备连接：已配对蓝牙设备列表（运行时申请）+ DLNA SSDP 多播搜索 -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 

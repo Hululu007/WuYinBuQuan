@@ -176,6 +176,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     }
     var libraryTabNonce by rememberSaveable { mutableStateOf(0) }
     val playbackSettings by container.playbackSettingsStore.state.collectAsState()
+    val deviceConnection by
+        container.deviceConnectionSettingsStore.state.collectAsState()
     val navSettings by container.navSettingsStore.state.collectAsState()
     val visualizerSettings by
         container.visualizerSettingsStore.state.collectAsState()
@@ -438,7 +440,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     var desktopLyricOn by rememberSaveable { mutableStateOf(false) }
     val desktopLyricOverlay = remember { DesktopLyricOverlay(context) }
     val currentLyricIndex = playerState.lyricLines
-        .indexOfLast { it.startMs <= playerState.positionMs }
+        .indexOfLast {
+            it.startMs <= playerState.positionMs + playerState.lyricOffsetMs
+        }
     val desktopCurrentLine = playerState.lyricLines
         .getOrNull(currentLyricIndex)?.text
         ?: playerState.title
@@ -597,6 +601,15 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             },
             onUploadLyric = { name, text ->
                 container.playerViewModel.uploadLyric(name, text)
+            },
+            onLyricOffsetAdjust = {
+                container.playerViewModel.adjustLyricOffset(it)
+            },
+            onLyricOffsetReset = {
+                container.playerViewModel.resetLyricOffset()
+            },
+            onLyricOffsetSave = {
+                container.playerViewModel.saveLyricOffset()
             },
             themeStyle = themeSettings.themeStyle,
             themeMode = themeSettings.themeMode,
@@ -1516,6 +1529,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             navMvEnabled = navSettings.mvEnabled,
                             navKaraokeEnabled = navSettings.karaokeEnabled,
                             navRadioEnabled = navSettings.radioEnabled,
+                            deviceConnection = deviceConnection,
                             plugins = plugins.map { row ->
                                 com.musicfusion.app.plugin.InstalledPlugin(
                                     id = row.id, name = row.name, version = row.version,
@@ -1856,6 +1870,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 order.mapNotNull { keyByTab[it] })
                         },
                         onOpenMyLibrary = { current = Tab.LIBRARY },
+                        onDeviceConnectionChange =
+                            container.deviceConnectionSettingsStore::set,
                         onClearCompletedDownloads = {
                             scope.launch {
                                 mineMessage = runCatching {

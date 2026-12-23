@@ -41,6 +41,7 @@ import com.musicfusion.app.player.DataSaverMode
 import com.musicfusion.app.plugin.InstalledPlugin
 import com.musicfusion.app.player.VisualizerEffect
 import com.musicfusion.app.settings.PlaybackSettingsStore
+import com.musicfusion.app.settings.DeviceConnectionSettings
 import com.musicfusion.app.settings.VisualizerSettings
 import com.musicfusion.app.settings.DiscoverSourceSettings
 import com.musicfusion.app.settings.PlayerControlSettings
@@ -128,11 +129,14 @@ data class MineUiState(
     val navMvEnabled: Boolean = true,
     val navKaraokeEnabled: Boolean = true,
     val navRadioEnabled: Boolean = true,
+    /** fix80 设备连接开关（车载蓝牙四开关 + DLNA）。 */
+    val deviceConnection: DeviceConnectionSettings =
+        DeviceConnectionSettings(),
 )
 
 /** 设置层级（fix38）：一级目录 + 子页，现有设置项全部保留只归类。 */
 enum class SettingsPage {
-    HOME, UI_NAV, PLUGINS, LIBRARY, PLAYBACK, ABOUT, LEGAL,
+    HOME, UI_NAV, PLUGINS, LIBRARY, PLAYBACK, DEVICES, ABOUT, LEGAL,
 }
 
 @Composable
@@ -191,6 +195,8 @@ fun MineScreen(
     highlightVisualizerNonce: Int = 0,
     /** 打开独立可视化窗口（fix47 入口移至播放可视化设置卡）。 */
     onOpenVisualizer: () -> Unit = {},
+    /** fix80 设备连接开关变更。 */
+    onDeviceConnectionChange: (DeviceConnectionSettings) -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     val cardShape = RoundedCornerShape(tokens.cardRadius)
@@ -279,6 +285,12 @@ fun MineScreen(
         SettingsEntry("播放设置", "设置 › 播放",
             "音质 省流 码率 睡眠定时 转码",
             SettingsPage.PLAYBACK, sectionBase + 1),
+        SettingsEntry("车载蓝牙", "设置 › 设备连接",
+            "设备连接 车载 蓝牙 汽车 音响 自动播放 自动暂停 车载歌词",
+            SettingsPage.DEVICES, sectionBase + 1),
+        SettingsEntry("设备投放", "设置 › 设备连接",
+            "投放 DLNA 电视 音箱 耳机 Android Auto AUX USB",
+            SettingsPage.DEVICES, sectionBase + 1),
         SettingsEntry("版本与更新", "设置 › 关于",
             "版本 更新 关于", SettingsPage.ABOUT, sectionBase + 1),
         SettingsEntry("开源许可", "设置 › 关于",
@@ -317,7 +329,7 @@ fun MineScreen(
                         } else showConnect = true
                     },
                     title = "设置",
-                    subtitle = "界面与导航 · 插件 · 曲库 · 播放 · 关于",
+                    subtitle = "界面与导航 · 插件 · 曲库 · 播放 · 设备连接 · 关于",
                     searchPlaceholder = "搜索设置项",
                     searchValue = settingsQuery,
                     onSearchValueChange = { settingsQuery = it },
@@ -374,7 +386,7 @@ fun MineScreen(
                 }
             }
         }
-        // 一级目录（fix38）：界面与导航/插件与音源/曲库与存储/播放/关于
+        // 一级目录（fix38+fix80）：界面与导航/插件与音源/曲库与存储/播放/设备连接/关于
         if (settingsPage == SettingsPage.HOME) {
             item {
                 Card(
@@ -417,6 +429,8 @@ fun MineScreen(
                     "NAS服务器 · 存储管理"),
                 Triple(SettingsPage.PLAYBACK, "播放",
                     "省流 · 码率 · 睡眠定时"),
+                Triple(SettingsPage.DEVICES, "设备连接",
+                    "车载蓝牙 · 耳机音箱 · DLNA投放"),
                 Triple(SettingsPage.ABOUT, "关于",
                     "版本与更新 · 开源许可 · 法律声明"),
             ).forEach { (page, title, subtitle) ->
@@ -1061,6 +1075,30 @@ fun MineScreen(
                     )
                     SleepTimerChips(state.sleepTimer, onSleepTimer)
                 }
+            }
+        }
+        }
+        if (settingsPage == SettingsPage.DEVICES) {
+        item {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                TextButton(onClick = { settingsPage = SettingsPage.HOME }) {
+                    Text("‹ 返回", fontSize = tokens.bodySize)
+                }
+                Text(
+                    "设备连接", fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold, color = tokens.onBackground,
+                )
+            }
+        }
+        item {
+            Column(
+                modifier = Modifier.then(
+                    highlightModifier(sectionBase + 1)),
+            ) {
+                DeviceConnectionSection(
+                    settings = state.deviceConnection,
+                    onSettingsChange = onDeviceConnectionChange,
+                )
             }
         }
         }

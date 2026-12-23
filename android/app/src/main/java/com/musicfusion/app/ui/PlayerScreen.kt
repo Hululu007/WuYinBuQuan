@@ -151,6 +151,11 @@ data class PlayerUiState(
     val lyricStatus: LyricStatus = LyricStatus.NONE,
     /** 手动绑定歌词来源标注（如 QQ音乐（手动搜索匹配）/本地文件（x.lrc））。 */
     val lyricSourceLabel: String? = null,
+    /** fix80 歌词同步偏移（ms，正=歌词前进提前显示，负=后退延后）：
+     *  lyricOffsetMs 为当前生效值（含未保存草稿，边调边听），
+     *  lyricOffsetSavedMs 为已保存值，两者不等即未保存。 */
+    val lyricOffsetMs: Long = 0,
+    val lyricOffsetSavedMs: Long = 0,
     val favorite: Boolean = false,
     /** 封面来源（resolveCover 解析：在线 pic/本地内嵌/NAS 接口），空走占位。 */
     val coverSource: CoverSource = CoverSource(null),
@@ -240,6 +245,10 @@ fun PlayerScreen(
     onPickLyricCandidate: (LyricCandidateUi) -> Unit = {},
     onCloseLyricSearch: () -> Unit = {},
     onUploadLyric: (fileName: String, text: String) -> Unit = { _, _ -> },
+    /** fix80 歌词同步微调（全屏齿轮面板）：调整草稿/重置/保存生效。 */
+    onLyricOffsetAdjust: (Long) -> Unit = {},
+    onLyricOffsetReset: () -> Unit = {},
+    onLyricOffsetSave: () -> Unit = {},
 ) {
     val effective = playerStyle.resolve(themeStyle)
     // 两个播放界面：带封面的播放详情页 / 点歌词进入的全屏歌词页
@@ -277,6 +286,9 @@ fun PlayerScreen(
                     onSleepTimer = onSleepTimer,
                     onOpenLyricSearch = onOpenLyricSearch,
                     onUploadLyric = onUploadLyric,
+                    onLyricOffsetAdjust = onLyricOffsetAdjust,
+                    onLyricOffsetReset = onLyricOffsetReset,
+                    onLyricOffsetSave = onLyricOffsetSave,
                 )
             } else when (effective) {
                 // 圆角/原型风格播放页用经典布局，靠令牌大圆角/配色区分
@@ -547,7 +559,11 @@ private fun FullscreenLyricPlayer(
     onSleepTimer: (Int?) -> Unit = {},
     onOpenLyricSearch: () -> Unit = {},
     onUploadLyric: (String, String) -> Unit = { _, _ -> },
+    onLyricOffsetAdjust: (Long) -> Unit = {},
+    onLyricOffsetReset: () -> Unit = {},
+    onLyricOffsetSave: () -> Unit = {},
 ) {
+    var lyricSettingsOpen by rememberSaveable { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -578,6 +594,24 @@ private fun FullscreenLyricPlayer(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            // fix80 右上角齿轮「歌词设置」：首节歌词同步微调
+            IconButton(onClick = { lyricSettingsOpen = !lyricSettingsOpen }) {
+                Icon(
+                    painterResource(R.drawable.ic_tab_settings),
+                    contentDescription = "歌词设置",
+                    tint = if (lyricSettingsOpen) tokens.primary
+                        else tokens.onBackground,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+        if (lyricSettingsOpen) {
+            LyricOffsetPanel(
+                state, tokens,
+                onAdjust = onLyricOffsetAdjust,
+                onReset = onLyricOffsetReset,
+                onSave = onLyricOffsetSave,
+            )
         }
         // fix77 顶部锚定：首行距标题固定26dp起排，不再 weight
         // Box 垂直居中；多余高度由下方 Spacer(weight) 吸收，
@@ -627,6 +661,104 @@ private fun FullscreenLyricPlayer(
 }
 
 
+
+
+/**
+ * fix80 歌词同步微调面板（原型：全屏齿轮「歌词设置」首节）：
+ * 歌词慢于歌声点「歌词前进」提前显示、快于歌声点「歌词后退」
+ * 延后显示；步进 0.5/1/5 秒可选、范围 ±30 秒，中间显示当前
+ * 偏移与方向；调整即时生效边听边对，未保存警示色标明，
+ * 「保存生效」按歌保存，「重置为 0」同样保存才落盘；
+ * 暂无歌词置灰。描边浅底圆角照 fix79 功能框口径。
+ */
+@Composable
+private fun LyricOffsetPanel(
+    state: PlayerUiState,
+    tokens: MusicFusionTokens,
+    onAdjust: (Long) -> Unit,
+    onReset: () -> Unit,
+    onSave: () -> Unit,
+) {
+    var stepMs by rememberSaveable { mutableLongStateOf(1_000L) }
+    val hasLyric = state.lyricStatus == LyricStatus.LOADED &&
+        state.lyricLines.isNotEmpty()
+    val dirty = state.lyricOffsetMs != state.lyricOffsetSavedMs
+    val offsetSec = state.lyricOffsetMs / 1000.0
+    val offsetText = when {
+        state.lyricOffsetMs > 0 ->
+            "歌词前进 ${"%.1f".format(offsetSec)} 秒（提前显示）"
+        state.lyricOffsetMs < 0 ->
+            "歌词后退 ${"%.1f".format(-offsetSec)} 秒（延后显示）"
+        else -> "偏移 0.0 秒（与歌声同步）"
+    }
+    Spacer(Modifier.height(tokens.itemSpacing))
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(tokens.card, RoundedCornerShape(12.dp))
+            .border(1.dp, tokens.outline, RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            "歌词同步微调", fontSize = tokens.bodySize,
+            fontWeight = FontWeight.SemiBold, color = tokens.onBackground,
+        )
+        Text(
+            if (hasLyric) offsetText else "暂无歌词，加载后可微调",
+            fontSize = tokens.captionSize,
+            color = when {
+                !hasLyric -> tokens.onSurfaceMuted
+                dirty -> tokens.primary
+                else -> tokens.onSurfaceMuted
+            },
+        )
+        if (dirty && hasLyric) {
+            Text(
+                "未保存：切歌将恢复上次保存值",
+                fontSize = tokens.captionSize, color = tokens.primary,
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf(500L to "0.5秒", 1_000L to "1秒", 5_000L to "5秒")
+                .forEach { (ms, label) ->
+                    FilterChip(
+                        selected = stepMs == ms,
+                        onClick = { stepMs = ms },
+                        enabled = hasLyric,
+                        label = { Text(label) },
+                    )
+                }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(
+                onClick = { onAdjust(-stepMs) }, enabled = hasLyric,
+            ) { Text("歌词后退") }
+            OutlinedButton(
+                onClick = { onAdjust(stepMs) }, enabled = hasLyric,
+            ) { Text("歌词前进") }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onReset, enabled = hasLyric) {
+                Text("重置为 0")
+            }
+            Button(onClick = onSave, enabled = hasLyric && dirty) {
+                Text("保存生效")
+            }
+        }
+    }
+}
 
 /**
  * fix73 可视化条：固定在播放控制条正上方（详情/歌词全屏同位）。
@@ -1261,7 +1393,10 @@ private fun LyricBlock(
             }
         }
     }
-    val posMs = if (state.isPlaying) framePosMs else state.positionMs
+    // fix80 歌词偏移：正=前进提前显示（位置+偏移），负=后退延后；
+    // 详情/全屏共用 LyricBlock 同套，桌面歌词在 AppNav 同口径
+    val posMs = (if (state.isPlaying) framePosMs else state.positionMs) +
+        state.lyricOffsetMs
     val align = if (centered) TextAlign.Center else TextAlign.Start
     val baseCurrentSize = if (expanded)
         (tokens.lyricCurrentSize.value + 8).sp else tokens.lyricCurrentSize

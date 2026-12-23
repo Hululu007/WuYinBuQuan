@@ -5,5 +5,5 @@ ok(!s.includes("tokens.card.copy(alpha = 0.6f)"),"no grey block alpha override")
 ok(s.includes(".border(1.dp, tokens.outline, RoundedCornerShape(12.dp))"),"outline");
 ok((s.match(/fontSize = tokens\.captionSize, color = tokens\.(onSurfaceMuted|primary), maxLines = 1/g)||[]).length>=3,"three same size");
 ok(s.includes("Arrangement.spacedBy(14.dp)")&&s.includes("verticalAlignment = Alignment.CenterVertically"),"aligned");
-ok(g.includes('?: "0.3.4"')&&g.includes("?: 304000"),"version");
+ok(g.includes('?: "0.3.5"')&&g.includes("?: 305000"),"version");
 console.log(`fix79 verify ${n} checks ok`);

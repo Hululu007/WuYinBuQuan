@@ -105,6 +105,9 @@ class PlayerViewModel(
          *  含来源标注；优先于自动歌词，换一份即覆盖。 */
         suspend fun getManual(trackKey: String): ManualLyric? = null
         suspend fun putManual(trackKey: String, lyric: ManualLyric) = Unit
+        /** fix80 歌词同步偏移按歌持久化（ms，±30000）。 */
+        suspend fun getLyricOffset(trackKey: String): Long = 0
+        suspend fun putLyricOffset(trackKey: String, offsetMs: Long) = Unit
     }
 
     data class ManualLyric(val linesJson: String, val sourceLabel: String)
@@ -215,6 +218,14 @@ class PlayerViewModel(
             val favorite = favoriteStore.isFavorite(track)
             // 慢查询期间已切歌则丢弃，避免上一首收藏态盖到新曲
             if (current === track) _state.update { it.copy(favorite = favorite) }
+            // fix80 切歌恢复该歌已保存偏移（未保存草稿不串歌）
+            val savedOffset = runCatching {
+                lyricCache.getLyricOffset(lyricTrackKey(track))
+            }.getOrDefault(0L).coerceIn(-30_000L, 30_000L)
+            if (current === track) _state.update {
+                it.copy(lyricOffsetMs = savedOffset,
+                    lyricOffsetSavedMs = savedOffset)
+            }
             loadLyric(track, badge)
         }
     }
@@ -687,6 +698,7 @@ class PlayerViewModel(
                 lyricLines = emptyList(),
                 lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADING,
                 lyricSourceLabel = null,
+                lyricOffsetMs = 0, lyricOffsetSavedMs = 0,
                 coverSource = track.sources.firstOrNull()
                     ?.let { badge -> coverResolver(track, badge) }
                     ?: it.coverSource,
@@ -860,6 +872,35 @@ class PlayerViewModel(
                 ?.let { "online:${it.locator}" }
             ?: "meta:${track.title}|${track.artists.joinToString("/")}|" +
                 "${track.durationMs ?: 0}"
+
+    /**
+     * fix80 歌词同步微调：前进（提前显示）delta 为正、后退为负，
+     * 步进由 UI 给 500/1000/5000，范围 ±30 秒；调整只改草稿
+     * 即时生效边听边对，保存才落盘按歌持久化。
+     */
+    fun adjustLyricOffset(deltaMs: Long) {
+        _state.update {
+            it.copy(lyricOffsetMs = (it.lyricOffsetMs + deltaMs)
+                .coerceIn(-30_000L, 30_000L))
+        }
+    }
+
+    /** 重置草稿为 0（同样保存才落盘）。 */
+    fun resetLyricOffset() {
+        _state.update { it.copy(lyricOffsetMs = 0) }
+    }
+
+    /** 保存生效：按当前歌曲稳定键落盘，下次播放自动套用。 */
+    fun saveLyricOffset() {
+        val track = current ?: return
+        val offset = _state.value.lyricOffsetMs
+        _state.update { it.copy(lyricOffsetSavedMs = offset) }
+        viewModelScope.launch {
+            runCatching {
+                lyricCache.putLyricOffset(lyricTrackKey(track), offset)
+            }
+        }
+    }
 
     fun openLyricSearch() {
         val track = current ?: return

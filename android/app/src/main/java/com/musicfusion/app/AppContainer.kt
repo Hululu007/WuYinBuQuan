@@ -19,6 +19,7 @@ import com.musicfusion.app.download.StorageManager
 import com.musicfusion.app.library.LocalLibraryImporter
 import com.musicfusion.app.settings.NavSettingsStore
 import com.musicfusion.app.settings.PlaybackSettingsStore
+import com.musicfusion.app.settings.DeviceConnectionSettingsStore
 import com.musicfusion.app.settings.VisualizerSettingsStore
 import com.musicfusion.app.settings.DiscoverSourceSettingsStore
 import com.musicfusion.app.settings.PlayerControlSettingsStore
@@ -99,6 +100,10 @@ class AppContainer(context: Context) {
     // 播放设置：省流模式 + 手动码率，存 app_settings；
     // 下方 PlaybackQueue 经 lambda 现读，下首 NAS 曲目起生效
     val playbackSettingsStore = PlaybackSettingsStore(database.settings(), appScope)
+
+    // fix80 设备连接：车载蓝牙四开关 + DLNA 投放，存 app_settings
+    val deviceConnectionSettingsStore =
+        DeviceConnectionSettingsStore(database.settings(), appScope)
 
     // 底部菜单入口开关：我的/MV/K歌/电台可关（发现/设置常驻），存 app_settings
     val navSettingsStore = NavSettingsStore(database.settings(), appScope)
@@ -616,6 +621,21 @@ class LocalLyricCache(private val database: AppDatabase) :
                     .put("linesJson", lyric.linesJson)
                     .put("sourceLabel", lyric.sourceLabel)
                     .toString(),
+            ),
+        )
+    }
+
+    // fix80 歌词偏移存 app_settings（键 lyric_offset:<trackKey>，
+    // 值毫秒数字），不改表结构、覆盖升级保留
+    override suspend fun getLyricOffset(trackKey: String): Long =
+        database.settings().get("lyric_offset:$trackKey")
+            ?.toLongOrNull()?.coerceIn(-30_000L, 30_000L) ?: 0L
+
+    override suspend fun putLyricOffset(trackKey: String, offsetMs: Long) {
+        database.settings().put(
+            com.musicfusion.app.data.db.AppSettingRow(
+                key = "lyric_offset:$trackKey",
+                value = offsetMs.coerceIn(-30_000L, 30_000L).toString(),
             ),
         )
     }
