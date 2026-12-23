@@ -48,5 +48,20 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- fix77 后台保活：Media3 MediaSessionService 前台服务
+             （通知栏/锁屏控制 + 后台播放保活，见 player/PlaybackService.kt）。
+             exported=true 为媒体会话被系统/控制器发现所必需；
+             foregroundServiceType=mediaPlayback 与已声明的
+             FOREGROUND_SERVICE_MEDIA_PLAYBACK 权限对应。
+             POST_NOTIFICATIONS 已声明，运行时申请不在本包：
+             未授权时通知不展示，服务与后台播放仍运行。 -->
+        <service
+            android:name=".player.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

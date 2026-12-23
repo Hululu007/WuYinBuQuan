@@ -1,7 +1,9 @@
 package com.musicfusion.app.player
 
 import android.content.Context
+import android.net.Uri
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -14,6 +16,7 @@ import com.musicfusion.app.plugin.LoadedPlugin
 import com.musicfusion.app.plugin.PluginTrack
 import com.musicfusion.app.plugin.QualityTier
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,7 +32,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 取链失败/播放错误自动切下一来源，全部失败才跳下一首并上报。
  * 在线来源取链经插件 playUrl（LX 插件在此作为换源通道参与，
  * 其 locator 需宿主构造 musicInfo，适配层处理）。
- * 后台播放与通知栏经 Media3 Session 在服务层接入，此处先定队列语义。
+ * fix77 后台保活：本类 init 时把自己注册到 [PlaybackService]
+ * 的 companion 桥接（AppContainer 不感知服务装配），起播成功 /
+ * togglePlay 恢复播放时启动 MediaSessionService 前台服务，
+ * 通知栏与媒体会话由服务层以 ForwardingPlayer 包装 [player] 提供。
  *
  * 可视化真实数据：[audioSessionId] 暴露 ExoPlayer 的音频会话 id，
  * 宿主据此创建 AndroidVisualizerFrameSource 抓 FFT/波形
@@ -56,8 +62,17 @@ class PlaybackQueue(
     private val dataSaver: () -> DataSaverMode = { DataSaverMode.AUTO },
     private val manualBitrateKbps: () -> Int? = { null },
 ) {
+    /** 启动前台服务用 applicationContext，避免持有 Activity 引用。 */
+    private val appContext: Context = context.applicationContext
     private val httpFactory = DefaultHttpDataSource.Factory()
-    private val player: ExoPlayer = ExoPlayer.Builder(context)
+
+    /**
+     * 底层播放器（fix77 暴露给 [PlaybackService] 建 MediaSession，
+     * 服务层以 ForwardingPlayer 包装补上/下一首命令）。
+     * 外部只读状态/经会话控制，不要绕过本类直接 setMediaItem/release，
+     * 否则队列代次与换源语义失效。
+     */
+    val player: ExoPlayer = ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
         .build()
 
@@ -81,15 +96,36 @@ class PlaybackQueue(
     private var generation: Int = 0
     private var preferredQuality: QualityTier = QualityTier.STANDARD
 
+    /**
+     * fix77 在途起播 Job：setQueue/next/previous/switchSource/
+     * 自动换源启动新一轮前先 cancel 旧 Job，旧取链尽快停下，
+     * 不再与新一轮并发抢插件锁/网络。取消只是协作式：插件
+     * playUrl 若不响应取消，迟到结果仍靠 generation 检查丢弃
+     * （见 playCurrent 内 runCatching 注释）。不变量：每次
+     * launchPlay 前必先自增 generation，旧 Job 被取消后醒来
+     * 必见代次已变而返回，不会继续推进 sourceIndex 与新 Job 竞争。
+     */
+    private var playJob: Job? = null
+
+    /** 取消旧起播并启动新一轮（调用方须已自增 generation 并传入）。 */
+    private fun launchPlay(gen: Int, resumeMs: Long = 0) {
+        playJob?.cancel()
+        playJob = scope.launch { playCurrent(gen, resumeMs) }
+    }
+
     init {
+        // fix77：注册到 PlaybackService 桥接，服务 onGetSession
+        // 据此取本队列的 player 建会话（服务由起播成功时启动，
+        // 此处只登记引用、不启动服务，避免无播放时拉起前台服务）。
+        PlaybackService.attach(this)
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                // 当前来源播放失败：自动换源，来源耗尽再跳下一首
-                scope.launch { tryNextSourceOrTrack(error) }
+                // 当前来源播放失败：自动换源，来源耗尽再上报
+                tryNextSourceOrTrack(error)
             }
 
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) scope.launch { next() }
+                if (state == Player.STATE_ENDED) next()
             }
         })
     }
@@ -103,7 +139,7 @@ class PlaybackQueue(
         // 就绪才被 setMediaItem 顶掉，听感/详情页都延续上一首
         stopCurrentImmediately()
         queue.getOrNull(index)?.let(onTrackLoading)
-        scope.launch { playCurrent(gen) }
+        launchPlay(gen)
     }
 
     /** 立即停掉当前声音并清媒体项（进度归零，轮询不再回显旧曲）。 */
@@ -126,29 +162,55 @@ class PlaybackQueue(
     fun pause() { player.pause() }
 
     fun togglePlay() {
-        if (player.isPlaying) player.pause() else player.play()
-    }
-
-    suspend fun next() {
-        if (index < queue.lastIndex) {
-            index++; sourceIndex = 0
-            stopCurrentImmediately()
-            queue.getOrNull(index)?.let(onTrackLoading)
-            playCurrent(++generation)
+        if (player.isPlaying) {
+            player.pause()
+        } else {
+            player.play()
+            // fix77 恢复播放（用户前台操作）时确保前台服务在跑：
+            // 通知被划掉/服务被系统回收后靠这里重新拉起。
+            // 无媒体项（从未起播）不启动，避免前台服务无通知可挂
+            // 触发 ForegroundServiceDidNotStartInTime。
+            if (player.currentMediaItem != null) {
+                PlaybackService.ensureStarted(appContext)
+            }
         }
     }
 
-    suspend fun previous() {
-        if (index > 0) {
-            index--; sourceIndex = 0
+    /**
+     * 下一首（fix77 改非 suspend：内部 launchPlay 取消旧起播再起新一轮；
+     * 现有调用方 viewModelScope.launch { queue.next() } 仍兼容，
+     * 通知栏/媒体会话的 seekToNext 也直接转发到此）。
+     */
+    fun next() {
+        if (index < queue.lastIndex) {
+            index++; sourceIndex = 0
+            val gen = ++generation
             stopCurrentImmediately()
             queue.getOrNull(index)?.let(onTrackLoading)
-            playCurrent(++generation)
+            launchPlay(gen)
+        }
+    }
+
+    /** 上一首（非 suspend，语义同 [next]）。 */
+    fun previous() {
+        if (index > 0) {
+            index--; sourceIndex = 0
+            val gen = ++generation
+            stopCurrentImmediately()
+            queue.getOrNull(index)?.let(onTrackLoading)
+            launchPlay(gen)
         }
     }
 
     fun seekTo(positionMs: Long) = player.seekTo(positionMs)
-    fun release() = player.release()
+
+    fun release() {
+        playJob?.cancel()
+        playJob = null
+        // 桥接不再指向已释放的队列，服务后续 onGetSession 返回 null
+        PlaybackService.detach(this)
+        player.release()
+    }
     val isPlaying: Boolean get() = player.isPlaying
     val positionMs: Long get() = player.currentPosition.coerceAtLeast(0)
 
@@ -161,14 +223,21 @@ class PlaybackQueue(
         val resumeMs = positionMs
         val gen = ++generation
         stopCurrentImmediately()
-        scope.launch { playCurrent(gen, resumeMs) }
+        launchPlay(gen, resumeMs)
     }
 
-    private suspend fun tryNextSourceOrTrack(error: PlaybackException? = null) {
+    /**
+     * 播放错误自动换源（fix77 改非 suspend 并走 playJob 管理）：
+     * 自增 generation 后 launchPlay 取消旧起播 Job——旧 Job 若还
+     * 挂在取链里，被取消后靠代次检查返回，不会再推进 sourceIndex
+     * 与新一轮竞争（不自增则旧 Job 吞掉 CancellationException 后
+     * 代次未变，会误跳过刚选中的下一来源）。
+     */
+    private fun tryNextSourceOrTrack(error: PlaybackException? = null) {
         val track = queue.getOrNull(index) ?: return
         if (sourceIndex < track.sources.lastIndex) {
             sourceIndex++
-            playCurrent(generation)
+            launchPlay(++generation)
         } else {
             // 来源耗尽只上报不自动跳下一首：静默跳歌会让播放页
             // 与用户点击的歌曲不一致且无任何提示（真机回归）。
@@ -186,6 +255,12 @@ class PlaybackQueue(
             val badge = track.sources[sourceIndex]
             // fix48：单来源取链总超时封顶，界面不无限停在
             // 「正在取链播放…」0:00；超时按取链失败换源/报错。
+            // fix77 保留现有语义：runCatching 会吞掉 playJob 被
+            // cancel 时的 CancellationException（withTimeoutOrNull
+            // 只把自身超时变 null，外层取消仍以异常穿出），不靠
+            // 异常传播停旧轮，而靠紧随其后的 generation 检查返回
+            // ——launchPlay 的每个调用方都先自增代次，故旧轮醒来
+            // 必见 gen != generation 直接退出，不推进 sourceIndex。
             val attempt = runCatching {
                 withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
                     resolveUrl(track, badge)
@@ -201,11 +276,34 @@ class PlaybackQueue(
             if (resolved != null) {
                 val (url, headers) = resolved
                 httpFactory.setDefaultRequestProperties(headers)
-                player.setMediaItem(MediaItem.fromUri(url))
+                // fix77：MediaItem 带 MediaMetadata，通知栏/锁屏/
+                // 媒体会话据此显示歌名/歌手/专辑/封面。coverUrl
+                // 为相对地址或需鉴权的 NAS 地址时封面可能加载不出，
+                // 不影响播放与文字信息。
+                val metadata = MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artistText.takeIf { it.isNotBlank() })
+                    .setAlbumTitle(track.album)
+                    .setArtworkUri(
+                        track.coverUrl?.takeIf { it.isNotBlank() }
+                            ?.let { Uri.parse(it) })
+                    .build()
+                player.setMediaItem(
+                    MediaItem.Builder()
+                        .setUri(url)
+                        .setMediaMetadata(metadata)
+                        .build())
                 player.prepare()
                 refreshAudioSessionId()
                 if (resumeMs > 0) player.seekTo(resumeMs)
                 player.play()
+                // fix77 起播成功才启动前台服务：此时已有媒体项与
+                // 元数据，MediaSessionService 能立即挂通知进前台。
+                // Android 14 限制后台启动前台服务——点播后取链
+                // 期间用户已切后台时启动可能被系统拒绝，
+                // ensureStarted 内已捕获不崩溃，播放本身继续，
+                // 回前台 togglePlay 恢复/再点播时重新拉起。
+                PlaybackService.ensureStarted(appContext)
                 onTrackChanged(track, badge)
                 return
             }

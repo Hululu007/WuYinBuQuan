@@ -2980,7 +2980,23 @@ const ADMIN_HTML = `<!doctype html>
   body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #f6f7f9; color: #1c2330; }
   header { background: #1c2330; color: #fff; padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   header h1 { font-size: 20px; margin: 0; flex: 1 1 auto; }
-  main { max-width: 1080px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  .layout { max-width: 1240px; margin: 0 auto; padding: 16px; display: flex; gap: 16px; align-items: flex-start; }
+  nav.side { flex: 0 0 184px; display: grid; gap: 6px; position: sticky; top: 16px; }
+  nav.side button { background: #fff; color: #1c2330; border: 1px solid #dde2ea; text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  nav.side button.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .menu-badge { background: #e5e9f0; color: #1c2330; border-radius: 999px; padding: 1px 8px; font-size: 12px; }
+  nav.side button.active .menu-badge { background: rgba(255, 255, 255, .25); color: #fff; }
+  main { flex: 1 1 auto; min-width: 0; display: grid; gap: 16px; }
+  #action-status { margin: 0; }
+  #action-status:empty { display: none; }
+  .stat.goto { cursor: pointer; }
+  .stat.goto:hover { outline: 1px solid #2563eb; }
+  @media (max-width: 720px) {
+    .layout { flex-direction: column; padding: 12px; }
+    nav.side { flex: none; width: 100%; display: flex; overflow-x: auto; position: static; padding-bottom: 4px; }
+    nav.side button { flex: 0 0 auto; white-space: nowrap; }
+    main { width: 100%; }
+  }
   section { background: #fff; border: 1px solid #dde2ea; border-radius: 10px; padding: 16px; }
   section h2 { font-size: 16px; margin: 0 0 12px; }
   button { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-size: 14px; }
@@ -3014,18 +3030,27 @@ const ADMIN_HTML = `<!doctype html>
   <span id="current-user" class="muted" style="color:#c7d2e0"></span>
   <button id="logout-btn" type="button" class="secondary" hidden>退出登录</button>
 </header>
+<div class="layout">
+<nav class="side" id="admin-nav" aria-label="管理后台菜单">
+  <button type="button" data-menu="overview" class="active">概览</button>
+  <button type="button" data-menu="library">曲库<span class="menu-badge" data-badge="library" hidden></span></button>
+  <button type="button" data-menu="sources">来源与插件<span class="menu-badge" data-badge="sources" hidden></span></button>
+  <button type="button" data-menu="downloads">下载任务<span class="menu-badge" data-badge="downloads" hidden></span></button>
+  <button type="button" data-menu="users">用户与同步<span class="menu-badge" data-badge="users" hidden></span></button>
+  <button type="button" data-menu="settings">系统设置</button>
+</nav>
 <main>
-  <section id="auth-section">
+  <p id="action-status" class="muted"></p>
+  <section id="auth-section" data-menu="users" hidden>
     <h2>当前用户</h2>
     <p id="auth-status" class="muted">加载中…</p>
-    <p id="action-status" class="muted"></p>
   </section>
-  <section>
+  <section data-menu="overview">
     <h2>服务与同步状态</h2>
     <div id="health-info" class="muted">加载中…</div>
     <div id="overview-info" style="margin-top:12px">加载中…</div>
   </section>
-  <section id="users-section">
+  <section id="users-section" data-menu="users" data-admin-only="1" hidden>
     <h2>用户管理</h2>
     <form id="create-user-form" class="row">
       <input id="new-username" placeholder="新用户名" autocomplete="off">
@@ -3038,15 +3063,15 @@ const ADMIN_HTML = `<!doctype html>
     </form>
     <div id="users-list" class="muted" style="margin-top:12px">加载中…</div>
   </section>
-  <section id="health-section">
+  <section id="health-section" data-menu="library" data-admin-only="1" hidden>
     <h2>曲库健康</h2>
     <div id="health-stats" class="muted">加载中…</div>
   </section>
-  <section id="match-section">
+  <section id="match-section" data-menu="library" data-admin-only="1" hidden>
     <h2>匹配确认队列</h2>
     <div id="match-list" class="muted">加载中…</div>
   </section>
-  <section id="plugins-section">
+  <section id="plugins-section" data-menu="sources" hidden>
     <h2>插件清单</h2>
     <p class="muted">插件本体在客户端执行，服务端仅同步清单（名称 / 版本 / 格式 / 能力 / 启停状态），不存储、不运行插件代码。登记同 id 即更新清单，启停状态在重登记时保留；本区全员可见，写操作走接口鉴权（未登录时需先登录）。</p>
     <form id="register-plugin-form">
@@ -3075,15 +3100,24 @@ const ADMIN_HTML = `<!doctype html>
     </form>
     <div id="plugins-list" class="muted" style="margin-top:12px">加载中…</div>
   </section>
-  <section>
+  <section data-menu="downloads" hidden>
     <h2>下载任务</h2>
     <div id="downloads-list" class="muted">加载中…</div>
   </section>
-  <section>
+  <section data-menu="library" hidden>
     <h2>曲库</h2>
     <div id="library-list" class="muted">加载中…</div>
   </section>
+  <section data-menu="settings" hidden>
+    <h2>系统设置</h2>
+    <div class="row">
+      <button id="settings-scan-btn" type="button" hidden>扫描曲库</button>
+      <button id="settings-refresh-btn" type="button" class="secondary">刷新</button>
+    </div>
+    <p class="muted">服务说明：本服务端提供曲库扫描、下载入库、数据同步与插件清单同步；插件本体在客户端执行，服务端不存储、不运行插件代码。扫描曲库会重新扫描音乐目录并更新曲库，刷新会重新拉取各区数据；Web 播放与迷你播放入口在顶栏。创建管理员账号后将要求登录，普通用户仅可见自己的同步与下载。</p>
+  </section>
 </main>
+</div>
 <script>
 (function () {
   'use strict';
@@ -3092,12 +3126,39 @@ const ADMIN_HTML = `<!doctype html>
   var CAP_LABELS = { search: '搜索', play: '播放', lyric: '歌词', download: '下载', mv: 'MV', accompaniment: '伴奏', radio: '电台' };
   var REASON_LABELS = { version_mismatch: '版本标记不同', duration_mismatch: '时长超容差', artist_mismatch: '歌手无交集/缺失' };
   var lastPlugins = [];
+  var currentMenu = 'overview';
+  var isAdminUser = false;
 
   function $(id) { return document.getElementById(id); }
   function esc(value) {
     return String(value == null ? '' : value)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function showMenu(name) {
+    currentMenu = name;
+    var buttons = document.querySelectorAll('#admin-nav button[data-menu]');
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].classList.toggle('active', buttons[i].getAttribute('data-menu') === name);
+    }
+    var sections = document.querySelectorAll('main section[data-menu]');
+    for (var j = 0; j < sections.length; j++) {
+      var adminOnly = sections[j].getAttribute('data-admin-only') === '1';
+      sections[j].hidden = sections[j].getAttribute('data-menu') !== name ||
+        (adminOnly && !isAdminUser);
+    }
+  }
+  function setAdminUser(isAdmin) {
+    isAdminUser = !!isAdmin;
+    $('scan-btn').hidden = !isAdminUser;
+    $('settings-scan-btn').hidden = !isAdminUser;
+    showMenu(currentMenu);
+  }
+  function setBadge(menu, count) {
+    var el = document.querySelector('[data-badge="' + menu + '"]');
+    if (!el || count == null) return;
+    el.textContent = String(count);
+    el.hidden = false;
   }
   function getToken() {
     try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; }
@@ -3127,11 +3188,7 @@ const ADMIN_HTML = `<!doctype html>
            (u.role === 'admin' ? '，可管理用户与曲库。' : '，仅可见自己的同步与下载。'))
         : '服务端未设置密码（开放模式），管理数据直接可见；创建管理员账号后将要求登录。';
       $('logout-btn').hidden = !data.authRequired;
-      var isAdmin = !data.authRequired || u.role === 'admin';
-      $('users-section').hidden = !isAdmin;
-      $('health-section').hidden = !isAdmin;
-      $('match-section').hidden = !isAdmin;
-      $('scan-btn').hidden = !isAdmin;
+      setAdminUser(!data.authRequired || u.role === 'admin');
     }).catch(function () { /* 401 已由 api() 跳登录页 */ });
   }
   function setAction(message, isError) {
@@ -3174,8 +3231,9 @@ const ADMIN_HTML = `<!doctype html>
     if (err && err.status === 401) return '<span class="error">登录已过期，正在跳转登录页…</span>';
     return '<span class="error">加载失败：' + esc(err && err.message ? err.message : err) + '</span>';
   }
-  function stat(label, value) {
-    return '<div class="stat"><b>' + esc(value) + '</b>' + esc(label) + '</div>';
+  function stat(label, value, gotoMenu) {
+    return '<div class="stat' + (gotoMenu ? ' goto" data-goto="' + esc(gotoMenu) : '') +
+      '"><b>' + esc(value) + '</b>' + esc(label) + '</div>';
   }
 
   function loadHealth() {
@@ -3189,18 +3247,22 @@ const ADMIN_HTML = `<!doctype html>
     return api('/api/admin/overview').then(function (data) {
       var o = data.overview;
       var d = o.downloads.byStatus;
-      var isAdmin = !o.authRequired || o.currentRole === 'admin';
-      $('users-section').hidden = !isAdmin;
-      $('health-section').hidden = !isAdmin;
-      $('match-section').hidden = !isAdmin;
+      setAdminUser(!o.authRequired || o.currentRole === 'admin');
+      setBadge('library', o.trackCount);
+      setBadge('sources', o.sourceCount);
+      setBadge('downloads', o.downloads.total);
+      setBadge('users', o.userCount);
       $('overview-info').innerHTML =
         '<div class="stats">' +
-        stat('曲目', o.trackCount) + stat('来源', o.sourceCount) +
-        stat('不可用来源', o.unavailableSourceCount) + stat('歌单', o.playlistCount) +
-        stat('收藏', o.favoriteCount) + stat('播放历史', o.historyCount) +
-        stat('下载任务', o.downloads.total) + stat('下载进行中', o.downloads.active) +
-        stat('下载已完成', d.done || 0) + stat('下载失败', d.failed || 0) +
-        stat('同步游标', o.sync.cursor) +
+        stat('曲目', o.trackCount, 'library') + stat('来源', o.sourceCount, 'sources') +
+        stat('不可用来源', o.unavailableSourceCount, 'sources') +
+        stat('歌单', o.playlistCount, 'users') +
+        stat('收藏', o.favoriteCount, 'users') + stat('播放历史', o.historyCount, 'users') +
+        stat('下载任务', o.downloads.total, 'downloads') +
+        stat('下载进行中', o.downloads.active, 'downloads') +
+        stat('下载已完成', d.done || 0, 'downloads') +
+        stat('下载失败', d.failed || 0, 'downloads') +
+        stat('同步游标', o.sync.cursor, 'users') +
         '</div>' +
         '<p class="muted">同步实体计数（含墓碑）：曲目 ' + esc(o.sync.counts.recordings) +
         ' · 来源 ' + esc(o.sync.counts.sources) + ' · 歌单 ' + esc(o.sync.counts.playlists) +
@@ -3209,7 +3271,7 @@ const ADMIN_HTML = `<!doctype html>
         '；生成时间 ' + esc(o.generatedAt) + '</p>';
     }).catch(function (err) {
       if (err && err.status === 403) {
-        $('overview-info').innerHTML = '<span class="muted">普通用户仅可见自己的同步与下载（见下方下载任务与曲库）。</span>';
+        $('overview-info').innerHTML = '<span class="muted">普通用户仅可见自己的同步与下载（见「下载任务」与「曲库」菜单）。</span>';
         return;
       }
       $('overview-info').innerHTML = errorHtml(err);
@@ -3238,7 +3300,7 @@ const ADMIN_HTML = `<!doctype html>
     }).catch(function (err) {
       if (err && err.status === 403) {
         $('users-list').innerHTML = '<span class="muted">仅管理员可见用户管理。</span>';
-        $('users-section').hidden = true;
+        setAdminUser(false);
         return;
       }
       // 401/500/断网不是「非管理员」，保留区块并如实报错，避免误导。
@@ -3640,6 +3702,28 @@ const ADMIN_HTML = `<!doctype html>
     }
   });
 
+  $('admin-nav').addEventListener('click', function (event) {
+    var t = event.target;
+    while (t && t !== this && !(t.getAttribute && t.getAttribute('data-menu'))) {
+      t = t.parentNode;
+    }
+    if (t && t.getAttribute && t.getAttribute('data-menu')) {
+      showMenu(t.getAttribute('data-menu'));
+    }
+  });
+  $('overview-info').addEventListener('click', function (event) {
+    var t = event.target;
+    while (t && t !== this && !(t.getAttribute && t.getAttribute('data-goto'))) {
+      t = t.parentNode;
+    }
+    if (t && t.getAttribute && t.getAttribute('data-goto')) {
+      showMenu(t.getAttribute('data-goto'));
+    }
+  });
+  $('settings-scan-btn').addEventListener('click', function () { $('scan-btn').click(); });
+  $('settings-refresh-btn').addEventListener('click', function () { $('refresh-btn').click(); });
+
+  showMenu('overview');
   updateAuthUi();
   loadAll();
   setInterval(function () { if (!document.hidden) loadAll(); }, 10000);

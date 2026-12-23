@@ -133,6 +133,14 @@ class PlayerViewModel(
     private var currentBadge: SourceBadgeUi? = null
     private var progressJob: Job? = null
 
+    /**
+     * fix77 在途歌词 Job（onTrackChanged 里历史/收藏/loadLyric
+     * 的 launch）：切歌（onTrackLoading/onTrackChanged）开头先
+     * cancel 旧 Job，旧曲歌词拉取尽快停下、不再占插件锁挤压
+     * 新曲取链，迟到结果另有 currentBadge 检查兜底丢弃。
+     */
+    private var lyricJob: Job? = null
+
     private val _sleepTimer = MutableStateFlow<SleepTimerState?>(null)
     /** 歌曲睡眠定时（null = 未设定），Mine 页播放设置区收集展示。 */
     val sleepTimer: StateFlow<SleepTimerState?> = _sleepTimer
@@ -173,6 +181,9 @@ class PlayerViewModel(
 
     /** 队列回调入口：PlaybackQueue.onTrackChanged 转发到此。 */
     fun onTrackChanged(track: MergedTrackUi, badge: SourceBadgeUi) {
+        // fix77：先取消上一首的歌词 Job 再起新一轮（下方赋值）
+        lyricJob?.cancel()
+        lyricJob = null
         current = track
         currentBadge = badge
         // 切歌候选失效：关多候选弹层并取消在途搜索/取链
@@ -197,7 +208,8 @@ class PlayerViewModel(
                 isLoading = false, playbackError = null)
         }
         startProgressPolling()
-        viewModelScope.launch {
+        // fix77：保存为 lyricJob，切歌时可取消（见字段注释）
+        lyricJob = viewModelScope.launch {
             runCatching { historyRecorder(track) } // 历史失败不影响播放
             // suspend 调用不能放进 update 的 transform（CAS 竞争时可能重复执行）
             val favorite = favoriteStore.isFavorite(track)
@@ -652,6 +664,12 @@ class PlayerViewModel(
 
     /** 切歌乐观更新（队列 onTrackLoading）：立即切标题/封面/歌词态。 */
     fun onTrackLoading(track: MergedTrackUi) {
+        // fix77：取消上一首歌词 Job + 关歌词搜索弹层。放在
+        // 乐观更新早退之前——playQueue 已先行切 UI 时本回调会
+        // 早退，但旧歌词 Job/弹层仍须失效，不能漏。
+        lyricJob?.cancel()
+        lyricJob = null
+        closeLyricPicker()
         if (current === track && _state.value.isLoading) return
         current = track
         currentBadge = track.sources.firstOrNull()

@@ -8,7 +8,7 @@ ok(!mv.includes("AlertDialog"), "no transparent dialog");
 ok(mv.includes("themeGlowBackground(tokens)"), "solid theme background");
 ok(nav.includes("MvCandidatePage("), "nav uses page");
 ok(/\?: "0\.[2-9]\.\d+"/.test(gradle), "versionName 0.2.x");
-ok(/\?: 20\d000/.test(gradle), "versionCode 20x000");
+ok(/\?: [23]0\d000/.test(gradle), "versionCode x0x000");
 const karaoke = readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app/ui/viewmodel/KaraokeViewModel.kt", import.meta.url), "utf8");
 ok(karaoke.includes("enterFromPlayer"), "karaoke enterFromPlayer");
 ok(karaoke.includes("searchAccompaniment(keyword)"), "karaoke auto search");

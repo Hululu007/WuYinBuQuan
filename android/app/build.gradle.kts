@@ -18,14 +18,14 @@ plugins {
 // 注入方式（优先级：Gradle property > 环境变量 > 本地缺省）：
 //   gradle :app:assembleRelease -PversionName=0.2.0 -PversionCode=200000
 //   或 VERSION_NAME=0.2.0 VERSION_CODE=200000 gradle :app:assembleRelease
-// 缺省 0.2.5 / 205000 供本地与 debug CI（fix66，每批递增）（现有 android.yml 不传参，行为不变）；
+// 缺省 0.3.2 / 302000 供本地与 debug CI（fix77，每批递增）（现有 android.yml 不传参，行为不变）；
 // 正式发布由 .github/workflows/release.yml 按上式算码后注入，不要手填错位。
 fun gradlePropertyOrEnv(name: String, envName: String): String? =
     (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() }
         ?: System.getenv(envName)?.takeIf { it.isNotBlank() }
 
 val appVersionName: String =
-    gradlePropertyOrEnv("versionName", "VERSION_NAME") ?: "0.3.1"
+    gradlePropertyOrEnv("versionName", "VERSION_NAME") ?: "0.3.2"
 val appVersionCode: Int =
     gradlePropertyOrEnv("versionCode", "VERSION_CODE")?.let { raw ->
         raw.toIntOrNull()
@@ -33,7 +33,7 @@ val appVersionCode: Int =
                 "versionCode 必须是正整数，收到 \"$raw\"" +
                     "（-PversionCode 或环境变量 VERSION_CODE，推导公式见 docs/release-signing.md）"
             )
-    } ?: 205000
+    } ?: 302000
 if (appVersionCode <= 0) {
     throw GradleException("versionCode 必须 > 0，收到 $appVersionCode")
 }
@@ -270,13 +270,16 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
 
     // Media3：播放器（队列、换源）。fix66 审计删未用依赖：
-    // navigation-compose/ui-tooling-preview/lifecycle-runtime-compose/
-    // media3-session 代码零引用（后台播放 Session 未接入，接入时再加回）
+    // navigation-compose/ui-tooling-preview/lifecycle-runtime-compose
+    // 代码零引用；media3-session 于 fix77 后台保活接入时加回（见下）。
     val media3 = "1.5.1"
     // common/datasource 被播放器代码直接 import，显式声明不靠 exoplayer 传递
     implementation("androidx.media3:media3-common:$media3")
     implementation("androidx.media3:media3-datasource:$media3")
     implementation("androidx.media3:media3-exoplayer:$media3")
+    // fix77 后台保活：MediaSessionService 前台服务 + 媒体通知/会话
+    // （player/PlaybackService.kt），与 exoplayer 同版本锁定
+    implementation("androidx.media3:media3-session:$media3")
     implementation("androidx.media3:media3-ui:$media3")
     // DefaultMediaSourceFactory 靠反射找 HLS/DASH 工厂，缺工件时 .m3u8/.mpd
     // 运行时播放失败（电台/MV 常见）；与 exoplayer 同版本锁定

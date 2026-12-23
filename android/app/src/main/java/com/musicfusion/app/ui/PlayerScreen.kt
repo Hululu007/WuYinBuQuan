@@ -383,7 +383,8 @@ private fun ClassicPlayer(
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             CoverEffectView(state, tokens, 220.dp, appearance.coverEffect)
         }
-        Spacer(Modifier.height(tokens.sectionSpacing * 2))
+        // fix77 歌词顶部锚定：紧贴封面下方固定间距，不随行数漂移
+        Spacer(Modifier.height(tokens.sectionSpacing))
         // 点歌词进入独立全屏歌词页（与带封面详情页区分）
         Box(modifier = Modifier.fillMaxWidth().clickable { onOpenLyrics() }) {
             LyricBlock(state, tokens, centered = false,
@@ -493,7 +494,8 @@ private fun StagePlayer(
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CoverEffectView(state, tokens, 180.dp, appearance.coverEffect)
             }
-            Spacer(Modifier.weight(1f))
+            // fix77 歌词顶部锚定：去掉封面与歌词间 weight，固定间距
+            Spacer(Modifier.height(tokens.sectionSpacing))
             Box(modifier = Modifier.fillMaxWidth().clickable { onOpenLyrics() }) {
                 LyricBlock(
                     state, tokens, centered = true,
@@ -577,17 +579,15 @@ private fun FullscreenLyricPlayer(
                 )
             }
         }
-        Box(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                LyricBlock(state, tokens, centered = true, expanded = true,
-                    lyricEffect = appearance.lyricEffect)
-                LyricFallbackActions(state, tokens, centered = true,
-                    onOpenLyricSearch, onUploadLyric)
-            }
-        }
+        // fix77 顶部锚定：首行距标题固定26dp起排，不再 weight
+        // Box 垂直居中；多余高度由下方 Spacer(weight) 吸收，
+        // 落在功能框与控制区之间，控制区钉底
+        Spacer(Modifier.height(26.dp))
+        LyricBlock(state, tokens, centered = true, expanded = true,
+            lyricEffect = appearance.lyricEffect)
+        LyricFallbackActions(state, tokens, centered = true,
+            onOpenLyricSearch, onUploadLyric)
+        Spacer(Modifier.weight(1f))
         // fix75 歌词全屏只留歌词+歌词设置+播放快捷：无封面/
         // 可视化/界面自定义/模式切换；快捷行快退快进+睡眠定时
         Row(
@@ -835,6 +835,7 @@ private fun LyricFallbackActions(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = align,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Button(onClick = onOpenLyricSearch) { Text("搜索歌词") }
                 OutlinedButton(
@@ -857,12 +858,27 @@ private fun LyricFallbackActions(
                         color = tokens.onSurfaceMuted,
                     )
                 }
-                Row(horizontalArrangement = align) {
+                // fix77 描边浅底圆角功能框：三段水平排列、垂直
+                // 居中对齐、同字号（去掉 padding(top) 对齐 hack）
+                Row(
+                    horizontalArrangement = align,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(tokens.cardRadius))
+                        .background(
+                            tokens.card.copy(alpha = 0.6f),
+                            RoundedCornerShape(tokens.cardRadius),
+                        )
+                        .border(
+                            1.dp, tokens.outline,
+                            RoundedCornerShape(tokens.cardRadius),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                ) {
                     Text(
                         "歌词不对？",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
-                        modifier = Modifier.padding(top = 10.dp),
                     )
                     TextButton(onClick = onOpenLyricSearch) {
                         Text("搜索歌词", fontSize = tokens.captionSize)
@@ -1276,7 +1292,11 @@ private fun LyricBlock(
         (tokens.lyricNextSize.value + 3).sp else tokens.lyricNextSize
     val lineModifier = Modifier.fillMaxWidth()
     Column(
-        modifier = lineModifier,
+        // fix77 预留约四行窗口：详情134dp/全屏232dp，一行与四行
+        // 间距不变、下方功能框与控制区不跳；内容自顶部起排
+        modifier = lineModifier.heightIn(
+            min = if (expanded) 232.dp else 134.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(
             if (expanded) tokens.itemSpacing * 2 else tokens.itemSpacing,
         ),
