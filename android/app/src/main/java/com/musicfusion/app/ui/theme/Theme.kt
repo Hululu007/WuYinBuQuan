@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -404,6 +405,23 @@ fun Modifier.themeGlowBackground(tokens: MusicFusionTokens): Modifier =
         )
     }
 
+/**
+ * fix78 弹窗/菜单/底部弹层实底（不透明）：原型主题 surface/card
+ * 是半透明色（黑夜白 5.5%、白天白 72%），直接当 AlertDialog
+ * 底色会透出底层页面文字看不清（新建歌单弹窗真机反馈）。
+ * 弹窗底一律实色：原型黑夜照原型稿 #1B2436、白天纯白，
+ * 其余风格把 card 合成到 background 上（本已实色则不变）。
+ * 经 colorScheme 的 surfaceContainer* 槽位下发（见
+ * [MusicFusionTheme]），AlertDialog/DropdownMenu/
+ * ModalBottomSheet 默认底色全走实底，页面内半透明卡片不受影响。
+ */
+val MusicFusionTokens.dialogSurface: Color
+    get() = when {
+        style == ThemeStyle.PROTOTYPE && isDark -> Color(0xFF1B2436)
+        style == ThemeStyle.PROTOTYPE -> Color(0xFFFFFFFF)
+        else -> card.compositeOver(background)
+    }
+
 /** 当前生效令牌；无主题包裹时回落经典（预览/兜底）。 */
 val LocalMusicFusionTokens = staticCompositionLocalOf { ClassicTokens }
 
@@ -464,13 +482,13 @@ fun MusicFusionTheme(
             inversePrimary = tokens.primary,
             outlineVariant = tokens.outline,
             scrim = Color.Black,
-            surfaceBright = tokens.surface,
+            surfaceBright = tokens.dialogSurface,
             surfaceDim = tokens.background,
             surfaceContainerLowest = tokens.background,
-            surfaceContainerLow = tokens.background,
-            surfaceContainer = tokens.surface,
-            surfaceContainerHigh = tokens.card,
-            surfaceContainerHighest = tokens.card,
+            surfaceContainerLow = tokens.dialogSurface,
+            surfaceContainer = tokens.dialogSurface,
+            surfaceContainerHigh = tokens.dialogSurface,
+            surfaceContainerHighest = tokens.dialogSurface,
         )
     } else {
         lightColorScheme(
@@ -501,13 +519,13 @@ fun MusicFusionTheme(
             inversePrimary = tokens.primary,
             outlineVariant = tokens.outline,
             scrim = Color.Black,
-            surfaceBright = tokens.surface,
+            surfaceBright = tokens.dialogSurface,
             surfaceDim = tokens.background,
             surfaceContainerLowest = tokens.background,
-            surfaceContainerLow = tokens.background,
-            surfaceContainer = tokens.surface,
-            surfaceContainerHigh = tokens.card,
-            surfaceContainerHighest = tokens.card,
+            surfaceContainerLow = tokens.dialogSurface,
+            surfaceContainer = tokens.dialogSurface,
+            surfaceContainerHigh = tokens.dialogSurface,
+            surfaceContainerHighest = tokens.dialogSurface,
         )
     }
     val typography = Typography(

@@ -154,29 +154,59 @@ fun CollectionDetailScreen(
                         )
                     }
                 }
+                // fix78 四按钮等分单行：weight(1f) 平分整行宽，
+                // 文案 maxLines=1 + softWrap=false 禁止逐字折行
+                // （旧版未等分，末尾「加入队列」只剩一字宽竖排）。
+                // 不可收藏时三按钮同样等分。
                 Row(
-                    horizontalArrangement =
-                        Arrangement.spacedBy(tokens.chipSpacing),
-                    modifier = Modifier.padding(top = tokens.itemSpacing),
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(top = tokens.itemSpacing),
                 ) {
                     TextButton(
                         onClick = { onPlayAll(false) },
                         enabled = detail.tracks.isNotEmpty(),
-                    ) { Text("▶ 播放全部") }
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(
+                            horizontal = 0.dp, vertical = 8.dp,
+                        ),
+                    ) {
+                        Text("▶ 播放全部", maxLines = 1, softWrap = false)
+                    }
                     TextButton(
                         onClick = { onPlayAll(true) },
                         enabled = detail.tracks.isNotEmpty(),
-                    ) { Text("随机播放") }
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(
+                            horizontal = 0.dp, vertical = 8.dp,
+                        ),
+                    ) {
+                        Text("随机播放", maxLines = 1, softWrap = false)
+                    }
                     if (detail.collectable) {
                         TextButton(
                             onClick = onCollect,
                             enabled = detail.tracks.isNotEmpty(),
-                        ) { Text("收藏歌单") }
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(
+                                horizontal = 0.dp, vertical = 8.dp,
+                            ),
+                        ) {
+                            Text(
+                                "收藏歌单",
+                                maxLines = 1, softWrap = false,
+                            )
+                        }
                     }
                     TextButton(
                         onClick = onEnqueueAll,
                         enabled = detail.tracks.isNotEmpty(),
-                    ) { Text("加入队列") }
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(
+                            horizontal = 0.dp, vertical = 8.dp,
+                        ),
+                    ) {
+                        Text("加入队列", maxLines = 1, softWrap = false)
+                    }
                 }
                 detail.message?.let { message ->
                     Text(

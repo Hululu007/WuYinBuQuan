@@ -19,5 +19,5 @@ const theme = read("ui/theme/Theme.kt");
 const overlay = read("ui/DesktopLyricOverlay.kt");
 check("搜索页主题光晕背景统一", discover.includes("themeGlowBackground(tokens)") && theme.includes("fun Modifier.themeGlowBackground"));
 check("桌面歌词顶部信息岛胶囊", overlay.includes("statusBarHeight() + dp(4)") && overlay.includes("GradientDrawable") && overlay.includes("WRAP_CONTENT"));
-check("colorScheme槽位补全默认组件统一", theme.includes("surfaceContainerHighest = tokens.card") && theme.includes("secondaryContainer = tokens.card"));
+check("colorScheme槽位补全默认组件统一", theme.includes("surfaceContainerHighest = tokens.dialogSurface") /* fix78 弹窗实底 */ && theme.includes("secondaryContainer = tokens.card"));
 console.log(`fix56 verify ${n} checks passed`);
