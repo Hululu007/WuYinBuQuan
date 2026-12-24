@@ -2,6 +2,8 @@ package com.musicfusion.app.player
 
 import android.content.Context
 import android.net.Uri
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -63,6 +65,8 @@ class PlaybackQueue(
     private val manualBitrateKbps: () -> Int? = { null },
     /** fix83 老车兼容模式现读：开启时媒体元数据减负（见 setMediaItem 处）。 */
     private val oldCarCompatMode: () -> Boolean = { false },
+    /** fix84 蓝牙电话音乐现读：开启且仅通话车载连通时走 SCO 放歌。 */
+    private val bluetoothPhoneMusic: () -> Boolean = { false },
 ) {
     /** 启动前台服务用 applicationContext，避免持有 Activity 引用。 */
     private val appContext: Context = context.applicationContext
@@ -115,7 +119,59 @@ class PlaybackQueue(
         playJob = scope.launch { playCurrent(gen, resumeMs) }
     }
 
+    /**
+     * fix84 蓝牙电话音乐路由持有状态：本队列在「开关开 + 正在
+     * 播放（含缓冲）」时持有一份 [BluetoothPhoneMusicRouter]
+     * 引用并把播放器音频属性切通话用途，歌曲才进 SCO 通话
+     * 通道；暂停/关开关/释放时归还并切回媒体属性。路由器被
+     * 拦截（已有 A2DP 或无 SCO 设备）时保持媒体属性正常播放，
+     * 不假装已走通话通道。切歌不释放，避免 SCO 反复断连重连。
+     */
+    private var phoneMusicRouteHeld = false
+
+    /** 来电让行中：暂停期间仍持有路由，挂断续播不重连 SCO。 */
+    private var phoneMusicYielded = false
+
+    /** 切歌取链中：旧声已停但路由保持，避免每首歌 SCO 断连重连。 */
+    private var switchingTrack = false
+
+    /** 设置变化/播放状态变化时调用，立即按当前状态对齐路由。 */
+    fun applyBluetoothPhoneMusicSetting() = refreshPhoneMusicRoute()
+
+    private fun refreshPhoneMusicRoute() {
+        val want = bluetoothPhoneMusic() &&
+            (phoneMusicYielded || switchingTrack ||
+                (player.playWhenReady && player.currentMediaItem != null))
+        if (want && !phoneMusicRouteHeld) {
+            if (BluetoothPhoneMusicRouter.acquire(appContext)) {
+                phoneMusicRouteHeld = true
+                player.setAudioAttributes(PHONE_MUSIC_ATTRIBUTES, false)
+            }
+        } else if (!want && phoneMusicRouteHeld) {
+            phoneMusicRouteHeld = false
+            player.setAudioAttributes(MEDIA_ATTRIBUTES, false)
+            BluetoothPhoneMusicRouter.release(appContext)
+        }
+    }
+
     init {
+        // fix84 来电让行：直接 player.pause() 不走本类 pause()，
+        // 路由保持持有，挂断焦点回来续播仍走通话通道。
+        BluetoothPhoneMusicRouter.onYieldForCall = {
+            val wasPlaying = player.isPlaying
+            if (wasPlaying) {
+                phoneMusicYielded = true
+                player.pause()
+            }
+            wasPlaying
+        }
+        BluetoothPhoneMusicRouter.onResumeAfterCall = {
+            phoneMusicYielded = false
+            if (player.currentMediaItem != null) {
+                player.play()
+                refreshPhoneMusicRoute()
+            }
+        }
         // fix77：注册到 PlaybackService 桥接，服务 onGetSession
         // 据此取本队列的 player 建会话（服务由起播成功时启动，
         // 此处只登记引用、不启动服务，避免无播放时拉起前台服务）。
@@ -127,7 +183,18 @@ class PlaybackQueue(
             }
 
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) next()
+                if (state == Player.STATE_ENDED) {
+                    if (index < queue.lastIndex) next()
+                    // 队列播完：pause 触发下方 playWhenReady 监听
+                    // 归还通话通道路由，不常驻占用 SCO
+                    else player.pause()
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // 通知栏/媒体会话直接暂停播放器时也对齐路由；
+                // 来电让行与切歌取链期间由标志位保持持有
+                refreshPhoneMusicRoute()
             }
         })
     }
@@ -146,6 +213,7 @@ class PlaybackQueue(
 
     /** 立即停掉当前声音并清媒体项（进度归零，轮询不再回显旧曲）。 */
     private fun stopCurrentImmediately() {
+        switchingTrack = true
         player.pause()
         player.stop()
         player.clearMediaItems()
@@ -161,13 +229,18 @@ class PlaybackQueue(
         queue = queue + tracks
     }
 
-    fun pause() { player.pause() }
+    fun pause() {
+        player.pause()
+        refreshPhoneMusicRoute()
+    }
 
     fun togglePlay() {
         if (player.isPlaying) {
             player.pause()
+            refreshPhoneMusicRoute()
         } else {
             player.play()
+            refreshPhoneMusicRoute()
             // fix77 恢复播放（用户前台操作）时确保前台服务在跑：
             // 通知被划掉/服务被系统回收后靠这里重新拉起。
             // 无媒体项（从未起播）不启动，避免前台服务无通知可挂
@@ -207,6 +280,10 @@ class PlaybackQueue(
     fun seekTo(positionMs: Long) = player.seekTo(positionMs)
 
     fun release() {
+        if (phoneMusicRouteHeld) {
+            phoneMusicRouteHeld = false
+            BluetoothPhoneMusicRouter.release(appContext)
+        }
         playJob?.cancel()
         playJob = null
         // 桥接不再指向已释放的队列，服务后续 onGetSession 返回 null
@@ -312,7 +389,12 @@ class PlaybackQueue(
                 player.prepare()
                 refreshAudioSessionId()
                 if (resumeMs > 0) player.seekTo(resumeMs)
+                switchingTrack = false
                 player.play()
+                // fix84 起播即对齐通话通道路由（开关开且仅通话
+                // 车载连通时切 SCO+通话属性；SCO 连通需约一秒，
+                // 头一秒可能仍走原通道，与同类实现一致）
+                refreshPhoneMusicRoute()
                 // fix77 起播成功才启动前台服务：此时已有媒体项与
                 // 元数据，MediaSessionService 能立即挂通知进前台。
                 // Android 14 限制后台启动前台服务——点播后取链
@@ -325,6 +407,8 @@ class PlaybackQueue(
             }
             sourceIndex++
         }
+        switchingTrack = false
+        refreshPhoneMusicRoute()
         if (gen == generation) {
             onAllSourcesFailed(
                 track,
@@ -386,6 +470,18 @@ class PlaybackQueue(
     }
 
     companion object {
+        /** 正常媒体音频属性（ExoPlayer 缺省口径，关电话音乐时切回）。 */
+        private val MEDIA_ATTRIBUTES = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+        /** fix84 通话音频属性：歌曲进 SCO 通话通道的必要条件。 */
+        private val PHONE_MUSIC_ATTRIBUTES = AudioAttributes.Builder()
+            .setUsage(C.USAGE_VOICE_COMMUNICATION)
+            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+            .build()
+
         /** 单来源取链总超时（插件 playUrl 排队上限 30s + 执行 22s + 余量；外层不得小于内层总和，否则误杀正常取链并触发锁移交毒化下一来源）。 */
         const val RESOLVE_TIMEOUT_MS = 70_000L
     }

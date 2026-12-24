@@ -15,8 +15,8 @@ const container = read("android/app/src/main/java/com/musicfusion/app/AppContain
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.3.8"') && gradle.includes("?: 308000"),
-  "version 0.3.8/308000");
+ok(/\?: "0\.\d+\.\d+"/.test(gradle),
+  "version present (exact batch in latest fix verify)");
 
 // 老车一节与三通道文案（原型口径）
 for (const text of ["老式车载音响兼容", "检测三通道", "不走 QPlay 私有协议",

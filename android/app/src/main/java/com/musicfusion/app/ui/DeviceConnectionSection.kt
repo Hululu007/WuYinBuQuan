@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.ContextCompat
+import com.musicfusion.app.player.BluetoothPhoneMusicRouter
 import com.musicfusion.app.settings.DeviceConnectionSettings
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +63,10 @@ import java.net.MulticastSocket
  * 连接状态，AVRCP 按键通道安卓不开放连接状态读取，以已配对
  * 设备服务 UUID 判支持、再由上车四步测试实测确认；老车兼容
  * 模式开启后媒体元数据减负（PlaybackQueue 只发短歌名/歌手）。
+ * fix84 蓝牙电话音乐（原型确认）：仅通话通道老车（如实测 SGM）
+ * 开启后歌曲走通话通道（SCO）放歌，自研标准 API 实现、不用
+ * QPlay 私有协议；已有 A2DP 媒体音频时开关拦截不可开，
+ * 单声道/通话音量/来电自动暂停让行在开关副文案明示。
  */
 @Composable
 fun DeviceConnectionSection(
@@ -168,7 +173,8 @@ fun DeviceConnectionSection(
     @Composable
     fun switchRow(
         title: String, subtitle: String,
-        checked: Boolean, onChange: (Boolean) -> Unit,
+        checked: Boolean, enabled: Boolean = true,
+        onChange: (Boolean) -> Unit,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -182,7 +188,10 @@ fun DeviceConnectionSection(
                     color = tokens.onSurfaceMuted,
                 )
             }
-            Switch(checked = checked, onCheckedChange = onChange)
+            Switch(
+                checked = checked, onCheckedChange = onChange,
+                enabled = enabled,
+            )
         }
     }
 
@@ -323,7 +332,8 @@ fun DeviceConnectionSection(
                     "不走 QPlay 私有协议，用标准蓝牙：媒体音频（A2DP）" +
                         "出歌声、按键（AVRCP）方向盘切歌、通话（HFP）" +
                         "接电话。有媒体音频就能直接播；只有通话通道的" +
-                        "老车播不了歌，见下方兜底办法。",
+                        "老车默认播不了歌，可开下方蓝牙电话音乐用通话" +
+                        "通道放歌（单声道），或用下方兜底办法。",
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
                 )
@@ -373,9 +383,16 @@ fun DeviceConnectionSection(
                     val verdict = when {
                         oldCarDevices.any { it.a2dpConnected } ->
                             "结论：媒体音频通道已连通，可直接播放歌曲"
+                        oldCarDevices.any { it.hfpConnected } &&
+                            settings.bluetoothPhoneMusic ->
+                            "结论：当前只有通话通道连通，蓝牙电话音乐" +
+                                "已开启，歌曲走通话通道（单声道、音量" +
+                                "走通话音量）；音质要好请用蓝牙接收器 + AUX"
                         oldCarDevices.any { it.hfpConnected } ->
-                            "结论：当前只有通话通道连通，播不了歌；" +
-                                "请用蓝牙接收器 + AUX、AUX 线或 FM 发射器兜底"
+                            "结论：当前只有通话通道连通，默认播不了歌；" +
+                                "开启下方蓝牙电话音乐可用通话通道放歌" +
+                                "（单声道），或用蓝牙接收器 + AUX、" +
+                                "AUX 线或 FM 发射器兜底"
                         oldCarDevices.any { it.a2dpSupported } ->
                             "结论：有设备支持媒体音频但还没连上，" +
                                 "在系统蓝牙里连接后重新检测"
@@ -391,6 +408,69 @@ fun DeviceConnectionSection(
                         "（下一首生效）",
                     settings.oldCarCompatMode,
                 ) { onSettingsChange(settings.copy(oldCarCompatMode = it)) }
+                // fix84 蓝牙电话音乐：仅通话车载连通时可开，已有
+                // A2DP 媒体音频拦截；已开启时随时可关
+                val a2dpConnectedAny =
+                    oldCarDevices.any { it.a2dpConnected }
+                val hfpOnlyConnected =
+                    oldCarDevices.any { it.hfpConnected } &&
+                        !a2dpConnectedAny
+                if (hfpOnlyConnected && !settings.bluetoothPhoneMusic &&
+                    settings.promptHfpOnlyCar
+                ) {
+                    Text(
+                        "检测到仅通话车载已连接：开启蓝牙电话音乐" +
+                            "即可用通话通道放歌（单声道）",
+                        fontSize = tokens.bodySize,
+                    )
+                    TextButton(onClick = {
+                        onSettingsChange(
+                            settings.copy(bluetoothPhoneMusic = true))
+                    }) { Text("开启蓝牙电话音乐") }
+                }
+                switchRow(
+                    "蓝牙电话音乐",
+                    when {
+                        a2dpConnectedAny ->
+                            "已有媒体音频通道（A2DP），无需通话通道放歌"
+                        !hfpOnlyConnected && !settings.bluetoothPhoneMusic ->
+                            "仅通话车载连上后可开启，先连接车载蓝牙" +
+                                "再点上方检测三通道"
+                        else ->
+                            "用通话通道（HFP）放歌：单声道、音质像" +
+                                "打电话，音量走通话音量，来电自动暂停让行"
+                    },
+                    settings.bluetoothPhoneMusic,
+                    onChange = {
+                        onSettingsChange(settings.copy(bluetoothPhoneMusic = it))
+                    },
+                    enabled = settings.bluetoothPhoneMusic || hfpOnlyConnected,
+                )
+                if (settings.bluetoothPhoneMusic) {
+                    TextButton(onClick = {
+                        scope.launch {
+                            // 临时借一份通话通道路由播测试音；
+                            // 歌曲播放中路由已持有时引用计数不误关
+                            if (BluetoothPhoneMusicRouter.acquire(context)) {
+                                delay(1_200)
+                                runCatching {
+                                    val tone = ToneGenerator(
+                                        AudioManager.STREAM_VOICE_CALL, 80)
+                                    tone.startTone(
+                                        ToneGenerator.TONE_PROP_BEEP, 800)
+                                    delay(900)
+                                    tone.release()
+                                }
+                                BluetoothPhoneMusicRouter.release(context)
+                            }
+                        }
+                    }) { Text("播放通话通道测试音") }
+                }
+                switchRow(
+                    "连上仅通话车载时提示开启",
+                    "检测到只有通话通道的车载时，在此提示开启蓝牙电话音乐",
+                    settings.promptHfpOnlyCar,
+                ) { onSettingsChange(settings.copy(promptHfpOnlyCar = it)) }
                 Text(
                     "上车四步兼容测试",
                     fontSize = tokens.bodySize,
@@ -456,7 +536,8 @@ fun DeviceConnectionSection(
                                 "配对、车机进入配对模式后重新配对再测"
                         testAnswers[1] == false ->
                             "测试结论：配上了但不出歌声，多半只有通话" +
-                                "通道；请用蓝牙接收器 + AUX、AUX 线或" +
+                                "通道；开启上方蓝牙电话音乐用通话通道" +
+                                "放歌，或用蓝牙接收器 + AUX、AUX 线或" +
                                 " FM 发射器兜底"
                         testAnswers[2] == true && testAnswers[3] == true ->
                             "测试结论：完全兼容，播歌/按键/歌名都正常"

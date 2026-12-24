@@ -256,7 +256,20 @@ class AppContainer(context: Context) {
         oldCarCompatMode = {
             deviceConnectionSettingsStore.state.value.oldCarCompatMode
         },
+        bluetoothPhoneMusic = {
+            deviceConnectionSettingsStore.state.value.bluetoothPhoneMusic
+        },
     )
+
+    init {
+        // fix84 蓝牙电话音乐开关即时生效：播放中在设置页开关，
+        // 立刻切/退通话通道路由，不等下一首
+        appScope.launch {
+            deviceConnectionSettingsStore.state.collect {
+                playbackQueue.applyBluetoothPhoneMusicSetting()
+            }
+        }
+    }
 
     /**
      * 可视化真实数据挂载点：歌曲播放器音频会话 id 流，
