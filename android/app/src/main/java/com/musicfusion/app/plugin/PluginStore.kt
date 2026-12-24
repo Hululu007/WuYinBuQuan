@@ -665,9 +665,21 @@ class PluginManager(
         } else {
             val record = storage.list().firstOrNull { it.id == pluginId } ?: return
             val script = storage.readScript(pluginId) ?: return
-            engine.loadPlugin(script, record.format)
+            engine.loadPlugin(script, record.format, pluginIdHint = record.id)
         }
     }
+
+    /** fix89 保存 userVariables 后重载该插件，使 env 注入即时生效。 */
+    suspend fun reload(pluginId: String) {
+        val record = storage.list().firstOrNull { it.id == pluginId } ?: return
+        if (!record.enabled) return
+        val script = storage.readScript(pluginId) ?: return
+        engine.loadPlugin(script, record.format, pluginIdHint = record.id)
+    }
+
+    /** fix89 已加载插件 manifest（userVariables 声明/MV 推荐能力展示）。 */
+    fun loadedManifests(): Map<String, PluginManifest> =
+        engine.loadedPlugins().associate { it.manifest.id to it.manifest }
 
     suspend fun remove(pluginId: String) {
         engine.unloadPlugin(pluginId)
@@ -688,7 +700,7 @@ class PluginManager(
             for (record in all.filter { it.enabled }) {
                 runCatching {
                     val script = storage.readScript(record.id) ?: return@runCatching
-                    engine.loadPlugin(script, record.format)
+                    engine.loadPlugin(script, record.format, pluginIdHint = record.id)
                 }
             }
             return all

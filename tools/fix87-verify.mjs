@@ -20,8 +20,8 @@ const test = read(
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.3"') && gradle.includes("?: 403000"),
-  "version 0.4.3/403000");
+ok(gradle.includes('?: "0.4.4"') && gradle.includes("?: 404000"),
+  "version 0.4.4/404000");
 
 // DB v3 迁移只加可空列
 ok(database.includes("version = 4") &&
@@ -72,7 +72,7 @@ ok(downloader.includes("catch (e: CancellationException)") &&
 
 // 失败文案人话保留状态码
 for (const text of [
-  "已重新取链并降音质仍失败，请换一个来源下载",
+  "已重新取链并自动换档仍失败，请换一个来源下载",
   "已重新取链仍失败，请换一个来源下载",
   "重新取链未成功，请稍后重试或换一个来源下载",
   "该任务未保存插件信息无法重新取链，请移除后从搜索结果重新下载",

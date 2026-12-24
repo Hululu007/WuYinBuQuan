@@ -480,7 +480,8 @@ class DiscoverViewModel(
                 System.currentTimeMillis() - cache.mvsAt <
                 NEGATIVE_CACHE_TTL_MS) return it
         }
-        val mvs = withTimeoutOrNull(20_000) {
+        // fix89 内层 eval 30s，外层须更宽否则慢插件未回先取消
+        val mvs = withTimeoutOrNull(35_000) {
             runCatching { plugin.recommendedMvs() }.getOrNull()
         }.orEmpty()
         // 空结果负缓存60s（fix55 不永久隐藏 + fix66 不反复排队）
@@ -619,6 +620,15 @@ class DiscoverViewModel(
         coverUrl = mv.coverUrl,
         durationText = mv.durationMs?.let { ms ->
             "%d:%02d".format(ms / 60_000, (ms % 60_000) / 1000)
+        } ?: "",
+        playCountText = mv.playCount?.let { count ->
+            when {
+                count >= 100_000_000 ->
+                    "%.1f亿播放".format(count / 100_000_000.0)
+                count >= 10_000 ->
+                    "%.1f万播放".format(count / 10_000.0)
+                else -> "$count 播放"
+            }
         } ?: "",
     )
 

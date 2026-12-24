@@ -166,7 +166,7 @@ check("在线音乐插件子分类全量分页", discover.includes('"在线音�
   !discoverVm.includes(".take(10)") || discoverVm.includes("observeRecent(10)"));
 check("MV推荐横滑无数据隐藏", discover.includes("MV推荐") &&
   discover.includes("mvRecommendations") &&
-  adapters.includes("getRecommendMv") &&
+  adapters.includes("recommendedMvs") &&
   engine.includes("recommendedMvs") &&
   nav.includes("onPlayMvCard") &&
   nav.includes("resolveMvCard"));

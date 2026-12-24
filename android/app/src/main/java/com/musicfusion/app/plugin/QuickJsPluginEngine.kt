@@ -59,19 +59,26 @@ import java.util.concurrent.atomic.AtomicLong
 class QuickJsPluginEngine(
     context: Context,
     private val network: HostNetwork,
-    private val userVariables: () -> Map<String, String> = { emptyMap() },
+    /** fix89 按插件 id 读本地 userVariables（只存本机，不进同步/日志）。 */
+    private val userVariables: suspend (String) -> Map<String, String> =
+        { emptyMap() },
     private val appVersion: String = "0.1.0",
 ) : PluginEngine {
 
     private val appContext = context.applicationContext
     private val loaded = ConcurrentHashMap<String, LoadedPlugin>()
 
-    override suspend fun loadPlugin(source: String, format: PluginFormat): LoadedPlugin {
+    override suspend fun loadPlugin(
+        source: String,
+        format: PluginFormat,
+        pluginIdHint: String?,
+    ): LoadedPlugin {
         val runtime = QuickJsRuntime(appContext, network)
         try {
             runtime.preloadShims()
             val plugin = when (format) {
-                PluginFormat.MUSICFREE -> loadMusicFree(runtime, source)
+                PluginFormat.MUSICFREE ->
+                    loadMusicFree(runtime, source, pluginIdHint)
                 PluginFormat.LX -> loadLx(runtime, source)
             }
             // 同 id 重复加载（试运行后正式加载）：先关旧上下文再登记
@@ -92,20 +99,35 @@ class QuickJsPluginEngine(
     private suspend fun loadMusicFree(
         runtime: QuickJsRuntime,
         source: String,
+        pluginIdHint: String?,
     ): LoadedPlugin {
+        // fix89 env 补齐上游口径：os/lang/userVariables 对象，
+        // appVersion 传真实 versionName；userVariables 先按 hint
+        // 注入（恢复/重载），导入未知 id 时 manifest 确定后再更新。
+        val initialVars = pluginIdHint?.let {
+            runCatching { userVariables(it) }.getOrDefault(emptyMap())
+        } ?: emptyMap()
         val envJson = JSONObject()
             .put("appVersion", appVersion)
-            .put("userVariables", JSONObject(userVariables()))
+            .put("userVariables", JSONObject(initialVars))
             .toString()
         runtime.evalJson(
             """
             const __env = $envJson;
+            globalThis.__mfEnv = __env;
             globalThis.module = { exports: {} };
             globalThis.exports = globalThis.module.exports;
             globalThis.env = {
               appVersion: __env.appVersion,
+              os: "android",
+              lang: "zh-CN",
               capabilities: { structuredLyric: true },
-              getUserVariables: function () { return __env.userVariables || {}; },
+              get userVariables() {
+                return globalThis.__mfEnv.userVariables || {};
+              },
+              getUserVariables: function () {
+                return globalThis.__mfEnv.userVariables || {};
+              },
             };
             return null;
             """.trimIndent(),
@@ -152,7 +174,10 @@ class QuickJsPluginEngine(
               "getVideoUrl", "getMvDetail", "mvDetail", "getVideoDetail"]);
             alias("recommendedMvs", ["getRecommendMv", "getRecommendMVs",
               "getMvRecommend", "recommendMv", "recommendMvs", "getTopMv",
-              "getHotMv", "getNewMv", "mvRecommend", "getMvRecommendations"]);
+              "getHotMv", "getNewMv", "mvRecommend", "getMvRecommendations",
+              "getRecommendMvList", "getMvRecommendList", "recommendMV",
+              "getMVRecommend", "mvRecommendations", "getRecommendedMvs",
+              "getMvTopList", "getRecommendVideos", "recommendVideos"]);
             globalThis.__mfPlugin = p;
             return {
               platform: p.platform || p.name || p.title || "",
@@ -163,6 +188,22 @@ class QuickJsPluginEngine(
               hasLyric: typeof p.getLyric === "function",
               hasMv: typeof (p.mvSearch || p.mvUrl || p.recommendedMvs) ===
                 "function",
+              // fix89 MV 推荐能力如实枚举：推荐别名/mvSearch/search
+              // 声明 mv|video 类型任一成立；QQ 等无此能力为 false，
+              // 发现页不显示不报错（与修改版一致）。
+              supportedSearchType: Array.isArray(p.supportedSearchType)
+                ? p.supportedSearchType.map(function (t) {
+                    return String(t).toLowerCase(); })
+                : [],
+              hasMvRecommend:
+                typeof (p.recommendedMvs || p.mvSearch) === "function" ||
+                (Array.isArray(p.supportedSearchType) &&
+                  p.supportedSearchType.some(function (t) {
+                    var v = String(t).toLowerCase();
+                    return v === "mv" || v === "video";
+                  })),
+              userVariables: Array.isArray(p.userVariables)
+                ? p.userVariables : [],
               hasAccompaniment: typeof (p.accompaniment ||
                 p.searchAccompaniment || p.getAccompaniment ||
                 p.accompanimentUrl || p.getAccompanimentUrl ||
@@ -203,7 +244,28 @@ class QuickJsPluginEngine(
                 else m.optString("author").ifBlank { null })
                 ?: headMeta["author"],
             capabilities = caps,
+            userVariables = PluginHealthStore.parseUserVariableSpecs(
+                m.optJSONArray("userVariables")?.toString() ?: "[]"),
+            supportedSearchTypes = buildList {
+                val arr = m.optJSONArray("supportedSearchType")
+                if (arr != null) for (i in 0 until arr.length()) {
+                    arr.optString(i).takeIf { it.isNotBlank() }
+                        ?.let { add(it) }
+                }
+            },
+            hasMvRecommend = m.optBoolean("hasMvRecommend"),
         )
+        // fix89 导入时 id 未知：manifest 确定后按真实 id 读本地
+        // userVariables 更新 env（getter/getUserVariables 同源）。
+        val vars = runCatching { userVariables(manifest.id) }
+            .getOrDefault(emptyMap())
+        if (vars.isNotEmpty()) {
+            runtime.evalJson(
+                "globalThis.__mfEnv.userVariables = " +
+                    JSONObject(vars).toString() + "; return null;",
+                timeoutMs = 5_000,
+            )
+        }
         return MusicFreeAdapter(manifest, runtime)
     }
 
@@ -406,6 +468,14 @@ class QuickJsRuntime(
     }
     private val evalSeq = AtomicLong(0)
 
+    // fix89 插件 console.warn/error 环形捕获（脱敏后供诊断；
+    // 插件内部 catch 后返回空时，健康卡能看到其自报原因）
+    private val recentLogDeque =
+        java.util.concurrent.ConcurrentLinkedDeque<String>()
+
+    override fun recentLogs(): List<String> =
+        recentLogDeque.toList()
+
     init {
         // 单插件内存上限 64MB（alpha13 memoryLimit，字节；-1 为不限）
         quickJs.memoryLimit = 64L * 1024 * 1024
@@ -477,6 +547,13 @@ class QuickJsRuntime(
             }
             function<String, String>("log") { msg ->
                 Log.i("PluginJS", msg.take(2000))
+                if (msg.startsWith("[warn]") ||
+                    msg.startsWith("[error]")) {
+                    recentLogDeque.addLast(
+                        PluginHealthStore.sanitizePluginLog(msg))
+                    while (recentLogDeque.size > 5)
+                        recentLogDeque.pollFirst()
+                }
                 "null"
             }
             // evalJson 结果回传（同步绑定）：JS 侧 async 包装完成后调用，
@@ -774,12 +851,247 @@ class QuickJsRuntime(
                 },
               };
             }
-            // QuickJS 无定时器：setTimeout 以宿主 delay 垫，clearTimeout 一期不取消已排队回调
+            // fix89 定时器真取消：真实 id + 取消标记，setInterval 循环
+            // 以宿主 delay 驱动，clear 后不再触发（回调异常吞掉，
+            // 与旧 setTimeout 口径一致，不拖垮插件 eval）。
+            var __mfTimerSeq = 1;
+            var __mfTimers = {};
             globalThis.setTimeout = function (fn, ms) {
-              __musicFusionHost.delay(ms || 0).then(function () { try { fn(); } catch (e) {} });
-              return 0;
+              var id = __mfTimerSeq++;
+              __mfTimers[id] = { cancelled: false };
+              __musicFusionHost.delay(ms || 0).then(function () {
+                var t = __mfTimers[id];
+                delete __mfTimers[id];
+                if (t && !t.cancelled) {
+                  try { fn(); } catch (e) {}
+                }
+              });
+              return id;
             };
-            globalThis.clearTimeout = function () {};
+            globalThis.clearTimeout = function (id) {
+              if (__mfTimers[id]) __mfTimers[id].cancelled = true;
+            };
+            globalThis.setInterval = function (fn, ms) {
+              var id = __mfTimerSeq++;
+              var state = { cancelled: false };
+              __mfTimers[id] = state;
+              var tick = function () {
+                __musicFusionHost.delay(ms || 0).then(function () {
+                  if (state.cancelled) return;
+                  try { fn(); } catch (e) {}
+                  if (!state.cancelled) tick();
+                });
+              };
+              tick();
+              return id;
+            };
+            globalThis.clearInterval = function (id) {
+              if (__mfTimers[id]) __mfTimers[id].cancelled = true;
+            };
+            // fix89 URLSearchParams 最小实现（插件拼查询串常用子集）
+            if (typeof globalThis.URLSearchParams !== "function") {
+              globalThis.URLSearchParams = function (init) {
+                this._pairs = [];
+                if (typeof init === "string") {
+                  var q = init.replace(/^\?/, "");
+                  if (q) {
+                    var self = this;
+                    q.split("&").forEach(function (part) {
+                      if (!part) return;
+                      var i = part.indexOf("=");
+                      var k = i < 0 ? part : part.slice(0, i);
+                      var v = i < 0 ? "" : part.slice(i + 1);
+                      self._pairs.push([
+                        decodeURIComponent(k.replace(/\+/g, " ")),
+                        decodeURIComponent(v.replace(/\+/g, " "))]);
+                    });
+                  }
+                } else if (Array.isArray(init)) {
+                  var self2 = this;
+                  init.forEach(function (pair) {
+                    self2._pairs.push([String(pair[0]), String(pair[1])]);
+                  });
+                } else if (init && typeof init === "object") {
+                  var self3 = this;
+                  Object.keys(init).forEach(function (k) {
+                    self3._pairs.push([k, String(init[k])]);
+                  });
+                }
+              };
+              var __usp = globalThis.URLSearchParams.prototype;
+              __usp.get = function (k) {
+                for (var i = 0; i < this._pairs.length; i++) {
+                  if (this._pairs[i][0] === k) return this._pairs[i][1];
+                }
+                return null;
+              };
+              __usp.getAll = function (k) {
+                return this._pairs.filter(function (p) {
+                  return p[0] === k;
+                }).map(function (p) { return p[1]; });
+              };
+              __usp.has = function (k) { return this.get(k) !== null; };
+              __usp.set = function (k, v) {
+                this.delete(k);
+                this._pairs.push([String(k), String(v)]);
+              };
+              __usp.append = function (k, v) {
+                this._pairs.push([String(k), String(v)]);
+              };
+              __usp.delete = function (k) {
+                this._pairs = this._pairs.filter(function (p) {
+                  return p[0] !== k;
+                });
+              };
+              __usp.keys = function () {
+                return this._pairs.map(function (p) { return p[0]; })
+                  [Symbol.iterator]();
+              };
+              __usp.values = function () {
+                return this._pairs.map(function (p) { return p[1]; })
+                  [Symbol.iterator]();
+              };
+              __usp.entries = function () {
+                return this._pairs.map(function (p) {
+                  return [p[0], p[1]];
+                })[Symbol.iterator]();
+              };
+              __usp.forEach = function (cb) {
+                var self = this;
+                this._pairs.forEach(function (p) {
+                  cb(p[1], p[0], self);
+                });
+              };
+              __usp.toString = function () {
+                return this._pairs.map(function (p) {
+                  return encodeURIComponent(p[0]) + "=" +
+                    encodeURIComponent(p[1]);
+                }).join("&");
+              };
+              __usp[Symbol.iterator] = __usp.entries;
+            }
+            // fix89 URL 最小实现（href/protocol/host/hostname/port/
+            // pathname/search/hash/origin/searchParams，相对 base 解析）
+            if (typeof globalThis.URL !== "function") {
+              globalThis.URL = function (url, base) {
+                var raw = String(url);
+                if (base && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
+                  var b = new globalThis.URL(String(base));
+                  if (raw.indexOf("//") === 0) {
+                    raw = b.protocol + raw;
+                  } else if (raw.charAt(0) === "/") {
+                    raw = b.origin + raw;
+                  } else if (raw.charAt(0) === "?") {
+                    raw = b.origin + b.pathname + raw;
+                  } else if (raw.charAt(0) === "#") {
+                    raw = b.origin + b.pathname + b.search + raw;
+                  } else {
+                    var dir = b.pathname.replace(/[^/]*$/, "");
+                    raw = b.origin + dir + raw;
+                  }
+                }
+                var m = raw.match(
+                  /^([a-zA-Z][a-zA-Z0-9+.-]*:)\/\/([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/);
+                if (!m) throw new TypeError("Invalid URL: " + raw);
+                this.protocol = m[1].toLowerCase();
+                var authority = m[2];
+                var at = authority.lastIndexOf("@");
+                if (at >= 0) authority = authority.slice(at + 1);
+                this.host = authority;
+                var colon = authority.lastIndexOf(":");
+                if (colon >= 0 &&
+                    /^\d+$/.test(authority.slice(colon + 1))) {
+                  this.hostname = authority.slice(0, colon);
+                  this.port = authority.slice(colon + 1);
+                } else {
+                  this.hostname = authority;
+                  this.port = "";
+                }
+                this.pathname = m[3] || "/";
+                this.search = m[4] || "";
+                this.hash = m[5] || "";
+                this.origin = this.protocol + "//" + this.host;
+                this.searchParams =
+                  new globalThis.URLSearchParams(this.search);
+                this.href = this.origin + this.pathname +
+                  (this.searchParams.toString()
+                    ? "?" + this.searchParams.toString()
+                    : this.search) + this.hash;
+              };
+              globalThis.URL.prototype.toString = function () {
+                return this.href;
+              };
+              globalThis.URL.prototype.toJSON = function () {
+                return this.href;
+              };
+            }
+            // fix89 fetch 转宿主 network（最小 Response：
+            // ok/status/statusText/headers.get/json/text）
+            if (typeof globalThis.fetch !== "function") {
+              globalThis.fetch = function (input, init) {
+                init = init || {};
+                var url = typeof input === "string"
+                  ? input
+                  : (input && input.href) || String(input);
+                var headers = {};
+                var rawHeaders = init.headers || {};
+                if (typeof rawHeaders.forEach === "function" &&
+                    !Array.isArray(rawHeaders)) {
+                  rawHeaders.forEach(function (v, k) {
+                    headers[k] = v;
+                  });
+                } else if (Array.isArray(rawHeaders)) {
+                  rawHeaders.forEach(function (pair) {
+                    headers[pair[0]] = pair[1];
+                  });
+                } else {
+                  Object.keys(rawHeaders).forEach(function (k) {
+                    headers[k] = rawHeaders[k];
+                  });
+                }
+                var body = init.body;
+                if (body != null &&
+                    typeof body === "object" &&
+                    typeof body.toString === "function" &&
+                    body instanceof globalThis.URLSearchParams) {
+                  body = body.toString();
+                  if (!headers["Content-Type"] &&
+                      !headers["content-type"]) {
+                    headers["Content-Type"] =
+                      "application/x-www-form-urlencoded";
+                  }
+                }
+                return __musicFusionHost.network({
+                  url: url,
+                  method: (init.method || "GET").toUpperCase(),
+                  headers: headers,
+                  body: body != null ? String(body) : null,
+                }).then(function (res) {
+                  var respHeaders = res.headers || {};
+                  var lower = {};
+                  Object.keys(respHeaders).forEach(function (k) {
+                    lower[k.toLowerCase()] = respHeaders[k];
+                  });
+                  var text = res.body != null ? String(res.body) : "";
+                  return {
+                    ok: res.status >= 200 && res.status < 300,
+                    status: res.status,
+                    statusText: res.statusText || "",
+                    url: res.url || url,
+                    headers: {
+                      get: function (name) {
+                        var v = lower[String(name).toLowerCase()];
+                        return v === undefined ? null : v;
+                      },
+                    },
+                    text: function () { return Promise.resolve(text); },
+                    json: function () {
+                      return Promise.resolve(JSON.parse(text));
+                    },
+                  };
+                });
+              };
+            }
             return null;
         """
     }

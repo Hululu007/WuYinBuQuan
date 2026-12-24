@@ -141,8 +141,20 @@ data class MineUiState(
     /** fix82 插件订阅设置（订阅列表/GitHub代理/自动更新三档）。 */
     val pluginSubscription: PluginSubscriptionSettings =
         PluginSubscriptionSettings(),
-    /** fix88 音质设置（下载/播放默认音质、默认去向、自动降档）。 */
+    /** fix88 音质设置（下载/播放默认音质、默认去向、自动换档）。 */
     val qualitySettings: QualitySettings = QualitySettings(),
+    /** fix89 真实版本号（PackageManager 实读，与插件 env 同源）。 */
+    val appVersionName: String = "",
+    val appVersionCode: Long = 0L,
+    /** fix89 插件最近取链健康（pluginId -> 诊断记录）。 */
+    val pluginHealth: Map<String,
+        com.musicfusion.app.plugin.PluginHealth> = emptyMap(),
+    /** fix89 已加载 manifest（userVariables 声明/MV 推荐能力）。 */
+    val pluginManifests: Map<String,
+        com.musicfusion.app.plugin.PluginManifest> = emptyMap(),
+    /** fix89 插件 userVariables 本地值（只存本机）。 */
+    val pluginUserVariables: Map<String, Map<String, String>> =
+        emptyMap(),
 )
 
 /** 设置层级（fix38）：一级目录 + 子页，现有设置项全部保留只归类。 */
@@ -220,6 +232,9 @@ fun MineScreen(
     onPlayQualityChange: (QualityTier) -> Unit = {},
     onDownloadDestModeChange: (DownloadDestMode) -> Unit = {},
     onAutoDowngradeChange: (Boolean) -> Unit = {},
+    /** fix89 保存插件 userVariables（保存后宿主重载插件生效）。 */
+    onSaveUserVariables: (String, Map<String, String>) -> Unit =
+        { _, _ -> },
 ) {
     val tokens = LocalMusicFusionTokens.current
     val cardShape = RoundedCornerShape(tokens.cardRadius)
@@ -230,6 +245,7 @@ fun MineScreen(
     var showImportFileChooser by remember { mutableStateOf(false) }
     var showConnect by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<InstalledPlugin?>(null) }
+    var configPlugin by remember { mutableStateOf<InstalledPlugin?>(null) }
     var confirmClearCompleted by remember { mutableStateOf(false) }
     var confirmClearFailed by remember { mutableStateOf(false) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -307,7 +323,7 @@ fun MineScreen(
         SettingsEntry("存储管理", "设置 › 曲库与存储",
             "存储 下载目录 清理 占用", SettingsPage.LIBRARY, nasIndex + 1),
         SettingsEntry("下载设置", "设置 › 曲库与存储 › 下载设置",
-            "音质 下载音质 默认音质 下载默认音质 默认去向 自动降档",
+            "音质 下载音质 默认音质 下载默认音质 默认去向 自动换档 自动降档",
             SettingsPage.LIBRARY, sectionBase + 3),
         SettingsEntry("在线播放默认音质", "设置 › 播放",
             "音质 播放音质 默认音质 在线播放",
@@ -322,7 +338,7 @@ fun MineScreen(
             "投放 DLNA 电视 音箱 耳机 Android Auto AUX USB",
             SettingsPage.DEVICES, sectionBase + 1),
         SettingsEntry("版本与更新", "设置 › 关于",
-            "版本 更新 关于", SettingsPage.ABOUT, sectionBase + 1),
+            "版本 更新 关于 版本号 appVersion", SettingsPage.ABOUT, sectionBase + 1),
         SettingsEntry("开源许可", "设置 › 关于",
             "开源 许可 AGPL 许可证", SettingsPage.ABOUT, sectionBase + 2),
         SettingsEntry("法律声明", "设置 › 关于 › 法律声明",
@@ -359,7 +375,10 @@ fun MineScreen(
                         } else showConnect = true
                     },
                     title = "设置",
-                    subtitle = "界面与导航 · 插件 · 曲库 · 播放 · 设备连接 · 关于",
+                    // fix89 长简介收进 ⓘ 底部弹层（原型第17项确认）
+                    infoText = "界面与导航 · 插件与音源 · 曲库与存储 · " +
+                        "播放 · 设备连接 · 关于。点下方分类进入对应设置，" +
+                        "也可用搜索框直接找设置项。",
                     searchPlaceholder = "搜索设置项",
                     searchValue = settingsQuery,
                     onSearchValueChange = { settingsQuery = it },
@@ -1240,7 +1259,47 @@ fun MineScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    // fix89 MV 推荐能力如实显示 + 最近取链健康
+                    val manifest = state.pluginManifests[plugin.id]
+                    if (manifest != null) {
+                        Text(
+                            if (manifest.hasMvRecommend)
+                                "MV推荐：有（发现页可加载）"
+                            else "MV推荐：无（发现页不显示）",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    state.pluginHealth[plugin.id]?.let { health ->
+                        Text(
+                            "最近取链：" +
+                                (if (health.success) "成功 · "
+                                else "失败 · ") + health.message +
+                                if (health.attemptsSummary.isNotBlank())
+                                    "（${health.attemptsSummary}）"
+                                else "",
+                            fontSize = tokens.captionSize,
+                            color = if (health.success) tokens.primary
+                                else tokens.onSurfaceMuted,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        health.pluginLog?.let { log ->
+                            Text(
+                                "插件自报：$log",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     Row {
+                        if (manifest?.userVariables?.isNotEmpty() == true) {
+                            TextButton(onClick = {
+                                configPlugin = plugin
+                            }) { Text("插件配置") }
+                        }
                         if (subUrl != null) {
                             TextButton(onClick = {
                                 onUpdateSubscriptionPlugin(plugin)
@@ -1440,12 +1499,13 @@ fun MineScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "音质不可用时自动降档",
+                                "音质不可用时自动换档",
                                 fontSize = tokens.bodySize,
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
-                                "选定音质取链失败/直链失效时，自动降一档再试，" +
+                                "选定音质取链失败/直链失效时，自动换档再试" +
+                                    "（先试更高档、再试更低档），" +
                                     "下载任务行明示实际音质；关掉则直接失败并" +
                                     "提示换音质/换来源",
                                 fontSize = tokens.captionSize,
@@ -1492,7 +1552,7 @@ fun MineScreen(
                         state.qualitySettings.playQuality,
                         onPlayQualityChange)
                     Text(
-                        "在线播放按这一档向插件取链，该档不可用时自动降一档" +
+                        "在线播放按这一档向插件取链，该档不可用时自动换档" +
                             "并在播放页注明实际音质。与下载默认音质" +
                             "（设置 › 曲库与存储 › 下载设置）分开设置；" +
                             "与下方 NAS 转码省流/手动码率（只管 NAS 服务器" +
@@ -1594,6 +1654,14 @@ fun MineScreen(
                     Text(
                         "五音不全 · 听歌 / MV / K歌 / 电台融合播放器",
                         fontSize = tokens.bodySize,
+                    )
+                    // fix89 版本号 PackageManager 实读，不写死
+                    Text(
+                        "版本 v${state.appVersionName}" +
+                            if (state.appVersionCode > 0)
+                                "（${state.appVersionCode}）" else "",
+                        fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Medium,
                     )
                     Text(
                         "更新经 GitHub 发布：github.com/shanmuxin86/WuYinBuQuan",
@@ -1828,6 +1896,54 @@ fun MineScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showConnect = false }) { Text("取消") }
+            },
+        )
+    }
+    configPlugin?.let { plugin ->
+        val specs = state.pluginManifests[plugin.id]
+            ?.userVariables.orEmpty()
+        val values = remember(plugin.id) {
+            androidx.compose.runtime.mutableStateMapOf<String, String>()
+                .apply {
+                    putAll(state.pluginUserVariables[plugin.id]
+                        .orEmpty())
+                }
+        }
+        AlertDialog(
+            onDismissRequest = { configPlugin = null },
+            title = { Text("插件配置 · ${plugin.name}") },
+            text = {
+                Column(
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "以下配置只存本机，不进同步与备份；" +
+                            "保存后插件自动重载生效。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    specs.forEach { spec ->
+                        OutlinedTextField(
+                            value = values[spec.key] ?: "",
+                            onValueChange = { values[spec.key] = it },
+                            label = { Text(spec.label) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSaveUserVariables(plugin.id, values.toMap())
+                    configPlugin = null
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { configPlugin = null }) {
+                    Text("取消")
+                }
             },
         )
     }

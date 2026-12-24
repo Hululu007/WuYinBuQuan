@@ -45,5 +45,5 @@ console.log(`playback fix48 verify ${passed} checks passed`);
 // fix54 取链优先级
 check("取链eval高优先级插队", adapters.includes("priority = EvalPriority.PLAYBACK") && engine.includes("evalLock(priority)"));
 check("歌词eval中优先级不被后台饿死", adapters.includes("timeoutMs = 20_000, priority = EvalPriority.LYRIC") && adapters.includes("const val BACKGROUND = -5"));
-check("取链超时30s容插件多次请求", adapters.includes("timeoutMs = 30_000, priority = EvalPriority.PLAYBACK"));
+check("取链单档预算下发容插件多次请求（fix89回退链封顶）", adapters.includes("timeoutMs = timeoutMs, priority = EvalPriority.PLAYBACK"));
 check("外层取链70s大于内层", queue.includes("RESOLVE_TIMEOUT_MS = 70_000L"));

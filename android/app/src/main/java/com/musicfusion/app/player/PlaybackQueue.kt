@@ -80,6 +80,13 @@ class PlaybackQueue(
     /** fix88 在线播放默认音质现读（设置›播放，默认标准 320k；
      *  与下载默认音质、NAS 转码省流/手动码率互不影响）。 */
     private val playQuality: () -> QualityTier = { QualityTier.STANDARD },
+    /** fix89 取链诊断回调（插件健康记录；成功/失败都报）。 */
+    private val onResolveDiagnostic: (
+        com.musicfusion.app.plugin.PluginManifest,
+        List<com.musicfusion.app.plugin.QualityAttempt>,
+        QualityTier?,
+        String?,
+    ) -> Unit = { _, _, _, _ -> },
 ) {
     /** 启动前台服务用 applicationContext，避免持有 Activity 引用。 */
     private val appContext: Context = context.applicationContext
@@ -129,6 +136,23 @@ class PlaybackQueue(
      * 必见代次已变而返回，不会继续推进 sourceIndex 与新 Job 竞争。
      */
     private var playJob: Job? = null
+
+    /**
+     * fix89 播放期直链恢复状态：当前在线来源实际音质、已因
+     * HTTP 坏状态试过的档位、恢复轮次（上限 2 防循环）。
+     * 用户切歌/换源时重置；同档先刷新新链，仍坏再换档。
+     */
+    private var lastActualQuality: QualityTier? = null
+    private var httpTriedTiers = mutableSetOf<QualityTier>()
+    private var httpRecoveryRounds = 0
+    private var httpRecoveryPreferred: QualityTier? = null
+
+    private fun resetHttpRecovery() {
+        lastActualQuality = null
+        httpTriedTiers = mutableSetOf()
+        httpRecoveryRounds = 0
+        httpRecoveryPreferred = null
+    }
 
     /** 取消旧起播并启动新一轮（调用方须已自增 generation 并传入）。 */
     private fun launchPlay(gen: Int, resumeMs: Long = 0) {
@@ -289,6 +313,43 @@ class PlaybackQueue(
         carAudioMonitor.start()
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                // fix89 播放期直链 HTTP 坏状态（签名过期/CDN
+                // 403/404/410 间歇）：同来源按回退链重新取链
+                // 恢复——同档先刷新新链，仍坏换档，每档一次、
+                // 最多 2 轮防循环；耗尽才换源/上报。旧口径
+                // 拿到链后播出 HTTP 错误直接终局（真机网易云
+                // 《但求疼》标准档 BAD_HTTP_STATUS）。
+                val track = queue.getOrNull(index)
+                val badge = track?.sources?.getOrNull(sourceIndex)
+                val isHttp = error.errorCode ==
+                    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                if (isHttp && badge?.kind == BadgeKind.ONLINE &&
+                    httpRecoveryRounds < 2
+                ) {
+                    val status = httpStatusOf(error)
+                    val failedTier = lastActualQuality
+                        ?: playQuality()
+                    // 诊断区分直链 HTTP 状态（与取链空/抛错分开）
+                    badge.pluginId?.let(pluginById)?.let { plugin ->
+                        onResolveDiagnostic(
+                            plugin.manifest,
+                            listOf(
+                                com.musicfusion.app.plugin
+                                    .QualityAttempt(
+                                        failedTier,
+                                        com.musicfusion.app.plugin
+                                            .AttemptOutcome.HTTP,
+                                        status)),
+                            null, null)
+                    }
+                    httpRecoveryRounds++
+                    // 首轮同档刷新新链；第二轮排除已坏档换档
+                    httpRecoveryPreferred = failedTier
+                    if (httpRecoveryRounds >= 2)
+                        httpTriedTiers += failedTier
+                    launchPlay(++generation, positionMs)
+                    return
+                }
                 // 当前来源播放失败：自动换源，来源耗尽再上报
                 tryNextSourceOrTrack(error)
             }
@@ -322,6 +383,7 @@ class PlaybackQueue(
         // 就绪才被 setMediaItem 顶掉，听感/详情页都延续上一首
         stopCurrentImmediately()
         queue.getOrNull(index)?.let(onTrackLoading)
+        resetHttpRecovery()
         launchPlay(gen)
     }
 
@@ -378,6 +440,7 @@ class PlaybackQueue(
             val gen = ++generation
             stopCurrentImmediately()
             queue.getOrNull(index)?.let(onTrackLoading)
+            resetHttpRecovery()
             launchPlay(gen)
         }
     }
@@ -390,6 +453,7 @@ class PlaybackQueue(
             val gen = ++generation
             stopCurrentImmediately()
             queue.getOrNull(index)?.let(onTrackLoading)
+            resetHttpRecovery()
             launchPlay(gen)
         }
     }
@@ -417,6 +481,7 @@ class PlaybackQueue(
         val pos = track.sources.indexOf(badge)
         if (pos < 0) return
         sourceIndex = pos
+        resetHttpRecovery()
         val resumeMs = positionMs
         val gen = ++generation
         stopCurrentImmediately()
@@ -430,6 +495,20 @@ class PlaybackQueue(
      * 与新一轮竞争（不自增则旧 Job 吞掉 CancellationException 后
      * 代次未变，会误跳过刚选中的下一来源）。
      */
+    /** 从播放异常因果链提取 HTTP 状态码（无则 null）。 */
+    private fun httpStatusOf(error: PlaybackException): Int? {
+        var cause: Throwable? = error
+        while (cause != null) {
+            if (cause is androidx.media3.datasource.HttpDataSource
+                    .InvalidResponseCodeException
+            ) return cause.responseCode
+            cause = cause.cause
+        }
+        return Regex("""HTTP\s*(\d{3})""")
+            .find(error.message.orEmpty())
+            ?.groupValues?.get(1)?.toIntOrNull()
+    }
+
     private fun tryNextSourceOrTrack(error: PlaybackException? = null) {
         val track = queue.getOrNull(index) ?: return
         if (sourceIndex < track.sources.lastIndex) {
@@ -520,6 +599,7 @@ class PlaybackQueue(
                 // ensureStarted 内已捕获不崩溃，播放本身继续，
                 // 回前台 togglePlay 恢复/再点播时重新拉起。
                 PlaybackService.ensureStarted(appContext)
+                lastActualQuality = actualQuality
                 onTrackChanged(track, badge, actualQuality)
                 return
             }
@@ -559,20 +639,35 @@ class PlaybackQueue(
                 val pluginTrack = trackOf(badge)
                     ?: throw IllegalStateException(
                         "缺少原始歌曲信息，请重新搜索后播放")
-                // fix88 按在线播放默认音质取链；该档取链失败
-                // 自动降一档再试（原型口径），实际音质随回调
-                // 注明播放页；降档仍失败抛原错误走换源
-                val preferred = playQuality()
+                // fix89 多档回退链：首选→更高升序→更低降序
+                // （上游 MusicFree 同方向；QQ《但求疼》standard
+                // 空、high 有链即靠升档）。整轮预算 25s，实际
+                // 音质取插件返回 quality；失败文案带尝试摘要，
+                // 诊断记插件健康。来源耗尽仍不跳下一首。
+                val preferred = httpRecoveryPreferred
+                    ?: playQuality()
                 try {
-                    val result = plugin.playUrl(pluginTrack, preferred)
-                    Triple(result.url, result.headers, preferred)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    val lower = QualityTier.entries
-                        .getOrNull(preferred.ordinal - 1) ?: throw e
-                    val result = plugin.playUrl(pluginTrack, lower)
-                    Triple(result.url, result.headers, lower)
+                    val resolution =
+                        com.musicfusion.app.plugin.QualityFallbackLogic
+                            .resolve(
+                                preferred,
+                                excludeTiers = httpTriedTiers,
+                            ) { tier, cap ->
+                                plugin.playUrl(pluginTrack, tier, cap)
+                            }
+                    onResolveDiagnostic(
+                        plugin.manifest, resolution.attempts,
+                        resolution.actualTier, resolution.result.url)
+                    Triple(
+                        resolution.result.url,
+                        resolution.result.headers,
+                        resolution.actualTier)
+                } catch (e: com.musicfusion.app.plugin
+                    .QualityFallbackException) {
+                    onResolveDiagnostic(
+                        plugin.manifest, e.attempts, null, null)
+                    throw IllegalStateException(
+                        "${badge.label} ${e.message}")
                 }
             }
             BadgeKind.MV, BadgeKind.ACCOMPANIMENT -> null // 二三期

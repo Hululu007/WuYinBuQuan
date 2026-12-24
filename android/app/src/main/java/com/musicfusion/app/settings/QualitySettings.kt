@@ -139,7 +139,7 @@ object QualityLogic {
         requested == null || requested == actual ->
             "音质 ${label(actual)}"
         else -> "实际音质 ${label(actual)}" +
-            "（选定 ${label(requested)} 不可用，已自动降档）"
+            "（选定 ${label(requested)} 不可用，已自动换档）"
     }
 }
 

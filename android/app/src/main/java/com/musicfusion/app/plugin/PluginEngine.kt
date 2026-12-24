@@ -32,6 +32,12 @@ data class PluginManifest(
     val format: PluginFormat,
     val author: String? = null,
     val capabilities: Set<PluginCapability>,
+    /** fix89 插件声明的 userVariables 配置项（设置插件卡可填）。 */
+    val userVariables: List<UserVariableSpec> = emptyList(),
+    /** fix89 插件声明的 supportedSearchType（小写归一）。 */
+    val supportedSearchTypes: List<String> = emptyList(),
+    /** fix89 是否有 MV 推荐通道（推荐别名/mvSearch/search mv 类型）。 */
+    val hasMvRecommend: Boolean = false,
 )
 
 data class PluginTrack(
@@ -66,6 +72,8 @@ data class MvCandidate(
     val hasAudioTrack: Boolean? = null,
     val offsetMs: Long? = null,
     val alignConfidence: Double? = null,
+    /** fix89 播放量（插件 playCount/viewCount 等别名归一），无则 null。 */
+    val playCount: Long? = null,
     /** 原始候选对象 JSON，mvUrl 时原样回传。 */
     val rawJson: String = "{}",
 )
@@ -199,10 +207,21 @@ data class HostResponse(
 interface LoadedPlugin {
     val manifest: PluginManifest
     suspend fun search(keyword: String, page: Int = 1): SearchPage
-    suspend fun playUrl(track: PluginTrack, quality: QualityTier): PlayUrlResult
+    /**
+     * 单档取链；timeoutMs 为本档预算（fix89 回退链按剩余
+     * 总预算下发，适配器据此设 eval 超时，默认 30s 旧口径）。
+     */
+    suspend fun playUrl(
+        track: PluginTrack,
+        quality: QualityTier,
+        timeoutMs: Long = 30_000,
+    ): PlayUrlResult
     /** 下载与播放共用取链（两格式均无独立 download 方法）。 */
-    suspend fun downloadUrl(track: PluginTrack, quality: QualityTier): PlayUrlResult =
-        playUrl(track, quality)
+    suspend fun downloadUrl(
+        track: PluginTrack,
+        quality: QualityTier,
+        timeoutMs: Long = 30_000,
+    ): PlayUrlResult = playUrl(track, quality, timeoutMs)
 
     /** 逐字歌词 JSON（LyricLine[]，与 protocol 包同构）；无歌词返回 null。 */
     suspend fun lyricJson(track: PluginTrack): String?
@@ -283,12 +302,19 @@ interface LoadedPlugin {
      */
     suspend fun recommendedMvs(): List<MvCandidate> = emptyList()
 
+    /** fix89 插件 console.warn/error 最近输出（已脱敏，诊断用）。 */
+    fun recentPluginLogs(): List<String> = emptyList()
+
     fun close()
 }
 
 interface PluginEngine {
     /** 导入并加载插件脚本（URL/文件内容），隔离试运行后返回能力声明。 */
-    suspend fun loadPlugin(source: String, format: PluginFormat): LoadedPlugin
+    suspend fun loadPlugin(
+        source: String,
+        format: PluginFormat,
+        pluginIdHint: String? = null,
+    ): LoadedPlugin
     fun loadedPlugins(): List<LoadedPlugin>
     fun unloadPlugin(pluginId: String)
 }

@@ -15,6 +15,8 @@ import org.json.JSONObject
 interface JsRuntime {
     /** 在独立上下文执行带 return 的脚本块，返回 JSON 字符串；超时抛 PluginTimeoutException。 */
     suspend fun evalJson(script: String, timeoutMs: Long, priority: Int = 0): String
+    /** fix89 插件 console.warn/error 最近输出（已脱敏）。 */
+    fun recentLogs(): List<String> = emptyList()
     fun close()
 }
 
@@ -36,6 +38,12 @@ object EvalPriority {
 class PluginTimeoutException(message: String) : Exception(message)
 class PluginCapabilityException(message: String) : Exception(message)
 class PluginCallException(message: String) : Exception(message)
+
+/**
+ * fix89 取链空返回（插件明确无此档/无链）：与抛错区分，
+ * 回退链据此不重试首档、直接试下一档，诊断分类为空返回。
+ */
+class PluginEmptyResultException(message: String) : Exception(message)
 
 object QualityMapping {
     fun tierToLx(tier: QualityTier): String = when (tier) {
@@ -167,8 +175,69 @@ private fun parseHeaders(obj: JSONObject?): Map<String, String> {
     return out
 }
 
+
+/**
+ * fix89 MV 候选形态归一（mvSearch/推荐共用）：标题 title/name，
+ * 作者 artist/artistName/artists[]（字符串或 {name} 数组），
+ * 时长 durationMs/duration（秒，兼容字符串），播放量
+ * playCount/playcount/viewCount/views，封面走 coverUrlOrNull。
+ */
+internal fun parseMvCandidate(o: JSONObject, platform: String): MvCandidate? {
+    val id = o.optString("id", o.optString("platformMvId"))
+        .ifBlank { o.mvIdOrNull().orEmpty() }
+    if (id.isBlank() || id == "0") return null
+    val artistText = listOf("artist", "artistName", "author", "singer")
+        .firstNotNullOfOrNull { o.optStringOrNull(it) }
+    val artists = if (artistText != null) listOf(artistText) else {
+        val arr = o.optJSONArray("artists") ?: o.optJSONArray("artistList")
+        if (arr == null) emptyList() else (0 until arr.length())
+            .mapNotNull { i ->
+                arr.optJSONObject(i)?.optStringOrNull("name")
+                    ?: arr.optString(i).ifBlank { null }
+            }
+    }
+    fun longOf(vararg keys: String): Long? = keys.firstNotNullOfOrNull { k ->
+        if (o.has(k) && !o.isNull(k))
+            o.opt(k)?.toString()?.toLongOrNull()?.takeIf { it > 0 }
+        else null
+    }
+    return MvCandidate(
+        platformMvId = id,
+        title = o.optString("title", o.optString("name")),
+        artists = artists,
+        durationMs = longOf("durationMs")
+            ?: longOf("duration", "durationSec")?.times(1000),
+        coverUrl = o.coverUrlOrNull(),
+        hasAudioTrack = if (o.has("hasAudioTrack"))
+            o.optBoolean("hasAudioTrack") else null,
+        offsetMs = if (o.has("offsetMs")) o.optLong("offsetMs") else null,
+        alignConfidence = if (o.has("alignConfidence"))
+            o.optDouble("alignConfidence") else null,
+        playCount = longOf(
+            "playCount", "playcount", "viewCount", "views", "play_count"),
+        rawJson = withPlatform(o, platform).toString(),
+    )
+}
+
+/**
+ * fix89 platform 注入：插件搜索/集合结果常不带 platform 字段，
+ * 而插件 getMediaSource/getLyric 内部常按 item.platform 分支，
+ * 缺失即取链空返回。入 rawJson 前补 manifest.name，
+ * 插件已给非空 platform 不覆盖。返回副本不改原对象。
+ */
+internal fun withPlatform(item: JSONObject, platform: String?): JSONObject {
+    if (platform.isNullOrBlank()) return item
+    val existing = if (item.has("platform") && !item.isNull("platform"))
+        item.optString("platform").trim() else ""
+    if (existing.isNotEmpty()) return item
+    return JSONObject(item.toString()).put("platform", platform)
+}
+
 /** MusicFree mediaItem JSON -> PluginTrack（rawJson 保存原始对象，扩展字段不丢）。 */
-internal fun musicFreeItemToTrack(item: JSONObject): PluginTrack {
+internal fun musicFreeItemToTrack(
+    item: JSONObject,
+    platform: String? = null,
+): PluginTrack {
     val artist = item.optStringOrNull("artist")
     val qualities = item.optJSONObject("qualities")?.let { q ->
         q.keys().asSequence().toList()
@@ -184,7 +253,8 @@ internal fun musicFreeItemToTrack(item: JSONObject): PluginTrack {
         coverUrl = item.coverUrlOrNull(),
         mvId = item.mvIdOrNull(),
         qualities = qualities,
-        rawJson = item.toString(),
+        // fix89 补 platform（插件已给不覆盖），取链/取词回传完整
+        rawJson = withPlatform(item, platform).toString(),
     )
 }
 
@@ -203,11 +273,17 @@ class MusicFreeAdapter(
         )
         val root = JSONObject(json)
         val data = root.optJSONArray("data") ?: JSONArray()
-        val tracks = (0 until data.length()).map { musicFreeItemToTrack(data.getJSONObject(it)) }
+        val tracks = (0 until data.length()).map {
+            musicFreeItemToTrack(data.getJSONObject(it), manifest.name)
+        }
         return SearchPage(tracks, page, hasMore = !root.optBoolean("isEnd", true))
     }
 
-    override suspend fun playUrl(track: PluginTrack, quality: QualityTier): PlayUrlResult {
+    override suspend fun playUrl(
+        track: PluginTrack,
+        quality: QualityTier,
+        timeoutMs: Long,
+    ): PlayUrlResult {
         val q = QualityMapping.tierToMusicFree(quality)
         // getMediaSource 缺失时回退 qualities[quality].url / url（protocol 语义）
         val json = runtime.evalJson(
@@ -223,12 +299,14 @@ class MusicFreeAdapter(
             if (item.url) return { url: item.url };
             return null;
             """.trimIndent(),
-            timeoutMs = 30_000, priority = EvalPriority.PLAYBACK,
+            // fix89 单档超时由回退链总预算下发（默认 30s 旧口径）
+            timeoutMs = timeoutMs, priority = EvalPriority.PLAYBACK,
         )
-        if (json == "null") throw PluginCallException("${manifest.name} 取链返回空")
+        if (json == "null")
+            throw PluginEmptyResultException("${manifest.name} 取链返回空")
         val root = JSONObject(json)
         val url = root.optStringOrNull("url")
-            ?: throw PluginCallException("${manifest.name} 取链无 url")
+            ?: throw PluginEmptyResultException("${manifest.name} 取链无 url")
         val maxAge = if (root.has("maxAge") && !root.isNull("maxAge"))
             root.optLong("maxAge") else null
         val playUrl = if (url.startsWith("http://"))
@@ -240,7 +318,10 @@ class MusicFreeAdapter(
             url = playUrl,
             headers = withCdnHeaders(
                 playUrl, parseHeaders(root.optJSONObject("headers"))),
-            quality = quality,
+            // fix89 实际音质取插件返回值 quality 归一（插件可能
+            // 自行升/降档），缺失或无法识别回落请求档位
+            quality = QualityFallbackLogic.normalizeQuality(
+                root.optStringOrNull("quality")) ?: quality,
             expiresAtMs = when {
                 maxAge == null || maxAge < 0 -> null
                 maxAge == 0L -> System.currentTimeMillis()
@@ -305,24 +386,9 @@ class MusicFreeAdapter(
             timeoutMs = 15_000, priority = EvalPriority.USER,
         )
         val arr = org.json.JSONArray(json)
-        return (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            MvCandidate(
-                platformMvId = o.optString("id", o.optString("platformMvId"))
-                    .ifBlank { o.mvIdOrNull().orEmpty() },
-                title = o.optString("title", o.optString("name")),
-                artists = o.optString("artist").takeIf { it.isNotBlank() }
-                    ?.let { listOf(it) } ?: emptyList(),
-                durationMs = o.optLong("durationMs").takeIf { it > 0 }
-                    ?: o.optLong("duration").takeIf { it > 0 }?.times(1000),
-                coverUrl = o.coverUrlOrNull(),
-                hasAudioTrack = if (o.has("hasAudioTrack")) o.optBoolean("hasAudioTrack") else null,
-                offsetMs = if (o.has("offsetMs")) o.optLong("offsetMs") else null,
-                alignConfidence = if (o.has("alignConfidence"))
-                    o.optDouble("alignConfidence") else null,
-                rawJson = o.toString(),
-            )
-        }.filter { it.platformMvId.isNotBlank() }
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.let { parseMvCandidate(it, manifest.name) }
+        }
     }
 
     override suspend fun mvUrl(candidate: MvCandidate, quality: String?): MvUrlResult? {
@@ -434,7 +500,7 @@ class MusicFreeAdapter(
                     o.optBoolean("hasVocalTrack") else null,
                 quality = o.optStringOrNull("quality"),
                 format = o.optStringOrNull("format"),
-                rawJson = o.toString(),
+                rawJson = withPlatform(o, manifest.name).toString(),
             )
         }.filter { it.candidateId.isNotBlank() }
     }
@@ -512,8 +578,9 @@ class MusicFreeAdapter(
         val arr = json?.let { runCatching { JSONArray(it) }.getOrNull() }
             ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
-            arr.optJSONObject(i)?.let { musicFreeItemToTrack(it) }
-                ?.takeIf { it.title.isNotBlank() }
+            arr.optJSONObject(i)?.let {
+                musicFreeItemToTrack(it, manifest.name)
+            }?.takeIf { it.title.isNotBlank() }
         }
     }
 
@@ -558,7 +625,7 @@ class MusicFreeAdapter(
                 coverUrl = o.coverUrlOrNull(),
                 description = o.optStringOrNull("description")
                     ?: o.optStringOrNull("desc"),
-                rawJson = o.toString(),
+                rawJson = withPlatform(o, manifest.name).toString(),
             )
         }
     }
@@ -626,7 +693,7 @@ class MusicFreeAdapter(
             PluginPlaylistTag(
                 id = o.opt("id")?.toString() ?: title,
                 title = title,
-                rawJson = o.toString(),
+                rawJson = withPlatform(o, manifest.name).toString(),
             )
         }.distinctBy { it.id }
     }
@@ -696,7 +763,7 @@ class MusicFreeAdapter(
                 trackCount = o.optInt("trackCount", 0).takeIf { it > 0 }
                     ?: o.optInt("musicCount", 0).takeIf { it > 0 }
                     ?: o.optInt("songCount", 0).takeIf { it > 0 },
-                rawJson = o.toString(),
+                rawJson = withPlatform(o, manifest.name).toString(),
             )
         }
         return PluginPage(
@@ -736,6 +803,16 @@ class MusicFreeAdapter(
      * 候选解析与 mvSearch 同口径，取链走 mvUrl 共用通道。
      */
     override suspend fun recommendedMvs(): List<MvCandidate> {
+        // fix89：旧链串行最多 8 次插件调用挤在 15s BACKGROUND
+        // 里，真机网易云 MV推荐整段不出（修改版同插件能出）。
+        // 新口径：按能力声明选最短路径——有推荐别名只试它；
+        // 声明 search mv/video 类型走 search(type)（修改版同
+        // 口径拼法）；有 mvSearch 热门词；其余才逐级兜底。
+        // 优先级升 USER（发现页可见区），超时 30s 容慢插件，
+        // 无能力插件（QQ）快速返回空不报错、整段隐藏。
+        val declaredTypes = manifest.supportedSearchTypes
+            .filter { it == "mv" || it == "video" }
+        val typesJson = JSONArray(declaredTypes).toString()
         val json = runCatching {
             runtime.evalJson(
                 """
@@ -746,10 +823,7 @@ class MusicFreeAdapter(
                         r.list || r.result)) || [];
                   return Array.isArray(list) ? list : [];
                 };
-                const rec = p.recommendedMvs || p.getRecommendMv ||
-                  p.getRecommendMVs || p.getMvRecommend || p.recommendMv ||
-                  p.recommendMvs || p.getTopMv || p.getHotMv || p.getNewMv ||
-                  p.mvRecommend || p.getMvRecommendations;
+                const rec = p.recommendedMvs;
                 if (typeof rec === "function") {
                   for (const args of [[1], []]) {
                     try {
@@ -757,50 +831,54 @@ class MusicFreeAdapter(
                       if (list.length) return list;
                     } catch (e) { /* 换签名再试 */ }
                   }
+                  return [];
                 }
-                const ms = p.mvSearch || p.searchMv || p.searchMV ||
-                  p.getMv || p.searchVideo || p.getVideo;
-                if (typeof ms === "function") {
-                  for (const kw of ["热门MV", "MV"]) {
-                    try {
-                      const list = pick(await ms.call(p, null, kw));
-                      if (list.length) return list;
-                    } catch (e) { /* 换词再试 */ }
-                  }
-                }
-                if (typeof p.search === "function") {
-                  for (const type of ["mv", "video"]) {
-                    for (const kw of ["热门MV", ""]) {
+                const declared = $typesJson;
+                if (declared.length && typeof p.search === "function") {
+                  for (const type of declared) {
+                    for (const kw of ["热门MV", "MV", ""]) {
                       try {
                         const list = pick(await p.search(kw, 1, type));
                         if (list.length) return list;
-                      } catch (e) { /* 类型不支持则试下一种 */ }
+                      } catch (e) { /* 换词/类型再试 */ }
                     }
+                  }
+                  return [];
+                }
+                if (typeof p.mvSearch === "function") {
+                  for (const kw of ["热门MV", "MV"]) {
+                    try {
+                      const list = pick(await p.mvSearch(null, kw));
+                      if (list.length) return list;
+                    } catch (e) { /* 换词再试 */ }
+                  }
+                  return [];
+                }
+                if (typeof p.search === "function") {
+                  for (const type of ["mv", "video"]) {
+                    try {
+                      const list = pick(
+                        await p.search("热门MV", 1, type));
+                      if (list.length) return list;
+                    } catch (e) { /* 类型不支持则试下一种 */ }
                   }
                 }
                 return [];
                 """.trimIndent(),
-                timeoutMs = 15_000, priority = EvalPriority.BACKGROUND,
+                timeoutMs = 30_000, priority = EvalPriority.USER,
             )
         }.getOrNull() ?: return emptyList()
-        val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+        val arr = runCatching { JSONArray(json) }.getOrNull()
+            ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            val id = o.optString("id", o.optString("platformMvId"))
-                .ifBlank { o.mvIdOrNull().orEmpty() }
-            if (id.isBlank()) return@mapNotNull null
-            MvCandidate(
-                platformMvId = id,
-                title = o.optString("title", o.optString("name")),
-                artists = o.optString("artist").takeIf { it.isNotBlank() }
-                    ?.let { listOf(it) } ?: emptyList(),
-                durationMs = o.optLong("durationMs").takeIf { it > 0 }
-                    ?: o.optLong("duration").takeIf { it > 0 }?.times(1000),
-                coverUrl = o.coverUrlOrNull(),
-                rawJson = o.toString(),
-            )
+            arr.optJSONObject(i)?.let {
+                parseMvCandidate(it, manifest.name)
+            }
         }
     }
+
+    override fun recentPluginLogs(): List<String> =
+        runtime.recentLogs()
 
     override fun close() = runtime.close()
 }
@@ -961,7 +1039,11 @@ class LxAdapter(
             ?: throw PluginCallException("${manifest.name} 未声明任何源")
     }
 
-    override suspend fun playUrl(track: PluginTrack, quality: QualityTier): PlayUrlResult {
+    override suspend fun playUrl(
+        track: PluginTrack,
+        quality: QualityTier,
+        timeoutMs: Long,
+    ): PlayUrlResult {
         val payload = JSONObject()
             .put("source", sourceOf(track))
             .put("action", "musicUrl")
@@ -972,11 +1054,12 @@ class LxAdapter(
             )
         val json = runtime.evalJson(
             "return await globalThis.__mfLxHandler($payload);",
-            timeoutMs = 20_000, priority = EvalPriority.PLAYBACK,
+            // fix89 单档超时由回退链总预算下发（LX 同口径参与全链）
+            timeoutMs = timeoutMs, priority = EvalPriority.PLAYBACK,
         )
         val url = runCatching { JSONObject(json).optStringOrNull("url") }.getOrNull()
             ?: json.trim().removeSurrounding("\"").ifBlank { null }
-            ?: throw PluginCallException("${manifest.name} 取链返回空")
+            ?: throw PluginEmptyResultException("${manifest.name} 取链返回空")
         val playUrl = if (url.startsWith("http://"))
             "https://" + url.removePrefix("http://") else url
         // LX musicUrl 无 headers 通道，CDN 防盗链头全靠宿主补（fix62）
@@ -999,6 +1082,9 @@ class LxAdapter(
         if (json == "null") return null
         return lxLyricToLinesJson(JSONObject(json))
     }
+
+    override fun recentPluginLogs(): List<String> =
+        runtime.recentLogs()
 
     override fun close() = runtime.close()
 }

@@ -10,7 +10,7 @@ const gradle = read("android/app/build.gradle.kts");
 ok(adapters.includes("object EvalPriority"), "优先级常量");
 ok(adapters.includes("const val BACKGROUND = -5"), "后台-5");
 ok((adapters.match(/EvalPriority\.USER/g) || []).length >= 5, "搜索/详情/MV/K歌用户级");
-ok((adapters.match(/EvalPriority\.BACKGROUND/g) || []).length >= 3, "歌单/榜单/MV推荐后台级");
+ok((adapters.match(/EvalPriority\.BACKGROUND/g) || []).length >= 2, "歌单/榜单后台级（fix89 MV推荐升USER）");
 ok(adapters.includes("timeoutMs = 12_000, priority = EvalPriority.BACKGROUND"), "后台超时收紧12s");
 ok(quickjs.includes("if (priority < 0) 5_000"), "后台等锁封顶5s");
 ok(quickjs.includes("if (priority < 0) 800 else 3_000"), "后台取消宽限800ms");

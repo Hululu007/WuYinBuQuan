@@ -279,6 +279,10 @@ interface PluginKvDao {
     @Query("SELECT value FROM plugin_kv WHERE plugin_id = :pluginId AND key = :key")
     suspend fun get(pluginId: String, key: String): String?
 
+    /** fix89 按 key 批量读（插件健康/userVariables 启动加载）。 */
+    @Query("SELECT * FROM plugin_kv WHERE key = :key")
+    suspend fun listByKey(key: String): List<PluginKvRow>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(row: PluginKvRow)
 }

@@ -194,6 +194,7 @@ data class MvCardUi(
     val artistText: String,
     val coverUrl: String?,
     val durationText: String,
+    val playCountText: String = "",
 )
 
 /**
@@ -1329,7 +1330,7 @@ private fun MvRecommendCard(card: MvCardUi, onClick: () -> Unit) {
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Text(
-            listOf(card.artistText, card.pluginName)
+            listOf(card.artistText, card.playCountText, card.pluginName)
                 .filter { it.isNotEmpty() }.joinToString(" · "),
             fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
             maxLines = 1, overflow = TextOverflow.Ellipsis,

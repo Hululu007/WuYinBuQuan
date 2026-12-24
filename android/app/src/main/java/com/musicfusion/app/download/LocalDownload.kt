@@ -63,10 +63,11 @@ data class DownloadRequest(
     val mvMetaJson: String? = null,
 )
 
-/** fix87：重新取链结果（新直链 + 请求头）。 */
+/** fix87 重新取链结果；fix89 带实际音质（全链换档后明示）。 */
 data class DownloadLink(
     val url: String,
     val headers: Map<String, String> = emptyMap(),
+    val actualQuality: String? = null,
 )
 
 /** fix87：下载 HTTP 状态错误，携带状态码供重新取链决策。 */
@@ -116,20 +117,17 @@ object DownloadRetryLogic {
     }
 
     /**
-     * 下一级重新取链音质：未重新取链 -> 选定档；已同档 ->
-     * 降一档（自动降档关或无可降返回 null 不再重试）。
+     * fix89 恢复轮次：每轮重新取链内部走多档回退链
+     * （自动换档开=全链，关=只选定档，见 QualityFallbackLogic），
+     * 故本层只管轮次上限 2 轮防循环，不再逐档降。返回选定档
+     * 表示本轮可恢复，null 表示轮次耗尽。
      */
     fun nextReresolveQuality(
         reresolveStage: Int,
         requestedQuality: String? = null,
         autoDowngrade: Boolean = true,
-    ): String? = when (reresolveStage) {
-        STAGE_NONE -> normalizeQuality(requestedQuality)
-        STAGE_RERESOLVED ->
-            if (autoDowngrade) downgradeQuality(requestedQuality)
-            else null
-        else -> null
-    }
+    ): String? = if (reresolveStage < STAGE_DOWNGRADED)
+        normalizeQuality(requestedQuality) else null
 
     fun shouldAutoReresolve(
         statusCode: Int, reresolveStage: Int, hasPluginInfo: Boolean,
@@ -145,9 +143,9 @@ object DownloadRetryLogic {
         autoDowngrade: Boolean = true,
     ): String = when {
         reresolveStage >= STAGE_DOWNGRADED ->
-            "来源直链已失效（HTTP $statusCode），已重新取链并降音质仍失败，请换一个来源下载"
+            "来源直链已失效（HTTP $statusCode），已重新取链并自动换档仍失败，请换一个来源下载"
         reresolveStage >= STAGE_RERESOLVED && !autoDowngrade ->
-            "来源直链已失效（HTTP $statusCode），已重新取链仍失败且自动降档已关，请换音质或换一个来源下载"
+            "来源直链已失效（HTTP $statusCode），已重新取链仍失败且自动换档已关，请换音质或换一个来源下载"
         reresolveStage >= STAGE_RERESOLVED ->
             "来源直链已失效（HTTP $statusCode），已重新取链仍失败，请换一个来源下载"
         hasPluginInfo ->
@@ -407,13 +405,14 @@ class LocalDownloader(
                 if (link != null) {
                     reresolveStage =
                         DownloadRetryLogic.STAGE_RERESOLVED
+                    val actual = link.actualQuality ?: requestedQuality
                     currentRequest = currentRequest.copy(
                         url = link.url, headers = link.headers,
-                        actualQuality = requestedQuality)
+                        actualQuality = actual)
                     currentRow = currentRow.copy(
                         url = link.url,
                         headersJson = JSONObject(link.headers).toString(),
-                        actualQuality = requestedQuality,
+                        actualQuality = actual,
                         updatedAt = Instant.now().toString())
                     dao.update(currentRow)
                 }
@@ -439,13 +438,14 @@ class LocalDownloader(
                     val link = reresolveOrNull(currentRequest, quality)
                         ?: throw e
                     reresolveStage++
+                    val actual = link.actualQuality ?: quality
                     currentRequest = currentRequest.copy(
                         url = link.url, headers = link.headers,
-                        actualQuality = quality)
+                        actualQuality = actual)
                     currentRow = currentRow.copy(
                         url = link.url,
                         headersJson = JSONObject(link.headers).toString(),
-                        actualQuality = quality,
+                        actualQuality = actual,
                         progress = 0f, bytesDone = 0, bytesTotal = -1,
                         updatedAt = Instant.now().toString())
                     dao.update(currentRow)

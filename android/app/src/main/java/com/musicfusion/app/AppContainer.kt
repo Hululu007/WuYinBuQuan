@@ -75,7 +75,30 @@ class AppContainer(context: Context) {
     val database: AppDatabase = AppDatabase.get(context)
     val hostNetwork: HostNetwork = HttpHostNetwork()
     val pluginStorage = RoomPluginStorage(context, database.installedPlugins())
-    val pluginEngine: PluginEngine = QuickJsPluginEngine(context, hostNetwork)
+    // fix89 真实版本号同源：关于页与插件 env appVersion 都读
+    // PackageManager，不写死字符串
+    val appVersionName: String = runCatching {
+        context.packageManager
+            .getPackageInfo(context.packageName, 0).versionName
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "未知"
+    val appVersionCode: Long = runCatching {
+        val info = context.packageManager
+            .getPackageInfo(context.packageName, 0)
+        if (android.os.Build.VERSION.SDK_INT >= 28)
+            info.longVersionCode else @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+    }.getOrDefault(0L)
+    // fix89 插件健康/userVariables 本地存储（plugin_kv，无迁移）
+    val pluginHealthStore =
+        com.musicfusion.app.plugin.PluginHealthStore(
+            database.pluginKv(), appScope)
+    val pluginEngine: PluginEngine = QuickJsPluginEngine(
+        context, hostNetwork,
+        userVariables = { pluginId ->
+            pluginHealthStore.userVariablesOf(pluginId)
+        },
+        appVersion = appVersionName,
+    )
     // fix82 插件订阅设置（订阅列表/GitHub加速代理/自动更新三档）；
     // 先于 pluginManager 建，取链经 lambda 现读代理选用
     val pluginSubscriptionSettingsStore =
@@ -124,20 +147,44 @@ class AppContainer(context: Context) {
                         (request.track.durationMs ?: 0) / 1000)
                     .put("artwork", request.coverUrl ?: "")
                     .toString()
-                val resolved = plugin.downloadUrl(
-                    PluginTrack(
-                        platformSongId = songId,
-                        title = request.track.title,
-                        artists = request.track.artists,
-                        album = request.track.album,
-                        durationMs = request.track.durationMs,
-                        coverUrl = request.coverUrl,
-                        rawJson = raw,
-                    ),
-                    QualityLogic.parseTier(quality)
-                        ?: QualityTier.STANDARD,
+                // fix89 重新取链走多档回退链：自动换档开全链、
+                // 关只选定档；实际音质回任务行明示，诊断记健康
+                val track = PluginTrack(
+                    platformSongId = songId,
+                    title = request.track.title,
+                    artists = request.track.artists,
+                    album = request.track.album,
+                    durationMs = request.track.durationMs,
+                    coverUrl = request.coverUrl,
+                    rawJson = raw,
                 )
-                DownloadLink(resolved.url, resolved.headers)
+                try {
+                    val resolution =
+                        com.musicfusion.app.plugin.QualityFallbackLogic
+                            .resolve(
+                                QualityLogic.parseTier(quality)
+                                    ?: QualityTier.STANDARD,
+                                allowFallback =
+                                    qualitySettingsStore.state.value
+                                        .autoDowngrade,
+                            ) { tier, cap ->
+                                plugin.downloadUrl(track, tier, cap)
+                            }
+                    pluginHealthStore.record(
+                        plugin.manifest, resolution.attempts,
+                        resolution.actualTier, resolution.result.url,
+                        plugin.recentPluginLogs())
+                    DownloadLink(
+                        resolution.result.url,
+                        resolution.result.headers,
+                        actualQuality = resolution.actualTier.name)
+                } catch (e: com.musicfusion.app.plugin
+                    .QualityFallbackException) {
+                    pluginHealthStore.record(
+                        plugin.manifest, e.attempts, null, null,
+                        plugin.recentPluginLogs())
+                    null
+                }
             }
         },
         // fix88 自动降档开关现读（关则直链失效不降档直接失败）
@@ -327,6 +374,13 @@ class AppContainer(context: Context) {
         },
         duckOnCallNav = {
             deviceConnectionSettingsStore.state.value.duckOnCallNav
+        },
+        onResolveDiagnostic = { manifest, attempts, actual, url ->
+            val logs = pluginManager.playPlugins()
+                .firstOrNull { it.manifest.id == manifest.id }
+                ?.recentPluginLogs().orEmpty()
+            pluginHealthStore.record(
+                manifest, attempts, actual, url, logs)
         },
     )
 
@@ -843,8 +897,18 @@ class LocalFavoriteStore(
     }
 }
 
-/** 宿主网络代理实现：HttpURLConnection 版骨架（OkHttp 化后续统一）。 */
+/**
+ * 宿主网络代理实现（HttpURLConnection）。
+ * fix89：默认浏览器 UA（插件自带优先，大小写不敏感）、Cookie
+ * 罐按 host 内存保存回放（只内存、不落日志/报告，插件自带
+ * Cookie 优先合并）、跨协议 http↔https 重定向手动跟随上限
+ * 5 次（HttpURLConnection 自动跟随不跨协议）。
+ */
 class HttpHostNetwork : HostNetwork {
+    private val cookieJar =
+        java.util.concurrent.ConcurrentHashMap<String,
+            java.util.concurrent.ConcurrentHashMap<String, String>>()
+
     override suspend fun request(
         url: String,
         method: String,
@@ -852,27 +916,107 @@ class HttpHostNetwork : HostNetwork {
         body: String?,
         timeoutMs: Long,
     ): HostResponse = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.requestMethod = method
-        conn.connectTimeout = timeoutMs.toInt()
-        conn.readTimeout = timeoutMs.toInt()
-        conn.instanceFollowRedirects = true
-        headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
-        try {
-            if (body != null) {
-                conn.doOutput = true
-                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        var currentUrl = url
+        var currentMethod = method.uppercase()
+        var currentBody = body
+        var redirects = 0
+        while (true) {
+            val conn = URL(currentUrl).openConnection()
+                as HttpURLConnection
+            conn.requestMethod = currentMethod
+            conn.connectTimeout = timeoutMs.toInt()
+            conn.readTimeout = timeoutMs.toInt()
+            conn.instanceFollowRedirects = false
+            val present = headers.keys.map { it.lowercase() }.toSet()
+            if ("user-agent" !in present) {
+                conn.setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 13) " +
+                        "AppleWebKit/537.36 (KHTML, like Gecko) " +
+                        "Chrome/120.0.0.0 Mobile Safari/537.36")
             }
-            val status = conn.responseCode
-            val stream = if (status in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-            // 显式构造 Map<String, String>，不靠 Java 平台类型推断（状态行 key 为 null，丢弃）
-            val respHeaders: Map<String, String> = conn.headerFields.entries
-                .mapNotNull { (k, v) -> if (k == null) null else k to v.joinToString(",") }
-                .toMap()
-            HostResponse(status, respHeaders, text)
-        } finally {
-            conn.disconnect()
+            headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+            // Cookie 罐回放：插件自带 Cookie 优先，其余罐内补齐
+            val host = runCatching {
+                java.net.URI(currentUrl).host?.lowercase()
+            }.getOrNull()
+            if (host != null) {
+                val jar = cookieJar[host].orEmpty()
+                if (jar.isNotEmpty()) {
+                    val own = headers.entries.firstOrNull {
+                        it.key.equals("Cookie", ignoreCase = true)
+                    }?.value
+                    val ownNames = own?.split(";")
+                        ?.map { it.substringBefore("=").trim() }
+                        ?.toSet().orEmpty()
+                    val extra = jar.entries
+                        .filter { it.key !in ownNames }
+                        .joinToString("; ") { "${it.key}=${it.value}" }
+                    val merged = listOfNotNull(own, extra.ifBlank { null })
+                        .joinToString("; ")
+                    if (merged.isNotBlank())
+                        conn.setRequestProperty("Cookie", merged)
+                }
+            }
+            try {
+                if (currentBody != null &&
+                    currentMethod !in setOf("GET", "HEAD")) {
+                    conn.doOutput = true
+                    conn.outputStream.use {
+                        it.write(currentBody!!.toByteArray(Charsets.UTF_8))
+                    }
+                }
+                val status = conn.responseCode
+                // 收 Set-Cookie 入罐（按 host，只内存）
+                if (host != null) {
+                    conn.headerFields.entries
+                        .filter { it.key?.equals(
+                            "Set-Cookie", ignoreCase = true) == true }
+                        .flatMap { it.value }
+                        .forEach { raw ->
+                            val pair = raw.substringBefore(";")
+                            val name = pair.substringBefore("=").trim()
+                            val value =
+                                pair.substringAfter("=", "").trim()
+                            if (name.isNotBlank()) {
+                                cookieJar.getOrPut(host) {
+                                    java.util.concurrent
+                                        .ConcurrentHashMap()
+                                }[name] = value
+                            }
+                        }
+                }
+                val location = conn.getHeaderField("Location")
+                if (status in setOf(301, 302, 303, 307, 308) &&
+                    !location.isNullOrBlank() && redirects < 5) {
+                    redirects++
+                    currentUrl = URL(URL(currentUrl), location).toString()
+                    if (status == 303 ||
+                        ((status == 301 || status == 302) &&
+                            currentMethod == "POST")) {
+                        currentMethod = "GET"
+                        currentBody = null
+                    }
+                    continue
+                }
+                val stream = if (status in 200..299) conn.inputStream
+                    else conn.errorStream
+                val text = stream?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() } ?: ""
+                val respHeaders: Map<String, String> =
+                    conn.headerFields.entries
+                        .mapNotNull { (k, v) ->
+                            if (k == null) null
+                            else k to v.joinToString(",")
+                        }
+                        .toMap()
+                return@withContext HostResponse(
+                    status, respHeaders, text)
+            } finally {
+                conn.disconnect()
+            }
         }
+        @Suppress("UNREACHABLE_CODE")
+        HostResponse(0, emptyMap(), "")
     }
 }

@@ -186,6 +186,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     var libraryTabNonce by rememberSaveable { mutableStateOf(0) }
     val playbackSettings by container.playbackSettingsStore.state.collectAsState()
     val qualitySettings by container.qualitySettingsStore.state.collectAsState()
+    // fix89 插件健康/userVariables 状态（插件卡显示与配置填写）
+    val pluginHealth by container.pluginHealthStore.health.collectAsState()
+    val pluginUserVariables by
+        container.pluginHealthStore.userVariables.collectAsState()
     val deviceConnection by
         container.deviceConnectionSettingsStore.state.collectAsState()
     val pluginSubscription by
@@ -1709,6 +1713,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             deviceConnection = deviceConnection,
                             pluginSubscription = pluginSubscription,
                             qualitySettings = qualitySettings,
+                            appVersionName = container.appVersionName,
+                            appVersionCode = container.appVersionCode,
+                            pluginHealth = pluginHealth,
+                            pluginManifests =
+                                container.pluginManager.loadedManifests(),
+                            pluginUserVariables = pluginUserVariables,
                             plugins = plugins.map { row ->
                                 com.musicfusion.app.plugin.InstalledPlugin(
                                     id = row.id, name = row.name, version = row.version,
@@ -2162,6 +2172,20 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             container.qualitySettingsStore::setDestMode,
                         onAutoDowngradeChange =
                             container.qualitySettingsStore::setAutoDowngrade,
+                        onSaveUserVariables = { pluginId, values ->
+                            container.pluginHealthStore
+                                .saveUserVariables(pluginId, values)
+                            scope.launch {
+                                runCatching {
+                                    container.pluginManager
+                                        .reload(pluginId)
+                                }
+                                container.discoverViewModel
+                                    .refreshSources()
+                                mineMessage =
+                                    "插件配置已保存并重载生效"
+                            }
+                        },
                         onClearCompletedDownloads = {
                             scope.launch {
                                 mineMessage = runCatching {
@@ -2267,36 +2291,41 @@ private fun downloadTrack(
     }
     container.appScope.launch {
         try {
-            // fix88 按选定音质取链；取链失败且自动降档开时降
-            // 一档再试，实际音质随任务落盘明示；自动降档关
-            // 直接失败提示换音质/换来源（原型口径）
-            var actualQuality = quality
-            var resolved = runCatching {
-                plugin.downloadUrl(pluginTrack, quality)
-            }.getOrNull()
-            if (resolved == null &&
-                container.qualitySettingsStore.state.value.autoDowngrade
-            ) {
-                QualityLogic.downgrade(quality)?.let { lower ->
-                    resolved = runCatching {
-                        plugin.downloadUrl(pluginTrack, lower)
-                    }.getOrNull()
-                    if (resolved != null) actualQuality = lower
-                }
-            }
-            val link = resolved ?: run {
+            // fix89 按选定音质起多档回退链取链：自动换档开
+            // 全链（升/降都明示实际音质），关只试选定档；
+            // 失败文案带尝试摘要，诊断记插件健康
+            val autoChange = container.qualitySettingsStore
+                .state.value.autoDowngrade
+            val resolution = try {
+                com.musicfusion.app.plugin.QualityFallbackLogic
+                    .resolve(quality, allowFallback = autoChange) {
+                        tier, cap ->
+                        plugin.downloadUrl(pluginTrack, tier, cap)
+                    }
+            } catch (e: com.musicfusion.app.plugin
+                .QualityFallbackException) {
+                container.pluginHealthStore.record(
+                    plugin.manifest, e.attempts, null, null,
+                    plugin.recentPluginLogs())
                 onMessage(
-                    if (!container.qualitySettingsStore.state.value
-                            .autoDowngrade &&
-                        QualityLogic.downgrade(quality) != null
-                    ) "选定音质 ${QualityLogic.label(quality)} 不可用" +
-                        "且自动降档已关，请换音质或换来源：${track.title}"
-                    else "解析下载地址失败：${track.title}")
+                    if (!autoChange)
+                        "选定音质 ${QualityLogic.label(quality)} " +
+                            "不可用且自动换档已关，请换音质或换" +
+                            "来源：${track.title}（${e.message}）"
+                    else "解析下载地址失败：${track.title}" +
+                        "（${e.message}）")
                 return@launch
             }
+            container.pluginHealthStore.record(
+                plugin.manifest, resolution.attempts,
+                resolution.actualTier, resolution.result.url,
+                plugin.recentPluginLogs())
+            val link = resolution.result
+            val actualQuality = resolution.actualTier
             val downgradeNote = if (actualQuality != quality)
                 "（选定 ${QualityLogic.label(quality)} 不可用，" +
-                    "已自动降档，实际 ${QualityLogic.label(actualQuality)}）"
+                    "已自动换档，实际 " +
+                    "${QualityLogic.label(actualQuality)}）"
             else "（${QualityLogic.label(actualQuality)}）"
             if (target == DownloadTarget.NAS) {
                 // fix50：下载入库同步取歌词随任务提交（失败不阻断下载）

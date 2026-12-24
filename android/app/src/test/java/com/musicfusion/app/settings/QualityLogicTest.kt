@@ -98,7 +98,7 @@ class QualityLogicTest {
         assertEquals("音质 标准 320k", QualityLogic.taskQualityText(
             QualityTier.STANDARD, QualityTier.STANDARD))
         assertEquals(
-            "实际音质 流畅 128k（选定 标准 320k 不可用，已自动降档）",
+            "实际音质 流畅 128k（选定 标准 320k 不可用，已自动换档）",
             QualityLogic.taskQualityText(
                 QualityTier.STANDARD, QualityTier.LOW))
         assertEquals("音质 高品质 FLAC", QualityLogic.taskQualityText(

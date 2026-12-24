@@ -26,8 +26,8 @@ const retryTest = read("android/app/src/test/java/com/musicfusion/app/download/D
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.3"') && gradle.includes("?: 403000"),
-  "version 0.4.3/403000");
+ok(gradle.includes('?: "0.4.4"') && gradle.includes("?: 404000"),
+  "version 0.4.4/404000");
 
 // 下载面板两步选（去向+四档音质，置灰/未声明/同时设为默认）
 for (const t of ["下载歌曲", "1 · 下载去向", "2 · 下载音质",
@@ -50,7 +50,7 @@ for (const t of ["流畅", "128k", "标准", "320k", "高品质", "FLAC",
 
 // 设置默认值两处 + 搜索直达
 for (const t of ["下载设置", "下载默认音质", "默认下载去向",
-  "音质不可用时自动降档", "在线播放默认音质",
+  "音质不可用时自动换档", "在线播放默认音质",
   "音质 下载音质 默认音质", "记住上次", "固定本机", "固定 NAS"])
   ok(mine.includes(t), `settings: ${t}`);
 ok(quality.includes("DownloadDestMode.REMEMBER") &&
@@ -65,12 +65,12 @@ ok(appNav.includes("pendingDownload = PendingDownload(") &&
   appNav.includes("target == DownloadTarget.DEVICE") &&
   appNav.includes("MV 目标只选目标直接提交"),
   "audio entries open sheet, MV excluded");
-ok(appNav.includes("plugin.downloadUrl(pluginTrack, quality)") &&
+ok(appNav.includes("plugin.downloadUrl(pluginTrack, tier, cap)") &&
   !appNav.includes("plugin.downloadUrl(pluginTrack, QualityTier.STANDARD)") &&
   appNav.includes("requestedQuality = quality.name") &&
   appNav.includes("actualQuality = actualQuality.name"),
   "download resolves selected tier, task carries requested/actual");
-ok(queue.includes("val preferred = playQuality()") &&
+ok(queue.includes("httpRecoveryPreferred") && queue.includes("playQuality()") &&
   !queue.includes("preferredQuality") &&
   container.includes("playQuality = { qualitySettingsStore.state.value.playQuality }") &&
   playerVm.includes("actualQuality") &&
@@ -86,13 +86,13 @@ ok(database.includes("version = 4") &&
   entities.includes('@ColumnInfo(name = "actual_quality")'),
   "room v4 migration adds quality columns only");
 ok(library.includes("downloadQualityText(task)") &&
-  quality.includes("已自动降档"),
+  quality.includes("已自动换档"),
   "task row shows actual quality / downgrade note");
 
 // 自动降档开关衔接 fix87 恢复
 ok(downloader.includes("autoDowngrade: () -> Boolean") &&
   downloader.includes("STAGE_RERESOLVED") &&
-  downloader.includes("自动降档已关") &&
+  downloader.includes("自动换档已关") &&
   container.includes("autoDowngrade = { qualitySettingsStore.state.value.autoDowngrade }"),
   "auto-downgrade switch wired into retry recovery");
 
