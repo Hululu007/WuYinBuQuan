@@ -63,6 +63,38 @@ object PluginFormatDetector {
 class PluginImportException(message: String) : Exception(message)
 
 /**
+ * fix92 删除订阅连带删插件的计数口径（纯逻辑，可单测）。
+ * 现有数据每插件只存一个 subscriptionUrl，无多来源记录，
+ * 无法区分「也被其他订阅/手动导入过」；最安全口径：
+ * 只删 subscriptionUrl 明确等于该订阅的插件；sourceUrl
+ * 命中但 subscriptionUrl 不等于该订阅的（旧记录/其他
+ * 来源证据）一律保留并计数注明，宁可少删不可误删。
+ */
+object SubscriptionDeleteLogic {
+    data class Plan(
+        /** 可连带删除的插件 id（归属明确）。 */
+        val deleteIds: List<String>,
+        /** 保留数：来源证据不明确，不删。 */
+        val retainedCount: Int,
+    ) {
+        val deleteCount: Int get() = deleteIds.size
+    }
+
+    fun plan(
+        plugins: List<InstalledPlugin>, subscription: String,
+    ): Plan {
+        val delete = plugins
+            .filter { it.subscriptionUrl == subscription }
+            .map { it.id }
+        val retained = plugins.count {
+            it.subscriptionUrl != subscription &&
+                it.sourceUrl == subscription
+        }
+        return Plan(delete, retained)
+    }
+}
+
+/**
  * 插件管理器：导入（文件内容 / URL）→ 格式探测 → 隔离试运行拿 manifest
  * → 落盘 → 按启停状态加载进引擎。试运行失败不落盘，避免坏插件污染列表。
  */
@@ -876,6 +908,21 @@ class PluginManager(
     suspend fun remove(pluginId: String) {
         engine.unloadPlugin(pluginId)
         storage.remove(pluginId)
+    }
+
+    /**
+     * fix92 删除订阅时勾选连带删除：只删归属明确的插件
+     * （见 [SubscriptionDeleteLogic]），逐个卸载+删记录；
+     * 当前播放不中断（已取链音频继续播，下次取链换源）。
+     * 返回实际删除个数。
+     */
+    suspend fun removeSubscriptionPlugins(
+        subscription: String,
+    ): Int {
+        val plan = SubscriptionDeleteLogic.plan(
+            storage.list(), subscription)
+        for (id in plan.deleteIds) remove(id)
+        return plan.deleteCount
     }
 
     /**

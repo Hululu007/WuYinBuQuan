@@ -224,6 +224,8 @@ fun MineScreen(
     onPluginSubscriptionChange: (PluginSubscriptionSettings) -> Unit = {},
     /** fix82 更新单个订阅 / 单个插件 / 立即检查 / 测试代理。 */
     onUpdateSubscription: (String) -> Unit = {},
+    /** fix92 删除订阅勾选连带删除该订阅导入的插件。 */
+    onRemoveSubscriptionPlugins: (String) -> Unit = {},
     onUpdateSubscriptionPlugin: (InstalledPlugin) -> Unit = {},
     onCheckSubscriptionUpdates: () -> Unit = {},
     onTestGithubProxy: (String) -> Unit = {},
@@ -800,6 +802,10 @@ fun MineScreen(
             var editingSub by remember {
                 mutableStateOf<String?>(null)
             }
+            // fix92 删除订阅确认框（勾选连带删插件，默认不勾）
+            var deletingSub by remember {
+                mutableStateOf<String?>(null)
+            }
             var customProxy by remember { mutableStateOf("") }
             val subSettings = state.pluginSubscription
             val savedSubscriptions = (
@@ -917,7 +923,8 @@ fun MineScreen(
                     if (savedSubscriptions.isEmpty()) {
                         Text(
                             "暂无已保存订阅：导入后保存在此列表，" +
-                                "可逐个更新或删除（删订阅保留已装插件）",
+                                "可逐个更新或删除（删除时可选" +
+                                "连带删除该订阅导入的插件）",
                             fontSize = tokens.captionSize,
                             color = tokens.onSurfaceMuted,
                         )
@@ -981,30 +988,102 @@ fun MineScreen(
                                         onUpdateSubscription(sub)
                                     }) { Text("更新此订阅") }
                                     TextButton(onClick = {
-                                        onPluginSubscriptionChange(
-                                            subSettings.copy(
-                                                subscriptions =
-                                                    subSettings
-                                                        .subscriptions
-                                                        - sub,
-                                                hiddenSubscriptions =
-                                                    (subSettings
-                                                        .hiddenSubscriptions
-                                                        + sub).distinct(),
-                                                // fix91 删订阅
-                                                // 一并删令牌
-                                                subscriptionTokens =
-                                                    subSettings
-                                                        .subscriptionTokens
-                                                        - sub,
-                                            ),
-                                        )
+                                        deletingSub = sub
                                     }) { Text("删除") }
                                 }
                             }
                         }
                     }
                 }
+            }
+            // fix92 删除订阅确认框：勾选连带删除该订阅导入的
+            // 插件（默认不勾）；取消不改动；收藏/歌单不删
+            deletingSub?.let { sub ->
+                var alsoDeletePlugins by remember(sub) {
+                    mutableStateOf(false)
+                }
+                val plan = com.musicfusion.app.plugin
+                    .SubscriptionDeleteLogic.plan(state.plugins, sub)
+                val subName = subSettings.subscriptionNames[sub]
+                    ?: com.musicfusion.app.plugin.PluginManager
+                        .autoSubscriptionName(sub)
+                AlertDialog(
+                    onDismissRequest = { deletingSub = null },
+                    title = { Text("删除订阅") },
+                    text = {
+                        Column(
+                            verticalArrangement =
+                                Arrangement.spacedBy(
+                                    tokens.itemSpacing),
+                        ) {
+                            Text(
+                                "确定删除订阅「$subName」？" +
+                                    "已保存的访问令牌一并删除。",
+                            )
+                            Row(
+                                verticalAlignment =
+                                    androidx.compose.ui.Alignment
+                                        .CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = alsoDeletePlugins,
+                                    onCheckedChange = {
+                                        alsoDeletePlugins = it
+                                    },
+                                    enabled = plan.deleteCount > 0,
+                                )
+                                Text(
+                                    "同时删除该订阅导入的 " +
+                                        "${plan.deleteCount} 个插件",
+                                )
+                            }
+                            if (plan.retainedCount > 0) {
+                                Text(
+                                    "其中 ${plan.retainedCount} 个" +
+                                        "也被其他来源导入，" +
+                                        "将保留",
+                                    fontSize = tokens.captionSize,
+                                    color = tokens.onSurfaceMuted,
+                                )
+                            }
+                            Text(
+                                "收藏与歌单不会删除；删插件后" +
+                                    "相关歌曲暂时播不了，" +
+                                    "重新导入插件即可恢复。",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            onPluginSubscriptionChange(
+                                subSettings.copy(
+                                    subscriptions =
+                                        subSettings.subscriptions -
+                                            sub,
+                                    hiddenSubscriptions =
+                                        (subSettings
+                                            .hiddenSubscriptions +
+                                            sub).distinct(),
+                                    // fix91 删订阅一并删令牌
+                                    subscriptionTokens =
+                                        subSettings
+                                            .subscriptionTokens - sub,
+                                ),
+                            )
+                            if (alsoDeletePlugins &&
+                                plan.deleteCount > 0)
+                                onRemoveSubscriptionPlugins(sub)
+                            deletingSub = null
+                        }) { Text("删除") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            deletingSub = null
+                        }) { Text("取消") }
+                    },
+                )
             }
             // fix90 编辑订阅弹窗：名称+地址，保存前校验格式、
             // 可测试识别来源，取消不改动；保存保留启停与

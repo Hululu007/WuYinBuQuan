@@ -2002,6 +2002,16 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         },
                         onPluginSubscriptionChange =
                             container.pluginSubscriptionSettingsStore::set,
+                        onRemoveSubscriptionPlugins = { sub ->
+                            scope.launch {
+                                val removed = container.pluginManager
+                                    .removeSubscriptionPlugins(sub)
+                                container.discoverViewModel
+                                    .refreshSources()
+                                mineMessage = "已删除订阅及" +
+                                    "其导入的 $removed 个插件"
+                            }
+                        },
                         onUpdateSubscription = { url ->
                             scope.launch {
                                 mineMessage = "正在更新订阅…"

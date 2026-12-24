@@ -89,7 +89,7 @@ ok(store.includes("onProgress: (done: Int, total: Int, label: String)"),
 for (const text of ["在线订阅地址", "GitHub 国内加速代理",
   "一键更新与自动更新", "更新此订阅", "添加并选用",
   "代理失败自动切换回退直连", "打开应用时检查", "立即检查更新",
-  "单独更新", "Gitee · 国内直连", "走加速代理", "删订阅保留已装插件"])
+  "单独更新", "Gitee · 国内直连", "走加速代理", "连带删除该订阅导入的插件"])
   ok(mine.includes(text), `mine ui ${text}`);
 ok(mine.includes("PluginAutoUpdateMode.entries"), "auto mode chips");
 ok(mine.includes("hiddenSubscriptions"), "delete keeps plugins");
