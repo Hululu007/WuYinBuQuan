@@ -18,9 +18,11 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -34,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicfusion.app.download.StorageStats
@@ -205,11 +209,16 @@ fun MineScreen(
     /** 导入插件备份（SAF 选备份文件，AppNav 接线）。 */
     onImportPluginBackup: () -> Unit = {},
     /** fix63 在线订阅导入（单文件/清单）与一键更新全部。 */
-    onImportSubscription: (String, String?) -> Unit = { _, _ -> },
-    /** fix90 编辑订阅（旧地址/新地址/名称）与保存前测试。 */
-    onEditSubscription: (String, String, String?) -> Unit =
+    onImportSubscription: (String, String?, String?) -> Unit =
         { _, _, _ -> },
-    onTestSubscription: (String) -> Unit = {},
+    /**
+     * fix90 编辑订阅（旧地址/新地址/名称）与保存前测试；
+     * fix91 令牌：填新值替换、留空保持、勾清除删除。
+     */
+    onEditSubscription:
+        (String, String, String?, String?, Boolean) -> Unit =
+        { _, _, _, _, _ -> },
+    onTestSubscription: (String, String?) -> Unit = { _, _ -> },
     onUpdateAllSubscriptions: () -> Unit = {},
     /** fix82 订阅设置变更（列表/代理选用/自动更新三档）。 */
     onPluginSubscriptionChange: (PluginSubscriptionSettings) -> Unit = {},
@@ -786,6 +795,8 @@ fun MineScreen(
             // （仓库名/域名），用户改过后不再自动覆盖
             var subscriptionName by remember { mutableStateOf("") }
             var nameEdited by remember { mutableStateOf(false) }
+            // fix91 私有订阅只读令牌（可选，遮罩输入）
+            var subscriptionToken by remember { mutableStateOf("") }
             var editingSub by remember {
                 mutableStateOf<String?>(null)
             }
@@ -860,7 +871,9 @@ fun MineScreen(
                                     subscriptionUrl),
                             onClick = {
                                 onTestSubscription(
-                                    subscriptionUrl.trim())
+                                    subscriptionUrl.trim(),
+                                    subscriptionToken.trim()
+                                        .ifBlank { null })
                             },
                         ) { Text("测试") }
                         TextButton(
@@ -872,13 +885,35 @@ fun MineScreen(
                                 onImportSubscription(
                                     subscriptionUrl.trim(),
                                     subscriptionName.trim()
+                                        .ifBlank { null },
+                                    subscriptionToken.trim()
                                         .ifBlank { null })
                                 subscriptionUrl = ""
                                 subscriptionName = ""
+                                subscriptionToken = ""
                                 nameEdited = false
                             },
                         ) { Text("订阅导入") }
                     }
+                    OutlinedTextField(
+                        value = subscriptionToken,
+                        onValueChange = {
+                            subscriptionToken = it
+                        },
+                        label = {
+                            Text("访问令牌（私有仓库才需要填）")
+                        },
+                        singleLine = true,
+                        visualTransformation =
+                            PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password),
+                        supportingText = {
+                            Text("只读令牌，只存本机；" +
+                                "填了走直连不经加速代理")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     if (savedSubscriptions.isEmpty()) {
                         Text(
                             "暂无已保存订阅：导入后保存在此列表，" +
@@ -893,7 +928,12 @@ fun MineScreen(
                         val kindLabel = when (kind) {
                             com.musicfusion.app.plugin.PluginManager
                                 .SubscriptionKind.GITHUB ->
-                                if (subSettings.selectedProxy != null)
+                                if (!subSettings
+                                        .subscriptionTokens[sub]
+                                        .isNullOrBlank())
+                                    "GitHub · 私有授权直连"
+                                else if (subSettings
+                                        .selectedProxy != null)
                                     "GitHub · 走加速代理"
                                 else "GitHub · 直连"
                             com.musicfusion.app.plugin.PluginManager
@@ -951,6 +991,12 @@ fun MineScreen(
                                                     (subSettings
                                                         .hiddenSubscriptions
                                                         + sub).distinct(),
+                                                // fix91 删订阅
+                                                // 一并删令牌
+                                                subscriptionTokens =
+                                                    subSettings
+                                                        .subscriptionTokens
+                                                        - sub,
                                             ),
                                         )
                                     }) { Text("删除") }
@@ -974,6 +1020,16 @@ fun MineScreen(
                 var editUrl by remember(oldSub) {
                     mutableStateOf(oldSub)
                 }
+                // fix91 令牌不回显明文：留空保持、填新值
+                // 替换、勾清除删除
+                var editToken by remember(oldSub) {
+                    mutableStateOf("")
+                }
+                var clearToken by remember(oldSub) {
+                    mutableStateOf(false)
+                }
+                val hasSavedToken = !subSettings
+                    .subscriptionTokens[oldSub].isNullOrBlank()
                 val editValid = com.musicfusion.app.plugin
                     .PluginManager.isValidSubscriptionUrl(editUrl)
                 AlertDialog(
@@ -1013,6 +1069,51 @@ fun MineScreen(
                                             "原始文件）")
                                 },
                             )
+                            OutlinedTextField(
+                                value = editToken,
+                                onValueChange = {
+                                    editToken = it
+                                    if (it.isNotBlank())
+                                        clearToken = false
+                                },
+                                label = {
+                                    Text("访问令牌" +
+                                        if (hasSavedToken)
+                                            "（已设置）" else "")
+                                },
+                                singleLine = true,
+                                visualTransformation =
+                                    PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType =
+                                        KeyboardType.Password),
+                                supportingText = {
+                                    Text(
+                                        if (hasSavedToken)
+                                            "已保存令牌不回显；" +
+                                                "留空保持不变，" +
+                                                "填新值替换"
+                                        else "私有仓库订阅" +
+                                            "才需要填，只存本机")
+                                },
+                            )
+                            if (hasSavedToken) {
+                                Row(
+                                    verticalAlignment =
+                                        androidx.compose.ui
+                                            .Alignment
+                                            .CenterVertically,
+                                ) {
+                                    Checkbox(
+                                        checked = clearToken,
+                                        onCheckedChange = {
+                                            clearToken = it
+                                            if (it) editToken = ""
+                                        },
+                                    )
+                                    Text("清除已保存令牌")
+                                }
+                            }
                         }
                     },
                     confirmButton = {
@@ -1021,7 +1122,17 @@ fun MineScreen(
                                 enabled = editValid,
                                 onClick = {
                                     onTestSubscription(
-                                        editUrl.trim())
+                                        editUrl.trim(),
+                                        // 留空保持：测试用已存
+                                        // 令牌（不回显）；勾清除
+                                        // 则按无令牌测
+                                        editToken.trim()
+                                            .ifBlank {
+                                                if (clearToken) null
+                                                else subSettings
+                                                    .subscriptionTokens[
+                                                        oldSub]
+                                            })
                                 },
                             ) { Text("测试") }
                             TextButton(
@@ -1030,7 +1141,10 @@ fun MineScreen(
                                     onEditSubscription(
                                         oldSub, editUrl.trim(),
                                         editName.trim()
-                                            .ifBlank { null })
+                                            .ifBlank { null },
+                                        editToken.trim()
+                                            .ifBlank { null },
+                                        clearToken)
                                     editingSub = null
                                 },
                             ) { Text("保存") }

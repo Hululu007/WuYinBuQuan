@@ -1863,19 +1863,19 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 arrayOf("*/*"),
                             )
                         },
-                        onImportSubscription = { url, name ->
+                        onImportSubscription = { url, name, token ->
                             scope.launch {
                                 mineMessage = "正在订阅导入插件…"
                                 mineMessage = runCatching {
                                     val r = container.pluginManager
-                                        .importSubscription(url)
+                                        .importSubscription(url, token)
                                     container
                                         .pluginSubscriptionSettingsStore
                                         .rememberSubscription(
                                             com.musicfusion.app.plugin
                                                 .PluginManager
                                                 .normalizeSubscriptionUrl(url),
-                                            name)
+                                            name, token)
                                     for (plugin in r.added + r.updated) {
                                         container.pluginManifestSync
                                             .pushManifest(plugin)
@@ -1906,13 +1906,13 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 }
                             }
                         },
-                        onTestSubscription = { url ->
+                        onTestSubscription = { url, token ->
                             scope.launch {
                                 mineMessage = "正在测试订阅地址…"
                                 mineMessage = runCatching {
                                     "订阅测试通过：" + container
                                         .pluginManager
-                                        .testSubscription(url)
+                                        .testSubscription(url, token)
                                 }.getOrElse {
                                     "订阅测试失败：" +
                                         (it.message ?: "未知错误")
@@ -1920,7 +1920,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             }
                         },
                         onEditSubscription =
-                            { oldUrl, newUrl, name ->
+                            { oldUrl, newUrl, name, token,
+                                clearToken ->
                             scope.launch {
                                 mineMessage = "正在保存订阅修改…"
                                 mineMessage = runCatching {
@@ -1944,7 +1945,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                                 .PluginManager
                                                 .normalizeSubscriptionUrl(
                                                     oldUrl),
-                                            normalizedNew, name)
+                                            normalizedNew, name,
+                                            token, clearToken)
                                     pluginUpdatableCount = runCatching {
                                         container.pluginManager
                                             .checkSubscriptionUpdates()

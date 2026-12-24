@@ -31,6 +31,11 @@ data class PluginSubscriptionSettings(
     val subscriptions: List<String> = emptyList(),
     /** fix90 订阅自定义名（规范化地址 -> 名称，只存本地）。 */
     val subscriptionNames: Map<String, String> = emptyMap(),
+    /**
+     * fix91 私有订阅访问令牌（规范化地址 -> 只读令牌，只存
+     * 本机 app_settings；不进备份/日志/诊断，删订阅时一并删）。
+     */
+    val subscriptionTokens: Map<String, String> = emptyMap(),
     val hiddenSubscriptions: List<String> = emptyList(),
     val customProxies: List<String> = emptyList(),
     val selectedProxy: String? = null,
@@ -81,6 +86,7 @@ class PluginSubscriptionSettingsStore(
         val loaded = PluginSubscriptionSettings(
             subscriptions = readLines(KEY_SUBSCRIPTIONS),
             subscriptionNames = parseNames(dao.get(KEY_NAMES)),
+            subscriptionTokens = parseNames(dao.get(KEY_TOKENS)),
             hiddenSubscriptions = readLines(KEY_HIDDEN),
             customProxies = readLines(KEY_CUSTOM_PROXIES),
             selectedProxy = dao.get(KEY_SELECTED_PROXY)
@@ -113,6 +119,12 @@ class PluginSubscriptionSettingsStore(
                             it.isNotBlank()
                         }).toString()))
                 dao.put(AppSettingRow(
+                    KEY_TOKENS,
+                    org.json.JSONObject(
+                        next.subscriptionTokens.filterValues {
+                            it.isNotBlank()
+                        }).toString()))
+                dao.put(AppSettingRow(
                     KEY_HIDDEN,
                     next.hiddenSubscriptions.joinToString("\n")))
                 dao.put(AppSettingRow(
@@ -130,10 +142,19 @@ class PluginSubscriptionSettingsStore(
         }
     }
 
-    /** 订阅导入成功后记入列表（去重、取消隐藏、记自定义名）。 */
-    fun rememberSubscription(url: String, name: String? = null) {
+    /**
+     * 订阅导入成功后记入列表（去重、取消隐藏、记自定义名）。
+     * fix91 令牌非空才写入；留空保留已存令牌（重新导入
+     * 公开订阅不误清私有授权，清除走编辑弹窗显式勾选）。
+     */
+    fun rememberSubscription(
+        url: String,
+        name: String? = null,
+        token: String? = null,
+    ) {
         val current = _state.value
         val cleanName = name?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanToken = token?.trim()?.takeIf { it.isNotEmpty() }
         set(current.copy(
             subscriptions =
                 (current.subscriptions + url).distinct(),
@@ -142,6 +163,9 @@ class PluginSubscriptionSettingsStore(
             subscriptionNames = if (cleanName != null)
                 current.subscriptionNames + (url to cleanName)
             else current.subscriptionNames,
+            subscriptionTokens = if (cleanToken != null)
+                current.subscriptionTokens + (url to cleanToken)
+            else current.subscriptionTokens,
         ))
     }
 
@@ -154,9 +178,12 @@ class PluginSubscriptionSettingsStore(
         oldUrl: String,
         newUrl: String,
         name: String?,
+        token: String? = null,
+        clearToken: Boolean = false,
     ) {
         val current = _state.value
         val cleanName = name?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanToken = token?.trim()?.takeIf { it.isNotEmpty() }
         set(current.copy(
             subscriptions = current.subscriptions
                 .map { if (it == oldUrl) newUrl else it }
@@ -170,6 +197,21 @@ class PluginSubscriptionSettingsStore(
                 .let {
                     if (cleanName != null) it + (newUrl to cleanName)
                     else it
+                },
+            // fix91 令牌语义：填新值替换、勾清除删除、留空
+            // 保持不变（改地址时旧令牌跟到新地址）
+            subscriptionTokens =
+                (current.subscriptionTokens - oldUrl).let { rest ->
+                    when {
+                        clearToken -> rest - newUrl
+                        cleanToken != null ->
+                            rest + (newUrl to cleanToken)
+                        current.subscriptionTokens[oldUrl] != null ->
+                            rest + (newUrl to
+                                current.subscriptionTokens
+                                    .getValue(oldUrl))
+                        else -> rest
+                    }
                 },
         ))
     }
@@ -187,6 +229,7 @@ class PluginSubscriptionSettingsStore(
     companion object {
         const val KEY_SUBSCRIPTIONS = "plugin_sub.subscriptions"
         const val KEY_NAMES = "plugin_sub.names"
+        const val KEY_TOKENS = "plugin_sub.tokens"
         const val KEY_HIDDEN = "plugin_sub.hidden_subscriptions"
         const val KEY_CUSTOM_PROXIES = "plugin_sub.custom_proxies"
         const val KEY_SELECTED_PROXY = "plugin_sub.selected_proxy"

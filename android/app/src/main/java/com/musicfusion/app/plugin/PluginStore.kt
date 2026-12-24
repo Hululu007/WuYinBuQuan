@@ -113,7 +113,9 @@ class PluginManager(
 
     suspend fun importFromUrl(url: String): InstalledPlugin {
         val normalized = normalizeSubscriptionUrl(url)
-        val body = fetchText(normalized, "插件")
+        val body = fetchText(
+            normalized, "插件",
+            authToken = storedToken(normalized))
         return importFromText(
             body, sourceUrl = normalized, subscriptionUrl = normalized)
     }
@@ -161,9 +163,14 @@ class PluginManager(
      * 下载导入，单个失败不中断其余。订阅来源与条目地址一并保留，
      * 供一键更新与版本对比。
      */
-    suspend fun importSubscription(rawUrl: String): SubscriptionImportResult {
+    suspend fun importSubscription(
+        rawUrl: String,
+        authTokenOverride: String? = null,
+    ): SubscriptionImportResult {
         val url = normalizeSubscriptionUrl(rawUrl)
-        val body = fetchText(url, "订阅地址")
+        val token = authTokenOverride?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: storedToken(url)
+        val body = fetchText(url, "订阅地址", authToken = token)
         if (PluginFormatDetector.detect(body) != null) {
             val existed = storage.list().any { it.sourceUrl == url }
             val plugin = importFromText(
@@ -184,7 +191,9 @@ class PluginManager(
         val failures = mutableListOf<String>()
         for (entry in entries) {
             try {
-                val script = fetchText(entry.url, "插件 ${entry.name ?: entry.url}")
+                val script = fetchText(
+                    entry.url, "插件 ${entry.name ?: entry.url}",
+                    authToken = token, authHost = hostOf(url))
                 val plugin = importFromText(
                     script, sourceUrl = entry.url,
                     subscriptionUrl = url, remoteVersion = entry.version)
@@ -215,7 +224,10 @@ class PluginManager(
             val members = installed.filter {
                 (it.subscriptionUrl ?: it.sourceUrl) == sub
             }
-            val body = runCatching { fetchText(sub, "订阅地址") }
+            val body = runCatching {
+                fetchText(sub, "订阅地址",
+                    authToken = storedToken(sub))
+            }
                 .getOrNull() ?: continue
             if (PluginFormatDetector.detect(body) != null) {
                 val remote = extractVersionHint(body) ?: continue
@@ -308,7 +320,9 @@ class PluginManager(
                 (it.subscriptionUrl ?: it.sourceUrl) == sub
             }
             try {
-                val body = fetchText(sub, "订阅地址")
+                val token = storedToken(sub)
+                val body = fetchText(
+                    sub, "订阅地址", authToken = token)
                 if (PluginFormatDetector.detect(body) != null) {
                     val remote = extractVersionHint(body)
                     for (member in members) {
@@ -348,7 +362,9 @@ class PluginManager(
                         continue
                     }
                     try {
-                        val script = fetchText(entry.url, "插件 ${member.name}")
+                        val script = fetchText(
+                            entry.url, "插件 ${member.name}",
+                            authToken = token, authHost = hostOf(sub))
                         updated += importFromText(
                             script, sourceUrl = entry.url,
                             subscriptionUrl = sub,
@@ -395,24 +411,50 @@ class PluginManager(
         storage.upsert(plugin.copy(remoteVersion = remote), script)
     }
 
+    /** fix91 该订阅已存的私有访问令牌（无则 null）。 */
+    private fun storedToken(normalizedUrl: String): String? =
+        subscriptionSettings().subscriptionTokens[normalizedUrl]
+            ?.trim()?.takeIf { it.isNotEmpty() }
+
     /**
      * fix82 取文本：GitHub 地址走选用的国内加速代理，失败且
      * 开了回退则自动切换直连；Gitee/通用地址国内直连不走代理。
      * 清单条目地址同口径（条目是 GitHub 同样加速）。
+     * fix91 私有订阅：有令牌且目标与订阅同 host 时带
+     * Authorization: Bearer 授权头并强制直连（令牌绝不经
+     * 加速代理转发）；条目异 host 不带令牌、照常走代理口径。
+     * 令牌不进报错文案与日志。
      */
-    private suspend fun fetchText(rawUrl: String, what: String): String {
+    private suspend fun fetchText(
+        rawUrl: String,
+        what: String,
+        authToken: String? = null,
+        authHost: String? = null,
+    ): String {
         val url = normalizeSubscriptionUrl(rawUrl)
         if (!url.startsWith("http://") && !url.startsWith("https://"))
             throw PluginImportException("$what 不是 http(s) 地址：$rawUrl")
         val settings = subscriptionSettings()
-        val candidates = fetchCandidates(url, settings)
+        val sendAuth = shouldSendAuth(url, authToken, authHost)
+        val candidates = if (sendAuth) listOf(url)
+            else fetchCandidates(url, settings)
+        val headers = if (sendAuth)
+            mapOf("Authorization" to "Bearer ${authToken!!.trim()}")
+        else emptyMap()
         var lastError: String? = null
         for ((index, candidate) in candidates.withIndex()) {
             try {
-                val resp = network.request(candidate)
+                val resp = network.request(candidate, headers = headers)
                 if (resp.status in 200..299) return resp.body
+                if (sendAuth && resp.status in listOf(401, 403, 404))
+                    throw PluginImportException(
+                        "令牌无效或无权访问该仓库" +
+                            "（HTTP ${resp.status}），" +
+                            "请检查只读令牌是否过期或授权了该仓库")
                 lastError = "HTTP ${resp.status}"
             } catch (e: CancellationException) {
+                throw e
+            } catch (e: PluginImportException) {
                 throw e
             } catch (e: Exception) {
                 lastError = e.message ?: "网络错误"
@@ -460,12 +502,17 @@ class PluginManager(
      * 返回人话结果（来源类型+内容形态）；失败抛错明示。
      * 不安装任何插件。
      */
-    suspend fun testSubscription(rawUrl: String): String {
+    suspend fun testSubscription(
+        rawUrl: String,
+        authTokenOverride: String? = null,
+    ): String {
         val url = normalizeSubscriptionUrl(rawUrl)
         if (!isValidSubscriptionUrl(url))
             throw PluginImportException(
                 "地址格式不对：需 http/https 完整地址")
-        val body = fetchText(url, "订阅地址")
+        val token = authTokenOverride?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: storedToken(url)
+        val body = fetchText(url, "订阅地址", authToken = token)
         val kind = subscriptionKind(url).label
         return when {
             PluginFormatDetector.detect(body) != null ->
@@ -486,8 +533,13 @@ class PluginManager(
          * 页面（真机官方示例订阅失败整段堆栈挂设置大卡）。
          */
         fun humanFailure(e: Exception): String {
+            // fix91 脱敏：报错文案绝不带令牌/Bearer 头原文
             val raw = (e.message ?: "").lineSequence()
                 .firstOrNull()?.trim().orEmpty()
+                .replace(Regex("(?i)bearer\\s+\\S+"), "Bearer ***")
+                .replace(
+                    Regex("(?i)(token|authorization)\\s*[:=]\\s*\\S+"),
+                    "$1=***")
             return when {
                 raw.contains("webdav", ignoreCase = true) ->
                     "WebDAV 暂不支持"
@@ -543,6 +595,28 @@ class PluginManager(
                     }
                 }
             }
+        }
+
+        /** fix91 地址 host（小写，解析失败为空串）。 */
+        fun hostOf(url: String): String =
+            runCatching { URL(url.trim()).host.lowercase() }
+                .getOrDefault("")
+
+        /**
+         * fix91 是否带授权头：有令牌且目标 host 与订阅 host
+         * 相同才带（清单条目同仓才带，异 host 不泄露令牌）；
+         * authHost 为空时以目标自身为订阅地址。
+         */
+        fun shouldSendAuth(
+            url: String,
+            authToken: String?,
+            authHost: String?,
+        ): Boolean {
+            if (authToken.isNullOrBlank()) return false
+            val host = hostOf(url)
+            if (host.isEmpty()) return false
+            return authHost.isNullOrBlank() ||
+                host == authHost.lowercase()
         }
 
         fun subscriptionKind(url: String): SubscriptionKind {
