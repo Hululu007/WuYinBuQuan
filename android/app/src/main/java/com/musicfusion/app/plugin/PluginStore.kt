@@ -120,6 +120,19 @@ class PluginManager(
 
     // ---- fix63 插件在线订阅：单文件/清单导入 + 一键更新 ----
 
+    /**
+     * fix82 订阅来源类型：GitHub 走加速代理，Gitee/通用直连。
+     * 必须声明在类级（不能放 companion object 内）：companion
+     * 内的嵌套类型外部无法以 PluginManager.SubscriptionKind
+     * 引用（CI 实测 Unresolved reference），类级嵌套则
+     * companion 内无限定引用、外部限定引用都合法。
+     */
+    enum class SubscriptionKind(val label: String) {
+        GITHUB("GitHub"),
+        GITEE("Gitee"),
+        GENERIC("通用"),
+    }
+
     /** 订阅清单条目（清单 JSON 解析结果，相对地址已转绝对）。 */
     data class SubscriptionEntry(
         val url: String,
@@ -414,13 +427,6 @@ class PluginManager(
     }
 
     companion object {
-        /** fix82 订阅来源类型：GitHub 走加速代理，Gitee/通用直连。 */
-        enum class SubscriptionKind(val label: String) {
-            GITHUB("GitHub"),
-            GITEE("Gitee"),
-            GENERIC("通用"),
-        }
-
         fun subscriptionKind(url: String): SubscriptionKind {
             val host = runCatching { URL(url.trim()).host.lowercase() }
                 .getOrDefault("")

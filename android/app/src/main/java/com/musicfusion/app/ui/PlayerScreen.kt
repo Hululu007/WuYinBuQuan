@@ -1578,6 +1578,50 @@ private fun LyricBlock(
     }
 }
 
+/**
+ * fix82 控制按钮文字提示位（固定高度，锚定被点按钮位置）。
+ * 必须独立成 composable：原内联在 PlayerControls 的 Column
+ * 内的 Box 里时，外层 ColumnScope 仍在隐式接收者链上，
+ * AnimatedVisibility 被误选为 ColumnScope 扩展重载，CI 报
+ * 「ColumnScope.AnimatedVisibility cannot be called with an
+ * implicit receiver」；独立函数无 ColumnScope 接收者，
+ * 走普通 AnimatedVisibility，3 秒后淡出行为不变。
+ */
+@Composable
+private fun ControlHintBox(
+    visible: Boolean,
+    hint: String?,
+    lastHint: String,
+    tokens: MusicFusionTokens,
+    content: Color,
+) {
+    Box(
+        modifier = Modifier.fillMaxWidth().height(28.dp),
+        contentAlignment = when (hint ?: lastHint) {
+            "上一首", "收藏", "已收藏" -> Alignment.CenterStart
+            "下一首", "队列" -> Alignment.CenterEnd
+            else -> Alignment.Center
+        },
+    ) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(CONTROL_HINT_FADE_MS)),
+        ) {
+            Text(
+                hint ?: lastHint,
+                fontSize = tokens.captionSize, color = content,
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .background(
+                        tokens.card.copy(alpha = 0.85f),
+                        RoundedCornerShape(50),
+                    ).padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
 /** 进度（可拖动 seek）+ 时间 + 播放控件 + 操作行；舞台以 controlAlpha 弱化。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1819,32 +1863,14 @@ private fun PlayerControls(
         }
         // 提示位固定高度，出现/消失不顶动控件行
         // 提示锚定被点按钮位置：上一首靠左、播放居中、下一首靠右
-        Box(
-            modifier = Modifier.fillMaxWidth().height(28.dp),
-            contentAlignment = when (controlHint ?: lastControlHint) {
-                "上一首", "收藏", "已收藏" -> Alignment.CenterStart
-                "下一首", "队列" -> Alignment.CenterEnd
-                else -> Alignment.Center
-            },
-        ) {
-            AnimatedVisibility(
-                visible = controlSettings.controlHintEnabled &&
-                    controlHint != null,
-                enter = fadeIn(tween(200)),
-                exit = fadeOut(tween(CONTROL_HINT_FADE_MS)),
-            ) {
-                Text(
-                    controlHint ?: lastControlHint,
-                    fontSize = tokens.captionSize, color = content,
-                    modifier = Modifier
-                        .padding(horizontal = 24.dp)
-                        .background(
-                            tokens.card.copy(alpha = 0.85f),
-                            RoundedCornerShape(50),
-                        ).padding(horizontal = 12.dp, vertical = 4.dp),
-                )
-            }
-        }
+        ControlHintBox(
+            visible = controlSettings.controlHintEnabled &&
+                controlHint != null,
+            hint = controlHint,
+            lastHint = lastControlHint,
+            tokens = tokens,
+            content = content,
+        )
         // fix82 收藏/换源/下载/队列纯图标行（原型位置：播放行
         // 上方一行，不再文字行挤在最下面溢出屏外）；点按短暂
         // 文字提示3秒（与播放控制提示统一），已收藏实心+强调色

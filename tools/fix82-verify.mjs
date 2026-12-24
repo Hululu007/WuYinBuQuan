@@ -132,5 +132,20 @@ ok(player.includes("CONTROL_HINT_FADE_MS = 600") &&
   "capsule+all player hints fade out gradually");
 ok(!player.includes("delay(5_000)") && !player.includes("delay(3_000)"),
   "no hardcoded hint delays left");
+// CI 编译修复防回归：SubscriptionKind 必须在类级（companion
+// 之前），否则外部 PluginManager.SubscriptionKind 未解析；
+// 提示 AnimatedVisibility 必须在独立 ControlHintBox 内，
+// 否则 Column 内 Box 误选 ColumnScope 扩展重载编译失败
+ok(store.indexOf("enum class SubscriptionKind") > 0 &&
+  store.indexOf("enum class SubscriptionKind") <
+    store.indexOf("\n    companion object {"),
+  "SubscriptionKind at class level not companion");
+ok(mine.includes("SubscriptionKind.GITHUB") &&
+  mine.includes("SubscriptionKind.GITEE") &&
+  mine.includes("SubscriptionKind.GENERIC"),
+  "mine when covers all subscription kinds");
+ok(player.includes("private fun ControlHintBox(") &&
+  player.includes("ControlHintBox("),
+  "control hint extracted from ColumnScope");
 
 console.log(`fix82 verify ${n} checks passed`);
