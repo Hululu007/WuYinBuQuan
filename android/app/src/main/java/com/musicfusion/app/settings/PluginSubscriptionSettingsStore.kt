@@ -29,6 +29,8 @@ enum class PluginAutoUpdateMode(val label: String) {
 
 data class PluginSubscriptionSettings(
     val subscriptions: List<String> = emptyList(),
+    /** fix90 订阅自定义名（规范化地址 -> 名称，只存本地）。 */
+    val subscriptionNames: Map<String, String> = emptyMap(),
     val hiddenSubscriptions: List<String> = emptyList(),
     val customProxies: List<String> = emptyList(),
     val selectedProxy: String? = null,
@@ -78,6 +80,7 @@ class PluginSubscriptionSettingsStore(
                 ?: emptyList()
         val loaded = PluginSubscriptionSettings(
             subscriptions = readLines(KEY_SUBSCRIPTIONS),
+            subscriptionNames = parseNames(dao.get(KEY_NAMES)),
             hiddenSubscriptions = readLines(KEY_HIDDEN),
             customProxies = readLines(KEY_CUSTOM_PROXIES),
             selectedProxy = dao.get(KEY_SELECTED_PROXY)
@@ -104,6 +107,12 @@ class PluginSubscriptionSettingsStore(
                     KEY_SUBSCRIPTIONS,
                     next.subscriptions.joinToString("\n")))
                 dao.put(AppSettingRow(
+                    KEY_NAMES,
+                    org.json.JSONObject(
+                        next.subscriptionNames.filterValues {
+                            it.isNotBlank()
+                        }).toString()))
+                dao.put(AppSettingRow(
                     KEY_HIDDEN,
                     next.hiddenSubscriptions.joinToString("\n")))
                 dao.put(AppSettingRow(
@@ -121,21 +130,63 @@ class PluginSubscriptionSettingsStore(
         }
     }
 
-    /** 订阅导入成功后记入列表（去重、取消隐藏）。 */
-    fun rememberSubscription(url: String) {
+    /** 订阅导入成功后记入列表（去重、取消隐藏、记自定义名）。 */
+    fun rememberSubscription(url: String, name: String? = null) {
         val current = _state.value
+        val cleanName = name?.trim()?.takeIf { it.isNotEmpty() }
         set(current.copy(
             subscriptions =
                 (current.subscriptions + url).distinct(),
             hiddenSubscriptions =
                 current.hiddenSubscriptions - url,
+            subscriptionNames = if (cleanName != null)
+                current.subscriptionNames + (url to cleanName)
+            else current.subscriptionNames,
         ))
     }
+
+    /**
+     * fix90 编辑订阅（改名/改地址）：列表与名称映射同步换键，
+     * 自动更新档位/代理选用等其余设置不动；空名不存
+     * （显示回落自动名）。成员改指由 PluginManager 做。
+     */
+    fun replaceSubscription(
+        oldUrl: String,
+        newUrl: String,
+        name: String?,
+    ) {
+        val current = _state.value
+        val cleanName = name?.trim()?.takeIf { it.isNotEmpty() }
+        set(current.copy(
+            subscriptions = current.subscriptions
+                .map { if (it == oldUrl) newUrl else it }
+                .let {
+                    if (newUrl in it) it.distinct()
+                    else it + newUrl
+                },
+            hiddenSubscriptions =
+                current.hiddenSubscriptions - newUrl,
+            subscriptionNames = (current.subscriptionNames - oldUrl)
+                .let {
+                    if (cleanName != null) it + (newUrl to cleanName)
+                    else it
+                },
+        ))
+    }
+
+    private fun parseNames(raw: String?): Map<String, String> =
+        runCatching {
+            val obj = org.json.JSONObject(raw ?: "{}")
+            obj.keys().asSequence()
+                .associateWith { obj.optString(it).trim() }
+                .filterValues { it.isNotEmpty() }
+        }.getOrDefault(emptyMap())
 
     private fun bit(value: Boolean): String = if (value) "1" else "0"
 
     companion object {
         const val KEY_SUBSCRIPTIONS = "plugin_sub.subscriptions"
+        const val KEY_NAMES = "plugin_sub.names"
         const val KEY_HIDDEN = "plugin_sub.hidden_subscriptions"
         const val KEY_CUSTOM_PROXIES = "plugin_sub.custom_proxies"
         const val KEY_SELECTED_PROXY = "plugin_sub.selected_proxy"

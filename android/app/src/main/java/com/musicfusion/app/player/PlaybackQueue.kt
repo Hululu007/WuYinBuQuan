@@ -86,7 +86,14 @@ class PlaybackQueue(
         List<com.musicfusion.app.plugin.QualityAttempt>,
         QualityTier?,
         String?,
-    ) -> Unit = { _, _, _, _ -> },
+        com.musicfusion.app.plugin.PluginResolveBehavior,
+        List<com.musicfusion.app.plugin.PluginRequestRecord>,
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    /** fix90 已持久化的插件取链行为判定（预算/逐档据此）。 */
+    private val resolveBehaviorOf: (String) ->
+        com.musicfusion.app.plugin.PluginResolveBehavior = {
+            com.musicfusion.app.plugin.PluginResolveBehavior.UNKNOWN
+        },
 ) {
     /** 启动前台服务用 applicationContext，避免持有 Activity 引用。 */
     private val appContext: Context = context.applicationContext
@@ -340,7 +347,11 @@ class PlaybackQueue(
                                         com.musicfusion.app.plugin
                                             .AttemptOutcome.HTTP,
                                         status)),
-                            null, null)
+                            null, null,
+                            com.musicfusion.app.plugin
+                                .PluginResolveBehavior.UNKNOWN,
+                            plugin.recentRequestTrace()
+                                .takeLast(8))
                     }
                     httpRecoveryRounds++
                     // 首轮同档刷新新链；第二轮排除已坏档换档
@@ -646,18 +657,37 @@ class PlaybackQueue(
                 // 诊断记插件健康。来源耗尽仍不跳下一首。
                 val preferred = httpRecoveryPreferred
                     ?: playQuality()
+                // fix90 按行为判定给预算：内部整链型单档 45s
+                // 不逐档重跑；轨迹增量供判定与健康卡 host 序列
+                val traceMark = plugin.requestTraceMark()
+                val traceStart = System.currentTimeMillis()
+                fun roundTrace() = plugin
+                    .requestTraceSince(traceMark)
                 try {
                     val resolution =
+                        com.musicfusion.app.plugin.PluginResolveGate
+                            .run(plugin.manifest.id) {
                         com.musicfusion.app.plugin.QualityFallbackLogic
                             .resolve(
                                 preferred,
                                 excludeTiers = httpTriedTiers,
+                                behavior = resolveBehaviorOf(
+                                    plugin.manifest.id),
+                                traceOf = {
+                                    com.musicfusion.app.plugin
+                                        .AttemptTrace(
+                                            roundTrace().size,
+                                            System.currentTimeMillis() -
+                                                traceStart)
+                                },
                             ) { tier, cap ->
                                 plugin.playUrl(pluginTrack, tier, cap)
                             }
+                            }
                     onResolveDiagnostic(
                         plugin.manifest, resolution.attempts,
-                        resolution.actualTier, resolution.result.url)
+                        resolution.actualTier, resolution.result.url,
+                        resolution.behavior, roundTrace())
                     Triple(
                         resolution.result.url,
                         resolution.result.headers,
@@ -665,7 +695,8 @@ class PlaybackQueue(
                 } catch (e: com.musicfusion.app.plugin
                     .QualityFallbackException) {
                     onResolveDiagnostic(
-                        plugin.manifest, e.attempts, null, null)
+                        plugin.manifest, e.attempts, null, null,
+                        e.behavior, roundTrace())
                     throw IllegalStateException(
                         "${badge.label} ${e.message}")
                 }

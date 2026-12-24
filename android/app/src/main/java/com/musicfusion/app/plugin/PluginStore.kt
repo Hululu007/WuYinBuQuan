@@ -426,7 +426,104 @@ class PluginManager(
             "下载$what 失败：${lastError ?: "未知错误"}$via")
     }
 
+    /**
+     * fix90 编辑订阅地址后把已装成员改指新地址：保留启停/
+     * 可靠性/安装时间/远程版本（upsert 原记录只换来源字段，
+     * 脚本本体不变）；单文件订阅 sourceUrl 同步换，清单订阅
+     * 条目 sourceUrl 不动。返回改指的成员数。
+     */
+    suspend fun reassignSubscription(
+        oldRawUrl: String,
+        newRawUrl: String,
+    ): Int {
+        val old = normalizeSubscriptionUrl(oldRawUrl)
+        val new = normalizeSubscriptionUrl(newRawUrl)
+        if (old == new) return 0
+        var count = 0
+        for (member in storage.list()) {
+            val sub = member.subscriptionUrl ?: member.sourceUrl
+            if (sub != old) continue
+            val script = storage.readScript(member.id) ?: continue
+            storage.upsert(
+                member.copy(
+                    subscriptionUrl = new,
+                    sourceUrl = if (member.sourceUrl == old) new
+                        else member.sourceUrl,
+                ), script)
+            count++
+        }
+        return count
+    }
+
+    /**
+     * fix90 保存前测试订阅地址：拉取并识别单文件/清单，
+     * 返回人话结果（来源类型+内容形态）；失败抛错明示。
+     * 不安装任何插件。
+     */
+    suspend fun testSubscription(rawUrl: String): String {
+        val url = normalizeSubscriptionUrl(rawUrl)
+        if (!isValidSubscriptionUrl(url))
+            throw PluginImportException(
+                "地址格式不对：需 http/https 完整地址")
+        val body = fetchText(url, "订阅地址")
+        val kind = subscriptionKind(url).label
+        return when {
+            PluginFormatDetector.detect(body) != null ->
+                "$kind · 单文件插件，可保存"
+            parseSubscriptionManifest(body, url)
+                ?.isNotEmpty() == true ->
+                "$kind · 订阅清单（" +
+                    "${parseSubscriptionManifest(body, url)!!.size}" +
+                    " 个插件），可保存"
+            else -> throw PluginImportException(
+                "内容既不是插件脚本也不是订阅清单 JSON")
+        }
+    }
+
     companion object {
+        /** fix90 订阅地址格式校验（保存/编辑前）。 */
+        fun isValidSubscriptionUrl(raw: String): Boolean {
+            val url = normalizeSubscriptionUrl(raw)
+            val parsed = runCatching { URL(url) }.getOrNull()
+                ?: return false
+            return (parsed.protocol == "http" ||
+                parsed.protocol == "https") &&
+                !parsed.host.isNullOrBlank()
+        }
+
+        /**
+         * fix90 订阅自动命名：GitHub/Gitee 取仓库名
+         * （owner/repo），通用取域名+文件名（去扩展名）；
+         * 识别不了回落域名，再不行「在线订阅」。空名保存时
+         * 回落此名，不存空。
+         */
+        fun autoSubscriptionName(raw: String): String {
+            val url = normalizeSubscriptionUrl(raw)
+            val parsed = runCatching { URL(url) }.getOrNull()
+                ?: return "在线订阅"
+            val host = parsed.host.orEmpty()
+            val parts = parsed.path.split('/')
+                .filter { it.isNotEmpty() }
+            return when (subscriptionKind(url)) {
+                SubscriptionKind.GITHUB,
+                SubscriptionKind.GITEE ->
+                    if (parts.size >= 2)
+                        "${parts[0]}/${parts[1]}"
+                    else host.ifBlank { "在线订阅" }
+                SubscriptionKind.GENERIC -> {
+                    val file = parts.lastOrNull()
+                        ?.substringBeforeLast('.')
+                        ?.takeIf { it.isNotBlank() }
+                    when {
+                        host.isNotBlank() && file != null ->
+                            "$host · $file"
+                        host.isNotBlank() -> host
+                        else -> "在线订阅"
+                    }
+                }
+            }
+        }
+
         fun subscriptionKind(url: String): SubscriptionKind {
             val host = runCatching { URL(url.trim()).host.lowercase() }
                 .getOrDefault("")

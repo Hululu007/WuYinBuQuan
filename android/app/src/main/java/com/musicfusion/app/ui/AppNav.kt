@@ -276,6 +276,24 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     var discoverDownloadMessage by rememberSaveable {
         mutableStateOf<String?>(null)
     }
+    // fix90 提示状态到时清除（与 TransientNotice 3s+600ms
+    // 淡出同口径）：切页回来不残留、不重播旧报错；
+    // 进行中「正在…」不清除，等结果提示替换。
+    LaunchedEffect(libraryMessage) {
+        val msg = libraryMessage
+        if (msg != null && isTransientNotice(msg)) {
+            kotlinx.coroutines.delay(NOTICE_DELAY_MS + NOTICE_FADE_MS)
+            if (libraryMessage == msg) libraryMessage = null
+        }
+    }
+    LaunchedEffect(discoverDownloadMessage) {
+        val msg = discoverDownloadMessage
+        if (msg != null && isTransientNotice(msg)) {
+            kotlinx.coroutines.delay(NOTICE_DELAY_MS + NOTICE_FADE_MS)
+            if (discoverDownloadMessage == msg)
+                discoverDownloadMessage = null
+        }
+    }
     /** 发现页下载提交中的「歌曲+目标」键集（防重复提交）。 */
     var discoverDownloadingKeys by remember {
         mutableStateOf<Set<String>>(emptySet())
@@ -1544,6 +1562,15 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     var radioMessage by rememberSaveable {
                         mutableStateOf<String?>(null)
                     }
+                    LaunchedEffect(radioMessage) {
+                        val msg = radioMessage
+                        if (msg != null && isTransientNotice(msg)) {
+                            kotlinx.coroutines.delay(
+                                NOTICE_DELAY_MS + NOTICE_FADE_MS)
+                            if (radioMessage == msg)
+                                radioMessage = null
+                        }
+                    }
                     // 最近播放 id 解析为台行（已删台的死 id 丢弃，保序）
                     val stationById = stations.associateBy { it.id }
                     val recentStations =
@@ -1836,7 +1863,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 arrayOf("*/*"),
                             )
                         },
-                        onImportSubscription = { url ->
+                        onImportSubscription = { url, name ->
                             scope.launch {
                                 mineMessage = "正在订阅导入插件…"
                                 mineMessage = runCatching {
@@ -1847,7 +1874,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                         .rememberSubscription(
                                             com.musicfusion.app.plugin
                                                 .PluginManager
-                                                .normalizeSubscriptionUrl(url))
+                                                .normalizeSubscriptionUrl(url),
+                                            name)
                                     for (plugin in r.added + r.updated) {
                                         container.pluginManifestSync
                                             .pushManifest(plugin)
@@ -1874,6 +1902,60 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     }
                                 }.getOrElse {
                                     "订阅导入失败：" +
+                                        (it.message ?: "未知错误")
+                                }
+                            }
+                        },
+                        onTestSubscription = { url ->
+                            scope.launch {
+                                mineMessage = "正在测试订阅地址…"
+                                mineMessage = runCatching {
+                                    "订阅测试通过：" + container
+                                        .pluginManager
+                                        .testSubscription(url)
+                                }.getOrElse {
+                                    "订阅测试失败：" +
+                                        (it.message ?: "未知错误")
+                                }
+                            }
+                        },
+                        onEditSubscription =
+                            { oldUrl, newUrl, name ->
+                            scope.launch {
+                                mineMessage = "正在保存订阅修改…"
+                                mineMessage = runCatching {
+                                    val normalizedNew =
+                                        com.musicfusion.app.plugin
+                                            .PluginManager
+                                            .normalizeSubscriptionUrl(
+                                                newUrl)
+                                    // 先改指已装成员（保留启停），
+                                    // 再更新列表/名称（自动更新
+                                    // 档位与代理选用不动），
+                                    // 最后重拉版本信息
+                                    val moved = container
+                                        .pluginManager
+                                        .reassignSubscription(
+                                            oldUrl, normalizedNew)
+                                    container
+                                        .pluginSubscriptionSettingsStore
+                                        .replaceSubscription(
+                                            com.musicfusion.app.plugin
+                                                .PluginManager
+                                                .normalizeSubscriptionUrl(
+                                                    oldUrl),
+                                            normalizedNew, name)
+                                    pluginUpdatableCount = runCatching {
+                                        container.pluginManager
+                                            .checkSubscriptionUpdates()
+                                    }.getOrDefault(0)
+                                    "订阅已保存" +
+                                        if (moved > 0)
+                                            "，$moved 个插件已改指" +
+                                                "新地址（启停不变）"
+                                        else ""
+                                }.getOrElse {
+                                    "订阅保存失败：" +
                                         (it.message ?: "未知错误")
                                 }
                             }
@@ -2296,17 +2378,33 @@ private fun downloadTrack(
             // 失败文案带尝试摘要，诊断记插件健康
             val autoChange = container.qualitySettingsStore
                 .state.value.autoDowngrade
+            val traceMark = plugin.requestTraceMark()
+            val traceStart = System.currentTimeMillis()
             val resolution = try {
+                com.musicfusion.app.plugin.PluginResolveGate
+                    .run(plugin.manifest.id) {
                 com.musicfusion.app.plugin.QualityFallbackLogic
-                    .resolve(quality, allowFallback = autoChange) {
-                        tier, cap ->
+                    .resolve(
+                        quality, allowFallback = autoChange,
+                        behavior = container.pluginHealthStore
+                            .behaviorOf(plugin.manifest.id),
+                        traceOf = {
+                            com.musicfusion.app.plugin.AttemptTrace(
+                                plugin.requestTraceSince(traceMark)
+                                    .size,
+                                System.currentTimeMillis() -
+                                    traceStart)
+                        },
+                    ) { tier, cap ->
                         plugin.downloadUrl(pluginTrack, tier, cap)
+                    }
                     }
             } catch (e: com.musicfusion.app.plugin
                 .QualityFallbackException) {
                 container.pluginHealthStore.record(
                     plugin.manifest, e.attempts, null, null,
-                    plugin.recentPluginLogs())
+                    plugin.recentPluginLogs(), e.behavior,
+                    plugin.requestTraceSince(traceMark))
                 onMessage(
                     if (!autoChange)
                         "选定音质 ${QualityLogic.label(quality)} " +
@@ -2319,7 +2417,8 @@ private fun downloadTrack(
             container.pluginHealthStore.record(
                 plugin.manifest, resolution.attempts,
                 resolution.actualTier, resolution.result.url,
-                plugin.recentPluginLogs())
+                plugin.recentPluginLogs(), resolution.behavior,
+                plugin.requestTraceSince(traceMark))
             val link = resolution.result
             val actualQuality = resolution.actualTier
             val downgradeNote = if (actualQuality != quality)

@@ -273,18 +273,12 @@ fun RadioScreen(
                 fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
             )
         }
-        state.message?.let { message ->
-            Text(
-                message, fontSize = tokens.bodySize, color = tokens.primary,
-                modifier = Modifier.padding(vertical = tokens.chipSpacing),
-            )
-        }
-        state.playbackError?.let { error ->
-            Text(
-                error, fontSize = tokens.bodySize, color = tokens.primary,
-                modifier = Modifier.padding(vertical = tokens.chipSpacing),
-            )
-        }
+        TransientNotice(
+            state.message,
+            Modifier.padding(vertical = tokens.chipSpacing))
+        TransientNotice(
+            state.playbackError,
+            Modifier.padding(vertical = tokens.chipSpacing))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
             if (visibleRecent.isNotEmpty()) {
                 item(key = "radio-recent") {
@@ -635,12 +629,7 @@ private fun RadioRecordingsSection(
                 }
             }
         }
-        state.message?.let { message ->
-            // 与电台主消息同色：失败/成功反馈都要看得见，
-            // 不用弱化色埋在列表里
-            Text(message, fontSize = tokens.bodySize,
-                color = tokens.primary)
-        }
+        TransientNotice(state.message)
         if (connected && state.recordings.isEmpty() && !state.loading) {
             Text(
                 "暂无录制：选好录制台后点「立即录制」或「定时录制」",

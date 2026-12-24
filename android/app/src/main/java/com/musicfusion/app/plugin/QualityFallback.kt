@@ -1,6 +1,7 @@
 package com.musicfusion.app.plugin
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withLock
 
 /**
  * fix89 多档音质回退链（播放与下载共用，纯逻辑 JVM 单测覆盖）。
@@ -13,11 +14,21 @@ import kotlinx.coroutines.CancellationException
  * （standard→high→super→low，low→standard→high→super，
  * super→high→standard→low），每档最多一次；首档抛错重试一次
  * （空返回不重试——空返回是插件明确无此档，重试只浪费预算）；
- * 整轮总预算封顶 25s，单档超时受剩余预算约束并为后续档位
- * 预留时间，慢取链插件（如酷狗串行多次请求）不被多档放大到
- * 不可接受。下载自动换档开关关时只试选定档（首档抛错重试
- * 仍同档，不算换档）。
  * 实际音质取插件返回值 quality 字段归一，缺失用成功档位。
+ *
+ * fix90 超时算术重构（插件文件实证）：两类插件脾气相反——
+ * 「本档回 null 型」（网易云：high/super 三源失败直接回 null
+ * 等宿主降档）需要宿主逐档；「内部整链型」（QQ：单次调用
+ * 内部官方多档+第三方源串行最坏约 84s）逐档重跑整链只会
+ * 加速频控。fix89 整轮 25s 预算掐断内部链兜底。新算术：
+ * 未知型首选档上限 45s、整轮封顶 75s（首选 45 + 后续每档
+ * 上限 20 并预留）；本档回 null 型整轮 60s、单档上限 20s；
+ * 内部整链型只试首选档一次、上限 45s 不逐档不重试。
+ * 判定不写死插件名：单次调用内部请求数 >=4 或耗时 >=20s
+ * 且失败，即判定内部整链型并立即止步不再逐档，标记随
+ * 插件健康持久化，下次直接单档给足预算；快速空返回
+ * （<20s 且请求 <4）判定本档回 null 型。下载自动换档开关
+ * 关时只试选定档（内部整链型同口径）。
  */
 
 /** 单档尝试结果分类（取链诊断用，不含 headers/Cookie/URL 查询串）。 */
@@ -44,6 +55,9 @@ data class QualityAttempt(
 class QualityFallbackException(
     message: String,
     val attempts: List<QualityAttempt>,
+    /** fix90 本轮判定出的插件行为（失败也持久化，下次单档）。 */
+    val behavior: PluginResolveBehavior =
+        PluginResolveBehavior.UNKNOWN,
 ) : Exception(message)
 
 data class FallbackResolution(
@@ -51,14 +65,50 @@ data class FallbackResolution(
     /** 实际音质：插件返回值 quality 归一优先，缺失为成功档位。 */
     val actualTier: QualityTier,
     val attempts: List<QualityAttempt>,
+    /** fix90 本轮判定出的插件取链行为（持久化到健康记录）。 */
+    val behavior: PluginResolveBehavior = PluginResolveBehavior.UNKNOWN,
 )
 
-object QualityFallbackLogic {
-    /** 整轮取链总预算（ms）。 */
-    const val TOTAL_BUDGET_MS = 25_000L
+/** fix90 插件取链行为判定（不写死插件名，靠请求数/耗时特征）。 */
+enum class PluginResolveBehavior { UNKNOWN, PER_TIER_NULL, INTERNAL_CHAIN }
 
-    /** 单档超时上限（ms）：慢插件首档不被误杀，后续档靠预留。 */
+/** fix90 单次调用轨迹特征：内部请求数与耗时（宿主侧记录）。 */
+data class AttemptTrace(val requestCount: Int, val elapsedMs: Long) {
+    /** 内部整链特征：一次调用里串行跑了多源兜底链。 */
+    val looksInternalChain: Boolean
+        get() = requestCount >= INTERNAL_CHAIN_MIN_REQUESTS ||
+            elapsedMs >= INTERNAL_CHAIN_MIN_MS
+
+    companion object {
+        const val INTERNAL_CHAIN_MIN_REQUESTS = 4
+        const val INTERNAL_CHAIN_MIN_MS = 20_000L
+    }
+}
+
+object QualityFallbackLogic {
+    /** 未知型整轮封顶：首选 45s + 后续档预留。 */
+    const val TOTAL_BUDGET_MS = 75_000L
+
+    /** 本档回 null 型整轮封顶（逐档，每档上限 20s）。 */
+    const val PER_TIER_BUDGET_MS = 60_000L
+
+    /** 内部整链型单次调用上限（只试首选档一次）。 */
+    const val INTERNAL_CHAIN_CAP_MS = 45_000L
+
+    /** 未知型首选档上限：给内部整链留足走完兜底的时间。 */
+    const val FIRST_ATTEMPT_CAP_MS = 45_000L
+
+    /** 后续档/本档回 null 型单档上限（ms）。 */
     const val PER_ATTEMPT_CAP_MS = 20_000L
+
+    /** 整轮预算按行为取（内部整链型即单次上限）。 */
+    fun budgetFor(behavior: PluginResolveBehavior): Long =
+        when (behavior) {
+            PluginResolveBehavior.INTERNAL_CHAIN ->
+                INTERNAL_CHAIN_CAP_MS
+            PluginResolveBehavior.PER_TIER_NULL -> PER_TIER_BUDGET_MS
+            PluginResolveBehavior.UNKNOWN -> TOTAL_BUDGET_MS
+        }
 
     /** 为每个后续档位预留的最少时间（ms）。 */
     const val RESERVE_PER_ATTEMPT_MS = 1_500L
@@ -124,11 +174,15 @@ object QualityFallbackLogic {
      * [RESERVE_PER_ATTEMPT_MS]，单档封顶 [PER_ATTEMPT_CAP_MS]；
      * 剩余不足预留时至少给剩余的一半，不饿死当前档。
      */
-    fun attemptCapMs(remainingMs: Long, attemptsLeft: Int): Long {
+    fun attemptCapMs(
+        remainingMs: Long,
+        attemptsLeft: Int,
+        capMs: Long = PER_ATTEMPT_CAP_MS,
+    ): Long {
         if (remainingMs <= 0) return 0
-        if (attemptsLeft <= 1) return minOf(remainingMs, PER_ATTEMPT_CAP_MS)
+        if (attemptsLeft <= 1) return minOf(remainingMs, capMs)
         val reserved = RESERVE_PER_ATTEMPT_MS * (attemptsLeft - 1)
-        val cap = minOf(remainingMs - reserved, PER_ATTEMPT_CAP_MS)
+        val cap = minOf(remainingMs - reserved, capMs)
         return if (cap >= 1_000) cap else maxOf(remainingMs / 2, 1)
     }
 
@@ -147,40 +201,83 @@ object QualityFallbackLogic {
         allowFallback: Boolean = true,
         /** fix89 播放期恢复已试档位（直链 HTTP 坏状态），不再重试。 */
         excludeTiers: Set<QualityTier> = emptySet(),
-        budgetMs: Long = TOTAL_BUDGET_MS,
+        /** fix90 已持久化的插件行为判定（未知则本轮现判）。 */
+        behavior: PluginResolveBehavior =
+            PluginResolveBehavior.UNKNOWN,
+        budgetMs: Long = budgetFor(behavior),
         nowMs: () -> Long = System::currentTimeMillis,
+        /** fix90 单次调用轨迹（请求数/耗时），失败后判定行为。 */
+        traceOf: () -> AttemptTrace = { AttemptTrace(0, 0) },
         attempt: suspend (QualityTier, Long) -> PlayUrlResult,
     ): FallbackResolution {
-        val plan = order(preferred, allowFallback)
+        // 内部整链型只试首选档一次：逐档重跑整链只加速频控
+        val effectiveFallback = allowFallback &&
+            behavior != PluginResolveBehavior.INTERNAL_CHAIN
+        val plan = order(preferred, effectiveFallback)
             .filter { it !in excludeTiers }.toMutableList()
         val attempts = mutableListOf<QualityAttempt>()
         val deadline = nowMs() + budgetMs
         var firstTierRetried = false
+        var detected = behavior
         var index = 0
         while (index < plan.size) {
             val remaining = deadline - nowMs()
             if (remaining <= 0) break
             val tier = plan[index]
-            val cap = attemptCapMs(remaining, plan.size - index)
+            val isFirst = index == 0 && tier == preferred
+            val capLimit = when {
+                behavior == PluginResolveBehavior.INTERNAL_CHAIN ->
+                    INTERNAL_CHAIN_CAP_MS
+                isFirst &&
+                    behavior == PluginResolveBehavior.UNKNOWN ->
+                    FIRST_ATTEMPT_CAP_MS
+                else -> PER_ATTEMPT_CAP_MS
+            }
+            val cap = attemptCapMs(remaining, plan.size - index, capLimit)
+            val startedAt = nowMs()
             try {
                 val result = attempt(tier, cap)
                 if (result.url.isBlank())
                     throw PluginEmptyResultException("取链返回空")
                 attempts += QualityAttempt(tier, AttemptOutcome.SUCCESS)
+                if (detected == PluginResolveBehavior.UNKNOWN) {
+                    val trace = traceOf()
+                    detected = if (trace.looksInternalChain)
+                        PluginResolveBehavior.INTERNAL_CHAIN
+                    else PluginResolveBehavior.PER_TIER_NULL
+                }
                 return FallbackResolution(
                     result = result,
                     actualTier = result.quality ?: tier,
                     attempts = attempts.toList(),
+                    behavior = detected,
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 val (outcome, status) = classify(e)
                 attempts += QualityAttempt(tier, outcome, status)
-                // 首档抛错重试一次（空返回不重试）；重试插到下一位，
-                // 其余档位顺序不变，总预算继续封顶
+                // fix90 行为判定：单次调用内部多请求/长耗时仍失败
+                // = 内部整链型，立即止步不再逐档重跑整链；
+                // 快速空返回 = 本档回 null 型，继续逐档。
+                val trace = traceOf().let {
+                    if (it.elapsedMs > 0) it
+                    else it.copy(elapsedMs = nowMs() - startedAt)
+                }
+                if (trace.looksInternalChain) {
+                    detected = PluginResolveBehavior.INTERNAL_CHAIN
+                    break
+                }
+                if (detected == PluginResolveBehavior.UNKNOWN &&
+                    outcome == AttemptOutcome.EMPTY
+                ) {
+                    detected = PluginResolveBehavior.PER_TIER_NULL
+                }
+                // 首档抛错重试一次（空返回不重试、内部整链型
+                // 不重试）；重试插到下一位，总预算继续封顶
                 if (tier == preferred && !firstTierRetried &&
-                    outcome != AttemptOutcome.EMPTY
+                    outcome != AttemptOutcome.EMPTY &&
+                    behavior != PluginResolveBehavior.INTERNAL_CHAIN
                 ) {
                     firstTierRetried = true
                     plan.add(index + 1, tier)
@@ -191,6 +288,44 @@ object QualityFallbackLogic {
         throw QualityFallbackException(
             "各音质档均取链失败（${attemptsSummary(attempts)}）",
             attempts.toList(),
+            detected,
         )
+    }
+}
+
+/**
+ * fix90 取链串行化 + 失败退避：同一插件同时只跑一轮取链
+ * （播放/下载/重新取链共用），上一轮失败后下一轮至少间隔
+ * 2s 再打插件，避免连点/多入口并发触发官方接口频控
+ * （真机 QQ musicu 搜索间歇非 0 码）。不同插件互不阻塞。
+ */
+object PluginResolveGate {
+    private val mutexes =
+        java.util.concurrent.ConcurrentHashMap<String,
+            kotlinx.coroutines.sync.Mutex>()
+    private val lastFailureAt =
+        java.util.concurrent.ConcurrentHashMap<String, Long>()
+    const val FAILURE_BACKOFF_MS = 2_000L
+
+    suspend fun <T> run(pluginId: String, block: suspend () -> T): T {
+        val mutex = mutexes.getOrPut(pluginId) {
+            kotlinx.coroutines.sync.Mutex()
+        }
+        return mutex.withLock {
+            val last = lastFailureAt[pluginId] ?: 0L
+            val wait = FAILURE_BACKOFF_MS -
+                (System.currentTimeMillis() - last)
+            if (last > 0 && wait > 0)
+                kotlinx.coroutines.delay(wait)
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastFailureAt[pluginId] =
+                    System.currentTimeMillis()
+                throw e
+            }
+        }
     }
 }

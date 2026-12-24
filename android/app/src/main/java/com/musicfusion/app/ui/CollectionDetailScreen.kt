@@ -208,12 +208,7 @@ fun CollectionDetailScreen(
                         Text("加入队列", maxLines = 1, softWrap = false)
                     }
                 }
-                detail.message?.let { message ->
-                    Text(
-                        message, fontSize = tokens.bodySize,
-                        color = tokens.secondary,
-                    )
-                }
+                TransientNotice(detail.message)
                 if (detail.loading && detail.tracks.isEmpty()) {
                     Text(
                         "正在加载歌曲…", fontSize = tokens.bodySize,

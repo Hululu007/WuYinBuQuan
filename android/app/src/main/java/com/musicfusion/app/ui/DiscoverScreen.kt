@@ -538,22 +538,14 @@ fun DiscoverScreen(
             }
         }
 
-        state.searchMessage?.let { message ->
-            Text(
-                message, fontSize = tokens.bodySize,
-                color = tokens.secondary,
-                modifier = Modifier.padding(top = tokens.itemSpacing),
-            )
-        }
-
-        // 下载反馈常驻发现页（提交中/成功/失败），不再只回显「设置」页
-        state.downloadMessage?.let { message ->
-            Text(
-                message, fontSize = tokens.bodySize,
-                color = tokens.primary,
-                modifier = Modifier.padding(top = tokens.itemSpacing),
-            )
-        }
+        // fix90 提示统一自动消失（3s+600ms 淡出、深底白字），
+        // 不再常驻发现页/切页残留
+        TransientNotice(
+            state.searchMessage,
+            Modifier.padding(top = tokens.itemSpacing))
+        TransientNotice(
+            state.downloadMessage,
+            Modifier.padding(top = tokens.itemSpacing))
 
         DiscoverScopeChips(state, onScopeChange)
 

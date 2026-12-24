@@ -23,11 +23,11 @@ const logicTest = read("android/app/src/test/java/com/musicfusion/app/plugin/Qua
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.4"') && gradle.includes("?: 404000"),
-  "version 0.4.4/404000");
+ok(gradle.includes('?: "0.4.5"') && gradle.includes("?: 405000"),
+  "version 0.4.5/405000");
 
 // 多档回退链核心
-ok(fallback.includes("TOTAL_BUDGET_MS = 25_000") &&
+ok(fallback.includes("TOTAL_BUDGET_MS = 75_000") &&
   fallback.includes("PER_ATTEMPT_CAP_MS = 20_000") &&
   fallback.includes("higher") && fallback.includes("lower") &&
   fallback.includes("firstTierRetried") &&

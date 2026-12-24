@@ -173,11 +173,7 @@ fun LibraryScreen(
                 fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
             )
         }
-        state.message?.let { message ->
-            Text(
-                message, fontSize = tokens.bodySize, color = tokens.primary,
-            )
-        }
+        TransientNotice(state.message)
         TabRow(
             selectedTabIndex = pagerState.currentPage,
             containerColor = tokens.card, // fix47 半透明卡色圆角条，不再纯深底

@@ -66,7 +66,7 @@ check("NAS 项未连接置灰、提交中置灰标注",
   discover.includes("(!needsServer || serverConnected)") &&
   discover.includes("（提交中…）") &&
   discover.includes('"下载提交中… ▾"'));
-check("下载反馈在发现页内展示", discover.includes("state.downloadMessage?.let") &&
+check("下载反馈在发现页内展示", discover.includes("TransientNotice(") && discover.includes("state.downloadMessage") &&
   discover.includes("val downloadMessage") &&
   discover.includes("val downloadingKeys"));
 check("防重复键按歌曲+目标生成", discover.includes("fun discoverDownloadKey") &&

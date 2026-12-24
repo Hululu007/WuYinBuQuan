@@ -158,8 +158,12 @@ class AppContainer(context: Context) {
                     coverUrl = request.coverUrl,
                     rawJson = raw,
                 )
+                val traceMark = plugin.requestTraceMark()
+                val traceStart = System.currentTimeMillis()
                 try {
                     val resolution =
+                        com.musicfusion.app.plugin.PluginResolveGate
+                            .run(plugin.manifest.id) {
                         com.musicfusion.app.plugin.QualityFallbackLogic
                             .resolve(
                                 QualityLogic.parseTier(quality)
@@ -167,13 +171,26 @@ class AppContainer(context: Context) {
                                 allowFallback =
                                     qualitySettingsStore.state.value
                                         .autoDowngrade,
+                                behavior = pluginHealthStore
+                                    .behaviorOf(plugin.manifest.id),
+                                traceOf = {
+                                    com.musicfusion.app.plugin
+                                        .AttemptTrace(
+                                            plugin.requestTraceSince(
+                                                traceMark).size,
+                                            System.currentTimeMillis() -
+                                                traceStart)
+                                },
                             ) { tier, cap ->
                                 plugin.downloadUrl(track, tier, cap)
+                            }
                             }
                     pluginHealthStore.record(
                         plugin.manifest, resolution.attempts,
                         resolution.actualTier, resolution.result.url,
-                        plugin.recentPluginLogs())
+                        plugin.recentPluginLogs(),
+                        resolution.behavior,
+                        plugin.requestTraceSince(traceMark))
                     DownloadLink(
                         resolution.result.url,
                         resolution.result.headers,
@@ -182,7 +199,8 @@ class AppContainer(context: Context) {
                     .QualityFallbackException) {
                     pluginHealthStore.record(
                         plugin.manifest, e.attempts, null, null,
-                        plugin.recentPluginLogs())
+                        plugin.recentPluginLogs(), e.behavior,
+                        plugin.requestTraceSince(traceMark))
                     null
                 }
             }
@@ -375,12 +393,17 @@ class AppContainer(context: Context) {
         duckOnCallNav = {
             deviceConnectionSettingsStore.state.value.duckOnCallNav
         },
-        onResolveDiagnostic = { manifest, attempts, actual, url ->
+        onResolveDiagnostic = { manifest, attempts, actual, url,
+            behavior, trace ->
             val logs = pluginManager.playPlugins()
                 .firstOrNull { it.manifest.id == manifest.id }
                 ?.recentPluginLogs().orEmpty()
             pluginHealthStore.record(
-                manifest, attempts, actual, url, logs)
+                manifest, attempts, actual, url, logs,
+                behavior, trace)
+        },
+        resolveBehaviorOf = { pluginId ->
+            pluginHealthStore.behaviorOf(pluginId)
         },
     )
 

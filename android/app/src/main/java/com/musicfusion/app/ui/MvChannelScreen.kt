@@ -178,10 +178,9 @@ fun MvChannelScreen(
                         a.contains(mvQuery, ignoreCase = true)
                     }
             }
-        state.message?.let {
-            Text(it, fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
-                modifier = Modifier.padding(top = tokens.itemSpacing))
-        }
+        TransientNotice(
+            state.message,
+            Modifier.padding(top = tokens.itemSpacing))
         if (state.searching) LoadingRow("正在向插件搜索 MV 候选…")
         state.resolvingTitle?.let { LoadingRow("正在取链：$it…") }
 
@@ -576,9 +575,7 @@ fun MvCandidatePage(
                         state.resolvingKey == null,
                 ) { Text("重搜") }
             }
-            state.message?.let {
-                Text(it, fontSize = tokens.bodySize, color = tokens.onSurfaceMuted)
-            }
+            TransientNotice(state.message)
             when {
                 state.searching -> Row(
                     verticalAlignment = Alignment.CenterVertically,

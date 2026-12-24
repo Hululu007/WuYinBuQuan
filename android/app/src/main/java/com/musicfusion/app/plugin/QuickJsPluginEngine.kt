@@ -168,10 +168,14 @@ class QuickJsPluginEngine(
               ["getRecommendSheets", "recommendSheets"]);
             // MV 别名归一（新版网易等带 MV 取流但方法名不一）：
             // 能力探测与 Adapters 调用同口径。
+            // fix90 getMvList 是列表方法（params 入参）不是搜索，
+            // 不再别名到 mvSearch 以 (item,keyword) 误调；
+            // getMusicMv 是正牌 MV 取链（候选对象入参）。
             alias("mvSearch", ["searchMv", "searchMV", "getMv", "searchVideo",
-              "getVideo", "mvList", "getMvList"]);
-            alias("mvUrl", ["getMvUrl", "getMvSource", "getVideoSource",
-              "getVideoUrl", "getMvDetail", "mvDetail", "getVideoDetail"]);
+              "getVideo", "mvList"]);
+            alias("mvUrl", ["getMusicMv", "getMvUrl", "getMvSource",
+              "getVideoSource", "getVideoUrl", "getMvDetail",
+              "mvDetail", "getVideoDetail"]);
             alias("recommendedMvs", ["getRecommendMv", "getRecommendMVs",
               "getMvRecommend", "recommendMv", "recommendMvs", "getTopMv",
               "getHotMv", "getNewMv", "mvRecommend", "getMvRecommendations",
@@ -186,8 +190,8 @@ class QuickJsPluginEngine(
               hasSearch: typeof p.search === "function",
               hasPlay: typeof p.getMediaSource === "function",
               hasLyric: typeof p.getLyric === "function",
-              hasMv: typeof (p.mvSearch || p.mvUrl || p.recommendedMvs) ===
-                "function",
+              hasMv: typeof (p.mvSearch || p.mvUrl || p.recommendedMvs ||
+                p.getMvList || p.getMusicMv) === "function",
               // fix89 MV 推荐能力如实枚举：推荐别名/mvSearch/search
               // 声明 mv|video 类型任一成立；QQ 等无此能力为 false，
               // 发现页不显示不报错（与修改版一致）。
@@ -196,7 +200,8 @@ class QuickJsPluginEngine(
                     return String(t).toLowerCase(); })
                 : [],
               hasMvRecommend:
-                typeof (p.recommendedMvs || p.mvSearch) === "function" ||
+                typeof (p.recommendedMvs || p.mvSearch ||
+                  p.getMvList) === "function" ||
                 (Array.isArray(p.supportedSearchType) &&
                   p.supportedSearchType.some(function (t) {
                     var v = String(t).toLowerCase();
@@ -476,6 +481,26 @@ class QuickJsRuntime(
     override fun recentLogs(): List<String> =
         recentLogDeque.toList()
 
+    // fix90 宿主侧请求轨迹环（host/状态/耗时/错误类，
+    // 不记 headers/Cookie/查询串/直链全文）：插件静默吞错时
+    // 健康卡靠它区分官方收紧/第三方源超时/预算掐断。
+    private val requestTraceDeque =
+        java.util.concurrent.ConcurrentLinkedDeque<PluginRequestRecord>()
+    private val requestTraceSeq =
+        java.util.concurrent.atomic.AtomicInteger(0)
+
+    override fun recentRequestTrace(): List<PluginRequestRecord> =
+        requestTraceDeque.toList()
+
+    override fun requestTraceMark(): Int = requestTraceSeq.get()
+
+    private fun recordRequest(record: PluginRequestRecord) {
+        requestTraceSeq.incrementAndGet()
+        requestTraceDeque.addLast(record)
+        while (requestTraceDeque.size > 40)
+            requestTraceDeque.pollFirst()
+    }
+
     init {
         // 单插件内存上限 64MB（alpha13 memoryLimit，字节；-1 为不限）
         quickJs.memoryLimit = 64L * 1024 * 1024
@@ -487,13 +512,59 @@ class QuickJsRuntime(
                 req.optJSONObject("headers")?.let { h ->
                     h.keys().forEach { k -> headers[k] = h.optString(k) }
                 }
-                val resp = network.request(
-                    url = req.optString("url"),
-                    method = req.optString("method", "GET"),
-                    headers = headers,
-                    body = if (req.isNull("body")) null else req.optString("body"),
-                    timeoutMs = req.optLong("timeoutMs", 15_000).coerceIn(1_000, 60_000),
-                )
+                // fix90 插件请求 http 升 https（域名源）；裸 IP/
+                // localhost 明文升不了，照发并在轨迹明示，
+                // 系统 cleartext 拦截时错误类记诊断。不全局
+                // 开 usesCleartextTraffic。
+                val rawUrl = req.optString("url")
+                val hostOf = runCatching {
+                    java.net.URI(rawUrl).host?.lowercase()
+                }.getOrNull().orEmpty()
+                val isIpOrLocal = (hostOf.isNotEmpty() &&
+                    hostOf.all { it.isDigit() || it == '.' }) ||
+                    hostOf == "localhost" || hostOf.contains(":")
+                val cleartext = rawUrl.startsWith("http://") &&
+                    isIpOrLocal
+                val effectiveUrl = if (
+                    rawUrl.startsWith("http://") && !isIpOrLocal
+                ) "https://" + rawUrl.removePrefix("http://")
+                else rawUrl
+                val startedAt = System.currentTimeMillis()
+                val resp = try {
+                    network.request(
+                        url = effectiveUrl,
+                        method = req.optString("method", "GET"),
+                        headers = headers,
+                        body = if (req.isNull("body")) null
+                            else req.optString("body"),
+                        timeoutMs = req.optLong("timeoutMs", 15_000)
+                            .coerceIn(1_000, 60_000),
+                    )
+                } catch (e: Exception) {
+                    recordRequest(PluginRequestRecord(
+                        host = hostOf.ifBlank { "未知host" },
+                        elapsedMs = System.currentTimeMillis() -
+                            startedAt,
+                        error = when {
+                            e.message?.contains(
+                                "cleartext", ignoreCase = true) == true ->
+                                "明文被系统拦截"
+                            e is java.net.SocketTimeoutException ->
+                                "超时"
+                            e is java.net.UnknownHostException ->
+                                "域名解析失败"
+                            else -> "连接失败"
+                        },
+                        cleartext = cleartext,
+                    ))
+                    throw e
+                }
+                recordRequest(PluginRequestRecord(
+                    host = hostOf.ifBlank { "未知host" },
+                    status = resp.status,
+                    elapsedMs = System.currentTimeMillis() - startedAt,
+                    cleartext = cleartext,
+                ))
                 JSONObject()
                     .put("status", resp.status)
                     .put("headers", JSONObject(resp.headers))

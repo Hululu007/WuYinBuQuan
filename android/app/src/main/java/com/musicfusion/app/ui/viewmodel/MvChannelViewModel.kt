@@ -54,8 +54,19 @@ class MvChannelViewModel(
     private var nasGeneration = 0
 
     /** 频道页内反馈（播放取链/下载结果回显本页，不再只进「设置」）。 */
-    fun showMessage(message: String) =
+    fun showMessage(message: String) {
         _state.update { it.copy(message = message) }
+        // fix90 提示 3s+淡出后清除（进行中「正在」不清除）
+        if (!message.startsWith("正在")) {
+            viewModelScope.launch {
+                kotlinx.coroutines.delay(3_600)
+                _state.update {
+                    if (it.message == message)
+                        it.copy(message = null) else it
+                }
+            }
+        }
+    }
 
     /** 候选播放取链防重：已在取链返回 false 并提示，防双候选竞态。 */
     fun tryBeginResolve(title: String): Boolean {

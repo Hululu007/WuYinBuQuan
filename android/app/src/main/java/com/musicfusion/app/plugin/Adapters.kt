@@ -17,6 +17,9 @@ interface JsRuntime {
     suspend fun evalJson(script: String, timeoutMs: Long, priority: Int = 0): String
     /** fix89 插件 console.warn/error 最近输出（已脱敏）。 */
     fun recentLogs(): List<String> = emptyList()
+    /** fix90 最近插件请求轨迹（host/状态/耗时）。 */
+    fun recentRequestTrace(): List<PluginRequestRecord> = emptyList()
+    fun requestTraceMark(): Int = 0
     fun close()
 }
 
@@ -358,8 +361,11 @@ class MusicFreeAdapter(
             """
             const p = globalThis.__mfPlugin;
             const item = ${track.rawJson};
+            // fix90 getMvList 是列表方法（params 入参）不是搜索，
+            // 不再以 (item, keyword) 误调（网易云会把歌曲对象
+            // 当 params 返回无关列表）。
             const fn = p.mvSearch || p.searchMv || p.searchMV || p.getMv ||
-              p.searchVideo || p.getVideo || p.mvList || p.getMvList;
+              p.searchVideo || p.getVideo || p.mvList;
             if (typeof fn === "function") {
               const r = await fn.call(p, item, $kw);
               const list = Array.isArray(r) ? r : (r && r.data) || [];
@@ -397,9 +403,12 @@ class MusicFreeAdapter(
             """
             const p = globalThis.__mfPlugin;
             const cand = ${candidate.rawJson};
-            const fn = p.mvUrl || p.getMvUrl || p.getMvSource ||
-              p.getVideoSource || p.getVideoUrl || p.getMvDetail ||
-              p.mvDetail || p.getVideoDetail;
+            // fix90 getMusicMv 正牌 MV 取链（候选原始对象入参，
+            // isMv/id 字段原样保留在 cand 里）；候选自带 url
+            // 时下方直接用，不调插件。
+            const fn = p.mvUrl || p.getMusicMv || p.getMvUrl ||
+              p.getMvSource || p.getVideoSource || p.getVideoUrl ||
+              p.getMvDetail || p.mvDetail || p.getVideoDetail;
             if (typeof fn === "function") {
               const r = await fn.call(p, cand, $q);
               if (r && r.url) return r;
@@ -419,7 +428,9 @@ class MusicFreeAdapter(
             }
             return null;
             """.trimIndent(),
-            timeoutMs = 10_000, priority = EvalPriority.PLAYBACK,
+            // fix90 getMusicMv 内部详情+多清晰度并发取链，10s
+            // 易误杀，放宽 30s（用户点播前台等待）。
+            timeoutMs = 30_000, priority = EvalPriority.PLAYBACK,
         )
         if (json == "null") return null
         val o = JSONObject(json)
@@ -428,7 +439,8 @@ class MusicFreeAdapter(
             url = url,
             headers = withCdnHeaders(
                 url, parseHeaders(o.optJSONObject("headers"))),
-            quality = o.optStringOrNull("quality"),
+            quality = o.optStringOrNull("quality")
+                ?: o.optStringOrNull("qualityLabel"),
             hasAudioTrack = if (o.has("hasAudioTrack")) o.optBoolean("hasAudioTrack")
                 else candidate.hasAudioTrack,
             offsetMs = if (o.has("offsetMs")) o.optLong("offsetMs") else candidate.offsetMs,
@@ -498,7 +510,8 @@ class MusicFreeAdapter(
                 hasVocalTrack = if (o.has("hasVocalTrack") &&
                     !o.isNull("hasVocalTrack"))
                     o.optBoolean("hasVocalTrack") else null,
-                quality = o.optStringOrNull("quality"),
+                quality = o.optStringOrNull("quality")
+                ?: o.optStringOrNull("qualityLabel"),
                 format = o.optStringOrNull("format"),
                 rawJson = withPlatform(o, manifest.name).toString(),
             )
@@ -529,7 +542,8 @@ class MusicFreeAdapter(
             if (typeof fn !== "function") return null;
             return await fn.call(p, ${candidate.rawJson}, $q);
             """.trimIndent(),
-            timeoutMs = 10_000, priority = EvalPriority.PLAYBACK,
+            // fix90 伴奏取链同放宽 30s（前台等待，防慢源误杀）。
+            timeoutMs = 30_000, priority = EvalPriority.PLAYBACK,
         )
         if (json == "null") return null
         val o = JSONObject(json)
@@ -823,6 +837,32 @@ class MusicFreeAdapter(
                         r.list || r.result)) || [];
                   return Array.isArray(list) ? list : [];
                 };
+                // fix90 正牌 MV 列表通道优先：getMvTabs 取首个
+                // tab（网易云首 tab=推荐 all），getMvList({tab,
+                // page:1})；无 tabs 时试 first/top。失败落回
+                // 推荐别名/search mv 兜底，不整段隐藏。
+                if (typeof p.getMvList === "function") {
+                  let tabs = [];
+                  try {
+                    if (typeof p.getMvTabs === "function") {
+                      const t = await p.getMvTabs();
+                      if (Array.isArray(t)) tabs = t
+                        .map((x) => x && (x.id || x.tab || x.key))
+                        .filter(Boolean);
+                    }
+                  } catch (e) { /* tabs 失败试默认 tab */ }
+                  const tryTabs = tabs.length
+                    ? [tabs[0], "first", "top"].filter(
+                        (v, i, a) => a.indexOf(v) === i)
+                    : ["first", "top", "all"];
+                  for (const tab of tryTabs) {
+                    try {
+                      const list = pick(await p.getMvList(
+                        { tab: tab, page: 1 }));
+                      if (list.length) return list;
+                    } catch (e) { /* 换 tab 再试 */ }
+                  }
+                }
                 const rec = p.recommendedMvs;
                 if (typeof rec === "function") {
                   for (const args of [[1], []]) {
@@ -831,7 +871,7 @@ class MusicFreeAdapter(
                       if (list.length) return list;
                     } catch (e) { /* 换签名再试 */ }
                   }
-                  return [];
+                  // 推荐别名空/失败不截断，继续 search 兜底
                 }
                 const declared = $typesJson;
                 if (declared.length && typeof p.search === "function") {
@@ -843,7 +883,7 @@ class MusicFreeAdapter(
                       } catch (e) { /* 换词/类型再试 */ }
                     }
                   }
-                  return [];
+                  // search 类型空不截断，继续 mvSearch 兜底
                 }
                 if (typeof p.mvSearch === "function") {
                   for (const kw of ["热门MV", "MV"]) {
@@ -879,6 +919,11 @@ class MusicFreeAdapter(
 
     override fun recentPluginLogs(): List<String> =
         runtime.recentLogs()
+
+    override fun recentRequestTrace(): List<PluginRequestRecord> =
+        runtime.recentRequestTrace()
+
+    override fun requestTraceMark(): Int = runtime.requestTraceMark()
 
     override fun close() = runtime.close()
 }
@@ -1085,6 +1130,11 @@ class LxAdapter(
 
     override fun recentPluginLogs(): List<String> =
         runtime.recentLogs()
+
+    override fun recentRequestTrace(): List<PluginRequestRecord> =
+        runtime.recentRequestTrace()
+
+    override fun requestTraceMark(): Int = runtime.requestTraceMark()
 
     override fun close() = runtime.close()
 }

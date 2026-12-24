@@ -205,7 +205,11 @@ fun MineScreen(
     /** 导入插件备份（SAF 选备份文件，AppNav 接线）。 */
     onImportPluginBackup: () -> Unit = {},
     /** fix63 在线订阅导入（单文件/清单）与一键更新全部。 */
-    onImportSubscription: (String) -> Unit = {},
+    onImportSubscription: (String, String?) -> Unit = { _, _ -> },
+    /** fix90 编辑订阅（旧地址/新地址/名称）与保存前测试。 */
+    onEditSubscription: (String, String, String?) -> Unit =
+        { _, _, _ -> },
+    onTestSubscription: (String) -> Unit = {},
     onUpdateAllSubscriptions: () -> Unit = {},
     /** fix82 订阅设置变更（列表/代理选用/自动更新三档）。 */
     onPluginSubscriptionChange: (PluginSubscriptionSettings) -> Unit = {},
@@ -422,18 +426,8 @@ fun MineScreen(
                 }
             }
         }
-        state.message?.let { message ->
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = cardShape, colors = cardColors,
-                ) {
-                    Text(
-                        message, fontSize = tokens.bodySize,
-                        modifier = Modifier.padding(tokens.cardPadding),
-                    )
-                }
-            }
+        if (state.message != null) {
+            item { TransientNotice(state.message) }
         }
         // 一级目录（fix38+fix80）：界面与导航/插件与音源/曲库与存储/播放/设备连接/关于
         if (settingsPage == SettingsPage.HOME) {
@@ -788,6 +782,13 @@ fun MineScreen(
             // 失败自动切换回退直连）、一键更新全部逐个进度 +
             // 自动更新关闭/仅提醒/自动更新三档
             var subscriptionUrl by remember { mutableStateOf("") }
+            // fix90 订阅名称：地址输入后按来源自动预填
+            // （仓库名/域名），用户改过后不再自动覆盖
+            var subscriptionName by remember { mutableStateOf("") }
+            var nameEdited by remember { mutableStateOf(false) }
+            var editingSub by remember {
+                mutableStateOf<String?>(null)
+            }
             var customProxy by remember { mutableStateOf("") }
             val subSettings = state.pluginSubscription
             val savedSubscriptions = (
@@ -820,26 +821,61 @@ fun MineScreen(
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
+                    OutlinedTextField(
+                        value = subscriptionUrl,
+                        onValueChange = {
+                            subscriptionUrl = it
+                            if (!nameEdited) {
+                                subscriptionName =
+                                    if (it.isBlank()) ""
+                                    else com.musicfusion.app.plugin
+                                        .PluginManager
+                                        .autoSubscriptionName(it)
+                            }
+                        },
+                        label = {
+                            Text("订阅地址（单文件或清单）")
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     Row(
                         verticalAlignment =
                             androidx.compose.ui.Alignment.CenterVertically,
                     ) {
                         OutlinedTextField(
-                            value = subscriptionUrl,
-                            onValueChange = { subscriptionUrl = it },
-                            label = {
-                                Text("订阅地址（单文件或清单）")
+                            value = subscriptionName,
+                            onValueChange = {
+                                subscriptionName = it
+                                nameEdited = true
                             },
+                            label = { Text("订阅名称（可改）") },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(
-                            enabled = subscriptionUrl.trim()
-                                .startsWith("http"),
+                            enabled = com.musicfusion.app.plugin
+                                .PluginManager
+                                .isValidSubscriptionUrl(
+                                    subscriptionUrl),
+                            onClick = {
+                                onTestSubscription(
+                                    subscriptionUrl.trim())
+                            },
+                        ) { Text("测试") }
+                        TextButton(
+                            enabled = com.musicfusion.app.plugin
+                                .PluginManager
+                                .isValidSubscriptionUrl(
+                                    subscriptionUrl),
                             onClick = {
                                 onImportSubscription(
-                                    subscriptionUrl.trim())
+                                    subscriptionUrl.trim(),
+                                    subscriptionName.trim()
+                                        .ifBlank { null })
                                 subscriptionUrl = ""
+                                subscriptionName = ""
+                                nameEdited = false
                             },
                         ) { Text("订阅导入") }
                     }
@@ -868,8 +904,20 @@ fun MineScreen(
                                 "通用 · 直连"
                         }
                         Column {
+                            // fix90 订阅卡显示自定义名（空回落自动名）
+                            Text(
+                                subSettings.subscriptionNames[sub]
+                                    ?: com.musicfusion.app.plugin
+                                        .PluginManager
+                                        .autoSubscriptionName(sub),
+                                fontSize = tokens.bodySize,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             Text(
                                 sub, fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -886,6 +934,9 @@ fun MineScreen(
                                     color = tokens.primary,
                                 )
                                 Row {
+                                    TextButton(onClick = {
+                                        editingSub = sub
+                                    }) { Text("编辑") }
                                     TextButton(onClick = {
                                         onUpdateSubscription(sub)
                                     }) { Text("更新此订阅") }
@@ -908,6 +959,89 @@ fun MineScreen(
                         }
                     }
                 }
+            }
+            // fix90 编辑订阅弹窗：名称+地址，保存前校验格式、
+            // 可测试识别来源，取消不改动；保存保留启停与
+            // 自动更新档位（AppNav 改指成员+重拉版本）
+            editingSub?.let { oldSub ->
+                var editName by remember(oldSub) {
+                    mutableStateOf(
+                        subSettings.subscriptionNames[oldSub]
+                            ?: com.musicfusion.app.plugin
+                                .PluginManager
+                                .autoSubscriptionName(oldSub))
+                }
+                var editUrl by remember(oldSub) {
+                    mutableStateOf(oldSub)
+                }
+                val editValid = com.musicfusion.app.plugin
+                    .PluginManager.isValidSubscriptionUrl(editUrl)
+                AlertDialog(
+                    onDismissRequest = { editingSub = null },
+                    title = { Text("编辑订阅") },
+                    text = {
+                        Column(
+                            verticalArrangement =
+                                Arrangement.spacedBy(
+                                    tokens.itemSpacing),
+                        ) {
+                            OutlinedTextField(
+                                value = editName,
+                                onValueChange = { editName = it },
+                                label = { Text("订阅名称") },
+                                singleLine = true,
+                            )
+                            OutlinedTextField(
+                                value = editUrl,
+                                onValueChange = { editUrl = it },
+                                label = { Text("订阅地址") },
+                                singleLine = true,
+                                isError = editUrl.isNotBlank() &&
+                                    !editValid,
+                                supportingText = {
+                                    if (editUrl.isNotBlank() &&
+                                        !editValid)
+                                        Text("地址格式不对：" +
+                                            "需 http/https 完整地址")
+                                    else if (editValid)
+                                        Text("来源：" +
+                                            com.musicfusion.app.plugin
+                                                .PluginManager
+                                                .subscriptionKind(
+                                                    editUrl).label +
+                                            "（blob 链接自动转" +
+                                            "原始文件）")
+                                },
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        Row {
+                            TextButton(
+                                enabled = editValid,
+                                onClick = {
+                                    onTestSubscription(
+                                        editUrl.trim())
+                                },
+                            ) { Text("测试") }
+                            TextButton(
+                                enabled = editValid,
+                                onClick = {
+                                    onEditSubscription(
+                                        oldSub, editUrl.trim(),
+                                        editName.trim()
+                                            .ifBlank { null })
+                                    editingSub = null
+                                },
+                            ) { Text("保存") }
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            editingSub = null
+                        }) { Text("取消") }
+                    },
+                )
             }
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -978,6 +1112,21 @@ fun MineScreen(
                                 onTestGithubProxy(proxy)
                             }) { Text("测试") }
                             if (isCustom) {
+                                TextButton(onClick = {
+                                    // fix90 代理编辑同口径：回填
+                                    // 输入框改完添加并选用
+                                    customProxy = proxy
+                                    onPluginSubscriptionChange(
+                                        subSettings.copy(
+                                            customProxies = subSettings
+                                                .customProxies - proxy,
+                                            selectedProxy =
+                                                if (selected) null
+                                                else subSettings
+                                                    .selectedProxy,
+                                        ),
+                                    )
+                                }) { Text("编辑") }
                                 TextButton(onClick = {
                                     onPluginSubscriptionChange(
                                         subSettings.copy(
@@ -1244,8 +1393,13 @@ fun MineScreen(
                         val updatable = remote != null &&
                             com.musicfusion.app.plugin.PluginManager
                                 .compareVersions(remote, plugin.version) > 0
+                        // fix90 插件卡订阅来源显示自定义名
+                        val subName = state.pluginSubscription
+                            .subscriptionNames[subUrl]
                         Text(
-                            "订阅来源：$subUrl" +
+                            "订阅来源：" +
+                                (subName?.let { "$it（$subUrl）" }
+                                    ?: subUrl) +
                                 if (updatable)
                                     " · 可更新 $remote（当前 ${plugin.version}）"
                                 else if (remote != null) " · 已是最新"
@@ -1284,6 +1438,15 @@ fun MineScreen(
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        health.traceSummary?.let { trace ->
+                            Text(
+                                "请求轨迹：$trace",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         health.pluginLog?.let { log ->
                             Text(
                                 "插件自报：$log",

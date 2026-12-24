@@ -756,8 +756,20 @@ class DiscoverViewModel(
         _state.update { it.copy(detail = null) }
     }
 
-    fun showDetailMessage(message: String) = _state.update {
-        it.copy(detail = it.detail?.copy(message = message))
+    fun showDetailMessage(message: String) {
+        _state.update {
+            it.copy(detail = it.detail?.copy(message = message))
+        }
+        // fix90 详情提示 3s+淡出后清除，切页不残留
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(3_600)
+            _state.update { state ->
+                if (state.detail?.message == message)
+                    state.copy(
+                        detail = state.detail.copy(message = null))
+                else state
+            }
+        }
     }
 
     /**

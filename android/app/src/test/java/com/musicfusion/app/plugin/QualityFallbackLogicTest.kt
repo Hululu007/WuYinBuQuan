@@ -203,4 +203,69 @@ class QualityFallbackLogicTest {
         assertEquals(
             0L, QualityFallbackLogic.attemptCapMs(0, 2))
     }
+
+    @Test
+    fun internalChainDetectedStopsFallback() = runBlocking {
+        // fix90 QQ 型：单次调用内部多请求仍空返回，判定内部
+        // 整链型后立即止步，不逐档重跑整链
+        val tried = mutableListOf<QualityTier>()
+        try {
+            QualityFallbackLogic.resolve(
+                QualityTier.STANDARD,
+                traceOf = { AttemptTrace(6, 30_000) },
+            ) { tier, _ ->
+                tried += tier
+                throw PluginEmptyResultException("空")
+            }
+            fail("应抛 QualityFallbackException")
+        } catch (e: QualityFallbackException) {
+            assertEquals(listOf(QualityTier.STANDARD), tried)
+            assertEquals(
+                PluginResolveBehavior.INTERNAL_CHAIN, e.behavior)
+        }
+    }
+
+    @Test
+    fun knownInternalChainSingleAttempt45s() = runBlocking {
+        val caps = mutableListOf<Long>()
+        try {
+            QualityFallbackLogic.resolve(
+                QualityTier.STANDARD,
+                behavior = PluginResolveBehavior.INTERNAL_CHAIN,
+            ) { _, cap ->
+                caps += cap
+                throw RuntimeException("HTTP 500")
+            }
+            fail("应抛 QualityFallbackException")
+        } catch (e: QualityFallbackException) {
+            // 只试一次（抛错不重试整链）、上限 45s 不被 25s 掐
+            assertEquals(listOf(45_000L), caps)
+        }
+    }
+
+    @Test
+    fun perTierNullBehaviorKeepsDowngrade() = runBlocking {
+        // fix90 网易云型：high 快速空返回判定本档回 null，
+        // 继续降 standard 成功
+        val resolution = QualityFallbackLogic.resolve(
+            QualityTier.HIGH,
+            traceOf = { AttemptTrace(3, 6_000) },
+        ) { tier, _ ->
+            if (tier == QualityTier.HIGH)
+                throw PluginEmptyResultException("空")
+            PlayUrlResult("https://cdn.example/a.mp3")
+        }
+        assertEquals(QualityTier.STANDARD, resolution.actualTier)
+        assertEquals(
+            PluginResolveBehavior.PER_TIER_NULL,
+            resolution.behavior)
+        assertEquals(
+            60_000L,
+            QualityFallbackLogic.budgetFor(
+                PluginResolveBehavior.PER_TIER_NULL))
+        assertEquals(
+            75_000L,
+            QualityFallbackLogic.budgetFor(
+                PluginResolveBehavior.UNKNOWN))
+    }
 }

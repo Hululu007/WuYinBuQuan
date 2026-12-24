@@ -41,6 +41,11 @@ data class PluginHealth(
     val host: String? = null,
     /** fix89 插件 console.warn/error 最近一条（已脱敏）。 */
     val pluginLog: String? = null,
+    /** fix90 取链行为判定（内部整链/本档回null），下次预算据此。 */
+    val behavior: PluginResolveBehavior =
+        PluginResolveBehavior.UNKNOWN,
+    /** fix90 本轮请求轨迹摘要 host/状态/耗时（无查询串/头）。 */
+    val traceSummary: String? = null,
     val atMs: Long,
 ) {
     fun toJson(): String = JSONObject()
@@ -52,6 +57,8 @@ data class PluginHealth(
         .put("attemptsSummary", attemptsSummary)
         .put("host", host ?: JSONObject.NULL)
         .put("pluginLog", pluginLog ?: JSONObject.NULL)
+        .put("behavior", behavior.name)
+        .put("traceSummary", traceSummary ?: JSONObject.NULL)
         .put("atMs", atMs)
         .toString()
 
@@ -69,6 +76,13 @@ data class PluginHealth(
                     else o.optString("host").ifBlank { null },
                 pluginLog = if (o.isNull("pluginLog")) null
                     else o.optString("pluginLog").ifBlank { null },
+                behavior = runCatching {
+                    PluginResolveBehavior.valueOf(
+                        o.optString("behavior"))
+                }.getOrDefault(PluginResolveBehavior.UNKNOWN),
+                traceSummary = if (o.isNull("traceSummary")) null
+                    else o.optString("traceSummary")
+                        .ifBlank { null },
                 atMs = o.optLong("atMs"),
             ).takeIf { it.pluginId.isNotBlank() }
         }.getOrNull()
@@ -81,6 +95,9 @@ data class PluginHealth(
         fun messageFor(
             attempts: List<QualityAttempt>,
             actualTier: QualityTier?,
+            trace: List<PluginRequestRecord> = emptyList(),
+            behavior: PluginResolveBehavior =
+                PluginResolveBehavior.UNKNOWN,
         ): String {
             if (actualTier != null)
                 return "最近取链成功（实际音质 " +
@@ -88,6 +105,28 @@ data class PluginHealth(
             val failures = attempts.filter {
                 it.outcome != AttemptOutcome.SUCCESS
             }
+            // fix90 轨迹分类：明文拦截/第三方超时/官方状态码/
+            // 预算掐断（内部整链未走完）分开明示，不再一律
+            // 「疑似需登录配置」。
+            val traceNote = when {
+                trace.any { it.error == "明文被系统拦截" } ->
+                    "插件有明文 http 源被系统拦截（裸 IP 源不可用）"
+                trace.isNotEmpty() && trace.all {
+                    it.error == "超时" ||
+                        (it.status != null && it.status >= 500)
+                } -> "插件各解析源均超时/服务端错误" +
+                    "（第三方源失效或限流）"
+                behavior ==
+                    PluginResolveBehavior.INTERNAL_CHAIN &&
+                    failures.any {
+                        it.outcome == AttemptOutcome.TIMEOUT
+                    } -> "插件内部兜底链较长，本轮预算内未走完"
+                trace.any {
+                    it.status != null && it.status in 400..499
+                } -> "官方接口拒绝未登录取链（接口收紧）"
+                else -> null
+            }
+            if (traceNote != null) return traceNote
             return when {
                 failures.isNotEmpty() && failures.all {
                     it.outcome == AttemptOutcome.EMPTY
@@ -152,6 +191,9 @@ class PluginHealthStore(
         actualTier: QualityTier?,
         url: String?,
         pluginLogs: List<String> = emptyList(),
+        behavior: PluginResolveBehavior =
+            PluginResolveBehavior.UNKNOWN,
+        trace: List<PluginRequestRecord> = emptyList(),
     ) {
         val host = url?.let {
             runCatching { java.net.URI(it).host?.lowercase() }
@@ -162,12 +204,21 @@ class PluginHealthStore(
             pluginName = manifest.name,
             pluginVersion = manifest.version,
             success = actualTier != null,
-            message = PluginHealth.messageFor(attempts, actualTier),
+            message = PluginHealth.messageFor(
+                attempts, actualTier, trace, behavior),
             attemptsSummary =
                 QualityFallbackLogic.attemptsSummary(attempts),
             host = host,
             pluginLog = pluginLogs.lastOrNull()
                 ?.let { sanitizePluginLog(it) },
+            // 行为判定 UNKNOWN 时保留旧判定，不被本轮冲掉
+            behavior = if (behavior !=
+                PluginResolveBehavior.UNKNOWN) behavior
+                else _health.value[manifest.id]?.behavior
+                    ?: PluginResolveBehavior.UNKNOWN,
+            traceSummary = trace.takeLast(8)
+                .joinToString(" → ") { it.summary() }
+                .ifBlank { null },
             atMs = System.currentTimeMillis(),
         )
         _health.update { it + (record.pluginId to record) }
@@ -178,6 +229,11 @@ class PluginHealthStore(
             }
         }
     }
+
+    /** fix90 读已持久化的取链行为判定（预算/逐档据此）。 */
+    fun behaviorOf(pluginId: String): PluginResolveBehavior =
+        _health.value[pluginId]?.behavior
+            ?: PluginResolveBehavior.UNKNOWN
 
     /** 读某插件 userVariables（引擎注入用；内存未加载时查库）。 */
     suspend fun userVariablesOf(

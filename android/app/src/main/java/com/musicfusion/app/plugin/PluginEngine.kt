@@ -197,6 +197,27 @@ interface HostNetwork {
     ): HostResponse
 }
 
+/** fix90 宿主侧请求轨迹一条：只记 host/状态/耗时/错误类。 */
+data class PluginRequestRecord(
+    val host: String,
+    val status: Int? = null,
+    val elapsedMs: Long = 0,
+    /** 错误类简述（如 cleartext/超时/连接失败），无 URL 全文。 */
+    val error: String? = null,
+    /** fix90 http 明文请求（裸 IP 等升不了 https 的源）。 */
+    val cleartext: Boolean = false,
+) {
+    fun summary(): String = buildString {
+        append(host)
+        when {
+            error != null -> append(" ").append(error)
+            status != null -> append(" HTTP ").append(status)
+        }
+        if (cleartext) append(" 明文http")
+        append(" ").append(elapsedMs).append("ms")
+    }
+}
+
 data class HostResponse(
     val status: Int,
     val headers: Map<String, String>,
@@ -304,6 +325,15 @@ interface LoadedPlugin {
 
     /** fix89 插件 console.warn/error 最近输出（已脱敏，诊断用）。 */
     fun recentPluginLogs(): List<String> = emptyList()
+
+    /** fix90 最近插件请求轨迹（host/状态/耗时，无查询串/头）。 */
+    fun recentRequestTrace(): List<PluginRequestRecord> = emptyList()
+
+    /** fix90 取链前轨迹快照序号，配合 traceSince 取本轮增量。 */
+    fun requestTraceMark(): Int = 0
+
+    fun requestTraceSince(mark: Int): List<PluginRequestRecord> =
+        recentRequestTrace().drop(mark.coerceAtLeast(0))
 
     fun close()
 }
