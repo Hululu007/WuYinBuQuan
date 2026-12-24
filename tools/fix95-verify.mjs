@@ -13,8 +13,8 @@ const store = read("android/app/src/main/java/com/musicfusion/app/plugin/PluginS
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.10"') && gradle.includes("?: 410000"),
-  "version 0.4.10/410000");
+ok(gradle.includes('?: "0.4.11"') && gradle.includes("?: 411000"),
+  "version 0.4.11/411000");
 
 // 测试结果行内下一行 + 自动消失
 ok(mine.includes("onTestSubscription: suspend") &&
@@ -46,7 +46,7 @@ ok(store.includes("lastStatus == 404") &&
   store.includes("wuyinbuquan-plugins.json") &&
   store.includes("不是 blob 网页链接"),
   "404 提示查 raw 清单地址与只读令牌");
-ok(store.includes("val candidates = if (sendAuth) listOf(url)"),
+ok(store.includes("val candidates = if (sendAuth) listOf(apiUrl ?: url)"),
   "带令牌强制直连不经加速代理（fix91 不回归）");
 
 // 黄金路径不回归

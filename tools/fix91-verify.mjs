@@ -14,8 +14,8 @@ const workflow = read(".github/workflows/android.yml");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.10"') && gradle.includes("?: 410000"),
-  "version 0.4.10/410000");
+ok(gradle.includes('?: "0.4.11"') && gradle.includes("?: 411000"),
+  "version 0.4.11/411000");
 ok(workflow.includes("wuyinbuquan-<versionName>-debug") ||
   workflow.includes("versionName"),
   "artifact 名动态读 versionName 与 APK 同名含版本");
@@ -33,15 +33,15 @@ ok(settings.includes("rememberSubscription") &&
   "导入成功才记令牌 留空不误清已存令牌");
 
 // 请求头注入：清单/条目/检查/更新/测试全带，同 host 才带
-ok(store.includes('"Authorization" to "Bearer ') &&
+ok(store.includes('put("Authorization", "Bearer ') &&
   store.includes("shouldSendAuth") &&
-  store.includes("authHost = hostOf(url)") &&
-  store.includes("authHost = hostOf(sub)"),
+  store.includes("authBaseUrl = url") &&
+  store.includes("authBaseUrl = sub"),
   "Authorization Bearer 注入 清单条目同仓才带 异host不泄露");
 ok(store.includes("storedToken(sub)") &&
   store.includes("authTokenOverride"),
   "检查更新/一键更新用已存令牌 导入/测试可用新填令牌");
-ok(store.includes("if (sendAuth) listOf(url)"),
+ok(store.includes("if (sendAuth) listOf(apiUrl ?: url)"),
   "带令牌强制直连 令牌不经加速代理转发");
 ok(!store.includes("Log.") && !store.includes("println"),
   "PluginStore 无日志输出 令牌不进日志");

@@ -225,7 +225,7 @@ class PluginManager(
             try {
                 val script = fetchText(
                     entry.url, "插件 ${entry.name ?: entry.url}",
-                    authToken = token, authHost = hostOf(url))
+                    authToken = token, authBaseUrl = url)
                 val plugin = importFromText(
                     script, sourceUrl = entry.url,
                     subscriptionUrl = url, remoteVersion = entry.version)
@@ -396,7 +396,7 @@ class PluginManager(
                     try {
                         val script = fetchText(
                             entry.url, "插件 ${member.name}",
-                            authToken = token, authHost = hostOf(sub))
+                            authToken = token, authBaseUrl = sub)
                         updated += importFromText(
                             script, sourceUrl = entry.url,
                             subscriptionUrl = sub,
@@ -452,29 +452,38 @@ class PluginManager(
      * fix82 取文本：GitHub 地址走选用的国内加速代理，失败且
      * 开了回退则自动切换直连；Gitee/通用地址国内直连不走代理。
      * 清单条目地址同口径（条目是 GitHub 同样加速）。
-     * fix91 私有订阅：有令牌且目标与订阅同 host 时带
+     * fix91 私有订阅：有令牌且目标与订阅同 host/同仓时带
      * Authorization: Bearer 授权头并强制直连（令牌绝不经
-     * 加速代理转发）；条目异 host 不带令牌、照常走代理口径。
+     * 加速代理转发）；条目异 host/异仓不带令牌、照常走代理。
+     * fix96 带令牌的 GitHub raw 地址改走 api.github.com
+     * contents 通道（raw 域名国内直连不通，API 域名可达性
+     * 更好），Accept 要原始文件内容；无令牌公开订阅不变。
      * 令牌不进报错文案与日志。
      */
     private suspend fun fetchText(
         rawUrl: String,
         what: String,
         authToken: String? = null,
-        authHost: String? = null,
+        authBaseUrl: String? = null,
     ): String {
         val url = normalizeSubscriptionUrl(rawUrl)
         if (!url.startsWith("http://") && !url.startsWith("https://"))
             throw PluginImportException("$what 不是 http(s) 地址：$rawUrl")
         val settings = subscriptionSettings()
-        val sendAuth = shouldSendAuth(url, authToken, authHost)
-        val candidates = if (sendAuth) listOf(url)
+        val sendAuth = shouldSendAuth(url, authToken, authBaseUrl)
+        // fix96 带令牌且是 GitHub raw 地址：转 API contents 通道，
+        // 仍只直连一个候选，令牌绝不经第三方加速代理
+        val apiUrl = if (sendAuth) githubApiContentsUrl(url) else null
+        val candidates = if (sendAuth) listOf(apiUrl ?: url)
             else fetchCandidates(url, settings)
-        val headers = if (sendAuth)
-            mapOf("Authorization" to "Bearer ${authToken!!.trim()}")
-        else emptyMap()
+        val headers = if (sendAuth) buildMap {
+            put("Authorization", "Bearer ${authToken!!.trim()}")
+            if (apiUrl != null || hostOf(url) == "api.github.com")
+                put("Accept", "application/vnd.github.raw+json")
+        } else emptyMap()
         var lastError: String? = null
         var lastStatus: Int? = null
+        var lastNetworkError = false
         for ((index, candidate) in candidates.withIndex()) {
             try {
                 val resp = network.request(candidate, headers = headers)
@@ -491,12 +500,14 @@ class PluginManager(
                             "不是 blob 网页链接")
                 lastError = "HTTP ${resp.status}"
                 lastStatus = resp.status
+                lastNetworkError = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: PluginImportException) {
                 throw e
             } catch (e: Exception) {
                 lastError = e.message ?: "网络错误"
+                lastNetworkError = isNetworkError(e)
             }
             // 还有下一个候选（代理失败回退直连）则继续试
             if (index == candidates.lastIndex) break
@@ -513,6 +524,11 @@ class PluginManager(
                 "wuyinbuquan-plugins.json），" +
                 "不是 blob 网页链接"
         else ""
+        // fix96 超时/连不上与令牌/地址问题分开提示，
+        // 不再只抛 timeout 原文让用户猜
+        if (lastNetworkError) throw PluginImportException(
+            "下载$what 失败：网络直连不通，" +
+                "检查 VPN 是否放行本应用或稍后重试$via")
         throw PluginImportException(
             "下载$what 失败：${lastError ?: "未知错误"}$via$hint")
     }
@@ -652,20 +668,107 @@ class PluginManager(
                 .getOrDefault("")
 
         /**
-         * fix91 是否带授权头：有令牌且目标 host 与订阅 host
-         * 相同才带（清单条目同仓才带，异 host 不泄露令牌）；
-         * authHost 为空时以目标自身为订阅地址。
+         * fix91/fix96 是否带授权头：有令牌且目标与订阅同
+         * host 或同 GitHub 仓库才带（清单条目同仓才带，
+         * 异 host/异仓不泄露令牌）；authBaseUrl 为空时以
+         * 目标自身为订阅地址。兼容旧调用传纯 host。
          */
         fun shouldSendAuth(
             url: String,
             authToken: String?,
-            authHost: String?,
+            authBaseUrl: String?,
         ): Boolean {
             if (authToken.isNullOrBlank()) return false
             val host = hostOf(url)
             if (host.isEmpty()) return false
-            return authHost.isNullOrBlank() ||
-                host == authHost.lowercase()
+            if (authBaseUrl.isNullOrBlank()) return true
+            val baseHost = hostOf(authBaseUrl)
+                .ifEmpty { authBaseUrl.trim().lowercase() }
+            if (host == baseHost) {
+                // fix96 同为 GitHub raw 时再核同仓，
+                // 异仓条目不带令牌
+                val repo = githubRepoOf(url)
+                val baseRepo = githubRepoOf(authBaseUrl)
+                return repo == null || baseRepo == null ||
+                    repo == baseRepo
+            }
+            val repo = githubRepoOf(url)
+            val baseRepo = githubRepoOf(authBaseUrl)
+            return repo != null && repo == baseRepo
+        }
+
+        /** fix96 GitHub 地址的 owner/repo（小写），非 GitHub 为 null。 */
+        fun githubRepoOf(url: String): String? {
+            val parsed = runCatching { URL(url.trim()) }
+                .getOrNull() ?: return null
+            val host = parsed.host.lowercase()
+            val parts = parsed.path.split('/')
+                .filter { it.isNotEmpty() }
+            return when (host) {
+                "raw.githubusercontent.com", "github.com" ->
+                    if (parts.size >= 2)
+                        "${parts[0].lowercase()}/" +
+                            parts[1].lowercase()
+                    else null
+                "api.github.com" ->
+                    if (parts.size >= 3 && parts[0] == "repos")
+                        "${parts[1].lowercase()}/" +
+                            parts[2].lowercase()
+                    else null
+                else -> null
+            }
+        }
+
+        /**
+         * fix96 GitHub raw 地址转 API contents 地址：
+         * raw.githubusercontent.com/<owner>/<repo>/<branch>/<path>
+         * -> api.github.com/repos/<owner>/<repo>/contents/<path>
+         *    ?ref=<branch>
+         * 非 raw 地址返回 null（调用方照常直连原地址）。
+         */
+        fun githubApiContentsUrl(url: String): String? {
+            val parsed = runCatching { URL(url.trim()) }
+                .getOrNull() ?: return null
+            if (parsed.host.lowercase() !=
+                "raw.githubusercontent.com") return null
+            val parts = parsed.path.split('/')
+                .filter { it.isNotEmpty() }
+            if (parts.size < 4) return null
+            val owner = parts[0]; val repo = parts[1]
+            // refs/heads/<branch>/<path> 形式单独处理
+            val branch: String
+            val pathParts: List<String>
+            if (parts.size >= 6 && parts[2] == "refs" &&
+                parts[3] == "heads") {
+                branch = parts[4]; pathParts = parts.drop(5)
+            } else {
+                branch = parts[2]; pathParts = parts.drop(3)
+            }
+            if (pathParts.isEmpty()) return null
+            val path = pathParts.joinToString("/") {
+                java.net.URLEncoder.encode(it, "UTF-8")
+                    .replace("+", "%20")
+            }
+            val ref = java.net.URLEncoder.encode(branch, "UTF-8")
+                .replace("+", "%20")
+            return "https://api.github.com/repos/$owner/$repo" +
+                "/contents/$path?ref=$ref"
+        }
+
+        /** fix96 超时/连不上类网络错误判定（与 HTTP 状态分开）。 */
+        fun isNetworkError(e: Exception): Boolean {
+            val name = e.javaClass.simpleName.lowercase()
+            val msg = (e.message ?: "").lowercase()
+            return name.contains("timeout") ||
+                name.contains("unknownhost") ||
+                name.contains("connect") ||
+                msg.contains("timeout") ||
+                msg.contains("timed out") ||
+                msg.contains("unable to resolve host") ||
+                msg.contains("failed to connect") ||
+                msg.contains("network is unreachable") ||
+                msg.contains("connection reset") ||
+                msg.contains("connection refused")
         }
 
         fun subscriptionKind(url: String): SubscriptionKind {
