@@ -194,7 +194,7 @@ class PluginManager(
                 throw e
             } catch (e: Exception) {
                 failures += "${entry.name ?: entry.url}：" +
-                    (e.message ?: "导入失败")
+                    humanFailure(e)
             }
         }
         return SubscriptionImportResult(added, updated, failures)
@@ -357,14 +357,14 @@ class PluginManager(
                         throw e
                     } catch (e: Exception) {
                         failures += "${member.name}：" +
-                            (e.message ?: "更新失败")
+                            humanFailure(e)
                     }
                     done++; onProgress(done, total, member.name)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failures += "$sub：" + (e.message ?: "更新失败")
+                failures += "$sub：" + humanFailure(e)
                 done += members.size
                 onProgress(done.coerceAtMost(total), total, sub)
             }
@@ -481,6 +481,27 @@ class PluginManager(
     }
 
     companion object {
+        /**
+         * fix90 导入/更新失败人话化：只给一句原因，堆栈不挂
+         * 页面（真机官方示例订阅失败整段堆栈挂设置大卡）。
+         */
+        fun humanFailure(e: Exception): String {
+            val raw = (e.message ?: "").lineSequence()
+                .firstOrNull()?.trim().orEmpty()
+            return when {
+                raw.contains("webdav", ignoreCase = true) ->
+                    "WebDAV 暂不支持"
+                raw.contains("TypeError") ||
+                    raw.contains("cannot read property") ->
+                    "插件接口不兼容，加载失败"
+                raw.contains("not in the host whitelist") ->
+                    "插件依赖宿主未提供的模块"
+                raw.isBlank() -> "导入失败"
+                raw.length > 60 -> raw.take(60) + "…"
+                else -> raw
+            }
+        }
+
         /** fix90 订阅地址格式校验（保存/编辑前）。 */
         fun isValidSubscriptionUrl(raw: String): Boolean {
             val url = normalizeSubscriptionUrl(raw)

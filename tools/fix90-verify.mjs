@@ -30,7 +30,7 @@ ok(!adapters.includes("p.mvList || p.getMvList") &&
   !engine.includes('"mvList", "getMvList"') &&
   engine.includes('alias("mvUrl", ["getMusicMv"'),
   "getMvList not aliased as mvSearch");
-ok(engine.includes("p.getMvList || p.getMusicMv") &&
+ok(engine.includes('hasFn("getMvList")') && engine.includes('hasFn("getMusicMv")') &&
   adapters.includes('optStringOrNull("qualityLabel")'),
   "mv capability includes getMvList/getMusicMv, qualityLabel");
 
@@ -140,3 +140,32 @@ ok(appNav.includes("replaceSubscription") &&
 ok(mine.includes("customProxy = proxy") && mine.includes("代理编辑同口径"),
   "自定义代理编辑同口径回填");
 console.log(`\nfix90-verify: ${n} checks passed`);
+
+// fix90 追加：官方示例订阅导入（suno/webdav 失败堆栈挂页）
+const engineKt = read("android/app/src/main/java/com/musicfusion/app/plugin/QuickJsPluginEngine.kt");
+ok(engineKt.includes("能力探测只查方法存在性") &&
+  engineKt.includes("hasFn") && engineKt.includes("safe("),
+  "导入探测只查存在性 getter 抛错不判失败");
+const webdavShim = read("android/app/src/main/assets/shims/webdav.js");
+const requireJs = read("android/app/src/main/assets/shims/require.js");
+ok(webdavShim.includes("createClient") &&
+  webdavShim.includes("PROPFIND") &&
+  webdavShim.includes("getDirectoryContents") &&
+  requireJs.includes('"webdav"') &&
+  engineKt.includes('"webdav"'),
+  "webdav 最小垫片 PROPFIND 列目录 Basic 认证 白名单+预加载");
+ok(pluginStore.includes("humanFailure") &&
+  pluginStore.includes("插件接口不兼容，加载失败") &&
+  pluginStore.includes("WebDAV 暂不支持"),
+  "订阅失败人话化一句原因 堆栈不挂页面");
+console.log(`\nfix90-verify: ${n} checks passed (final)`);
+
+// fix90 回归：歌单详情四平台 0 首（排队+慢接口吃完 15/20s）
+const discoverVm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
+ok(adapters.includes("getMusicSheetInfo") &&
+  adapters.includes("发现页后台刷新占插件上下文") &&
+  discoverVm.includes("withTimeoutOrNull(45_000)"),
+  "歌单/榜单详情超时 30s 详情页等待 45s 不被排队掐断");
+ok(!discoverVm.includes("这个集合没拉到歌曲"),
+  "空详情文案只显示一行 不重复");
+console.log(`\nfix90-verify: ${n} checks passed (regression)`);

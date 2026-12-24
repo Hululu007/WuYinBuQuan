@@ -659,7 +659,9 @@ class MusicFreeAdapter(
                 return { music: Array.isArray(music) ? music : [],
                   isEnd: !detail || detail.isEnd !== false };
                 """.trimIndent(),
-                timeoutMs = 15_000, priority = EvalPriority.USER,
+                // fix90 回归：发现页后台刷新占插件上下文时，
+                // 15s 易被排队+慢接口吃完致详情 0 首；给 30s。
+                timeoutMs = 30_000, priority = EvalPriority.USER,
             )
         }.getOrNull()
         return parseTrackPage(json, page)
@@ -803,7 +805,9 @@ class MusicFreeAdapter(
                 return { music: Array.isArray(music) ? music : [],
                   isEnd: !detail || detail.isEnd !== false };
                 """.trimIndent(),
-                timeoutMs = 15_000, priority = EvalPriority.USER,
+                // fix90 回归：发现页后台刷新占插件上下文时，
+                // 15s 易被排队+慢接口吃完致详情 0 首；给 30s。
+                timeoutMs = 30_000, priority = EvalPriority.USER,
             )
         }.getOrNull()
         return parseTrackPage(json, page)

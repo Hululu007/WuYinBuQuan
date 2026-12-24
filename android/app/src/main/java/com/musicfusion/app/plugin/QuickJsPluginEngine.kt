@@ -183,36 +183,50 @@ class QuickJsPluginEngine(
               "getMVRecommend", "mvRecommendations", "getRecommendedMvs",
               "getMvTopList", "getRecommendVideos", "recommendVideos"]);
             globalThis.__mfPlugin = p;
+            // fix90 能力探测只查方法存在性、绝不以 undefined
+            // 参数调用插件方法；属性 getter 抛错也不判导入失败
+            // （官方示例 suno 插件导入曾报 getTopListDetail 堆栈）。
+            const safe = (fn, dflt) => {
+              try { return fn(); } catch (e) { return dflt; }
+            };
+            const hasFn = (name) =>
+              safe(() => typeof p[name] === "function", false);
             return {
-              platform: p.platform || p.name || p.title || "",
-              version: p.version || "0.0.0",
-              author: p.author || null,
-              hasSearch: typeof p.search === "function",
-              hasPlay: typeof p.getMediaSource === "function",
-              hasLyric: typeof p.getLyric === "function",
-              hasMv: typeof (p.mvSearch || p.mvUrl || p.recommendedMvs ||
-                p.getMvList || p.getMusicMv) === "function",
+              platform: safe(() => p.platform || p.name ||
+                p.title || "", ""),
+              version: safe(() => p.version || "0.0.0", "0.0.0"),
+              author: safe(() => p.author || null, null),
+              hasSearch: hasFn("search"),
+              hasPlay: hasFn("getMediaSource"),
+              hasLyric: hasFn("getLyric"),
+              hasMv: hasFn("mvSearch") || hasFn("mvUrl") ||
+                hasFn("recommendedMvs") || hasFn("getMvList") ||
+                hasFn("getMusicMv"),
               // fix89 MV 推荐能力如实枚举：推荐别名/mvSearch/search
               // 声明 mv|video 类型任一成立；QQ 等无此能力为 false，
               // 发现页不显示不报错（与修改版一致）。
-              supportedSearchType: Array.isArray(p.supportedSearchType)
-                ? p.supportedSearchType.map(function (t) {
-                    return String(t).toLowerCase(); })
-                : [],
+              supportedSearchType: safe(() =>
+                Array.isArray(p.supportedSearchType)
+                  ? p.supportedSearchType.map(function (t) {
+                      return String(t).toLowerCase(); })
+                  : [], []),
               hasMvRecommend:
-                typeof (p.recommendedMvs || p.mvSearch ||
-                  p.getMvList) === "function" ||
-                (Array.isArray(p.supportedSearchType) &&
+                hasFn("recommendedMvs") || hasFn("mvSearch") ||
+                hasFn("getMvList") ||
+                safe(() => Array.isArray(p.supportedSearchType) &&
                   p.supportedSearchType.some(function (t) {
                     var v = String(t).toLowerCase();
                     return v === "mv" || v === "video";
-                  })),
-              userVariables: Array.isArray(p.userVariables)
-                ? p.userVariables : [],
-              hasAccompaniment: typeof (p.accompaniment ||
-                p.searchAccompaniment || p.getAccompaniment ||
-                p.accompanimentUrl || p.getAccompanimentUrl ||
-                p.getAccompanimentSource) === "function",
+                  }), false),
+              userVariables: safe(() =>
+                Array.isArray(p.userVariables)
+                  ? p.userVariables : [], []),
+              hasAccompaniment: hasFn("accompaniment") ||
+                hasFn("searchAccompaniment") ||
+                hasFn("getAccompaniment") ||
+                hasFn("accompanimentUrl") ||
+                hasFn("getAccompanimentUrl") ||
+                hasFn("getAccompanimentSource"),
             };
             """.trimIndent(),
             timeoutMs = 5_000,
@@ -713,7 +727,7 @@ class QuickJsRuntime(
     /** 垫片预加载：顺序固定，桥接对象先于 axios（axios 运行时才取 host）。 */
     suspend fun preloadShims() {
         evalJson(HOST_BRIDGE_JS, timeoutMs = 5_000)
-        for (name in listOf("qs", "he", "cheerio", "axios", "bundled-libs")) {
+        for (name in listOf("qs", "he", "cheerio", "axios", "webdav", "bundled-libs")) {
             evalJson("${readShimAsset("$name.js")}\nreturn null;", timeoutMs = 5_000)
         }
         registerBundledLibs()

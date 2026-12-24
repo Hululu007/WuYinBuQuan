@@ -245,13 +245,15 @@ class QualityFallbackLogicTest {
 
     @Test
     fun perTierNullBehaviorKeepsDowngrade() = runBlocking {
-        // fix90 网易云型：high 快速空返回判定本档回 null，
-        // 继续降 standard 成功
+        // fix90 网易云型：high/super 快速空返回判定本档回
+        // null（回退顺序 high→super→standard→low），继续降
+        // standard 成功
         val resolution = QualityFallbackLogic.resolve(
             QualityTier.HIGH,
             traceOf = { AttemptTrace(3, 6_000) },
         ) { tier, _ ->
-            if (tier == QualityTier.HIGH)
+            if (tier == QualityTier.HIGH ||
+                tier == QualityTier.SUPER)
                 throw PluginEmptyResultException("空")
             PlayUrlResult("https://cdn.example/a.mp3")
         }

@@ -48,7 +48,7 @@ const sandbox = { console, setTimeout, clearTimeout, URLSearchParams, TextEncode
 sandbox.globalThis = sandbox;
 sandbox.__musicFusionHost = host;
 vm.createContext(sandbox);
-for (const f of ["qs.js", "he.js", "cheerio.js", "axios.js", "bundled-libs.js", "require.js"]) {
+for (const f of ["qs.js", "he.js", "cheerio.js", "axios.js", "webdav.js", "bundled-libs.js", "require.js"]) {
   vm.runInContext(fs.readFileSync(path.join(shimsDir, f), "utf8"), sandbox, { filename: f });
 }
 
@@ -117,8 +117,8 @@ console.log("qs/he 单元面 OK");
 assert.throws(() => sandbox.require("fs"), /not in the host whitelist/);
 assert.equal(typeof sandbox.require("cheerio").load, "function",
   "cheerio 子集可用（不再推迟）");
-assert.throws(() => sandbox.require("webdav"),
-  (e) => e.code === "MF_MODULE_DEFERRED", "webdav 仍推迟");
+assert.equal(typeof sandbox.require("webdav").createClient,
+  "function", "webdav 最小垫片可用（fix90）");
 for (const [name, file] of [["crypto-js", "crypto-js.js"],
                             ["dayjs", "dayjs.min.js"],
                             ["big-integer", "BigInteger.min.js"]]) {

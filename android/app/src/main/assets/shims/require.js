@@ -9,12 +9,9 @@
 (function (global) {
   "use strict";
   // cheerio 为纯 JS 子集 + 可选宿主 Jsoup 桥接（见 cheerio.js 头注释）
-  var SHIM_NAMES = ["axios", "qs", "he", "cheerio"];
+  var SHIM_NAMES = ["axios", "qs", "he", "cheerio", "webdav"];
   var BUNDLED_NAMES = ["crypto-js", "dayjs", "big-integer"];
-  // 已知但一期未提供：给明确错误而非笼统 not found，便于插件管理页提示
-  var DEFERRED = {
-    "webdav": "webdav is a host feature, not provided to plugins in phase 1",
-  };
+  var DEFERRED = {};
 
   function mfRequire(name) {
     if (SHIM_NAMES.indexOf(name) >= 0) {

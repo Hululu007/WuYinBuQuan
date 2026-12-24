@@ -687,7 +687,7 @@ class DiscoverViewModel(
             )
         }
         viewModelScope.launch {
-            val page = withTimeoutOrNull(20_000) {
+            val page = withTimeoutOrNull(45_000) {
                 runCatching { loader(1) }.getOrNull()
             }
             if (generation != detailGeneration) return@launch
@@ -701,9 +701,9 @@ class DiscoverViewModel(
                         tracks = tracks, loading = false,
                         hasMore = page != null && !page.isEnd &&
                             tracks.isNotEmpty(),
-                        message = if (tracks.isEmpty())
-                            "这个集合没拉到歌曲，可能插件不支持详情"
-                        else null,
+                        // fix90 空详情只由详情页静态文案显示
+                        // 一行，不再 TransientNotice 重复两行
+                        message = null,
                     ),
                 )
             }
@@ -722,7 +722,7 @@ class DiscoverViewModel(
             it.copy(detail = it.detail?.copy(loading = true))
         }
         viewModelScope.launch {
-            val page = withTimeoutOrNull(20_000) {
+            val page = withTimeoutOrNull(45_000) {
                 runCatching { loader(pageToLoad) }.getOrNull()
             }
             if (generation != detailGeneration) return@launch
