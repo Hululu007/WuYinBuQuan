@@ -65,7 +65,7 @@ check("更新保留启停", store.includes("existing?.enabled ?: true") && store
 check("订阅来源保留", store.includes("subscriptionUrl = subscriptionUrl ?: existing?.subscriptionUrl"));
 check("设置订阅卡", mine.includes('"在线订阅地址"') && mine.includes('"订阅导入"')); // fix82 三节
 check("进页静默检查", nav.includes("checkSubscriptionUpdates()"));
-check("DB迁移加列不丢数据", db.includes("version = 2") && db.includes("MIGRATION_1_2") && entities.includes("subscription_url"));
+check("DB迁移加列不丢数据", db.includes("version = 3") && db.includes("MIGRATION_1_2") && entities.includes("subscription_url"));
 check("备份含订阅来源", backup.includes('"subscriptionUrl"'));
 
 // 版本比较镜像
