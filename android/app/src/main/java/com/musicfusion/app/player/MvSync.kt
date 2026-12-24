@@ -41,7 +41,12 @@ sealed interface MvEvent {
 fun reduceMvState(state: MvState, event: MvEvent): MvState = when (event) {
     is MvEvent.EnterMv ->
         if (state.mode != MvMode.AUDIO) state
-        else MvState(MvMode.MV_LOADING, event.mvSourceId, MvAudioMode.SONG_AUDIO, event.offsetMs)
+        else MvState(
+            mode = MvMode.MV_LOADING,
+            mvSourceId = event.mvSourceId,
+            audioMode = MvAudioMode.SONG_AUDIO,
+            offsetMs = event.offsetMs,
+        )
     is MvEvent.MvReady ->
         if (state.mode != MvMode.MV_LOADING && state.mode != MvMode.MV_THEATRE) state
         else state.copy(mode = MvMode.MV_THEATRE, audioMode = event.audioMode,
