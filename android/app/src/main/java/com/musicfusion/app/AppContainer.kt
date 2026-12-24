@@ -20,6 +20,7 @@ import com.musicfusion.app.library.LocalLibraryImporter
 import com.musicfusion.app.settings.NavSettingsStore
 import com.musicfusion.app.settings.PlaybackSettingsStore
 import com.musicfusion.app.settings.DeviceConnectionSettingsStore
+import com.musicfusion.app.settings.PluginSubscriptionSettingsStore
 import com.musicfusion.app.settings.VisualizerSettingsStore
 import com.musicfusion.app.settings.DiscoverSourceSettingsStore
 import com.musicfusion.app.settings.PlayerControlSettingsStore
@@ -70,7 +71,16 @@ class AppContainer(context: Context) {
     val hostNetwork: HostNetwork = HttpHostNetwork()
     val pluginStorage = RoomPluginStorage(context, database.installedPlugins())
     val pluginEngine: PluginEngine = QuickJsPluginEngine(context, hostNetwork)
-    val pluginManager = PluginManager(pluginStorage, pluginEngine, hostNetwork)
+    // fix82 插件订阅设置（订阅列表/GitHub加速代理/自动更新三档）；
+    // 先于 pluginManager 建，取链经 lambda 现读代理选用
+    val pluginSubscriptionSettingsStore =
+        PluginSubscriptionSettingsStore(database.settings(), appScope)
+    val pluginManager = PluginManager(
+        pluginStorage, pluginEngine, hostNetwork,
+        subscriptionSettings = {
+            pluginSubscriptionSettingsStore.state.value
+        },
+    )
     val libraryImporter = LocalLibraryImporter(context, database)
     val downloader = LocalDownloader(
         context, database.downloadTasks(),

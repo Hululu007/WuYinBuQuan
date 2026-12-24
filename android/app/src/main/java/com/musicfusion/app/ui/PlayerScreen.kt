@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -126,6 +127,11 @@ import androidx.compose.foundation.border
  * （演示数据、画面标注）时才显示；顶栏「可视化」进独立
  * 面板（fix75 点开界面自定义）。
  */
+
+/** fix82 播放界面按钮文字提示统一口径（胶囊/详情/舞台/歌词全屏
+ *  共用）：显示 3 秒后 600ms 逐渐淡出消失，不再各处写死。 */
+private const val CONTROL_HINT_DELAY_MS = 3_000L
+private const val CONTROL_HINT_FADE_MS = 600
 
 /** 逐字歌词行（与 protocol LyricLine 同构；无字级时间戳时宿主生成伪逐字）。 */
 data class LyricWordUi(val text: String, val startMs: Long, val endMs: Long)
@@ -369,6 +375,17 @@ private fun ClassicPlayer(
     onUploadLyric: (String, String) -> Unit = { _, _ -> },
 ) {
     var customizeOpen by rememberSaveable { mutableStateOf(false) }
+    // fix82 自适应屏高：封面/歌词窗/可视化按可用高度压缩，
+    // 控制区永远完整落在屏内，不再溢出设备屏幕之外
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val compact = maxHeight < 760.dp
+    val coverSize = when {
+        maxHeight < 640.dp -> 132.dp
+        compact -> 168.dp
+        else -> 220.dp
+    }
+    val vizHeight = if (compact)
+        minOf(visualizerHeightDp, 40) else visualizerHeightDp
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected,
             onToggleCustomize = { customizeOpen = !customizeOpen })
@@ -384,29 +401,34 @@ private fun ClassicPlayer(
             fontSize = tokens.playerTitleSize,
             fontWeight = FontWeight.Bold,
             color = tokens.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             "${state.artistText} · ${state.sourceLabel}",
             fontSize = tokens.bodySize,
             color = tokens.onSurfaceMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(tokens.sectionSpacing))
         // fix73 封面原位不动，只换呈现效果；可视化已移控制条上方
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            CoverEffectView(state, tokens, 220.dp, appearance.coverEffect)
+            CoverEffectView(state, tokens, coverSize, appearance.coverEffect)
         }
         // fix77 歌词顶部锚定：紧贴封面下方固定间距，不随行数漂移
         Spacer(Modifier.height(tokens.sectionSpacing))
         // 点歌词进入独立全屏歌词页（与带封面详情页区分）
         Box(modifier = Modifier.fillMaxWidth().clickable { onOpenLyrics() }) {
             LyricBlock(state, tokens, centered = false,
-                lyricEffect = appearance.lyricEffect)
+                lyricEffect = appearance.lyricEffect,
+                minHeightDp = if (compact) 96 else 134)
         }
         LyricFallbackActions(state, tokens, centered = false,
             onOpenLyricSearch, onUploadLyric)
         Spacer(Modifier.weight(1f))
         PlayerVisualizerStrip(
-            visualizerEnabled, visualizerHeightDp, visualizerFrameSource,
+            visualizerEnabled, vizHeight, visualizerFrameSource,
             visualizerParams, visualizerDemoMode,
         )
         PlayerControls(
@@ -414,6 +436,7 @@ private fun ClassicPlayer(
             onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
             controlSettings = playerControlSettings,
         )
+    }
     }
 }
 
@@ -462,11 +485,20 @@ private fun StagePlayer(
         gradient?.end ?: tokens.stageGradientEnd, tween(600), label = "gradEnd")
     val glow by animateColorAsState(
         gradient?.glow ?: tokens.primary, tween(600), label = "glow")
-    Box(
+    // fix82 自适应屏高（与经典同口径）：小屏压缩封面/歌词窗/可视化
+    BoxWithConstraints(
         modifier = Modifier.fillMaxSize().background(
             Brush.verticalGradient(listOf(gradStart, gradMid, gradEnd)),
         ),
     ) {
+        val compact = maxHeight < 760.dp
+        val coverSize = when {
+            maxHeight < 640.dp -> 116.dp
+            compact -> 144.dp
+            else -> 180.dp
+        }
+        val vizHeight = if (compact)
+            minOf(visualizerHeightDp, 40) else visualizerHeightDp
         // 氛围光晕：有封面取色用辅色，否则令牌 primary
         Box(
             modifier = Modifier.fillMaxSize().background(
@@ -492,6 +524,8 @@ private fun StagePlayer(
                 fontWeight = FontWeight.Bold,
                 color = tokens.onBackground,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
@@ -504,7 +538,7 @@ private fun StagePlayer(
             )
             Spacer(Modifier.height(tokens.sectionSpacing))
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CoverEffectView(state, tokens, 180.dp, appearance.coverEffect)
+                CoverEffectView(state, tokens, coverSize, appearance.coverEffect)
             }
             // fix77 歌词顶部锚定：去掉封面与歌词间 weight，固定间距
             Spacer(Modifier.height(tokens.sectionSpacing))
@@ -515,13 +549,14 @@ private fun StagePlayer(
                     lyricInactive = gradient?.lyricInactive,
                     muted = gradient?.muted,
                     lyricEffect = appearance.lyricEffect,
+                    minHeightDp = if (compact) 96 else 134,
                 )
             }
             LyricFallbackActions(state, tokens, centered = true,
                 onOpenLyricSearch, onUploadLyric)
             Spacer(Modifier.weight(1f))
             PlayerVisualizerStrip(
-                visualizerEnabled, visualizerHeightDp, visualizerFrameSource,
+                visualizerEnabled, vizHeight, visualizerFrameSource,
                 visualizerParams, visualizerDemoMode, coverPalette,
             )
             PlayerControls(
@@ -564,6 +599,13 @@ private fun FullscreenLyricPlayer(
     onLyricOffsetSave: () -> Unit = {},
 ) {
     var lyricSettingsOpen by rememberSaveable { mutableStateOf(false) }
+    // fix82 自适应屏高：小屏压缩歌词窗，控制区不溢出屏外
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val lyricMinHeight = when {
+        maxHeight < 640.dp -> 150
+        maxHeight < 760.dp -> 190
+        else -> 232
+    }
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -618,7 +660,8 @@ private fun FullscreenLyricPlayer(
         // 落在功能框与控制区之间，控制区钉底
         Spacer(Modifier.height(26.dp))
         LyricBlock(state, tokens, centered = true, expanded = true,
-            lyricEffect = appearance.lyricEffect)
+            lyricEffect = appearance.lyricEffect,
+            minHeightDp = lyricMinHeight)
         LyricFallbackActions(state, tokens, centered = true,
             onOpenLyricSearch, onUploadLyric)
         Spacer(Modifier.weight(1f))
@@ -657,6 +700,7 @@ private fun FullscreenLyricPlayer(
             controlSettings = playerControlSettings,
             showActions = false,
         )
+    }
     }
 }
 
@@ -1372,6 +1416,8 @@ private fun LyricBlock(
     expanded: Boolean = false,
     /** fix75 歌词展现特效（详情界面自定义选择）。 */
     lyricEffect: LyricEffect = LyricEffect.SWEEP,
+    /** fix82 歌词窗口预留高（小屏自适应压缩，防控制区溢出屏外）。 */
+    minHeightDp: Int = if (expanded) 232 else 134,
 ) {
     val activeColor = lyricActive ?: tokens.lyricActive
     val inactiveColor = lyricInactive ?: tokens.lyricInactive
@@ -1417,9 +1463,7 @@ private fun LyricBlock(
     Column(
         // fix77 预留约四行窗口：详情134dp/全屏232dp，一行与四行
         // 间距不变、下方功能框与控制区不跳；内容自顶部起排
-        modifier = lineModifier.heightIn(
-            min = if (expanded) 232.dp else 134.dp,
-        ),
+        modifier = lineModifier.heightIn(min = minHeightDp.dp),
         verticalArrangement = Arrangement.spacedBy(
             if (expanded) tokens.itemSpacing * 2 else tokens.itemSpacing,
         ),
@@ -1562,11 +1606,19 @@ private fun PlayerControls(
     // 250ms 轮询回写与手指打架跳动）；改为松手才 seek 一次，
     // 拖动期间时间标签跟随本地值
     var dragMs by remember { mutableStateOf<Float?>(null) }
-    // 图标按钮点击短暂文字提示：显示 3 秒自动消失
+    // fix82 图标按钮文字提示统一：3 秒后逐渐淡出（600ms），
+    // 同文案连点靠 seq 重新计时，淡出期间保留最后一句不闪空
     var controlHint by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(controlHint) {
+    var lastControlHint by remember { mutableStateOf("") }
+    var controlHintSeq by remember { mutableStateOf(0) }
+    fun showControlHint(text: String) {
+        controlHint = text
+        lastControlHint = text
+        controlHintSeq++
+    }
+    LaunchedEffect(controlHintSeq) {
         if (controlHint != null) {
-            delay(3_000)
+            delay(CONTROL_HINT_DELAY_MS)
             controlHint = null
         }
     }
@@ -1769,15 +1821,21 @@ private fun PlayerControls(
         // 提示锚定被点按钮位置：上一首靠左、播放居中、下一首靠右
         Box(
             modifier = Modifier.fillMaxWidth().height(28.dp),
-            contentAlignment = when (controlHint) {
-                "上一首" -> Alignment.CenterStart
-                "下一首" -> Alignment.CenterEnd
+            contentAlignment = when (controlHint ?: lastControlHint) {
+                "上一首", "收藏", "已收藏" -> Alignment.CenterStart
+                "下一首", "队列" -> Alignment.CenterEnd
                 else -> Alignment.Center
             },
         ) {
-            if (controlSettings.controlHintEnabled) controlHint?.let { hint ->
+            AnimatedVisibility(
+                visible = controlSettings.controlHintEnabled &&
+                    controlHint != null,
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(CONTROL_HINT_FADE_MS)),
+            ) {
                 Text(
-                    hint, fontSize = tokens.captionSize, color = content,
+                    controlHint ?: lastControlHint,
+                    fontSize = tokens.captionSize, color = content,
                     modifier = Modifier
                         .padding(horizontal = 24.dp)
                         .background(
@@ -1787,13 +1845,83 @@ private fun PlayerControls(
                 )
             }
         }
+        // fix82 收藏/换源/下载/队列纯图标行（原型位置：播放行
+        // 上方一行，不再文字行挤在最下面溢出屏外）；点按短暂
+        // 文字提示3秒（与播放控制提示统一），已收藏实心+强调色
+        if (showActions) Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = {
+                    showControlHint(if (state.favorite) "取消收藏" else "收藏")
+                    onToggleFavorite()
+                },
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    painterResource(
+                        if (state.favorite)
+                            R.drawable.ic_player_favorite_filled
+                        else R.drawable.ic_player_favorite,
+                    ),
+                    contentDescription =
+                        if (state.favorite) "已收藏" else "收藏",
+                    tint = if (state.favorite) accentColor else content,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            IconButton(
+                onClick = {
+                    showControlHint("换源")
+                    onSwitchSource()
+                },
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_player_switch_source),
+                    contentDescription = "换源",
+                    tint = content,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            IconButton(
+                onClick = {
+                    showControlHint("下载")
+                    onDownload()
+                },
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_player_download),
+                    contentDescription = "下载",
+                    tint = content,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            IconButton(
+                onClick = {
+                    showControlHint("队列")
+                    onOpenQueue()
+                },
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_player_queue),
+                    contentDescription = "队列",
+                    tint = content,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = {
-                controlHint = "上一首"
+                showControlHint("上一首")
                 onPrevious()
             }) {
                 Icon(
@@ -1805,7 +1933,7 @@ private fun PlayerControls(
             }
             IconButton(
                 onClick = {
-                    controlHint = if (state.isPlaying) "暂停" else "播放"
+                    showControlHint(if (state.isPlaying) "暂停" else "播放")
                     onTogglePlay()
                 },
                 modifier = Modifier.size(64.dp).background(
@@ -1823,7 +1951,7 @@ private fun PlayerControls(
                 )
             }
             IconButton(onClick = {
-                controlHint = "下一首"
+                showControlHint("下一首")
                 onNext()
             }) {
                 Icon(
@@ -1832,27 +1960,6 @@ private fun PlayerControls(
                     tint = content,
                     modifier = Modifier.size(32.dp),
                 )
-            }
-        }
-        if (showActions) Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            TextButton(onClick = onToggleFavorite) {
-                Text(
-                    if (state.favorite) "已收藏" else "收藏",
-                    fontSize = tokens.bodySize,
-                    color = if (state.favorite) accentColor else content,
-                )
-            }
-            TextButton(onClick = onSwitchSource) {
-                Text("换源", fontSize = tokens.bodySize, color = content)
-            }
-            TextButton(onClick = onDownload) {
-                Text("下载", fontSize = tokens.bodySize, color = content)
-            }
-            TextButton(onClick = onOpenQueue) {
-                Text("队列", fontSize = tokens.bodySize, color = content)
             }
         }
     }
@@ -1885,12 +1992,19 @@ fun MiniPlayerBar(
 ) {
     if (state.title.isEmpty()) return
     val tokens = LocalMusicFusionTokens.current
-    // fix47：图标按钮点按文字提示，3 秒后淡出消失（fix81 与播放控制提示统一）
+    // fix82 胶囊提示与全部播放界面统一：3 秒后 600ms 逐渐淡出，
+    // 淡出期间保留最后一句不闪空
     var hint by remember { mutableStateOf<String?>(null) }
+    var lastHint by remember { mutableStateOf("") }
     var hintSeq by remember { mutableStateOf(0) }
+    fun showHint(text: String) {
+        hint = text
+        lastHint = text
+        hintSeq++
+    }
     LaunchedEffect(hintSeq) {
         if (hint != null) {
-            delay(3_000)
+            delay(CONTROL_HINT_DELAY_MS)
             hint = null
         }
     }
@@ -1922,8 +2036,7 @@ fun MiniPlayerBar(
             )
         }
         IconButton(onClick = {
-            hint = if (desktopLyricOn) "桌面歌词已关闭" else "桌面歌词已开启"
-            hintSeq++
+            showHint(if (desktopLyricOn) "桌面歌词已关闭" else "桌面歌词已开启")
             onToggleDesktopLyric()
         }) {
             // fix72 照原型：开 LRC 与播放键同色无删除线；关灰色 LRC
@@ -1949,8 +2062,7 @@ fun MiniPlayerBar(
             }
         }
         IconButton(onClick = {
-            hint = if (state.isPlaying) "已暂停" else "播放中"
-            hintSeq++
+            showHint(if (state.isPlaying) "已暂停" else "播放中")
             onTogglePlay()
         }) {
             Icon(
@@ -1967,12 +2079,12 @@ fun MiniPlayerBar(
     AnimatedVisibility(
         visible = hint != null,
         enter = fadeIn(tween(200)),
-        exit = fadeOut(tween(600)),
+        exit = fadeOut(tween(CONTROL_HINT_FADE_MS)),
         modifier = Modifier.align(Alignment.TopEnd)
             .offset(x = (-16).dp, y = (-28).dp),
     ) {
         Text(
-            hint ?: "",
+            hint ?: lastHint,
             fontSize = tokens.captionSize,
             color = Color(0xFFF2F5FF),
             modifier = Modifier

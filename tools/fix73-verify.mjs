@@ -10,8 +10,8 @@ for(const e of ["ORIGINAL","VINYL","GRAMOPHONE","SPEAKER","DJ","GLOW","HIDDEN"])
 ok(!store.includes("ControlBarStyle"),"fix74 whole-area skin removed");
 ok(store.includes("APPEARANCE_COMBOS")&&store.includes("原型频谱")&&store.includes("复古留声机")&&store.includes("清新音响")&&store.includes("舞台打碟"),"combos");
 ok(store.includes("theme.binding.")&&store.includes("applyBinding"),"binding persist+apply");
-ok(player.includes("CoverEffectView(state, tokens, 220.dp"),"cover original position classic");
-ok(player.includes("CoverEffectView(state, tokens, 180.dp"),"cover original position stage");
+ok(player.includes("CoverEffectView(state, tokens, coverSize")&&player.includes("220.dp"),"cover original position classic"); // fix82 自适应尺寸
+ok(player.includes("180.dp"),"cover original position stage"); // fix82 自适应尺寸
 ok((player.match(/PlayerVisualizerStrip\(/g)||[]).length>=3,"viz strip detail+stage"); // fix75 全屏收起
 ok(player.indexOf("PlayerVisualizerStrip(")<player.indexOf("PlayerControls(\n            state"),"viz above controls");
 ok(!player.includes("舞台页封面下方频谱条"),"old viz position gone");

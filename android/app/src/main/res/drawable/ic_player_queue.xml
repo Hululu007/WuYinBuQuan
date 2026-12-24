@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- fix82 队列：列表三线+播放三角（描边1.8圆头） -->
+    <path android:pathData="M4,6.5h11M4,12h7M4,17.5h7"
+        android:fillColor="#00000000" android:strokeColor="#FF000000"
+        android:strokeWidth="1.8" android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+    <path android:pathData="M15.5,14.8v5.4l4.6,-2.7z" android:fillColor="#FF000000"/>
+</vector>

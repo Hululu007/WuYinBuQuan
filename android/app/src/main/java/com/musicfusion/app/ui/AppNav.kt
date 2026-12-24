@@ -178,6 +178,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val playbackSettings by container.playbackSettingsStore.state.collectAsState()
     val deviceConnection by
         container.deviceConnectionSettingsStore.state.collectAsState()
+    val pluginSubscription by
+        container.pluginSubscriptionSettingsStore.state.collectAsState()
     val navSettings by container.navSettingsStore.state.collectAsState()
     val visualizerSettings by
         container.visualizerSettingsStore.state.collectAsState()
@@ -282,10 +284,71 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         if (current == Tab.MINE) {
             storageStats = runCatching { container.storageManager.stats() }
                 .getOrNull()
-            // fix63 进设置页静默检查订阅更新（失败不打扰）
-            pluginUpdatableCount = runCatching {
-                container.pluginManager.checkSubscriptionUpdates()
-            }.getOrDefault(pluginUpdatableCount)
+            // fix82 进设置页按自动更新档位检查：关闭不查，
+            // 仅提醒/自动更新静默检查回填可更新个数（失败不打扰）
+            if (pluginSubscription.autoUpdateMode !=
+                com.musicfusion.app.settings.PluginAutoUpdateMode.OFF
+            ) {
+                pluginUpdatableCount = runCatching {
+                    container.pluginManager.checkSubscriptionUpdates()
+                }.getOrDefault(pluginUpdatableCount)
+            }
+        }
+    }
+
+    // fix82 打开应用时检查（设置已读回后只跑一次）：
+    // 关闭/未开启不查；仅提醒查到新版回显个数；
+    // 自动更新直接一键更新全部并回显结果（保留启停）
+    var launchSubscriptionChecked by rememberSaveable {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(pluginSubscription.loaded) {
+        if (!pluginSubscription.loaded ||
+            launchSubscriptionChecked
+        ) return@LaunchedEffect
+        launchSubscriptionChecked = true
+        val settings = pluginSubscription
+        if (!settings.checkOnLaunch ||
+            settings.autoUpdateMode ==
+            com.musicfusion.app.settings.PluginAutoUpdateMode.OFF
+        ) return@LaunchedEffect
+        runCatching {
+            when (settings.autoUpdateMode) {
+                com.musicfusion.app.settings
+                    .PluginAutoUpdateMode.REMIND -> {
+                    val count = container.pluginManager
+                        .checkSubscriptionUpdates()
+                    pluginUpdatableCount = count
+                    if (count > 0) mineMessage =
+                        "插件订阅有 $count 个可更新：" +
+                            "设置 › 插件与音源 › 一键更新全部"
+                }
+                com.musicfusion.app.settings
+                    .PluginAutoUpdateMode.AUTO -> {
+                    val count = container.pluginManager
+                        .checkSubscriptionUpdates()
+                    pluginUpdatableCount = count
+                    if (count > 0) {
+                        val r = container.pluginManager
+                            .updateAllSubscriptions { done, total, label ->
+                                mineMessage = "正在自动更新订阅插件…" +
+                                    " $done/$total $label"
+                            }
+                        for (plugin in r.updated) {
+                            container.pluginManifestSync
+                                .pushManifest(plugin)
+                        }
+                        container.discoverViewModel.refreshSources()
+                        pluginUpdatableCount = 0
+                        mineMessage = "订阅插件已自动更新 " +
+                            "${r.updated.size} 个" +
+                            if (r.failures.isNotEmpty())
+                                "，失败 ${r.failures.size} 个" else ""
+                    }
+                }
+                com.musicfusion.app.settings
+                    .PluginAutoUpdateMode.OFF -> Unit
+            }
         }
     }
 
@@ -1530,6 +1593,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             navKaraokeEnabled = navSettings.karaokeEnabled,
                             navRadioEnabled = navSettings.radioEnabled,
                             deviceConnection = deviceConnection,
+                            pluginSubscription = pluginSubscription,
                             plugins = plugins.map { row ->
                                 com.musicfusion.app.plugin.InstalledPlugin(
                                     id = row.id, name = row.name, version = row.version,
@@ -1653,6 +1717,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 mineMessage = runCatching {
                                     val r = container.pluginManager
                                         .importSubscription(url)
+                                    container
+                                        .pluginSubscriptionSettingsStore
+                                        .rememberSubscription(
+                                            com.musicfusion.app.plugin
+                                                .PluginManager
+                                                .normalizeSubscriptionUrl(url))
                                     for (plugin in r.added + r.updated) {
                                         container.pluginManifestSync
                                             .pushManifest(plugin)
@@ -1688,7 +1758,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 mineMessage = "正在更新订阅插件…"
                                 mineMessage = runCatching {
                                     val r = container.pluginManager
-                                        .updateAllSubscriptions()
+                                        .updateAllSubscriptions {
+                                            done, total, label ->
+                                            mineMessage =
+                                                "正在更新订阅插件…" +
+                                                    " $done/$total $label"
+                                        }
                                     for (plugin in r.updated) {
                                         container.pluginManifestSync
                                             .pushManifest(plugin)
@@ -1713,6 +1788,98 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 }.getOrElse {
                                     "订阅更新失败：" +
                                         (it.message ?: "未知错误")
+                                }
+                            }
+                        },
+                        onPluginSubscriptionChange =
+                            container.pluginSubscriptionSettingsStore::set,
+                        onUpdateSubscription = { url ->
+                            scope.launch {
+                                mineMessage = "正在更新订阅…"
+                                mineMessage = runCatching {
+                                    val r = container.pluginManager
+                                        .updateSubscription(url) {
+                                            done, total, label ->
+                                            mineMessage =
+                                                "正在更新订阅…" +
+                                                    " $done/$total $label"
+                                        }
+                                    for (plugin in r.updated) {
+                                        container.pluginManifestSync
+                                            .pushManifest(plugin)
+                                    }
+                                    container.discoverViewModel
+                                        .refreshSources()
+                                    "订阅更新完成：已更新 " +
+                                        "${r.updated.size}，已是最新 " +
+                                        "${r.upToDate}" +
+                                        if (r.failures.isNotEmpty())
+                                            "，失败 " +
+                                                r.failures.joinToString("；")
+                                        else ""
+                                }.getOrElse {
+                                    "订阅更新失败：" +
+                                        (it.message ?: "未知错误")
+                                }
+                            }
+                        },
+                        onUpdateSubscriptionPlugin = { plugin ->
+                            scope.launch {
+                                mineMessage =
+                                    "正在单独更新 ${plugin.name}…"
+                                mineMessage = runCatching {
+                                    val r = container.pluginManager
+                                        .updateSubscriptionPlugin(plugin.id)
+                                    for (updated in r.updated) {
+                                        container.pluginManifestSync
+                                            .pushManifest(updated)
+                                    }
+                                    container.discoverViewModel
+                                        .refreshSources()
+                                    when {
+                                        r.updated.isNotEmpty() ->
+                                            "已更新 ${plugin.name} 到 " +
+                                                r.updated.first().version
+                                        r.failures.isNotEmpty() ->
+                                            "单独更新失败：" +
+                                                r.failures.joinToString("；")
+                                        else ->
+                                            "${plugin.name} 已是最新" +
+                                                "（${plugin.version}）"
+                                    }
+                                }.getOrElse {
+                                    "单独更新失败：" +
+                                        (it.message ?: "未知错误")
+                                }
+                            }
+                        },
+                        onCheckSubscriptionUpdates = {
+                            scope.launch {
+                                mineMessage = "正在检查订阅更新…"
+                                mineMessage = runCatching {
+                                    val count = container.pluginManager
+                                        .checkSubscriptionUpdates()
+                                    pluginUpdatableCount = count
+                                    if (count > 0)
+                                        "有 $count 个订阅插件可更新，" +
+                                            "点「一键更新全部」更新"
+                                    else "订阅插件已是最新"
+                                }.getOrElse {
+                                    "检查更新失败：" +
+                                        (it.message ?: "未知错误")
+                                }
+                            }
+                        },
+                        onTestGithubProxy = { proxy ->
+                            scope.launch {
+                                mineMessage = "正在测试加速代理 $proxy …"
+                                mineMessage = runCatching {
+                                    val ms = container.pluginManager
+                                        .testGithubProxy(proxy)
+                                    "加速代理可用：$proxy（${ms}ms）"
+                                }.getOrElse {
+                                    "加速代理不可用：$proxy" +
+                                        "（${it.message ?: "未知错误"}）"
                                 }
                             }
                         },

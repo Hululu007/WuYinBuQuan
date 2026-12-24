@@ -22,7 +22,7 @@ check("图标按钮替代文字", player.includes("R.drawable.ic_player_prev") &
   player.includes("R.drawable.ic_player_pause") &&
   !player.includes('Text("上一首"') && !player.includes('Text("下一首"'));
 check("点击提示3秒消失", player.includes("controlHint") &&
-  player.includes("delay(3_000)"));
+  player.includes("CONTROL_HINT_DELAY_MS = 3_000L"));
 check("可视化设置持久化", store.includes('"visualizer.effect"') &&
   store.includes('"visualizer.height_dp"') && store.includes("setParams"));
 check("设置页可视化编辑器", mine.includes("播放可视化") &&

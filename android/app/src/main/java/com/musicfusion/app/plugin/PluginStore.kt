@@ -1,5 +1,6 @@
 package com.musicfusion.app.plugin
 
+import com.musicfusion.app.settings.PluginSubscriptionSettings
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -70,6 +71,9 @@ class PluginManager(
     private val engine: PluginEngine,
     private val network: HostNetwork,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** fix82 订阅设置现读（代理选用/回退直连），宿主接设置存储。 */
+    private val subscriptionSettings: () -> PluginSubscriptionSettings =
+        { PluginSubscriptionSettings() },
 ) {
     suspend fun importFromText(
         source: String,
@@ -108,10 +112,10 @@ class PluginManager(
     }
 
     suspend fun importFromUrl(url: String): InstalledPlugin {
-        val resp = network.request(url)
-        if (resp.status !in 200..299)
-            throw PluginImportException("下载插件失败：HTTP ${resp.status}")
-        return importFromText(resp.body, sourceUrl = url, subscriptionUrl = url)
+        val normalized = normalizeSubscriptionUrl(url)
+        val body = fetchText(normalized, "插件")
+        return importFromText(
+            body, sourceUrl = normalized, subscriptionUrl = normalized)
     }
 
     // ---- fix63 插件在线订阅：单文件/清单导入 + 一键更新 ----
@@ -144,7 +148,8 @@ class PluginManager(
      * 下载导入，单个失败不中断其余。订阅来源与条目地址一并保留，
      * 供一键更新与版本对比。
      */
-    suspend fun importSubscription(url: String): SubscriptionImportResult {
+    suspend fun importSubscription(rawUrl: String): SubscriptionImportResult {
+        val url = normalizeSubscriptionUrl(rawUrl)
         val body = fetchText(url, "订阅地址")
         if (PluginFormatDetector.detect(body) != null) {
             val existed = storage.list().any { it.sourceUrl == url }
@@ -226,14 +231,62 @@ class PluginManager(
      * 一键更新全部订阅插件：按订阅分组重拉清单/单文件，
      * 只更新本机已装的订阅插件（清单新增插件不擅自安装，
      * 需重新订阅导入）；版本相同计入已是最新不重装脚本。
+     * [onProgress] 逐个插件回调（已处理/总数/插件名）供 UI 显示进度。
      */
-    suspend fun updateAllSubscriptions(): SubscriptionUpdateResult {
-        val installed = storage.list()
+    suspend fun updateAllSubscriptions(
+        onProgress: (done: Int, total: Int, label: String) -> Unit =
+            { _, _, _ -> },
+    ): SubscriptionUpdateResult =
+        updateSubscriptions(null, onProgress)
+
+    /** fix82 更新单个订阅（列表逐个更新）；无已装成员则按订阅导入。 */
+    suspend fun updateSubscription(
+        rawUrl: String,
+        onProgress: (done: Int, total: Int, label: String) -> Unit =
+            { _, _, _ -> },
+    ): SubscriptionUpdateResult {
+        val url = normalizeSubscriptionUrl(rawUrl)
+        val hasMember = storage.list().any {
+            (it.subscriptionUrl ?: it.sourceUrl) == url
+        }
+        if (!hasMember) {
+            val r = importSubscription(url)
+            return SubscriptionUpdateResult(
+                r.added + r.updated, 0, r.failures)
+        }
+        return updateSubscriptions(setOf(url), onProgress)
+    }
+
+    /** fix82 单个插件单独更新（按其订阅来源，只动这一首插件）。 */
+    suspend fun updateSubscriptionPlugin(
+        pluginId: String,
+    ): SubscriptionUpdateResult {
+        val member = storage.list().firstOrNull { it.id == pluginId }
+            ?: throw PluginImportException("插件不存在，无法单独更新")
+        val sub = member.subscriptionUrl ?: member.sourceUrl
+            ?: throw PluginImportException(
+                "「${member.name}」没有订阅来源，无法单独更新")
+        return updateSubscriptions(setOf(sub), { _, _, _ -> }, pluginId)
+    }
+
+    private suspend fun updateSubscriptions(
+        onlySubscriptions: Set<String>?,
+        onProgress: (done: Int, total: Int, label: String) -> Unit,
+        onlyPluginId: String? = null,
+    ): SubscriptionUpdateResult {
+        val installed = storage.list().filter {
+            onlyPluginId == null || it.id == onlyPluginId
+        }
         val subscriptions = installed
             .mapNotNull { it.subscriptionUrl ?: it.sourceUrl }
             .distinct()
+            .filter { onlySubscriptions == null || it in onlySubscriptions }
         if (subscriptions.isEmpty()) throw PluginImportException(
             "没有订阅插件：先用订阅地址导入，或用 URL 导入插件")
+        val total = installed.count {
+            (it.subscriptionUrl ?: it.sourceUrl) in subscriptions
+        }
+        var done = 0
         val updated = mutableListOf<InstalledPlugin>()
         var upToDate = 0
         val failures = mutableListOf<String>()
@@ -256,6 +309,7 @@ class PluginManager(
                                 body, sourceUrl = member.sourceUrl ?: sub,
                                 subscriptionUrl = sub, remoteVersion = remote)
                         }
+                        done++; onProgress(done, total, member.name)
                     }
                     continue
                 }
@@ -269,6 +323,7 @@ class PluginManager(
                     }
                     if (entry == null) {
                         failures += "${member.name}：订阅清单中已无此插件"
+                        done++; onProgress(done, total, member.name)
                         continue
                     }
                     if (entry.version != null &&
@@ -276,6 +331,7 @@ class PluginManager(
                     ) {
                         persistRemoteVersion(member, entry.version)
                         upToDate++
+                        done++; onProgress(done, total, member.name)
                         continue
                     }
                     try {
@@ -290,14 +346,32 @@ class PluginManager(
                         failures += "${member.name}：" +
                             (e.message ?: "更新失败")
                     }
+                    done++; onProgress(done, total, member.name)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 failures += "$sub：" + (e.message ?: "更新失败")
+                done += members.size
+                onProgress(done.coerceAtMost(total), total, sub)
             }
         }
         return SubscriptionUpdateResult(updated, upToDate, failures)
+    }
+
+    /**
+     * fix82 测试 GitHub 加速代理：经代理拉本项目 README 原始文件，
+     * 返回耗时 ms；失败抛错明示（设置页逐个测试选用）。
+     */
+    suspend fun testGithubProxy(proxy: String): Long {
+        val target = "https://raw.githubusercontent.com/" +
+            "shanmuxin86/WuYinBuQuan/main/README.md"
+        val started = clock()
+        val resp = network.request(
+            applyGithubProxy(proxy, target), timeoutMs = 10_000)
+        if (resp.status !in 200..299) throw PluginImportException(
+            "代理测试失败：HTTP ${resp.status}")
+        return (clock() - started).coerceAtLeast(0)
     }
 
     private suspend fun persistRemoteVersion(
@@ -308,16 +382,115 @@ class PluginManager(
         storage.upsert(plugin.copy(remoteVersion = remote), script)
     }
 
-    private suspend fun fetchText(url: String, what: String): String {
+    /**
+     * fix82 取文本：GitHub 地址走选用的国内加速代理，失败且
+     * 开了回退则自动切换直连；Gitee/通用地址国内直连不走代理。
+     * 清单条目地址同口径（条目是 GitHub 同样加速）。
+     */
+    private suspend fun fetchText(rawUrl: String, what: String): String {
+        val url = normalizeSubscriptionUrl(rawUrl)
         if (!url.startsWith("http://") && !url.startsWith("https://"))
-            throw PluginImportException("$what 不是 http(s) 地址：$url")
-        val resp = network.request(url)
-        if (resp.status !in 200..299)
-            throw PluginImportException("下载$what 失败：HTTP ${resp.status}")
-        return resp.body
+            throw PluginImportException("$what 不是 http(s) 地址：$rawUrl")
+        val settings = subscriptionSettings()
+        val candidates = fetchCandidates(url, settings)
+        var lastError: String? = null
+        for ((index, candidate) in candidates.withIndex()) {
+            try {
+                val resp = network.request(candidate)
+                if (resp.status in 200..299) return resp.body
+                lastError = "HTTP ${resp.status}"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e.message ?: "网络错误"
+            }
+            // 还有下一个候选（代理失败回退直连）则继续试
+            if (index == candidates.lastIndex) break
+        }
+        val via = if (candidates.size > 1)
+            "（代理与直连均失败）" else ""
+        throw PluginImportException(
+            "下载$what 失败：${lastError ?: "未知错误"}$via")
     }
 
     companion object {
+        /** fix82 订阅来源类型：GitHub 走加速代理，Gitee/通用直连。 */
+        enum class SubscriptionKind(val label: String) {
+            GITHUB("GitHub"),
+            GITEE("Gitee"),
+            GENERIC("通用"),
+        }
+
+        fun subscriptionKind(url: String): SubscriptionKind {
+            val host = runCatching { URL(url.trim()).host.lowercase() }
+                .getOrDefault("")
+            return when {
+                host == "github.com" || host.endsWith(".github.com") ||
+                    host == "raw.githubusercontent.com" ||
+                    host.endsWith(".githubusercontent.com") ->
+                    SubscriptionKind.GITHUB
+                host == "gitee.com" || host.endsWith(".gitee.com") ||
+                    host == "raw.giteeusercontent.com" ->
+                    SubscriptionKind.GITEE
+                else -> SubscriptionKind.GENERIC
+            }
+        }
+
+        /**
+         * fix82 地址规范化：仓库网页地址转原始文件地址，用户从
+         * GitHub/Gitee 页面复制 blob 链接也能直接订阅。
+         * github.com/<owner>/<repo>/blob/<branch>/<path>
+         *   -> raw.githubusercontent.com/<owner>/<repo>/<branch>/<path>
+         * gitee.com/<owner>/<repo>/blob/<branch>/<path>
+         *   -> gitee.com/<owner>/<repo>/raw/<branch>/<path>
+         * 其余地址原样（仅去首尾空白）。
+         */
+        fun normalizeSubscriptionUrl(raw: String): String {
+            val url = raw.trim()
+            val parsed = runCatching { URL(url) }.getOrNull()
+                ?: return url
+            val parts = parsed.path.split('/').filter { it.isNotEmpty() }
+            if (parts.size >= 5 && parts[2] == "blob") {
+                val rest = parts.drop(3).joinToString("/")
+                return when (subscriptionKind(url)) {
+                    SubscriptionKind.GITHUB ->
+                        "https://raw.githubusercontent.com/" +
+                            "${parts[0]}/${parts[1]}/$rest"
+                    SubscriptionKind.GITEE ->
+                        "https://gitee.com/${parts[0]}/${parts[1]}" +
+                            "/raw/$rest"
+                    SubscriptionKind.GENERIC -> url
+                }
+            }
+            return url
+        }
+
+        /** fix82 代理拼接：支持 {url} 占位或前缀拼接（自动补 /）。 */
+        fun applyGithubProxy(proxy: String, url: String): String {
+            val prefix = proxy.trim()
+            if (prefix.isEmpty()) return url
+            if (prefix.contains("{url}"))
+                return prefix.replace("{url}", url)
+            return prefix.trimEnd('/') + "/" + url
+        }
+
+        /**
+         * fix82 取链候选顺序：GitHub 且选用了代理时先代理、
+         * 开回退再直连；未选代理/Gitee/通用只直连。
+         */
+        fun fetchCandidates(
+            url: String,
+            settings: PluginSubscriptionSettings,
+        ): List<String> {
+            val proxy = settings.selectedProxy?.takeIf { it.isNotBlank() }
+            if (subscriptionKind(url) != SubscriptionKind.GITHUB ||
+                proxy == null
+            ) return listOf(url)
+            val proxied = applyGithubProxy(proxy, url)
+            return if (settings.fallbackDirect && proxied != url)
+                listOf(proxied, url) else listOf(proxied)
+        }
+
         /** 版本号比较：按 ._- 分段数值比较，非数值段按字符串。 */
         fun compareVersions(a: String, b: String): Int {
             fun parts(v: String) = v.trim().trimStart('v', 'V')

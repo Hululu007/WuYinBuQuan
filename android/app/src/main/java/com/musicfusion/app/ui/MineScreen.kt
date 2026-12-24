@@ -42,6 +42,8 @@ import com.musicfusion.app.plugin.InstalledPlugin
 import com.musicfusion.app.player.VisualizerEffect
 import com.musicfusion.app.settings.PlaybackSettingsStore
 import com.musicfusion.app.settings.DeviceConnectionSettings
+import com.musicfusion.app.settings.PluginAutoUpdateMode
+import com.musicfusion.app.settings.PluginSubscriptionSettings
 import com.musicfusion.app.settings.VisualizerSettings
 import com.musicfusion.app.settings.DiscoverSourceSettings
 import com.musicfusion.app.settings.PlayerControlSettings
@@ -132,6 +134,9 @@ data class MineUiState(
     /** fix80 设备连接开关（车载蓝牙四开关 + DLNA）。 */
     val deviceConnection: DeviceConnectionSettings =
         DeviceConnectionSettings(),
+    /** fix82 插件订阅设置（订阅列表/GitHub代理/自动更新三档）。 */
+    val pluginSubscription: PluginSubscriptionSettings =
+        PluginSubscriptionSettings(),
 )
 
 /** 设置层级（fix38）：一级目录 + 子页，现有设置项全部保留只归类。 */
@@ -184,6 +189,13 @@ fun MineScreen(
     /** fix63 在线订阅导入（单文件/清单）与一键更新全部。 */
     onImportSubscription: (String) -> Unit = {},
     onUpdateAllSubscriptions: () -> Unit = {},
+    /** fix82 订阅设置变更（列表/代理选用/自动更新三档）。 */
+    onPluginSubscriptionChange: (PluginSubscriptionSettings) -> Unit = {},
+    /** fix82 更新单个订阅 / 单个插件 / 立即检查 / 测试代理。 */
+    onUpdateSubscription: (String) -> Unit = {},
+    onUpdateSubscriptionPlugin: (InstalledPlugin) -> Unit = {},
+    onCheckSubscriptionUpdates: () -> Unit = {},
+    onTestGithubProxy: (String) -> Unit = {},
     /** 底部菜单入口开关切换（仅我的/MV/K歌/电台，发现/设置常驻）。 */
     onNavTabToggle: (Tab, Boolean) -> Unit = { _, _ -> },
     onNavOrderChange: (List<Tab>) -> Unit = {},
@@ -275,7 +287,8 @@ fun MineScreen(
             "播放控制 进度条 滑块 时间标签",
             SettingsPage.UI_NAV, sectionBase + 5),
         SettingsEntry("音源插件", "设置 › 插件与音源",
-            "插件 音源 导入 MusicFree LX 备份",
+            "插件 音源 导入 MusicFree LX 备份 订阅 GitHub Gitee " +
+                "加速代理 自动更新 一键更新",
             SettingsPage.PLUGINS, sectionBase + 1),
         SettingsEntry("NAS服务器", "设置 › 曲库与存储",
             "NAS 服务器 连接 同步 曲库 Jellyfin Navidrome Subsonic 只读",
@@ -733,17 +746,43 @@ fun MineScreen(
             }
         }
         item {
-            // fix63 在线订阅（原型口径）：输入订阅地址导入
-            // （单文件/清单），一键更新全部订阅插件
+            // fix82 在线订阅三节（原型确认）：订阅地址列表
+            // （GitHub走加速代理/Gitee国内直连/通用直连，自动识别）、
+            // GitHub国内加速代理（预设+自定义、单选选用、可测试删除、
+            // 失败自动切换回退直连）、一键更新全部逐个进度 +
+            // 自动更新关闭/仅提醒/自动更新三档
             var subscriptionUrl by remember { mutableStateOf("") }
+            var customProxy by remember { mutableStateOf("") }
+            val subSettings = state.pluginSubscription
+            val savedSubscriptions = (
+                subSettings.subscriptions +
+                    state.plugins.mapNotNull {
+                        it.subscriptionUrl ?: it.sourceUrl
+                    }
+                ).distinct()
+                .filter { it !in subSettings.hiddenSubscriptions }
+            Column(
+                verticalArrangement =
+                    Arrangement.spacedBy(tokens.sectionSpacing),
+            ) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
             ) {
-                Column(modifier = Modifier.padding(tokens.cardPadding)) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
                     Text(
-                        "在线订阅", fontSize = tokens.itemTitleSize,
+                        "在线订阅地址", fontSize = tokens.itemTitleSize,
                         fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "GitHub 订阅走选用的加速代理，Gitee 国内直连，" +
+                            "通用地址直连；仓库 blob 网页链接自动转原始文件",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
                     )
                     Row(
                         verticalAlignment =
@@ -752,7 +791,9 @@ fun MineScreen(
                         OutlinedTextField(
                             value = subscriptionUrl,
                             onValueChange = { subscriptionUrl = it },
-                            label = { Text("订阅地址（单文件或清单）") },
+                            label = {
+                                Text("订阅地址（单文件或清单）")
+                            },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
@@ -760,11 +801,233 @@ fun MineScreen(
                             enabled = subscriptionUrl.trim()
                                 .startsWith("http"),
                             onClick = {
-                                onImportSubscription(subscriptionUrl.trim())
+                                onImportSubscription(
+                                    subscriptionUrl.trim())
                                 subscriptionUrl = ""
                             },
                         ) { Text("订阅导入") }
                     }
+                    if (savedSubscriptions.isEmpty()) {
+                        Text(
+                            "暂无已保存订阅：导入后保存在此列表，" +
+                                "可逐个更新或删除（删订阅保留已装插件）",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    savedSubscriptions.forEach { sub ->
+                        val kind = com.musicfusion.app.plugin
+                            .PluginManager.subscriptionKind(sub)
+                        val kindLabel = when (kind) {
+                            com.musicfusion.app.plugin.PluginManager
+                                .SubscriptionKind.GITHUB ->
+                                if (subSettings.selectedProxy != null)
+                                    "GitHub · 走加速代理"
+                                else "GitHub · 直连"
+                            com.musicfusion.app.plugin.PluginManager
+                                .SubscriptionKind.GITEE ->
+                                "Gitee · 国内直连"
+                            com.musicfusion.app.plugin.PluginManager
+                                .SubscriptionKind.GENERIC ->
+                                "通用 · 直连"
+                        }
+                        Column {
+                            Text(
+                                sub, fontSize = tokens.captionSize,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement =
+                                    Arrangement.SpaceBetween,
+                                verticalAlignment = androidx.compose.ui
+                                    .Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    kindLabel,
+                                    fontSize = tokens.captionSize,
+                                    color = tokens.primary,
+                                )
+                                Row {
+                                    TextButton(onClick = {
+                                        onUpdateSubscription(sub)
+                                    }) { Text("更新此订阅") }
+                                    TextButton(onClick = {
+                                        onPluginSubscriptionChange(
+                                            subSettings.copy(
+                                                subscriptions =
+                                                    subSettings
+                                                        .subscriptions
+                                                        - sub,
+                                                hiddenSubscriptions =
+                                                    (subSettings
+                                                        .hiddenSubscriptions
+                                                        + sub).distinct(),
+                                            ),
+                                        )
+                                    }) { Text("删除") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "GitHub 国内加速代理",
+                        fontSize = tokens.itemTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "单选选用，GitHub 订阅与插件下载经代理拉取；" +
+                            "Gitee 与通用地址不走代理",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    // 直连选项（不选用任何代理）
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (subSettings.selectedProxy == null)
+                                "● 直连（不使用代理）"
+                            else "○ 直连（不使用代理）",
+                            fontSize = tokens.bodySize,
+                            color = if (subSettings.selectedProxy == null)
+                                tokens.primary else tokens.onSurface,
+                            modifier = Modifier.weight(1f).clickable {
+                                onPluginSubscriptionChange(
+                                    subSettings.copy(selectedProxy = null))
+                            },
+                        )
+                    }
+                    subSettings.allProxies.forEach { proxy ->
+                        val selected =
+                            subSettings.selectedProxy == proxy
+                        val isCustom = proxy in subSettings.customProxies
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement =
+                                Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui
+                                .Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                (if (selected) "● " else "○ ") + proxy +
+                                    if (isCustom) "（自定义）" else "",
+                                fontSize = tokens.bodySize,
+                                color = if (selected) tokens.primary
+                                    else tokens.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).clickable {
+                                    onPluginSubscriptionChange(
+                                        subSettings.copy(
+                                            selectedProxy = proxy))
+                                },
+                            )
+                            TextButton(onClick = {
+                                onTestGithubProxy(proxy)
+                            }) { Text("测试") }
+                            if (isCustom) {
+                                TextButton(onClick = {
+                                    onPluginSubscriptionChange(
+                                        subSettings.copy(
+                                            customProxies = subSettings
+                                                .customProxies - proxy,
+                                            selectedProxy =
+                                                if (selected) null
+                                                else subSettings
+                                                    .selectedProxy,
+                                        ),
+                                    )
+                                }) { Text("删除") }
+                            }
+                        }
+                    }
+                    Row(
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = customProxy,
+                            onValueChange = { customProxy = it },
+                            label = {
+                                Text("自定义代理（https://…/）")
+                            },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            enabled = customProxy.trim()
+                                .startsWith("http"),
+                            onClick = {
+                                val proxy = customProxy.trim()
+                                    .let {
+                                        if (it.endsWith("/") ||
+                                            it.contains("{url}")) it
+                                        else "$it/"
+                                    }
+                                onPluginSubscriptionChange(
+                                    subSettings.copy(
+                                        customProxies = (subSettings
+                                            .customProxies + proxy)
+                                            .distinct(),
+                                        selectedProxy = proxy,
+                                    ),
+                                )
+                                customProxy = ""
+                            },
+                        ) { Text("添加并选用") }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "代理失败自动切换回退直连",
+                            fontSize = tokens.bodySize,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = subSettings.fallbackDirect,
+                            onCheckedChange = { checked ->
+                                onPluginSubscriptionChange(
+                                    subSettings.copy(
+                                        fallbackDirect = checked))
+                            },
+                        )
+                    }
+                }
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "一键更新与自动更新",
+                        fontSize = tokens.itemTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -775,6 +1038,7 @@ fun MineScreen(
                             "订阅插件保留来源与版本对比",
                             fontSize = tokens.captionSize,
                             color = tokens.onSurfaceMuted,
+                            modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = onUpdateAllSubscriptions) {
                             Text(
@@ -784,7 +1048,64 @@ fun MineScreen(
                                 else "一键更新全部")
                         }
                     }
+                    Text(
+                        "自动更新", fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(tokens.chipSpacing),
+                    ) {
+                        PluginAutoUpdateMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected =
+                                    subSettings.autoUpdateMode == mode,
+                                onClick = {
+                                    onPluginSubscriptionChange(
+                                        subSettings.copy(
+                                            autoUpdateMode = mode))
+                                },
+                                label = { Text(mode.label) },
+                            )
+                        }
+                    }
+                    Text(
+                        when (subSettings.autoUpdateMode) {
+                            PluginAutoUpdateMode.OFF ->
+                                "不自动检查，只手动一键更新"
+                            PluginAutoUpdateMode.REMIND ->
+                                "检查到新版本只提醒，不擅自换脚本"
+                            PluginAutoUpdateMode.AUTO ->
+                                "检查到新版本自动更新（保留启停状态）"
+                        },
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "打开应用时检查",
+                            fontSize = tokens.bodySize,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = subSettings.checkOnLaunch,
+                            onCheckedChange = { checked ->
+                                onPluginSubscriptionChange(
+                                    subSettings.copy(
+                                        checkOnLaunch = checked))
+                            },
+                        )
+                    }
+                    TextButton(onClick = onCheckSubscriptionUpdates) {
+                        Text("立即检查更新")
+                    }
                 }
+            }
             }
         }
         item {
@@ -902,7 +1223,16 @@ fun MineScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    TextButton(onClick = { pendingRemove = plugin }) { Text("移除") }
+                    Row {
+                        if (subUrl != null) {
+                            TextButton(onClick = {
+                                onUpdateSubscriptionPlugin(plugin)
+                            }) { Text("单独更新") }
+                        }
+                        TextButton(onClick = {
+                            pendingRemove = plugin
+                        }) { Text("移除") }
+                    }
                 }
             }
         }
