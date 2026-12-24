@@ -182,8 +182,15 @@ class PlayerViewModel(
         }
     }
 
-    /** 队列回调入口：PlaybackQueue.onTrackChanged 转发到此。 */
-    fun onTrackChanged(track: MergedTrackUi, badge: SourceBadgeUi) {
+    /**
+     * 队列回调入口：PlaybackQueue.onTrackChanged 转发到此。
+     * actualQuality 为在线实际音质（fix88 降档后为降后档），
+     * 播放页来源行注明实际音质；本地/NAS 为 null 不标注。
+     */
+    fun onTrackChanged(
+        track: MergedTrackUi, badge: SourceBadgeUi,
+        actualQuality: QualityTier? = null,
+    ) {
         // fix77：先取消上一首的歌词 Job 再起新一轮（下方赋值）
         lyricJob?.cancel()
         lyricJob = null
@@ -199,7 +206,11 @@ class PlayerViewModel(
         }
         _state.update {
             it.copy(title = track.title, artistText = track.artistText,
-                sourceLabel = badge.label, isPlaying = true,
+                sourceLabel = badge.label + (actualQuality?.let {
+                    " · " +
+                        com.musicfusion.app.settings.QualityLogic
+                            .label(it)
+                } ?: ""), isPlaying = true,
                 durationMs = track.durationMs ?: 0, lyricLines = emptyList(),
                 coverSource = coverResolver(track, badge),
                 // MV 入口可用：曲目声明 / NAS MV 来源 / 有 MV 插件可搜候选
@@ -1323,8 +1334,6 @@ class PlayerViewModel(
     }
 
     companion object {
-        /** 音质档位默认标准（320k），设置页可调。 */
-        val DEFAULT_QUALITY = QualityTier.STANDARD
         /** MV 多插件搜索 / 点选取链单插件超时（与频道页 15s 口径一致）。 */
         private const val MV_SEARCH_TIMEOUT_MS = 15_000L
     }

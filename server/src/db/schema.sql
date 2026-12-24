@@ -125,6 +125,8 @@ CREATE TABLE IF NOT EXISTS download_tasks (
   -- MV 入库附加元数据 JSON（recordingId/songDurationMs/mv 声明，见 protocol）
   meta_json     TEXT,
   source_id     TEXT,
+  -- fix88 音频下载实际音质档记录（low/standard/high/super，旧任务为空）
+  quality       TEXT,
   status        TEXT NOT NULL DEFAULT 'pending'
                 CHECK (status IN ('pending','downloading','ingesting','done','failed')),
   title         TEXT NOT NULL,

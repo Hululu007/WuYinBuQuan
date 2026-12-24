@@ -573,6 +573,14 @@ private fun DownloadCard(
                 downloadStatusText(task), fontSize = tokens.captionSize,
                 color = tokens.onSurfaceMuted,
             )
+            // fix88 实际音质行：降档明示选定档，MV 显示清晰度，
+            // 旧任务无音质列不显示
+            downloadQualityText(task)?.let { qualityText ->
+                Text(
+                    qualityText, fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+            }
             if (task.status == "downloading" || task.status == "tagging") {
                 if (task.progress > 0f) {
                     LinearProgressIndicator(
@@ -665,6 +673,20 @@ private fun TrackRow(
         }
         }
     }
+}
+
+/** fix88 任务行音质文案（音频四档/MV 清晰度，旧任务为空不显示）。 */
+private fun downloadQualityText(task: DownloadTaskRow): String? {
+    val actual = task.actualQuality?.takeIf { it.isNotBlank() }
+        ?: return null
+    val actualTier = com.musicfusion.app.settings.QualityLogic
+        .parseTier(actual)
+    return if (actualTier != null)
+        com.musicfusion.app.settings.QualityLogic.taskQualityText(
+            com.musicfusion.app.settings.QualityLogic
+                .parseTier(task.requestedQuality),
+            actualTier)
+    else "音质 $actual"
 }
 
 private fun downloadStatusText(task: DownloadTaskRow): String = when (task.status) {

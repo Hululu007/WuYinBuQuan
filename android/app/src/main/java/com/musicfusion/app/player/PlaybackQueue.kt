@@ -52,7 +52,11 @@ class PlaybackQueue(
     private val pluginById: (String) -> LoadedPlugin?,
     /** locator → 原始 PluginTrack（rawJson 透传），本地/NAS 来源返回 null。 */
     private val trackOf: (SourceBadgeUi) -> PluginTrack?,
-    private val onTrackChanged: (MergedTrackUi, SourceBadgeUi) -> Unit = { _, _ -> },
+    /** 起播成功回调；actualQuality 为在线实际音质（降档后为降后档，
+     *  本地/NAS 来源为 null，播放页据此注明实际音质）。 */
+    private val onTrackChanged:
+        (MergedTrackUi, SourceBadgeUi, QualityTier?) -> Unit =
+        { _, _, _ -> },
     /** 切歌乐观通知：点新歌立即切 UI（不等取链），旧声同步停掉。 */
     private val onTrackLoading: (MergedTrackUi) -> Unit = {},
     private val onAllSourcesFailed: (MergedTrackUi, String) -> Unit = { _, _ -> },
@@ -73,6 +77,9 @@ class PlaybackQueue(
     private val carAutoPause: () -> Boolean = { true },
     /** fix86 来电/导航压低现读（默认开，开关变化即时对齐焦点管理）。 */
     private val duckOnCallNav: () -> Boolean = { true },
+    /** fix88 在线播放默认音质现读（设置›播放，默认标准 320k；
+     *  与下载默认音质、NAS 转码省流/手动码率互不影响）。 */
+    private val playQuality: () -> QualityTier = { QualityTier.STANDARD },
 ) {
     /** 启动前台服务用 applicationContext，避免持有 Activity 引用。 */
     private val appContext: Context = context.applicationContext
@@ -111,7 +118,6 @@ class PlaybackQueue(
     // 在途取链回来时若代次已变直接丢弃，防止旧曲取链迟到覆盖新点击
     // （真机回归：点新歌却仍显示/播放上一首）。
     private var generation: Int = 0
-    private var preferredQuality: QualityTier = QualityTier.STANDARD
 
     /**
      * fix77 在途起播 Job：setQueue/next/previous/switchSource/
@@ -465,7 +471,7 @@ class PlaybackQueue(
                     ?: "${badge.label} 取链失败"
             }
             if (resolved != null) {
-                val (url, headers) = resolved
+                val (url, headers, actualQuality) = resolved
                 httpFactory.setDefaultRequestProperties(headers)
                 // fix77：MediaItem 带 MediaMetadata，通知栏/锁屏/
                 // 媒体会话据此显示歌名/歌手/专辑/封面。coverUrl
@@ -514,7 +520,7 @@ class PlaybackQueue(
                 // ensureStarted 内已捕获不崩溃，播放本身继续，
                 // 回前台 togglePlay 恢复/再点播时重新拉起。
                 PlaybackService.ensureStarted(appContext)
-                onTrackChanged(track, badge)
+                onTrackChanged(track, badge, actualQuality)
                 return
             }
             sourceIndex++
@@ -540,19 +546,37 @@ class PlaybackQueue(
     private suspend fun resolveUrl(
         track: MergedTrackUi,
         badge: SourceBadgeUi,
-    ): Pair<String, Map<String, String>>? = when (badge.kind) {
-        BadgeKind.LOCAL_FILE -> badge.locator to emptyMap()
-        BadgeKind.NAS_FILE -> resolveNasUrl(track, badge)
-        BadgeKind.ONLINE -> {
-            val plugin = badge.pluginId?.let(pluginById)
-                ?: throw IllegalStateException("${badge.label} 插件未加载/未启用")
-            val pluginTrack = trackOf(badge)
-                ?: throw IllegalStateException("缺少原始歌曲信息，请重新搜索后播放")
-            val result = plugin.playUrl(pluginTrack, preferredQuality)
-            result.url to result.headers
+    ): Triple<String, Map<String, String>, QualityTier?>? =
+        when (badge.kind) {
+            BadgeKind.LOCAL_FILE ->
+                Triple(badge.locator, emptyMap(), null)
+            BadgeKind.NAS_FILE -> resolveNasUrl(track, badge)
+                ?.let { (url, headers) -> Triple(url, headers, null) }
+            BadgeKind.ONLINE -> {
+                val plugin = badge.pluginId?.let(pluginById)
+                    ?: throw IllegalStateException(
+                        "${badge.label} 插件未加载/未启用")
+                val pluginTrack = trackOf(badge)
+                    ?: throw IllegalStateException(
+                        "缺少原始歌曲信息，请重新搜索后播放")
+                // fix88 按在线播放默认音质取链；该档取链失败
+                // 自动降一档再试（原型口径），实际音质随回调
+                // 注明播放页；降档仍失败抛原错误走换源
+                val preferred = playQuality()
+                try {
+                    val result = plugin.playUrl(pluginTrack, preferred)
+                    Triple(result.url, result.headers, preferred)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val lower = QualityTier.entries
+                        .getOrNull(preferred.ordinal - 1) ?: throw e
+                    val result = plugin.playUrl(pluginTrack, lower)
+                    Triple(result.url, result.headers, lower)
+                }
+            }
+            BadgeKind.MV, BadgeKind.ACCOMPANIMENT -> null // 二三期
         }
-        BadgeKind.MV, BadgeKind.ACCOMPANIMENT -> null // 二三期
-    }
 
     private fun resolveNasUrl(
         track: MergedTrackUi,

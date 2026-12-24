@@ -69,6 +69,45 @@ class DownloadRetryLogicTest {
     }
 
     @Test
+    fun fix88FourTierReresolveAndAutoDowngradeSwitch() {
+        // 选定高品质：失效先同档重新取链，再降标准
+        assertEquals("HIGH", DownloadRetryLogic.nextReresolveQuality(
+            DownloadRetryLogic.STAGE_NONE, requestedQuality = "HIGH"))
+        assertEquals("STANDARD", DownloadRetryLogic.nextReresolveQuality(
+            DownloadRetryLogic.STAGE_RERESOLVED,
+            requestedQuality = "HIGH"))
+        assertEquals(null, DownloadRetryLogic.nextReresolveQuality(
+            DownloadRetryLogic.STAGE_DOWNGRADED,
+            requestedQuality = "HIGH"))
+        // 自动降档关：同档重新取链仍可，降档止步
+        assertTrue(DownloadRetryLogic.shouldAutoReresolve(
+            404, DownloadRetryLogic.STAGE_NONE, hasPluginInfo = true,
+            autoDowngrade = false))
+        assertFalse(DownloadRetryLogic.shouldAutoReresolve(
+            404, DownloadRetryLogic.STAGE_RERESOLVED,
+            hasPluginInfo = true, autoDowngrade = false))
+        assertEquals(null, DownloadRetryLogic.nextReresolveQuality(
+            DownloadRetryLogic.STAGE_RERESOLVED,
+            requestedQuality = "HIGH", autoDowngrade = false))
+        // 选定流畅无可降：同档一次后止步
+        assertEquals("LOW", DownloadRetryLogic.nextReresolveQuality(
+            DownloadRetryLogic.STAGE_NONE, requestedQuality = "LOW"))
+        assertEquals(null, DownloadRetryLogic.nextReresolveQuality(
+            DownloadRetryLogic.STAGE_RERESOLVED,
+            requestedQuality = "LOW"))
+        // 未知/旧任务音质回落标准口径（fix87 行为不变）
+        assertEquals("STANDARD", DownloadRetryLogic.normalizeQuality(null))
+        assertEquals("STANDARD",
+            DownloadRetryLogic.normalizeQuality("720p"))
+        // 自动降档关失败文案提示换音质/换来源
+        assertEquals(
+            "来源直链已失效（HTTP 404），已重新取链仍失败且自动降档已关，请换音质或换一个来源下载",
+            DownloadRetryLogic.failureMessage(
+                404, DownloadRetryLogic.STAGE_RERESOLVED,
+                hasPluginInfo = true, autoDowngrade = false))
+    }
+
+    @Test
     fun failureMessageIsHumanAndKeepsStatusCode() {
         assertEquals(
             "来源直链已失效（HTTP 404），已重新取链并降音质仍失败，请换一个来源下载",

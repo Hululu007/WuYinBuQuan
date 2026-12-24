@@ -280,11 +280,16 @@ class SyncManager(
                 .toFloat().coerceIn(0f, 1f)
             val error = if (task.isNull("error")) null
                 else task.optString("error").takeIf { it.isNotBlank() }
+            // fix88 服务端回读实际音质（旧服务端无此字段保留本地镜像）
+            val serverQuality = task.optString("quality")
+                .takeIf { it.isNotBlank() }?.uppercase()
+            val actualQuality = serverQuality ?: row.actualQuality
             if (status != row.status || progress != row.progress ||
-                error != row.error
+                error != row.error || actualQuality != row.actualQuality
             ) {
                 database.downloadTasks().update(row.copy(
                     status = status, progress = progress, error = error,
+                    actualQuality = actualQuality,
                     updatedAt = Instant.now().toString(),
                 ))
                 // 入库完成即刷 NAS 曲库镜像，NAS 页立刻有这首（fix45）
@@ -343,6 +348,9 @@ class SyncManager(
         songDurationMs: Long? = null,
         mvMeta: JSONObject? = null,
         lyricsLinesJson: String? = null,
+        /** fix88 选定/实际音质档名（任务行明示，实际随服务端回读）。 */
+        requestedQuality: String? = null,
+        actualQuality: String? = null,
     ): Result<String> {
         val client = client()
             ?: return Result.failure(IllegalStateException("未连接服务端"))
@@ -353,6 +361,7 @@ class SyncManager(
                 target = target, recordingId = recordingId,
                 songDurationMs = songDurationMs, mvMeta = mvMeta,
                 lyricsLinesJson = lyricsLinesJson,
+                quality = actualQuality?.lowercase(),
             )
             // fix48 服务端判重命中：不建任务不下载，回显已存在
             if (task.optBoolean("duplicate")) {
@@ -377,6 +386,8 @@ class SyncManager(
                         .toFloat().coerceIn(0f, 1f),
                     recordingId = recordingId,
                     createdAt = now, updatedAt = now,
+                    requestedQuality = requestedQuality,
+                    actualQuality = actualQuality,
                 ))
                 ensureNasPolling()
             }

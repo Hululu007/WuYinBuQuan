@@ -115,6 +115,12 @@ export interface CreateDownloadTaskRequest {
   target: Extract<DownloadTarget, "nas" | "mv">;
   /** 客户端插件解析出的地址与请求头，服务端据此下载刮削入库。 */
   url: string;
+  /**
+   * fix88 音频下载实际音质档（low/standard/high/super）：地址已由
+   * 客户端按所选音质取链，服务端只记录展示（任务行明示实际
+   * 音质），不据此再选链；旧客户端不传、旧服务端忽略。
+   */
+  quality?: "low" | "standard" | "high" | "super";
   headers?: Record<string, string>;
   title: string;
   artists: string[];
@@ -148,6 +154,8 @@ export interface DownloadTask {
   target: Extract<DownloadTarget, "nas" | "mv">;
   title: string;
   progress: number;
+  /** fix88 音频实际音质档（客户端取链档位记录，旧任务为空）。 */
+  quality?: string;
   /** 入库完成后匹配到的 Recording。 */
   recordingId?: string;
   /** 入库完成后落的 Source id（MV 任务即 kind="mv" 来源，可拼 streamUrl）。 */

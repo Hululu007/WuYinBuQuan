@@ -41,6 +41,10 @@ import com.musicfusion.app.player.DataSaverMode
 import com.musicfusion.app.plugin.InstalledPlugin
 import com.musicfusion.app.player.VisualizerEffect
 import com.musicfusion.app.settings.PlaybackSettingsStore
+import com.musicfusion.app.settings.DownloadDestMode
+import com.musicfusion.app.settings.QualityLogic
+import com.musicfusion.app.settings.QualitySettings
+import com.musicfusion.app.plugin.QualityTier
 import com.musicfusion.app.settings.DeviceConnectionSettings
 import com.musicfusion.app.settings.PluginAutoUpdateMode
 import com.musicfusion.app.settings.PluginSubscriptionSettings
@@ -137,6 +141,8 @@ data class MineUiState(
     /** fix82 插件订阅设置（订阅列表/GitHub代理/自动更新三档）。 */
     val pluginSubscription: PluginSubscriptionSettings =
         PluginSubscriptionSettings(),
+    /** fix88 音质设置（下载/播放默认音质、默认去向、自动降档）。 */
+    val qualitySettings: QualitySettings = QualitySettings(),
 )
 
 /** 设置层级（fix38）：一级目录 + 子页，现有设置项全部保留只归类。 */
@@ -209,6 +215,11 @@ fun MineScreen(
     onOpenVisualizer: () -> Unit = {},
     /** fix80 设备连接开关变更。 */
     onDeviceConnectionChange: (DeviceConnectionSettings) -> Unit = {},
+    /** fix88 音质设置变更（下载/播放默认音质、默认去向、自动降档）。 */
+    onDownloadQualityChange: (QualityTier) -> Unit = {},
+    onPlayQualityChange: (QualityTier) -> Unit = {},
+    onDownloadDestModeChange: (DownloadDestMode) -> Unit = {},
+    onAutoDowngradeChange: (Boolean) -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     val cardShape = RoundedCornerShape(tokens.cardRadius)
@@ -295,9 +306,15 @@ fun MineScreen(
             SettingsPage.LIBRARY, nasIndex),
         SettingsEntry("存储管理", "设置 › 曲库与存储",
             "存储 下载目录 清理 占用", SettingsPage.LIBRARY, nasIndex + 1),
-        SettingsEntry("播放设置", "设置 › 播放",
-            "音质 省流 码率 睡眠定时 转码",
+        SettingsEntry("下载设置", "设置 › 曲库与存储 › 下载设置",
+            "音质 下载音质 默认音质 下载默认音质 默认去向 自动降档",
+            SettingsPage.LIBRARY, sectionBase + 3),
+        SettingsEntry("在线播放默认音质", "设置 › 播放",
+            "音质 播放音质 默认音质 在线播放",
             SettingsPage.PLAYBACK, sectionBase + 1),
+        SettingsEntry("播放设置", "设置 › 播放",
+            "省流 码率 睡眠定时 转码",
+            SettingsPage.PLAYBACK, sectionBase + 2),
         SettingsEntry("车载蓝牙", "设置 › 设备连接",
             "设备连接 车载 蓝牙 汽车 音响 自动播放 自动暂停 车载歌词",
             SettingsPage.DEVICES, sectionBase + 1),
@@ -439,9 +456,9 @@ fun MineScreen(
                 Triple(SettingsPage.PLUGINS, "插件与音源",
                     "音源插件导入 · 启停 · 备份"),
                 Triple(SettingsPage.LIBRARY, "曲库与存储",
-                    "NAS服务器 · 存储管理"),
+                    "NAS服务器 · 下载设置 · 存储管理"),
                 Triple(SettingsPage.PLAYBACK, "播放",
-                    "省流 · 码率 · 睡眠定时"),
+                    "在线播放音质 · 省流 · 码率 · 睡眠定时"),
                 Triple(SettingsPage.DEVICES, "设备连接",
                     "车载蓝牙 · 耳机音箱 · DLNA投放"),
                 Triple(SettingsPage.ABOUT, "关于",
@@ -1358,6 +1375,91 @@ fun MineScreen(
                 }
             }
         }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 3)),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "下载设置", fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "下载默认音质", fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    QualityChips(
+                        state.qualitySettings.downloadQuality,
+                        onDownloadQualityChange)
+                    Text(
+                        "点下载时面板默认预选这一档，单次可在面板里改选；" +
+                            "与在线播放默认音质（设置 › 播放）分开设置、互不影响。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    Text(
+                        "默认下载去向", fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    DownloadDestChips(
+                        state.qualitySettings.destMode,
+                        onDownloadDestModeChange)
+                    Text(
+                        when (state.qualitySettings.destMode) {
+                            DownloadDestMode.REMEMBER ->
+                                "记住上次：下载面板默认选上次用的去向" +
+                                    "（当前：" +
+                                    (if (state.qualitySettings.lastDest ==
+                                        com.musicfusion.app.data
+                                            .DownloadTarget.NAS
+                                    ) "NAS" else "本机") +
+                                    "），面板里仍可临时改选。" +
+                                    "存 NAS 仅五音不全服务器，未配置/只读时" +
+                                    "自动回本机并注明。"
+                            DownloadDestMode.LOCAL ->
+                                "固定本机：下载面板默认存本机，" +
+                                    "面板里仍可临时改选存 NAS。"
+                            DownloadDestMode.NAS ->
+                                "固定 NAS：下载面板默认存 NAS" +
+                                    "（仅五音不全服务器）；未配置/只读/已断开时" +
+                                    "自动回本机并在面板注明，面板里仍可临时改选。"
+                        },
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "音质不可用时自动降档",
+                                fontSize = tokens.bodySize,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                "选定音质取链失败/直链失效时，自动降一档再试，" +
+                                    "下载任务行明示实际音质；关掉则直接失败并" +
+                                    "提示换音质/换来源",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                        Switch(
+                            checked = state.qualitySettings.autoDowngrade,
+                            onCheckedChange = onAutoDowngradeChange,
+                        )
+                    }
+                }
+            }
+        }
         }
         if (settingsPage == SettingsPage.PLAYBACK) {
         item {
@@ -1375,6 +1477,36 @@ fun MineScreen(
             Card(
                 modifier = Modifier.fillMaxWidth()
                     .then(highlightModifier(sectionBase + 1)),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "在线播放默认音质",
+                        fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    QualityChips(
+                        state.qualitySettings.playQuality,
+                        onPlayQualityChange)
+                    Text(
+                        "在线播放按这一档向插件取链，该档不可用时自动降一档" +
+                            "并在播放页注明实际音质。与下载默认音质" +
+                            "（设置 › 曲库与存储 › 下载设置）分开设置；" +
+                            "与下方 NAS 转码省流/手动码率（只管 NAS 服务器" +
+                            "转码选源）也互不影响，三处各管各的。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 2)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -2595,6 +2727,51 @@ private fun PlayerStyleChips(
                 selected = style == selected,
                 onClick = { onChange(style) },
                 label = { Text(style.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+}
+
+/** fix88 音质四档单选 chips（流畅/标准/高品质/超清，原型 qchips）。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QualityChips(
+    selected: QualityTier,
+    onChange: (QualityTier) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        QualityTier.entries.forEach { tier ->
+            FilterChip(
+                selected = tier == selected,
+                onClick = { onChange(tier) },
+                label = {
+                    Text(QualityLogic.label(tier), fontSize = tokens.bodySize)
+                },
+            )
+        }
+    }
+}
+
+/** fix88 默认下载去向单选 chips（记住上次/固定本机/固定 NAS）。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DownloadDestChips(
+    selected: DownloadDestMode,
+    onChange: (DownloadDestMode) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val labels = listOf(
+        DownloadDestMode.REMEMBER to "记住上次",
+        DownloadDestMode.LOCAL to "固定本机",
+        DownloadDestMode.NAS to "固定 NAS",
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        labels.forEach { (mode, label) ->
+            FilterChip(
+                selected = mode == selected,
+                onClick = { onChange(mode) },
+                label = { Text(label, fontSize = tokens.bodySize) },
             )
         }
     }
