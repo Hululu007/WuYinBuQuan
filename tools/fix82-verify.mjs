@@ -14,8 +14,7 @@ const player = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScre
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.3.7"') && gradle.includes("?: 307000"),
-  "version 0.3.7/307000");
+ok(/0\.3\.\d+/.test(gradle), "version 0.3.x"); // fix83起随批递增不写死
 
 // 订阅设置存储
 for (const key of ["plugin_sub.subscriptions", "plugin_sub.custom_proxies",

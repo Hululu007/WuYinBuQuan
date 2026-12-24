@@ -1,12 +1,16 @@
 package com.musicfusion.app.ui
 
 import android.Manifest
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
@@ -24,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +42,7 @@ import androidx.core.content.ContextCompat
 import com.musicfusion.app.settings.DeviceConnectionSettings
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.DatagramPacket
@@ -51,6 +57,11 @@ import java.net.MulticastSocket
  * 连接/断开蓝牙走系统蓝牙设置（安卓不开放 App 直连 A2DP），
  * 点设备行直达系统设置，不假装已连；DLNA 经 SSDP 搜索局域网
  * MediaRenderer，搜到列出，投放播放随开关启用。
+ * fix83 老式车载音响兼容（原型确认）：不做 QPlay 私有协议，
+ * 走标准蓝牙——A2DP 媒体音频/HFP 通话经系统 profile 代理实测
+ * 连接状态，AVRCP 按键通道安卓不开放连接状态读取，以已配对
+ * 设备服务 UUID 判支持、再由上车四步测试实测确认；老车兼容
+ * 模式开启后媒体元数据减负（PlaybackQueue 只发短歌名/歌手）。
  */
 @Composable
 fun DeviceConnectionSection(
@@ -76,6 +87,69 @@ fun DeviceConnectionSection(
     }
     val bonded = remember(refreshTick, btGranted) {
         if (btGranted) bondedDeviceNames(context) else emptyList()
+    }
+    // fix83 三通道检测：A2DP/HFP 经 profile 代理读已连接设备地址，
+    // 代理随权限授予建立、离开页面关闭，不常驻占用。
+    var a2dpConnected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var hfpConnected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var channelTick by remember { mutableStateOf(0) }
+    val profileProxies = remember { arrayOfNulls<BluetoothProfile>(2) }
+    fun refreshChannels() {
+        a2dpConnected = connectedAddresses(profileProxies[0])
+        hfpConnected = connectedAddresses(profileProxies[1])
+        channelTick++
+    }
+    DisposableEffect(btGranted) {
+        val adapter = if (btGranted) {
+            (context.getSystemService(Context.BLUETOOTH_SERVICE)
+                as? BluetoothManager)?.adapter
+        } else null
+        if (adapter != null) {
+            val listener = object : BluetoothProfile.ServiceListener {
+                override fun onServiceConnected(
+                    profile: Int, proxy: BluetoothProfile,
+                ) {
+                    profileProxies[
+                        if (profile == BluetoothProfile.A2DP) 0 else 1
+                    ] = proxy
+                    refreshChannels()
+                }
+                override fun onServiceDisconnected(profile: Int) {
+                    profileProxies[
+                        if (profile == BluetoothProfile.A2DP) 0 else 1
+                    ] = null
+                    refreshChannels()
+                }
+            }
+            runCatching {
+                adapter.getProfileProxy(
+                    context, listener, BluetoothProfile.A2DP)
+            }
+            runCatching {
+                adapter.getProfileProxy(
+                    context, listener, BluetoothProfile.HEADSET)
+            }
+        }
+        onDispose {
+            if (adapter != null) {
+                profileProxies.forEachIndexed { index, proxy ->
+                    if (proxy != null) runCatching {
+                        adapter.closeProfileProxy(
+                            if (index == 0) BluetoothProfile.A2DP
+                            else BluetoothProfile.HEADSET, proxy)
+                    }
+                }
+            }
+        }
+    }
+    val oldCarDevices = remember(refreshTick, btGranted, channelTick) {
+        if (btGranted) {
+            oldCarDeviceChannels(context, a2dpConnected, hfpConnected)
+        } else emptyList()
+    }
+    // fix83 上车四步测试答题（null 未答）：配对/听到歌/按键/歌名
+    var testAnswers by remember {
+        mutableStateOf<List<Boolean?>>(listOf(null, null, null, null))
     }
     var dlnaDevices by remember { mutableStateOf<List<String>>(emptyList()) }
     var dlnaSearching by remember { mutableStateOf(false) }
@@ -220,6 +294,187 @@ fun DeviceConnectionSection(
                     "来电 / 导航压低音量", "通话与导航播报时自动压低",
                     settings.duckOnCallNav,
                 ) { onSettingsChange(settings.copy(duckOnCallNav = it)) }
+            }
+        }
+        // 老式车载音响兼容（fix83 原型确认）
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = cardShape, colors = cardColors,
+        ) {
+            Column(
+                modifier = Modifier.padding(tokens.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "老式车载音响兼容",
+                        fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    TextButton(onClick = { refreshChannels(); refreshTick++ }) {
+                        Text("检测三通道")
+                    }
+                }
+                Text(
+                    "不走 QPlay 私有协议，用标准蓝牙：媒体音频（A2DP）" +
+                        "出歌声、按键（AVRCP）方向盘切歌、通话（HFP）" +
+                        "接电话。有媒体音频就能直接播；只有通话通道的" +
+                        "老车播不了歌，见下方兜底办法。",
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+                if (!btGranted) {
+                    Text(
+                        "检测三通道需先允许蓝牙连接权限（上方车载蓝牙管理）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                } else if (oldCarDevices.isEmpty()) {
+                    Text(
+                        "暂无已配对设备，先在系统蓝牙里配对车载音响再检测",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                } else {
+                    oldCarDevices.forEach { device ->
+                        Text(device.name, fontSize = tokens.bodySize)
+                        Text(
+                            "媒体音频 A2DP：" + when {
+                                device.a2dpConnected -> "已连接，能出歌声"
+                                device.a2dpSupported -> "支持，未连接"
+                                else -> "不支持，播不了歌"
+                            },
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                        Text(
+                            "按键 AVRCP：" + if (device.avrcpSupported) {
+                                "支持，方向盘按键待下方实测确认"
+                            } else {
+                                "未见支持，按键切歌可能无效"
+                            },
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                        Text(
+                            "通话 HFP：" + when {
+                                device.hfpConnected -> "已连接"
+                                device.hfpSupported -> "支持，未连接"
+                                else -> "不支持"
+                            },
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    val verdict = when {
+                        oldCarDevices.any { it.a2dpConnected } ->
+                            "结论：媒体音频通道已连通，可直接播放歌曲"
+                        oldCarDevices.any { it.hfpConnected } ->
+                            "结论：当前只有通话通道连通，播不了歌；" +
+                                "请用蓝牙接收器 + AUX、AUX 线或 FM 发射器兜底"
+                        oldCarDevices.any { it.a2dpSupported } ->
+                            "结论：有设备支持媒体音频但还没连上，" +
+                                "在系统蓝牙里连接后重新检测"
+                        else ->
+                            "结论：已配对设备都不支持媒体音频，播不了歌；" +
+                                "请用蓝牙接收器 + AUX、AUX 线或 FM 发射器兜底"
+                    }
+                    Text(verdict, fontSize = tokens.bodySize)
+                }
+                switchRow(
+                    "老车兼容模式",
+                    "只发歌名/歌手短文本、不发专辑封面，给老车机减负" +
+                        "（下一首生效）",
+                    settings.oldCarCompatMode,
+                ) { onSettingsChange(settings.copy(oldCarCompatMode = it)) }
+                Text(
+                    "上车四步兼容测试",
+                    fontSize = tokens.bodySize,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                val steps = listOf(
+                    "第一步 配对：手机与车载蓝牙配对并连接成功？",
+                    "第二步 听到歌：点播放测试音或任意歌曲，车载音响出声？",
+                    "第三步 按键切歌：方向盘/车机按键能切下一首？",
+                    "第四步 显示歌名：车机屏能显示当前歌名？",
+                )
+                steps.forEachIndexed { index, label ->
+                    Text(label, fontSize = tokens.captionSize)
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(tokens.itemSpacing),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (index == 1) {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    runCatching {
+                                        val tone = ToneGenerator(
+                                            AudioManager.STREAM_MUSIC, 80)
+                                        tone.startTone(
+                                            ToneGenerator.TONE_PROP_BEEP, 800)
+                                        delay(900)
+                                        tone.release()
+                                    }
+                                }
+                            }) { Text("播放测试音") }
+                        }
+                        TextButton(onClick = {
+                            testAnswers = testAnswers.mapIndexed { i, v ->
+                                if (i == index) true else v
+                            }
+                        }) {
+                            Text(
+                                if (testAnswers[index] == true) "✓ 能" else "能",
+                                fontWeight = if (testAnswers[index] == true) {
+                                    FontWeight.Bold
+                                } else FontWeight.Normal,
+                            )
+                        }
+                        TextButton(onClick = {
+                            testAnswers = testAnswers.mapIndexed { i, v ->
+                                if (i == index) false else v
+                            }
+                        }) {
+                            Text(
+                                if (testAnswers[index] == false) "✓ 不能" else "不能",
+                                fontWeight = if (testAnswers[index] == false) {
+                                    FontWeight.Bold
+                                } else FontWeight.Normal,
+                            )
+                        }
+                    }
+                }
+                if (testAnswers.all { it != null }) {
+                    val conclusion = when {
+                        testAnswers[0] == false ->
+                            "测试结论：配对未成功，先在系统蓝牙里删除旧" +
+                                "配对、车机进入配对模式后重新配对再测"
+                        testAnswers[1] == false ->
+                            "测试结论：配上了但不出歌声，多半只有通话" +
+                                "通道；请用蓝牙接收器 + AUX、AUX 线或" +
+                                " FM 发射器兜底"
+                        testAnswers[2] == true && testAnswers[3] == true ->
+                            "测试结论：完全兼容，播歌/按键/歌名都正常"
+                        testAnswers[3] == false ->
+                            "测试结论：能播歌但歌名显示异常，开启上方" +
+                                "老车兼容模式后切下一首再看" +
+                                if (testAnswers[2] == false) {
+                                    "；按键切歌无效时用手机切歌"
+                                } else ""
+                        else ->
+                            "测试结论：能播歌、歌名正常，按键切歌无效" +
+                                "时用手机或播放胶囊切歌"
+                    }
+                    Text(conclusion, fontSize = tokens.bodySize)
+                    TextButton(onClick = {
+                        testAnswers = listOf(null, null, null, null)
+                    }) { Text("重新测试") }
+                }
             }
         }
         // 蓝牙耳机与音箱
@@ -420,3 +675,55 @@ private suspend fun discoverDlnaRenderers(context: Context): List<String> =
             runCatching { if (lock?.isHeld == true) lock.release() }
         }
     }
+
+/** fix83 已配对设备三通道状态（A2DP/AVRCP/HFP）。 */
+private data class OldCarDeviceChannels(
+    val name: String,
+    val a2dpConnected: Boolean,
+    val a2dpSupported: Boolean,
+    val avrcpSupported: Boolean,
+    val hfpConnected: Boolean,
+    val hfpSupported: Boolean,
+)
+
+/** profile 代理已连接设备地址集；无代理/无权限返回空集。 */
+private fun connectedAddresses(proxy: BluetoothProfile?): Set<String> =
+    runCatching {
+        val devices = when (proxy) {
+            is BluetoothA2dp -> proxy.connectedDevices
+            is BluetoothHeadset -> proxy.connectedDevices
+            else -> emptyList()
+        }
+        devices.mapNotNull { it.address }.toSet()
+    }.getOrDefault(emptySet())
+
+/**
+ * 三通道判定：A2DP/HFP 连接状态取 profile 代理实测地址集，
+ * 支持与否取已配对设备服务 UUID（A2DP Sink 110B、AVRCP
+ * Target/Controller 110C/110E、Handsfree 111E/Headset 1108）；
+ * AVRCP 连接状态安卓不开放读取，只报支持、靠四步测试实测。
+ */
+private fun oldCarDeviceChannels(
+    context: Context,
+    a2dpConnected: Set<String>,
+    hfpConnected: Set<String>,
+): List<OldCarDeviceChannels> = runCatching {
+    val manager = context.getSystemService(Context.BLUETOOTH_SERVICE)
+        as? BluetoothManager
+    manager?.adapter?.bondedDevices.orEmpty().mapNotNull { device ->
+        val name = runCatching { device.name }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val uuids = runCatching { device.uuids }.getOrNull()
+            .orEmpty().map { it.uuid.toString().uppercase() }
+        fun has(shortUuid: String) =
+            uuids.any { it.startsWith("0000$shortUuid-") }
+        OldCarDeviceChannels(
+            name = name,
+            a2dpConnected = device.address in a2dpConnected,
+            a2dpSupported = has("110B"),
+            avrcpSupported = has("110C") || has("110E"),
+            hfpConnected = device.address in hfpConnected,
+            hfpSupported = has("111E") || has("1108"),
+        )
+    }.sortedBy { it.name }
+}.getOrDefault(emptyList())

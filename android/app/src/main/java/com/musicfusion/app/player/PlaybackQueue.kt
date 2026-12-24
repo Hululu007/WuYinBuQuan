@@ -61,6 +61,8 @@ class PlaybackQueue(
     private val networkKind: () -> NetworkKind = { NetworkKind.UNKNOWN },
     private val dataSaver: () -> DataSaverMode = { DataSaverMode.AUTO },
     private val manualBitrateKbps: () -> Int? = { null },
+    /** fix83 老车兼容模式现读：开启时媒体元数据减负（见 setMediaItem 处）。 */
+    private val oldCarCompatMode: () -> Boolean = { false },
 ) {
     /** 启动前台服务用 applicationContext，避免持有 Activity 引用。 */
     private val appContext: Context = context.applicationContext
@@ -280,14 +282,28 @@ class PlaybackQueue(
                 // 媒体会话据此显示歌名/歌手/专辑/封面。coverUrl
                 // 为相对地址或需鉴权的 NAS 地址时封面可能加载不出，
                 // 不影响播放与文字信息。
-                val metadata = MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.artistText.takeIf { it.isNotBlank() })
-                    .setAlbumTitle(track.album)
-                    .setArtworkUri(
-                        track.coverUrl?.takeIf { it.isNotBlank() }
-                            ?.let { Uri.parse(it) })
-                    .build()
+                // fix83 老车兼容模式：老车机 AVRCP 实现弱，长文本/
+                // 专辑/封面 URI 易致歌名乱码、卡顿甚至断连；开启后
+                // 只发截断到 32 字的歌名/歌手，不发专辑与封面。
+                // 开关在下一首 setMediaItem 时生效，不打断当前播放。
+                val oldCar = oldCarCompatMode()
+                val metadata = if (oldCar) {
+                    MediaMetadata.Builder()
+                        .setTitle(track.title.take(32))
+                        .setArtist(
+                            track.artistText.takeIf { it.isNotBlank() }
+                                ?.take(32))
+                        .build()
+                } else {
+                    MediaMetadata.Builder()
+                        .setTitle(track.title)
+                        .setArtist(track.artistText.takeIf { it.isNotBlank() })
+                        .setAlbumTitle(track.album)
+                        .setArtworkUri(
+                            track.coverUrl?.takeIf { it.isNotBlank() }
+                                ?.let { Uri.parse(it) })
+                        .build()
+                }
                 player.setMediaItem(
                     MediaItem.Builder()
                         .setUri(url)

@@ -253,6 +253,9 @@ class AppContainer(context: Context) {
         networkKind = { networkMonitor.currentKind() },
         dataSaver = { playbackSettingsStore.state.value.dataSaver },
         manualBitrateKbps = { playbackSettingsStore.state.value.manualBitrateKbps },
+        oldCarCompatMode = {
+            deviceConnectionSettingsStore.state.value.oldCarCompatMode
+        },
     )
 
     /**
