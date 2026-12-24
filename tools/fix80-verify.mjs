@@ -9,7 +9,7 @@ manifest=r("../android/app/src/main/AndroidManifest.xml"),
 g=r("../android/app/build.gradle.kts");
 let n=0;const ok=(c,m)=>{if(!c)throw Error(m);n++};
 // 版本
-ok(/0\.3\.\d+/.test(g),"version 0.3.x"); // fix82起随批递增不写死
+ok(/0\.\d+\.\d+/.test(g),"version 0.x"); // fix82起随批递增不写死
 // 歌词偏移：状态/面板/步进/范围/保存
 ok(player.includes("val lyricOffsetMs: Long = 0")&&player.includes("val lyricOffsetSavedMs: Long = 0"),"offset state");
 ok(player.includes("歌词同步微调")&&player.includes("歌词前进")&&player.includes("歌词后退"),"panel labels");

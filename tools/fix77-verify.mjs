@@ -29,5 +29,5 @@ for(const m of ["overview","library","sources","downloads","users","settings"])
 for(const t of ["概览","曲库","来源与插件","下载任务","用户与同步","系统设置"])
   ok(server.includes(t),"menu label "+t);
 ok(server.includes("function showMenu"),"showMenu");
-ok(/\?: "0\.3\.\d+"/.test(gradle),"version 0.3.x"); // fix78 起版本号随批递增，不写死
+ok(/\?: "0\.\d+\.\d+"/.test(gradle),"version 0.x"); // fix78 起版本号随批递增，不写死
 console.log(`fix77 verify ${n} checks ok`);

@@ -1501,12 +1501,14 @@ private fun DiscoverScopeChips(
             items(state.visibleScopes.filter {
                 it != DiscoverScope.ALL
             }) { scope ->
+                // fix85 NAS 未连接也可点选：结果页明示暂不可用
+                // 真实空，不置灰到点不动、更不拿在线结果充数
                 val nasUnavailable = scope == DiscoverScope.NAS &&
-                    !state.serverConnected
+                    state.nasState !=
+                    com.musicfusion.app.sync.NasConnectionState.CONNECTED
                 FilterChip(
                     selected = state.scope == scope,
-                    onClick = { if (!nasUnavailable) onScopeChange(scope) },
-                    enabled = !nasUnavailable,
+                    onClick = { onScopeChange(scope) },
                     label = {
                         Text(
                             if (nasUnavailable) "NAS曲库（未连接）"
@@ -1769,23 +1771,64 @@ private fun SearchResultsPage(
             contentPadding = PaddingValues(bottom = 76.dp),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
         ) {
-            // 在线范围只列在线来源；选了子分类只列该插件。
+            // fix85 按范围只列该来源真实结果：本地只列本地来源、
+            // NAS 只列 NAS 来源（含 Jellyfin 的 NAS_FILE），没有就
+            // 共 0 条真实空，绝不拿在线结果充数（截图搜「奔跑」
+            // 点本地/NAS 仍整列网易云即此 bug）。在线范围+插件
+            // 子分类口径不变（用户确认有效，不动）。
             // 保留原列表下标传 onPlay，队列定位不串歌。
             val visibleResults = state.results.withIndex().filter {
                 (_, track) ->
-                state.scope != DiscoverScope.ONLINE ||
-                    track.sources.any { src ->
+                when (state.scope) {
+                    DiscoverScope.ALL -> true
+                    DiscoverScope.LOCAL -> track.sources.any {
+                        it.kind == BadgeKind.LOCAL_FILE
+                    }
+                    DiscoverScope.NAS -> track.sources.any {
+                        it.kind == BadgeKind.NAS_FILE
+                    }
+                    DiscoverScope.ONLINE -> track.sources.any { src ->
                         src.kind == BadgeKind.ONLINE &&
                             (state.searchPluginFilter == null ||
                                 src.label == state.searchPluginFilter)
                     }
+                }
             }
-            if (visibleResults.isEmpty() && state.results.isNotEmpty() &&
-                !state.searching
+            if (visibleResults.isEmpty() && !state.searching &&
+                state.hasSearched
             ) {
                 item {
                     Text(
-                        "该插件暂无结果，换「全部插件」看看",
+                        when (state.scope) {
+                            DiscoverScope.LOCAL ->
+                                "本地音乐中共 0 条「" +
+                                    state.keyword.trim() +
+                                    "」：本地曲库里没有这首歌，" +
+                                    "不会拿在线音乐结果充数"
+                            DiscoverScope.NAS -> when (state.nasState) {
+                                com.musicfusion.app.sync
+                                    .NasConnectionState.CONNECTED ->
+                                    "NAS曲库中共 0 条「" +
+                                        state.keyword.trim() +
+                                        "」：服务器中没有这首歌，" +
+                                        "不会拿在线音乐结果充数"
+                                com.musicfusion.app.sync
+                                    .NasConnectionState.UNCONFIGURED ->
+                                    "NAS曲库暂不可用：NAS服务器" +
+                                        "未配置，共 0 条，不会拿" +
+                                        "在线音乐结果充数"
+                                com.musicfusion.app.sync
+                                    .NasConnectionState.DISCONNECTED ->
+                                    "NAS曲库暂不可用：NAS服务器" +
+                                        "已断开，共 0 条，不会拿" +
+                                        "在线音乐结果充数"
+                            }
+                            DiscoverScope.ONLINE ->
+                                if (state.results.isNotEmpty())
+                                    "该插件暂无结果，换「全部插件」看看"
+                                else ""
+                            DiscoverScope.ALL -> ""
+                        },
                         fontSize = tokens.bodySize,
                         color = tokens.onSurfaceMuted,
                     )

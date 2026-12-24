@@ -20,8 +20,8 @@ ok(discover.includes("refreshSources(reloadOnline = false)"), "搜索不重拉�
 ok(discover.includes("渐进出结果"), "搜索逐插件渐进");
 ok(discover.includes("NEGATIVE_CACHE_TTL_MS = 60_000L"), "负缓存60s");
 ok(!discover.includes("cache.charts?.let { return it }"), "空缓存不永久");
-ok(/\?: "0\.[2-9]\.\d+"/.test(gradle), "versionName 0.2.x");
-ok(/\?: [23]0\d000/.test(gradle), "versionCode x0x000");
+ok(/\?: "0\.\d+\.\d+"/.test(gradle), "versionName 0.x");
+ok(/\?: [2-9]0\d000/.test(gradle), "versionCode x0x000");
 ok(gradle.includes('archivesName.set("wuyinbuquan-$appVersionName")'), "APK名含版本号 wuyinbuquan-<version>-debug.apk");
 ok(!/implementation\("[^"]*(navigation-compose|ui-tooling-preview|lifecycle-runtime-compose)/.test(gradle), "删零引用依赖");
 const serverYml = read(".github/workflows/server.yml");

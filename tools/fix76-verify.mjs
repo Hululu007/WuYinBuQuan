@@ -34,5 +34,5 @@ ok(container.includes("jellyfinManager.lyrics"),"lyric wiring");
 // MV 只读，Navidrome 无视频
 ok(client.includes("MusicVideo")&&client.includes("NAVIDROME) return emptyList()"),"mv readonly navidrome none");
 ok(mv.includes("jellyfinMvProvider")&&nav.includes("完整直链"),"mv wiring");
-ok(/0\.3\.[0-9]/.test(gradle),"version 0.3.x");
+ok(/0\.\d+\.\d+/.test(gradle),"version 0.x");
 console.log(`fix76 verify ${n} checks ok`);

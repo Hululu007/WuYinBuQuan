@@ -898,7 +898,8 @@ class DiscoverViewModel(
         it.copy(selectedSources = selected)
     }
 
-    fun onScopeChange(scope: com.musicfusion.app.ui.DiscoverScope) =
+    fun onScopeChange(scope: com.musicfusion.app.ui.DiscoverScope) {
+        val before = _state.value
         _state.update {
             it.copy(
                 scope = scope,
@@ -908,6 +909,13 @@ class DiscoverViewModel(
                         it.searchPluginFilter else null,
             )
         }
+        // fix85 结果页点选范围必须按新范围真搜：旧口径只改选中态，
+        // 点本地/NAS 仍整列上一次（全部/在线）的在线结果充数，
+        // 本地/NAS 没有就该显示真实空。未打开结果页只改范围不搜。
+        if (scope != before.scope && before.searchPageOpen &&
+            before.hasSearched && before.keyword.isNotBlank()
+        ) onSearch()
+    }
 
     /** 搜索结果在线插件子分类点选（null = 全部插件）。 */
     fun onSearchPluginFilterChange(name: String?) =
@@ -1039,6 +1047,13 @@ class DiscoverViewModel(
                             results.isEmpty() && plugins.isNotEmpty() &&
                                 failed == plugins.size ->
                                 "全部来源搜索失败/超时，请检查网络或插件是否可用"
+                            // fix85 本地/NAS 真实空由结果页明示
+                            // 共 0 条，不再叠一句换关键词
+                            results.isEmpty() && (scope ==
+                                com.musicfusion.app.ui.DiscoverScope.LOCAL ||
+                                scope ==
+                                com.musicfusion.app.ui.DiscoverScope.NAS) ->
+                                null
                             results.isEmpty() ->
                                 "未搜到「$keyword」，换个关键词试试"
                             else -> null

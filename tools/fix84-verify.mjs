@@ -18,8 +18,8 @@ const manifest = read("android/app/src/main/AndroidManifest.xml");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.3.9"') && gradle.includes("?: 309000"),
-  "version 0.3.9/309000");
+ok(/\?: "0\.\d+\.\d+"/.test(gradle),
+  "version present (exact batch in latest fix verify)");
 
 // 设置落盘：电话音乐默认关、提示默认开
 ok(store.includes("bluetoothPhoneMusic: Boolean = false") &&
