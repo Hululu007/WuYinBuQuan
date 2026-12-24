@@ -145,6 +145,11 @@ for (const t of ["orderPreferredThenHigherThenLower",
   "actualTierPrefersPluginQuality",
   "excludeTiersSkipsHttpFailedTier"])
   ok(logicTest.includes(t), `unit: ${t}`);
+// 尝试摘要格式与实现一致（档位与结果间空格，PluginHealth 注释同口径）
+ok(fallback.includes('"$tierLabel 空返回"') &&
+  fallback.includes('"$tierLabel 成功"') &&
+  logicTest.includes('"标准 空返回→高品质 成功"'),
+  "attempts summary spacing matches implementation");
 
 // ---- Node mock：真实 HOST_BRIDGE_JS 在无 URL/fetch 沙盒实跑 ----
 const bridgeMatch = engine.match(

@@ -58,7 +58,7 @@ class QualityFallbackLogicTest {
             listOf(QualityTier.STANDARD, QualityTier.HIGH), tried)
         assertEquals(QualityTier.HIGH, resolution.actualTier)
         assertEquals(
-            "标准空返回→高品质成功",
+            "标准 空返回→高品质 成功",
             QualityFallbackLogic.attemptsSummary(resolution.attempts))
     }
 
