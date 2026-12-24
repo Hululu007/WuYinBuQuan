@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.musicfusion.app.sync.NasConnectionState
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
+import com.musicfusion.app.ui.theme.dialogSurface
 
 /**
  * 六页统一页眉（fix37 原型定版）：问候 + NAS 三态状态（可点跳

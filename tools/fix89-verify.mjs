@@ -130,6 +130,8 @@ ok(queue.includes("ERROR_CODE_IO_BAD_HTTP_STATUS") &&
 ok(!mine.includes('subtitle = "界面与导航') &&
   mine.includes("infoText =") &&
   pageHeader.includes("ModalBottomSheet") &&
+  pageHeader.includes("import com.musicfusion.app.ui.theme.dialogSurface") &&
+  pageHeader.includes("containerColor = tokens.dialogSurface") &&
   pageHeader.includes("showInfo = true") &&
   pageHeader.includes("CircleShape"),
   "settings header info icon, no long subtitle, bottom sheet");
