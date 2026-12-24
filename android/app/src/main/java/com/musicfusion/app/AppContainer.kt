@@ -259,14 +259,26 @@ class AppContainer(context: Context) {
         bluetoothPhoneMusic = {
             deviceConnectionSettingsStore.state.value.bluetoothPhoneMusic
         },
+        // fix86 车载音频路由三开关现读：连接自动播放/断开自动
+        // 暂停在事件发生时现读，来电/导航压低随下方 collect 对齐
+        carAutoPlay = {
+            deviceConnectionSettingsStore.state.value.carAutoPlay
+        },
+        carAutoPause = {
+            deviceConnectionSettingsStore.state.value.carAutoPause
+        },
+        duckOnCallNav = {
+            deviceConnectionSettingsStore.state.value.duckOnCallNav
+        },
     )
 
     init {
         // fix84 蓝牙电话音乐开关即时生效：播放中在设置页开关，
-        // 立刻切/退通话通道路由，不等下一首
+        // 立刻切/退通话通道路由，不等下一首；fix86 同一 collect
+        // 一并对齐来电/导航压低的音频焦点管理开关
         appScope.launch {
             deviceConnectionSettingsStore.state.collect {
-                playbackQueue.applyBluetoothPhoneMusicSetting()
+                playbackQueue.applyDeviceConnectionSettings()
             }
         }
     }

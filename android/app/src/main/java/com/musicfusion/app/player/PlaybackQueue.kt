@@ -67,6 +67,12 @@ class PlaybackQueue(
     private val oldCarCompatMode: () -> Boolean = { false },
     /** fix84 蓝牙电话音乐现读：开启且仅通话车载连通时走 SCO 放歌。 */
     private val bluetoothPhoneMusic: () -> Boolean = { false },
+    /** fix86 车载连接自动播放现读（默认开，事件发生时现读）。 */
+    private val carAutoPlay: () -> Boolean = { true },
+    /** fix86 车载断开自动暂停现读（默认开，事件发生时现读）。 */
+    private val carAutoPause: () -> Boolean = { true },
+    /** fix86 来电/导航压低现读（默认开，开关变化即时对齐焦点管理）。 */
+    private val duckOnCallNav: () -> Boolean = { true },
 ) {
     /** 启动前台服务用 applicationContext，避免持有 Activity 引用。 */
     private val appContext: Context = context.applicationContext
@@ -80,6 +86,11 @@ class PlaybackQueue(
      */
     val player: ExoPlayer = ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+        // fix86 普通媒体播放音频焦点管理（duckOnCallNav 默认开）：
+        // 导航等短暂焦点压低音量、来电焦点丢失暂停/恢复走
+        // Media3 焦点语义；开关关时经 applyDeviceConnectionSettings
+        // 切回不管理。蓝牙电话音乐通话属性时仍由路由器管焦点。
+        .setAudioAttributes(MEDIA_ATTRIBUTES, duckOnCallNav())
         .build()
 
     private val _audioSessionIdFlow = MutableStateFlow(player.audioSessionId)
@@ -135,8 +146,34 @@ class PlaybackQueue(
     /** 切歌取链中：旧声已停但路由保持，避免每首歌 SCO 断连重连。 */
     private var switchingTrack = false
 
-    /** 设置变化/播放状态变化时调用，立即按当前状态对齐路由。 */
-    fun applyBluetoothPhoneMusicSetting() = refreshPhoneMusicRoute()
+    /**
+     * fix86 因车载断开自动暂停的标记：重连时自动播放决策的
+     * 记录依据（开关口径见 [onCarConnected]），手动起播/切歌/
+     * 播完时清除。本来就手动暂停时断开不置位。
+     */
+    private var autoPausedByCarDisconnect = false
+
+    /** fix86 车载蓝牙音频监听（只认车载类别，见监听器注释）。 */
+    private val carAudioMonitor = CarAudioRouteMonitor(
+        context = appContext,
+        onCarConnected = { onCarConnected() },
+        onCarDisconnected = { onCarDisconnected() },
+    )
+
+    /** 上次已应用的媒体焦点管理开关，避免设置 collect 重复下发。 */
+    private var appliedDuckHandling: Boolean? = null
+
+    /**
+     * 设备连接设置变化时调用（AppContainer collect 转发）：
+     * 蓝牙电话音乐路由与来电/导航压低焦点管理立即按当前
+     * 状态对齐，不等下一首。车载自动播放/暂停开关在连接/
+     * 断开事件发生时现读，无需在此预动作。carLyricSync
+     * 本批未接线，不在此宣称生效。
+     */
+    fun applyDeviceConnectionSettings() {
+        refreshPhoneMusicRoute()
+        refreshAudioFocusHandling()
+    }
 
     private fun refreshPhoneMusicRoute() {
         val want = bluetoothPhoneMusic() &&
@@ -145,13 +182,78 @@ class PlaybackQueue(
         if (want && !phoneMusicRouteHeld) {
             if (BluetoothPhoneMusicRouter.acquire(appContext)) {
                 phoneMusicRouteHeld = true
+                appliedDuckHandling = null
                 player.setAudioAttributes(PHONE_MUSIC_ATTRIBUTES, false)
             }
         } else if (!want && phoneMusicRouteHeld) {
             phoneMusicRouteHeld = false
-            player.setAudioAttributes(MEDIA_ATTRIBUTES, false)
+            appliedDuckHandling = null
+            // fix86 退回媒体属性时恢复 duckOnCallNav 焦点管理
+            // （原写死 false，普通播放从不压低/让行）
+            player.setAudioAttributes(
+                MEDIA_ATTRIBUTES,
+                CarAudioLogic.shouldHandleAudioFocus(
+                    duckOnCallNav(), phoneMusicRouteHeld = false),
+            )
             BluetoothPhoneMusicRouter.release(appContext)
         }
+    }
+
+    /**
+     * fix86 来电/导航压低对齐：普通媒体属性时按 duckOnCallNav
+     * 开关 ExoPlayer 音频焦点管理（开=导航压低、来电暂停/
+     * 恢复；关=不管理）。通话通道路由持有期间跳过，焦点由
+     * 路由器通话用途请求管理，不双管。
+     */
+    private fun refreshAudioFocusHandling() {
+        if (phoneMusicRouteHeld) return
+        val handle = CarAudioLogic.shouldHandleAudioFocus(
+            duckOnCallNav(), phoneMusicRouteHeld = false)
+        if (appliedDuckHandling == handle) return
+        appliedDuckHandling = handle
+        player.setAudioAttributes(MEDIA_ATTRIBUTES, handle)
+    }
+
+    /**
+     * fix86 车载连上（carAutoPlay）：队列有当前曲、未播完且
+     * 当前没在播时自动接着播；无队列/已播完不凭空起播，
+     * 切歌取链中不重复动作（取链完成自会起播）。自动暂停
+     * 后重连走同一决策（开关关时不自动播，标记保留到手动
+     * 起播/切歌清除）。
+     */
+    private fun onCarConnected() {
+        val shouldPlay = CarAudioLogic.shouldAutoPlayOnCarConnected(
+            enabled = carAutoPlay(),
+            hasCurrentMedia = queue.getOrNull(index) != null &&
+                player.currentMediaItem != null,
+            ended = player.playbackState == Player.STATE_ENDED,
+            alreadyPlayWhenReady = player.playWhenReady,
+            switchingTrack = switchingTrack,
+        )
+        if (!shouldPlay) return
+        autoPausedByCarDisconnect = false
+        player.play()
+        refreshPhoneMusicRoute()
+        PlaybackService.ensureStarted(appContext)
+    }
+
+    /**
+     * fix86 车载断开（carAutoPause）：正在播放/缓冲时自动
+     * 暂停并记录标记，避免切回手机扬声器外放；开关关或
+     * 本来就暂停时不干预。通话通道路由持有时暂停后经
+     * refreshPhoneMusicRoute 归还 SCO，重连起播再重新持有。
+     */
+    private fun onCarDisconnected() {
+        val shouldPause = CarAudioLogic.shouldAutoPauseOnCarDisconnected(
+            enabled = carAutoPause(),
+            playWhenReady = player.playWhenReady,
+            hasCurrentMedia = player.currentMediaItem != null,
+            ended = player.playbackState == Player.STATE_ENDED,
+        )
+        if (!shouldPause) return
+        player.pause()
+        autoPausedByCarDisconnect = true
+        refreshPhoneMusicRoute()
     }
 
     init {
@@ -176,6 +278,9 @@ class PlaybackQueue(
         // 据此取本队列的 player 建会话（服务由起播成功时启动，
         // 此处只登记引用、不启动服务，避免无播放时拉起前台服务）。
         PlaybackService.attach(this)
+        // fix86 车载连接/断开监听随队列生命周期（release 时停）；
+        // 启动时已连着的车载只登记不回调，不冷启动自动起播
+        carAudioMonitor.start()
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 // 当前来源播放失败：自动换源，来源耗尽再上报
@@ -184,6 +289,8 @@ class PlaybackQueue(
 
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) {
+                    // 播完清自动暂停标记，重连不凭空重播已播完队列
+                    autoPausedByCarDisconnect = false
                     if (index < queue.lastIndex) next()
                     // 队列播完：pause 触发下方 playWhenReady 监听
                     // 归还通话通道路由，不常驻占用 SCO
@@ -200,6 +307,7 @@ class PlaybackQueue(
     }
 
     fun setQueue(tracks: List<MergedTrackUi>, startIndex: Int = 0) {
+        autoPausedByCarDisconnect = false
         queue = tracks
         index = startIndex.coerceIn(0, maxOf(0, tracks.lastIndex))
         sourceIndex = 0
@@ -239,6 +347,7 @@ class PlaybackQueue(
             player.pause()
             refreshPhoneMusicRoute()
         } else {
+            autoPausedByCarDisconnect = false
             player.play()
             refreshPhoneMusicRoute()
             // fix77 恢复播放（用户前台操作）时确保前台服务在跑：
@@ -258,6 +367,7 @@ class PlaybackQueue(
      */
     fun next() {
         if (index < queue.lastIndex) {
+            autoPausedByCarDisconnect = false
             index++; sourceIndex = 0
             val gen = ++generation
             stopCurrentImmediately()
@@ -269,6 +379,7 @@ class PlaybackQueue(
     /** 上一首（非 suspend，语义同 [next]）。 */
     fun previous() {
         if (index > 0) {
+            autoPausedByCarDisconnect = false
             index--; sourceIndex = 0
             val gen = ++generation
             stopCurrentImmediately()
@@ -280,6 +391,7 @@ class PlaybackQueue(
     fun seekTo(positionMs: Long) = player.seekTo(positionMs)
 
     fun release() {
+        carAudioMonitor.stop()
         if (phoneMusicRouteHeld) {
             phoneMusicRouteHeld = false
             BluetoothPhoneMusicRouter.release(appContext)

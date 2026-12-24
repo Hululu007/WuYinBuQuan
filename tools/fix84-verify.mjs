@@ -90,14 +90,14 @@ ok(queue.includes("C.USAGE_VOICE_COMMUNICATION") &&
   "voice vs media audio attributes");
 ok(queue.includes("BluetoothPhoneMusicRouter.acquire(appContext)") &&
   queue.includes("BluetoothPhoneMusicRouter.release(appContext)") &&
-  queue.includes("fun applyBluetoothPhoneMusicSetting()"),
+  queue.includes("fun applyDeviceConnectionSettings()"),
   "queue holds/releases route, setting applies live");
 ok(queue.includes("phoneMusicYielded") && queue.includes("switchingTrack") &&
   queue.includes("onPlayWhenReadyChanged"),
   "yield/switch keep route, notification pause aligns");
 ok(container.includes(
   "deviceConnectionSettingsStore.state.value.bluetoothPhoneMusic") &&
-  container.includes("playbackQueue.applyBluetoothPhoneMusicSetting()"),
+  container.includes("playbackQueue.applyDeviceConnectionSettings()"),
   "container wires setting into queue live");
 
 // 门控逻辑镜像抽测
