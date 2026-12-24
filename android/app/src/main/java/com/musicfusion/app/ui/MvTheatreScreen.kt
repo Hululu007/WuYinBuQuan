@@ -114,8 +114,9 @@ fun MvTheatreScreen(
     state: PlayerUiState,
     mvState: MvState,
     mvPlayer: MvPlayer,
-    onExitMv: () -> Unit,
-    onToggleBackground: () -> Unit,
+    /** fix94 退出影院回 MV详情（进度声音不断），不再直接退 MV。 */
+    onExitTheatre: () -> Unit,
+    onSeek: (Long) -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
@@ -160,7 +161,7 @@ fun MvTheatreScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TheatreButton("退出 MV", onClick = onExitMv)
+                TheatreButton("退出全屏", onClick = onExitTheatre)
                 Text(
                     listOf(state.title, state.artistText)
                         .filter { it.isNotBlank() }.joinToString(" · ")
@@ -173,7 +174,7 @@ fun MvTheatreScreen(
                     modifier = Modifier.weight(1f)
                         .padding(horizontal = tokens.chipSpacing),
                 )
-                TheatreButton("动态背景", onClick = onToggleBackground)
+                TheatreButton("MV 详情", onClick = onExitTheatre)
             }
             Box(modifier = Modifier.weight(1f))
             if (mvState.lastError != null) {
@@ -182,6 +183,33 @@ fun MvTheatreScreen(
                     fontSize = tokens.bodySize,
                     color = Color.White,
                     modifier = barModifier.padding(tokens.chipSpacing),
+                )
+            }
+            Row(
+                modifier = barModifier,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "%d:%02d".format(
+                        state.positionMs / 60_000,
+                        state.positionMs % 60_000 / 1000),
+                    color = Color.White, fontSize = tokens.captionSize,
+                )
+                androidx.compose.material3.Slider(
+                    value = if (state.durationMs > 0)
+                        (state.positionMs.toFloat() / state.durationMs)
+                            .coerceIn(0f, 1f) else 0f,
+                    onValueChange = { fraction ->
+                        if (state.durationMs > 0)
+                            onSeek((fraction * state.durationMs).toLong())
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "%d:%02d".format(
+                        state.durationMs / 60_000,
+                        state.durationMs % 60_000 / 1000),
+                    color = Color.White, fontSize = tokens.captionSize,
                 )
             }
             Row(

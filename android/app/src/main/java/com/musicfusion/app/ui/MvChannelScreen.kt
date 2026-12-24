@@ -63,6 +63,11 @@ data class MvCandidateUi(
     val qualities: List<String> = emptyList(),
     val hasAudioTrack: Boolean? = null,
     val alignConfidence: Double? = null,
+    /** fix94 MV详情字段，插件给了才显示。 */
+    val playCount: Long? = null,
+    val publishDate: String? = null,
+    val description: String? = null,
+    val format: String? = null,
     /** NAS 已入库 MV 来源（播放页候选置首；已入库不再提供下载入库）。 */
     val isNas: Boolean = false,
 ) {

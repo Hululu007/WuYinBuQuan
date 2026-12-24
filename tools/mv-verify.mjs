@@ -78,14 +78,19 @@ check("状态机：进MV保队列语义与非法迁移", () => {
   // loading 中重复 enter 非法，原样返回
   assert.equal(mv.reduceMvState(s, { type: "enter_mv", mvSourceId: "src_2" }), s);
   s = mv.reduceMvState(s, { type: "mv_ready", audioMode: "mv_audio" });
+  // fix94 取链成功落 MV详情，影院只从详情全屏进、退出回详情
+  assert.equal(s.mode, "mv_detail");
+  s = mv.reduceMvState(s, { type: "toggle_theatre" });
   assert.equal(s.mode, "mv_theatre");
+  s = mv.reduceMvState(s, { type: "toggle_theatre" });
+  assert.equal(s.mode, "mv_detail");
   assert.equal(mv.shouldPauseSongAudio(s), true);
-  // 动态背景：有歌曲可播时歌曲出声；回剧院恢复接管判定（fix93）
+  // 动态背景：有歌曲可播时歌曲出声；回 MV详情恢复接管判定（fix93/94）
   s = mv.reduceMvState(s, { type: "toggle_background" });
   assert.deepEqual([s.mode, s.audioMode], ["mv_background", "song_audio"]);
   assert.equal(mv.shouldPauseSongAudio(s), false);
   s = mv.reduceMvState(s, { type: "toggle_background" });
-  assert.deepEqual([s.mode, s.audioMode], ["mv_theatre", "mv_audio"]);
+  assert.deepEqual([s.mode, s.audioMode], ["mv_detail", "mv_audio"]);
   assert.equal(mv.shouldPauseSongAudio(s), true);
   // 无歌曲可播进背景保持 MV 出声
   s = mv.reduceMvState(s, { type: "toggle_background", backgroundAudioMode: "mv_audio" });

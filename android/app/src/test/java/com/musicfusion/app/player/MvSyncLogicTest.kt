@@ -56,9 +56,22 @@ class MvSyncLogicTest {
         assertEquals(MvAudioMode.SONG_AUDIO, s.audioMode)
         assertFalse(shouldPauseSongAudio(s))
         s = reduceMvState(s, MvEvent.ToggleBackground())
-        assertEquals(MvMode.MV_THEATRE, s.mode)
+        // fix94 背景回 MV详情（不再直回影院），接管判定恢复
+        assertEquals(MvMode.MV_DETAIL, s.mode)
         assertEquals(MvAudioMode.MV_AUDIO, s.audioMode)
         assertTrue(shouldPauseSongAudio(s))
+    }
+
+    @Test
+    fun `取链成功落MV详情影院只从详情进出`() {
+        var s = reduceMvState(MvState(), MvEvent.EnterMv("src"))
+        s = reduceMvState(s, MvEvent.MvReady(MvAudioMode.MV_AUDIO))
+        assertEquals(MvMode.MV_DETAIL, s.mode)
+        s = reduceMvState(s, MvEvent.ToggleTheatre)
+        assertEquals(MvMode.MV_THEATRE, s.mode)
+        s = reduceMvState(s, MvEvent.ToggleTheatre)
+        assertEquals(MvMode.MV_DETAIL, s.mode)
+        assertEquals(MvAudioMode.MV_AUDIO, s.audioMode)
     }
 
     @Test

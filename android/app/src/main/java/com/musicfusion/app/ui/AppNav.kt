@@ -142,6 +142,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val karaokeState by container.karaokeViewModel.state.collectAsState()
     val playerState by container.playerViewModel.state.collectAsState()
     val mvPickerState by container.playerViewModel.mvPicker.collectAsState()
+    val mvDetailState by container.playerViewModel.mvDetail.collectAsState()
+    val dynamicBackground by
+        container.playerViewModel.dynamicBackground.collectAsState()
     val lyricPickerState by container.playerViewModel.lyricPicker.collectAsState()
     val serverConfig by container.serverConfigStore.state.collectAsState()
     val syncStatus by container.syncManager.status.collectAsState()
@@ -814,7 +817,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         // 动态背景态点 MV 回纯净剧院，纯听歌态开候选弹层
                         container.playerViewModel.onMvModeSelected()
                     com.musicfusion.app.ui.PlayMode.MUSIC ->
-                        container.playerViewModel.exitMv()
+                        // fix94 动态背景开着切回听歌作背景，否则退 MV
+                        container.playerViewModel.onMusicModeSelected()
                     com.musicfusion.app.ui.PlayMode.KARAOKE -> {
                         // 当前曲点入 K 歌队列（重复点歌由 ViewModel
                         // message 提示），退出播放页切到 K歌 tab
@@ -827,9 +831,21 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 }
             },
             mvPlayer = container.mvPlayer,
-            onToggleMvBackground = {
-                container.playerViewModel.toggleMvBackground()
+            mvDetail = mvDetailState,
+            onEnterTheatre = container.playerViewModel::toggleTheatre,
+            onExitTheatre = container.playerViewModel::toggleTheatre,
+            onSelectMvQuality = container.playerViewModel::selectMvQuality,
+            onCycleMvSpeed = container.playerViewModel::cycleMvSpeed,
+            onDownloadMv = { local ->
+                downloadMvDetail(container, local) { message ->
+                    discoverDownloadMessage = message
+                }
             },
+            onPlayMvCandidate =
+                container.playerViewModel::playMvDetailCandidate,
+            dynamicBackgroundEnabled = dynamicBackground,
+            onDynamicBackgroundChange =
+                container.playerViewModel::setDynamicBackground,
             visualizerFrameSource = visualizerFrameSource,
             // fix75 可视化按钮点开界面自定义面板，与设置同一套保存
             onCoverEffectChange =
@@ -1124,6 +1140,20 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     alignConfidence =
                                         result.alignConfidence,
                                     sourceKey = candidate.platformMvId,
+                                    seed = com.musicfusion.app.ui.viewmodel
+                                        .MvDetailSeed(
+                                            playCount = candidate.playCount,
+                                            publishDate =
+                                                candidate.publishDate,
+                                            description =
+                                                candidate.description,
+                                            qualities = candidate.qualities,
+                                            currentQuality = result.quality
+                                                ?: candidate.qualities
+                                                    .firstOrNull(),
+                                            format = candidate.format,
+                                            coverUrl = candidate.coverUrl,
+                                        ),
                                 )
                                 playerExpanded = true
                             }
@@ -1487,6 +1517,13 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 headers = emptyMap(),
                                 offsetMs = 0, hasAudioTrack = true,
                                 alignConfidence = null, sourceKey = mv.id,
+                                seed = com.musicfusion.app.ui.viewmodel
+                                    .MvDetailSeed(
+                                        pluginName = "本地音乐",
+                                        qualities =
+                                            listOfNotNull(mv.quality),
+                                        currentQuality = mv.quality,
+                                    ),
                             )
                             playerExpanded = true
                         }
@@ -2585,6 +2622,39 @@ private fun downloadMvCandidate(
 }
 
 /**
+ * fix94 MV详情下载 MV：当前详情插件候选复用 [submitMvDownload]，
+ * 本地离线 / NAS 入库二选一；无候选（NAS/本地已入库）不显示入口。
+ */
+private fun downloadMvDetail(
+    container: AppContainer,
+    local: Boolean,
+    onMessage: (String) -> Unit,
+) {
+    if (!local && !container.syncManager.isConnected) {
+        onMessage("未连接服务端，无法下载 MV 入库")
+        return
+    }
+    val (plugin, candidate) = container.playerViewModel.mvDetailCandidate()
+        ?: run {
+            onMessage("当前 MV 无可下载的插件候选")
+            return
+        }
+    val track = container.playerViewModel.currentTrack()
+    container.appScope.launch {
+        submitMvDownload(
+            container, plugin, candidate,
+            title = track?.title ?: candidate.title,
+            artists = track?.artists ?: candidate.artists,
+            album = track?.album,
+            coverUrl = track?.coverUrl ?: candidate.coverUrl,
+            recordingId = track?.recordingId,
+            songDurationMs = track?.durationMs,
+            onMessage = onMessage, local = local,
+        )
+    }
+}
+
+/**
  * 播放页多候选下载 MV 入库：候选原始对象经 PlayerViewModel.candidateOf
  * 暴露，提交复用 [submitMvDownload] 并带当前曲归属
  * （recordingId/歌曲时长/专辑/封面，服务端据此落 kind='mv' 来源）；
@@ -2766,6 +2836,12 @@ private fun playNasMv(
         hasAudioTrack = source.hasAudioTrack,
         alignConfidence = source.alignConfidence,
         sourceKey = source.id,
+        seed = com.musicfusion.app.ui.viewmodel.MvDetailSeed(
+            pluginName = "NAS MV 库",
+            qualities = listOfNotNull(source.quality),
+            currentQuality = source.quality,
+            coverUrl = recording.coverUrl,
+        ),
     )
     return true
 }
@@ -2801,6 +2877,11 @@ private fun playMvCandidate(
             hasAudioTrack = resolved.hasAudioTrack ?: candidate.hasAudioTrack,
             alignConfidence = resolved.alignConfidence ?: candidate.alignConfidence,
             sourceKey = candidateUi.key,
+            seed = com.musicfusion.app.ui.viewmodel.MvDetailSeed(
+                currentQuality = resolved.quality
+                    ?: candidate.qualities.firstOrNull(),
+                plugin = plugin, candidate = candidate,
+            ),
         )
         onStarted()
     }

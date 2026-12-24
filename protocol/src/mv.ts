@@ -42,6 +42,11 @@ export interface MvCandidate {
   offsetMs?: number;
   /** 对齐可信度 0..1（插件声明或宿主匹配评分），音轨接管判定用。 */
   alignConfidence?: number;
+  /** fix94 MV详情：播放量/发布日期/简介/格式，插件给了才有，不编。 */
+  playCount?: number;
+  publishDate?: string;
+  description?: string;
+  format?: string;
 }
 
 /** 插件 MV 取链结果。 */
@@ -193,7 +198,9 @@ export type MvMode =
   | "audio"
   /** 已请求 MV，取链/缓冲中（音频继续播，不打断）。 */
   | "mv_loading"
-  /** MV 剧院全屏播放。 */
+  /** MV 详情页（fix94：取链成功落此，视频区+信息+推荐）。 */
+  | "mv_detail"
+  /** MV 影院纯净全屏（只从 MV 详情全屏按钮进，退出回详情）。 */
   | "mv_theatre"
   /** MV 作播放页动态背景（静音视频 + 歌曲音频）。 */
   | "mv_background";
@@ -221,16 +228,18 @@ export type MvEvent =
   | { type: "mv_ready"; audioMode: MvAudioMode }
   | { type: "mv_error"; message: string }
   | { type: "exit_mv" }
+  | { type: "toggle_theatre" }
   | { type: "toggle_background"; backgroundAudioMode?: MvAudioMode }
   /** 切歌：MV 随歌失效，回纯听歌（新歌有 MV 由宿主再 enter_mv）。 */
   | { type: "track_changed" };
 
 /**
  * 状态迁移（纯函数）。非法迁移返回原状态（不抛错，UI 事件竞态友好）：
- * - audio --enter_mv--> mv_loading --mv_ready--> mv_theatre
- * - mv_theatre --toggle_background--> mv_background（宿主判定背景音频：
- *   有歌曲可播 song_audio，无歌曲 mv_audio 保持出声）
- * - mv_background --toggle_background--> mv_theatre（恢复 theatreAudioMode）
+ * - audio --enter_mv--> mv_loading --mv_ready--> mv_detail
+ * - mv_detail <--toggle_theatre--> mv_theatre（进度声音不断）
+ * - mv_detail/mv_theatre --toggle_background--> mv_background（听歌详情
+ *   动态背景开关；宿主判定背景音频：有歌曲 song_audio，无歌曲 mv_audio）
+ * - mv_background --toggle_background--> mv_detail（恢复 theatreAudioMode）
  * - 任意 MV 态 --exit_mv / mv_error / track_changed--> audio
  */
 export function reduceMvState(state: MvState, event: MvEvent): MvState {
@@ -244,9 +253,10 @@ export function reduceMvState(state: MvState, event: MvEvent): MvState {
         offsetMs: event.offsetMs ?? 0,
       };
     case "mv_ready":
-      if (state.mode !== "mv_loading" && state.mode !== "mv_theatre") return state;
+      if (state.mode !== "mv_loading" && state.mode !== "mv_detail" &&
+        state.mode !== "mv_theatre") return state;
       return {
-        mode: "mv_theatre",
+        mode: state.mode === "mv_theatre" ? "mv_theatre" : "mv_detail",
         ...(state.mvSourceId ? { mvSourceId: state.mvSourceId } : {}),
         audioMode: event.audioMode,
         theatreAudioMode: event.audioMode,
@@ -258,8 +268,12 @@ export function reduceMvState(state: MvState, event: MvEvent): MvState {
     case "exit_mv":
     case "track_changed":
       return state.mode === "audio" ? state : { ...initialMvState };
+    case "toggle_theatre":
+      if (state.mode === "mv_detail") return { ...state, mode: "mv_theatre" };
+      if (state.mode === "mv_theatre") return { ...state, mode: "mv_detail" };
+      return state;
     case "toggle_background":
-      if (state.mode === "mv_theatre") {
+      if (state.mode === "mv_detail" || state.mode === "mv_theatre") {
         return {
           ...state, mode: "mv_background",
           audioMode: event.backgroundAudioMode ?? "song_audio",
@@ -267,7 +281,7 @@ export function reduceMvState(state: MvState, event: MvEvent): MvState {
       }
       if (state.mode === "mv_background") {
         return {
-          ...state, mode: "mv_theatre",
+          ...state, mode: "mv_detail",
           audioMode: state.theatreAudioMode ?? "song_audio",
         };
       }

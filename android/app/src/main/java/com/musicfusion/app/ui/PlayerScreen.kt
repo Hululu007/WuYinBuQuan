@@ -230,7 +230,17 @@ fun PlayerScreen(
     onPlayModeSelected: (PlayMode) -> Unit = {},
     /** 二期 MV 视频播放器（剧院/动态背景共用），null 时 MV 入口不可用。 */
     mvPlayer: MvPlayer? = null,
-    onToggleMvBackground: () -> Unit = {},
+    /** fix94 MV详情状态与动作（详情/影院/动态背景三种状态）。 */
+    mvDetail: MvDetailUiState = MvDetailUiState(),
+    onEnterTheatre: () -> Unit = {},
+    onExitTheatre: () -> Unit = {},
+    onSelectMvQuality: (String) -> Unit = {},
+    onCycleMvSpeed: () -> Unit = {},
+    onDownloadMv: (Boolean) -> Unit = {},
+    onPlayMvCandidate: (MvCandidateUi) -> Unit = {},
+    /** fix94 动态背景是听歌详情的背景开关，不跳 MV、不叠加详情。 */
+    dynamicBackgroundEnabled: Boolean = false,
+    onDynamicBackgroundChange: (Boolean) -> Unit = {},
     /** 可视化真实音频帧入口（舞台页频谱条），null 且演示关时不显示。 */
     visualizerFrameSource: VisualizerFrameSource? = null,
     visualizerParams: VisualizerParams = VisualizerParams(),
@@ -264,14 +274,34 @@ fun PlayerScreen(
         drawBackground = true,
     ) {
         val tokens = LocalMusicFusionTokens.current
-        // MV 剧院全屏优先于经典/舞台布局；动态背景叠加在原布局之下
+        // fix94 MV影院纯净全屏优先；退出回 MV详情，进度声音不断
         if (state.mvState.mode == MvMode.MV_THEATRE && mvPlayer != null) {
             MvTheatreScreen(
                 state = state, mvState = state.mvState, mvPlayer = mvPlayer,
-                onExitMv = { onPlayModeSelected(PlayMode.MUSIC) },
-                onToggleBackground = onToggleMvBackground,
+                onExitTheatre = onExitTheatre,
+                onSeek = onSeek,
                 onTogglePlay = onTogglePlay, onNext = onNext, onPrevious = onPrevious,
             )
+            return@MusicFusionTheme
+        }
+        // fix94 MV详情页：视频区固定 + 信息/推荐滚动
+        if (state.mvState.mode == MvMode.MV_DETAIL && mvPlayer != null) {
+            Surface(modifier = Modifier.fillMaxSize(),
+                color = Color.Transparent) {
+                BackHandler { onCollapse() }
+                MvDetailScreen(
+                    state = state, detail = mvDetail, mvPlayer = mvPlayer,
+                    onCollapse = onCollapse,
+                    onPlayModeSelected = onPlayModeSelected,
+                    onTogglePlay = onTogglePlay, onSeek = onSeek,
+                    onEnterTheatre = onEnterTheatre,
+                    onSelectQuality = onSelectMvQuality,
+                    onCycleSpeed = onCycleMvSpeed,
+                    onDownloadMv = onDownloadMv,
+                    onToggleFavorite = onToggleFavorite,
+                    onPlayCandidate = onPlayMvCandidate,
+                )
+            }
             return@MusicFusionTheme
         }
         Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
@@ -311,6 +341,8 @@ fun PlayerScreen(
                     onOpenLyrics = { lyricFullscreen = true },
                     onOpenLyricSearch = onOpenLyricSearch,
                     onUploadLyric = onUploadLyric,
+                    dynamicBackgroundEnabled = dynamicBackgroundEnabled,
+                    onDynamicBackgroundChange = onDynamicBackgroundChange,
                 )
                 ThemeStyle.STAGE -> StagePlayer(
                     state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
@@ -324,6 +356,8 @@ fun PlayerScreen(
                     onOpenLyrics = { lyricFullscreen = true },
                     onOpenLyricSearch = onOpenLyricSearch,
                     onUploadLyric = onUploadLyric,
+                    dynamicBackgroundEnabled = dynamicBackgroundEnabled,
+                    onDynamicBackgroundChange = onDynamicBackgroundChange,
                 )
             }
             }
@@ -373,6 +407,8 @@ private fun ClassicPlayer(
     onOpenLyrics: () -> Unit = {},
     onOpenLyricSearch: () -> Unit = {},
     onUploadLyric: (String, String) -> Unit = { _, _ -> },
+    dynamicBackgroundEnabled: Boolean = false,
+    onDynamicBackgroundChange: (Boolean) -> Unit = {},
 ) {
     var customizeOpen by rememberSaveable { mutableStateOf(false) }
     // fix82 自适应屏高：封面/歌词窗/可视化按可用高度压缩，
@@ -389,6 +425,8 @@ private fun ClassicPlayer(
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected,
             onToggleCustomize = { customizeOpen = !customizeOpen })
+        DynamicBackgroundRow(tokens, state, dynamicBackgroundEnabled,
+            onDynamicBackgroundChange)
         if (customizeOpen) CustomizePanel(
             tokens, appearance, visualizerEnabled, visualizerParams,
             playerControlSettings, onCoverEffectChange,
@@ -473,6 +511,8 @@ private fun StagePlayer(
     onOpenLyrics: () -> Unit = {},
     onOpenLyricSearch: () -> Unit = {},
     onUploadLyric: (String, String) -> Unit = { _, _ -> },
+    dynamicBackgroundEnabled: Boolean = false,
+    onDynamicBackgroundChange: (Boolean) -> Unit = {},
 ) {
     val gradient = coverPalette?.let { stageGradientFrom(it) }
     // 切歌取色到达后渐变平滑过渡（原直接换色跳变；取色未到时保留
@@ -511,6 +551,8 @@ private fun StagePlayer(
         Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
             PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected,
                 onToggleCustomize = { customizeOpen = !customizeOpen })
+            DynamicBackgroundRow(tokens, state, dynamicBackgroundEnabled,
+                onDynamicBackgroundChange)
             if (customizeOpen) CustomizePanel(
                 tokens, appearance, visualizerEnabled, visualizerParams,
                 playerControlSettings, onCoverEffectChange,
@@ -1310,14 +1352,50 @@ private fun CustomizePanel(
     }
 }
 
-/** 顶栏：返回图标 + 模式切换（听歌|MV|K歌，两风格共用）。MV 当前曲有来源时可用。 */
+/**
+ * fix94 动态背景开关行（听歌详情）：开着时从 MV详情切回听歌，
+ * 视频作背景静音续播、歌曲出声；关掉即退出 MV 回纯听歌。
+ * 无 MV 来源且未在背景态时不显示，不占版面。
+ */
 @Composable
-private fun PlayerTopBar(
+private fun DynamicBackgroundRow(
+    tokens: MusicFusionTokens,
+    state: PlayerUiState,
+    enabled: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    if (!state.hasMv &&
+        state.mvState.mode != MvMode.MV_BACKGROUND) return
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "动态背景",
+            fontSize = tokens.captionSize,
+            color = tokens.onSurfaceMuted,
+        )
+        androidx.compose.material3.Switch(
+            checked = enabled ||
+                state.mvState.mode == MvMode.MV_BACKGROUND,
+            onCheckedChange = onChange,
+        )
+    }
+}
+
+/** 顶栏：返回图标 + 模式切换（听歌|MV|K歌，两风格共用）。
+ *  fix94 MV 详情页共用；无 MV 来源时 MV 标签置灰（点按仍开候选
+ *  弹层给出原因，不进空白页）。 */
+@Composable
+internal fun PlayerTopBar(
     tokens: MusicFusionTokens,
     state: PlayerUiState,
     onCollapse: () -> Unit,
     onPlayModeSelected: (PlayMode) -> Unit,
     onToggleCustomize: () -> Unit = {},
+    /** fix94 MV详情顶栏不显示界面自定义（听歌详情专属）。 */
+    showCustomize: Boolean = true,
 ) {
     val content = tokens.onBackground.copy(alpha = tokens.controlAlpha)
     val currentMode = when (state.mvState.mode) {
@@ -1358,21 +1436,28 @@ private fun PlayerTopBar(
                         fontSize = tokens.bodySize,
                         fontWeight = if (mode == currentMode)
                             FontWeight.Bold else FontWeight.Normal,
-                        color = if (enabled) content
-                        else tokens.onSurfaceMuted.copy(alpha = tokens.controlAlpha),
+                        color = if (!enabled ||
+                            (mode == PlayMode.MV && !state.hasMv &&
+                                state.mvState.mode ==
+                                    com.musicfusion.app.player.MvMode.AUDIO))
+                            tokens.onSurfaceMuted.copy(
+                                alpha = tokens.controlAlpha)
+                        else content,
                     )
                 }
             }
         }
         // fix75 可视化按钮在顶部「K歌」标签最右侧，点开
         // 「可视化与界面自定义」面板（藏封面/歌词特效/进度条）
-        IconButton(onClick = onToggleCustomize) {
+        if (showCustomize) IconButton(onClick = onToggleCustomize) {
             Icon(
                 painterResource(R.drawable.ic_visualizer),
                 contentDescription = "可视化与界面自定义",
                 tint = content,
                 modifier = Modifier.size(24.dp),
             )
+        } else {
+            Spacer(Modifier.size(48.dp))
         }
     }
 }

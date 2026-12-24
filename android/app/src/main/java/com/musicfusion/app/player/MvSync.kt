@@ -11,7 +11,9 @@ import kotlin.math.min
  * 音频位置是唯一进度真源；MV 以 offsetMs 对齐。
  */
 
-enum class MvMode { AUDIO, MV_LOADING, MV_THEATRE, MV_BACKGROUND }
+/** fix94 三种状态分清：听歌详情 AUDIO / MV详情 MV_DETAIL / MV影院 MV_THEATRE，
+ *  MV_BACKGROUND 为听歌详情的动态背景开关形态（不跳 MV、不叠加详情）。 */
+enum class MvMode { AUDIO, MV_LOADING, MV_DETAIL, MV_THEATRE, MV_BACKGROUND }
 
 enum class MvAudioMode { MV_AUDIO, SONG_AUDIO }
 
@@ -30,6 +32,8 @@ sealed interface MvEvent {
     data class MvReady(val audioMode: MvAudioMode) : MvEvent
     data class MvError(val message: String) : MvEvent
     data object ExitMv : MvEvent
+    /** fix94 MV详情 <-> MV影院纯净全屏（进度声音不断，只换呈现）。 */
+    data object ToggleTheatre : MvEvent
     /** backgroundAudioMode：进动态背景时由宿主判定（有歌曲可播才静音视频）。 */
     data class ToggleBackground(
         val backgroundAudioMode: MvAudioMode = MvAudioMode.SONG_AUDIO,
@@ -48,22 +52,32 @@ fun reduceMvState(state: MvState, event: MvEvent): MvState = when (event) {
             offsetMs = event.offsetMs,
         )
     is MvEvent.MvReady ->
-        if (state.mode != MvMode.MV_LOADING && state.mode != MvMode.MV_THEATRE) state
-        else state.copy(mode = MvMode.MV_THEATRE, audioMode = event.audioMode,
+        // fix94 取链成功落 MV详情页，影院只从详情全屏按钮进
+        if (state.mode != MvMode.MV_LOADING && state.mode != MvMode.MV_DETAIL &&
+            state.mode != MvMode.MV_THEATRE) state
+        else state.copy(
+            mode = if (state.mode == MvMode.MV_THEATRE) MvMode.MV_THEATRE
+                else MvMode.MV_DETAIL,
+            audioMode = event.audioMode,
             theatreAudioMode = event.audioMode, lastError = null)
     is MvEvent.MvError ->
         if (state.mode == MvMode.AUDIO) state
         else MvState(lastError = event.message)
     MvEvent.ExitMv, MvEvent.TrackChanged ->
         if (state.mode == MvMode.AUDIO) state else MvState()
+    MvEvent.ToggleTheatre -> when (state.mode) {
+        MvMode.MV_DETAIL -> state.copy(mode = MvMode.MV_THEATRE)
+        MvMode.MV_THEATRE -> state.copy(mode = MvMode.MV_DETAIL)
+        else -> state
+    }
     is MvEvent.ToggleBackground -> when (state.mode) {
-        // 动态背景：有歌曲可播时视频静音歌曲出声；无歌曲时宿主传
-        // MV_AUDIO 保持 MV 出声，避免画面有声源却全场静音（fix93）
-        MvMode.MV_THEATRE -> state.copy(
+        // 动态背景（听歌详情开关）：有歌曲可播时视频静音歌曲出声；
+        // 无歌曲时宿主传 MV_AUDIO 保持 MV 出声（fix93）
+        MvMode.MV_DETAIL, MvMode.MV_THEATRE -> state.copy(
             mode = MvMode.MV_BACKGROUND, audioMode = event.backgroundAudioMode)
-        // 回纯净剧院恢复进入时的接管判定，不再强制静音（fix93）
+        // 回 MV详情恢复进入时的接管判定，不再强制静音（fix93/94）
         MvMode.MV_BACKGROUND -> state.copy(
-            mode = MvMode.MV_THEATRE, audioMode = state.theatreAudioMode)
+            mode = MvMode.MV_DETAIL, audioMode = state.theatreAudioMode)
         else -> state
     }
 }

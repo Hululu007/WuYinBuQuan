@@ -218,6 +218,26 @@ internal fun parseMvCandidate(o: JSONObject, platform: String): MvCandidate? {
             o.optDouble("alignConfidence") else null,
         playCount = longOf(
             "playCount", "playcount", "viewCount", "views", "play_count"),
+        // fix94 MV详情：日期/简介/格式/清晰度列表，插件给了才有
+        publishDate = listOf(
+            "publishDate", "publishTime", "releaseDate", "date", "pubDate")
+            .firstNotNullOfOrNull { o.optStringOrNull(it) },
+        description = listOf("description", "desc", "intro", "brief")
+            .firstNotNullOfOrNull { o.optStringOrNull(it) },
+        format = listOf("format", "container", "codec")
+            .firstNotNullOfOrNull { o.optStringOrNull(it) },
+        qualities = run {
+            val arr = o.optJSONArray("qualities")
+                ?: o.optJSONArray("qualityList")
+                ?: o.optJSONArray("resolutions")
+            if (arr == null) emptyList() else (0 until arr.length())
+                .mapNotNull { i ->
+                    arr.optJSONObject(i)?.let { q ->
+                        q.optStringOrNull("label") ?: q.optStringOrNull("quality")
+                            ?: q.optStringOrNull("name")
+                    } ?: arr.optString(i).ifBlank { null }
+                }.distinct()
+        },
         rawJson = withPlatform(o, platform).toString(),
     )
 }
@@ -447,6 +467,36 @@ class MusicFreeAdapter(
             alignConfidence = if (o.has("alignConfidence"))
                 o.optDouble("alignConfidence") else candidate.alignConfidence,
         )
+    }
+
+    /**
+     * fix94 MV详情相关推荐：getRelatedMv/getRelatedMVs/relatedMv
+     * 别名探测，候选原始对象入参；插件未实现/失败返回空，
+     * 详情页整段隐藏。作者更多 MV 由宿主 mvSearch 歌手词另取。
+     */
+    override suspend fun relatedMvs(
+        candidate: MvCandidate,
+    ): List<MvCandidate> {
+        val json = runCatching {
+            runtime.evalJson(
+                """
+                const p = globalThis.__mfPlugin;
+                const cand = ${candidate.rawJson};
+                const fn = p.getRelatedMv || p.getRelatedMVs ||
+                  p.relatedMv || p.relatedMvs || p.getSimilarMv;
+                if (typeof fn !== "function") return [];
+                const r = await fn.call(p, cand);
+                return Array.isArray(r) ? r : (r && r.data) || [];
+                """.trimIndent(),
+                timeoutMs = 15_000, priority = EvalPriority.BACKGROUND,
+            )
+        }.getOrNull() ?: return emptyList()
+        if (json == "null") return emptyList()
+        val arr = runCatching { org.json.JSONArray(json) }.getOrNull()
+            ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.let { parseMvCandidate(it, manifest.name) }
+        }.filter { it.platformMvId != candidate.platformMvId }
     }
 
     /**

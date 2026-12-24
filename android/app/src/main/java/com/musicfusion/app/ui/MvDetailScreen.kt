@@ -1,0 +1,562 @@
+package com.musicfusion.app.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.musicfusion.app.R
+import com.musicfusion.app.player.MvPlayer
+import com.musicfusion.app.ui.theme.CoverImage
+import com.musicfusion.app.ui.theme.CoverSource
+import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
+
+/**
+ * fix94 MV 详情页（原型确认版）：三种状态分清——
+ * 听歌详情（封面+歌词，动态背景只是此页开关）/ MV详情（本页）/
+ * MV影院纯净全屏（只从本页全屏按钮进，退出回本页）。
+ * 顶部 16:9 视频区固定不随滚，控制层叠加自动隐藏、点视频唤出；
+ * 下方滚动：标题+作者+来源印戳、播放量/日期（插件给了才显示）、
+ * 动作行 画质（多清晰度才出现）/倍速/下载MV/收藏、简介展开收起、
+ * 来源信息一行、「作者的更多MV」横滑、「相关推荐」点卡本页切换。
+ * 取不到的区块整段隐藏不留空壳，不编数据。
+ */
+
+/** MV 详情页状态（PlayerViewModel 持有，AppNav/PlayerScreen 渲染）。 */
+data class MvDetailUiState(
+    val title: String = "",
+    val artistText: String = "",
+    /** 来源插件名（印戳/来源信息行），NAS/本地为对应来源名。 */
+    val pluginName: String = "",
+    val playCount: Long? = null,
+    val publishDate: String? = null,
+    val description: String? = null,
+    val qualities: List<String> = emptyList(),
+    val currentQuality: String? = null,
+    val format: String? = null,
+    val coverUrl: String? = null,
+    /** 当前倍速（1.0 为原速）。 */
+    val speed: Float = 1f,
+    /** 可下载 MV（有插件候选且未入库）才显示下载动作。 */
+    val canDownload: Boolean = false,
+    /** 有当前歌曲才显示收藏（收藏的是歌曲，无歌不假装收藏 MV）。 */
+    val canFavorite: Boolean = false,
+    val moreByArtist: List<MvCandidateUi> = emptyList(),
+    val related: List<MvCandidateUi> = emptyList(),
+    /** 相关/更多加载中（区块先不显示，取到才出现）。 */
+    val loadingSections: Boolean = false,
+    /** 画质切换取链中。 */
+    val switchingQuality: Boolean = false,
+    val message: String? = null,
+)
+
+private fun formatMs(ms: Long): String {
+    val totalSec = (ms.coerceAtLeast(0)) / 1000
+    return "%d:%02d".format(totalSec / 60, totalSec % 60)
+}
+
+private fun formatPlayCount(count: Long): String = when {
+    count >= 100_000_000 -> "%.1f亿次播放".format(count / 100_000_000.0)
+    count >= 10_000 -> "%.1f万次播放".format(count / 10_000.0)
+    else -> "${count}次播放"
+}
+
+@Composable
+fun MvDetailScreen(
+    state: PlayerUiState,
+    detail: MvDetailUiState,
+    mvPlayer: MvPlayer,
+    onCollapse: () -> Unit,
+    onPlayModeSelected: (PlayMode) -> Unit,
+    onTogglePlay: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onEnterTheatre: () -> Unit,
+    onSelectQuality: (String) -> Unit,
+    onCycleSpeed: () -> Unit,
+    onDownloadMv: (local: Boolean) -> Unit,
+    onToggleFavorite: () -> Unit,
+    onPlayCandidate: (MvCandidateUi) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    var authorPageOpen by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxSize()) {
+        // 顶栏与听歌详情共用模式切换（听歌|MV|K歌），MV 为当前态
+        Box(modifier = Modifier.padding(horizontal = tokens.screenPadding)) {
+            PlayerTopBar(
+                tokens, state, onCollapse, onPlayModeSelected,
+                showCustomize = false,
+            )
+        }
+        if (authorPageOpen) {
+            // 作者页占位（无现成作者页）：作者名 + 该作者更多 MV，可返回
+            Column(
+                modifier = Modifier.fillMaxSize()
+                    .padding(tokens.screenPadding)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                TextButton(onClick = { authorPageOpen = false }) {
+                    Text("返回 MV 详情", fontSize = tokens.bodySize,
+                        color = tokens.primary)
+                }
+                Text(
+                    detail.artistText.ifBlank { "作者" },
+                    fontSize = tokens.playerTitleSize,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.onBackground,
+                )
+                Spacer(Modifier.height(tokens.sectionSpacing))
+                if (detail.moreByArtist.isEmpty()) {
+                    Text(
+                        "暂未取到该作者的更多 MV",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                } else {
+                    detail.moreByArtist.forEach { candidate ->
+                        MvRelatedRow(candidate) {
+                            authorPageOpen = false
+                            onPlayCandidate(candidate)
+                        }
+                    }
+                }
+            }
+            return@Column
+        }
+        MvDetailVideoArea(
+            state = state, mvPlayer = mvPlayer,
+            onTogglePlay = onTogglePlay, onSeek = onSeek,
+            onEnterTheatre = onEnterTheatre,
+        )
+        Column(
+            modifier = Modifier.weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = tokens.screenPadding),
+        ) {
+            Spacer(Modifier.height(tokens.itemSpacing))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    detail.title.ifBlank { state.title },
+                    fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.onBackground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                SourceStampCard(detail.pluginName)
+            }
+            if (detail.artistText.isNotBlank()) {
+                Text(
+                    detail.artistText,
+                    fontSize = tokens.bodySize,
+                    color = tokens.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { authorPageOpen = true }
+                        .padding(vertical = 4.dp),
+                )
+            }
+            val metaLine = listOfNotNull(
+                detail.playCount?.let { formatPlayCount(it) },
+                detail.publishDate?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            if (metaLine.isNotBlank()) {
+                Text(
+                    metaLine,
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+            }
+            MvDetailActionRow(
+                state = state, detail = detail,
+                onSelectQuality = onSelectQuality,
+                onCycleSpeed = onCycleSpeed,
+                onDownloadMv = onDownloadMv,
+                onToggleFavorite = onToggleFavorite,
+            )
+            detail.message?.let { message ->
+                Text(
+                    message,
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+            }
+            detail.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                var expanded by remember(desc) { mutableStateOf(false) }
+                Spacer(Modifier.height(tokens.itemSpacing))
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(tokens.cardRadius))
+                        .background(tokens.card)
+                        .clickable { expanded = !expanded }
+                        .padding(tokens.cardPadding),
+                ) {
+                    Text(
+                        "简介",
+                        fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.onSurface,
+                    )
+                    Text(
+                        desc,
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        if (expanded) "收起" else "展开",
+                        fontSize = tokens.captionSize,
+                        color = tokens.primary,
+                    )
+                }
+            }
+            val sourceLine = listOfNotNull(
+                detail.pluginName.takeIf { it.isNotBlank() }
+                    ?.let { "来源 $it" },
+                detail.currentQuality?.takeIf { it.isNotBlank() },
+                detail.format?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            if (sourceLine.isNotBlank()) {
+                Spacer(Modifier.height(tokens.itemSpacing))
+                Text(
+                    sourceLine,
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+            }
+            if (detail.moreByArtist.isNotEmpty()) {
+                Spacer(Modifier.height(tokens.sectionSpacing))
+                Text(
+                    "作者的更多 MV",
+                    fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.onBackground,
+                )
+                Spacer(Modifier.height(tokens.itemSpacing))
+                LazyRow(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(tokens.chipSpacing),
+                ) {
+                    items(detail.moreByArtist, key = { it.key }) { candidate ->
+                        MvMoreCard(candidate) { onPlayCandidate(candidate) }
+                    }
+                }
+            }
+            if (detail.related.isNotEmpty()) {
+                Spacer(Modifier.height(tokens.sectionSpacing))
+                Text(
+                    "相关推荐",
+                    fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.onBackground,
+                )
+                Spacer(Modifier.height(tokens.itemSpacing))
+                detail.related.forEach { candidate ->
+                    MvRelatedRow(candidate) { onPlayCandidate(candidate) }
+                }
+            }
+            Spacer(Modifier.height(tokens.sectionSpacing))
+        }
+    }
+}
+
+/** 顶部 16:9 视频区：固定不随滚，控制层自动隐藏、点视频唤出。 */
+@Composable
+private fun MvDetailVideoArea(
+    state: PlayerUiState,
+    mvPlayer: MvPlayer,
+    onTogglePlay: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onEnterTheatre: () -> Unit,
+) {
+    var controlsVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(controlsVisible, state.isPlaying) {
+        if (controlsVisible && state.isPlaying) {
+            kotlinx.coroutines.delay(CONTROLS_AUTO_HIDE_MS)
+            controlsVisible = false
+        }
+    }
+    Box(
+        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+            .background(Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { controlsVisible = !controlsVisible },
+    ) {
+        MvVideoSurface(mvPlayer, Modifier.fillMaxSize())
+        AnimatedVisibility(
+            visible = controlsVisible || !state.isPlaying,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onTogglePlay) {
+                    Icon(
+                        painterResource(
+                            if (state.isPlaying) R.drawable.ic_player_pause
+                            else R.drawable.ic_player_play),
+                        contentDescription =
+                            if (state.isPlaying) "暂停" else "播放",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Text(
+                    formatMs(state.positionMs),
+                    color = Color.White,
+                    fontSize = LocalMusicFusionTokens.current.captionSize,
+                )
+                Slider(
+                    value = if (state.durationMs > 0)
+                        (state.positionMs.toFloat() / state.durationMs)
+                            .coerceIn(0f, 1f) else 0f,
+                    onValueChange = { fraction ->
+                        if (state.durationMs > 0)
+                            onSeek((fraction * state.durationMs).toLong())
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    formatMs(state.durationMs),
+                    color = Color.White,
+                    fontSize = LocalMusicFusionTokens.current.captionSize,
+                )
+                TextButton(onClick = onEnterTheatre) {
+                    Text("全屏", color = Color.White,
+                        fontSize =
+                            LocalMusicFusionTokens.current.bodySize)
+                }
+            }
+        }
+    }
+}
+
+/** 动作行：画质（多清晰度才出现）/倍速/下载MV/收藏。 */
+@Composable
+private fun MvDetailActionRow(
+    state: PlayerUiState,
+    detail: MvDetailUiState,
+    onSelectQuality: (String) -> Unit,
+    onCycleSpeed: () -> Unit,
+    onDownloadMv: (local: Boolean) -> Unit,
+    onToggleFavorite: () -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    var qualityMenuOpen by remember { mutableStateOf(false) }
+    var downloadMenuOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .padding(vertical = tokens.itemSpacing),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (detail.qualities.size > 1) {
+            Box {
+                TextButton(
+                    onClick = { qualityMenuOpen = true },
+                    enabled = !detail.switchingQuality,
+                ) {
+                    Text(
+                        if (detail.switchingQuality) "切换中"
+                        else "画质 ${detail.currentQuality ?: ""}".trim(),
+                        fontSize = tokens.bodySize, color = tokens.onSurface,
+                    )
+                }
+                DropdownMenu(
+                    expanded = qualityMenuOpen,
+                    onDismissRequest = { qualityMenuOpen = false },
+                ) {
+                    detail.qualities.forEach { quality ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (quality == detail.currentQuality)
+                                        "$quality（当前）" else quality)
+                            },
+                            onClick = {
+                                qualityMenuOpen = false
+                                onSelectQuality(quality)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        TextButton(onClick = onCycleSpeed) {
+            Text(
+                "倍速 ${detail.speed}x".replace(".0x", "x"),
+                fontSize = tokens.bodySize, color = tokens.onSurface,
+            )
+        }
+        if (detail.canDownload) {
+            Box {
+                TextButton(onClick = { downloadMenuOpen = true }) {
+                    Text(
+                        "下载 MV",
+                        fontSize = tokens.bodySize, color = tokens.onSurface,
+                    )
+                }
+                DropdownMenu(
+                    expanded = downloadMenuOpen,
+                    onDismissRequest = { downloadMenuOpen = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("下载到本地（离线）") },
+                        onClick = {
+                            downloadMenuOpen = false
+                            onDownloadMv(true)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("下载到 NAS 服务器") },
+                        onClick = {
+                            downloadMenuOpen = false
+                            onDownloadMv(false)
+                        },
+                    )
+                }
+            }
+        }
+        if (detail.canFavorite) {
+            IconButton(onClick = onToggleFavorite) {
+                Icon(
+                    painterResource(
+                        if (state.favorite)
+                            R.drawable.ic_player_favorite_filled
+                        else R.drawable.ic_player_favorite),
+                    contentDescription = "收藏",
+                    tint = if (state.favorite) tokens.primary
+                        else tokens.onSurface,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+    }
+}
+
+/** 作者更多 MV 横滑卡：封面 + 标题 + 时长，点卡本页切换。 */
+@Composable
+private fun MvMoreCard(candidate: MvCandidateUi, onClick: () -> Unit) {
+    val tokens = LocalMusicFusionTokens.current
+    Column(
+        modifier = Modifier.width(148.dp).clickable { onClick() },
+    ) {
+        Box {
+            CoverImage(
+                source = CoverSource(candidate.coverUrl),
+                title = candidate.title,
+                size = 148.dp,
+                modifier = Modifier.aspectRatio(16f / 9f),
+                corner = tokens.cardRadius,
+            )
+            if (candidate.durationText.isNotBlank()) {
+                Text(
+                    candidate.durationText,
+                    fontSize = tokens.captionSize,
+                    color = Color.White,
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
+        }
+        Text(
+            candidate.title,
+            fontSize = tokens.bodySize,
+            color = tokens.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 相关推荐行：封面 + 标题/作者/播放量 + 来源印戳，点行本页切换。 */
+@Composable
+private fun MvRelatedRow(candidate: MvCandidateUi, onClick: () -> Unit) {
+    val tokens = LocalMusicFusionTokens.current
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .clickable { onClick() }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverImage(
+            source = CoverSource(candidate.coverUrl),
+            title = candidate.title,
+            size = 96.dp,
+            modifier = Modifier.aspectRatio(16f / 9f),
+            corner = tokens.cardRadius,
+        )
+        Spacer(Modifier.width(tokens.chipSpacing))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                candidate.title,
+                fontSize = tokens.bodySize,
+                color = tokens.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val sub = listOfNotNull(
+                candidate.artistText.takeIf { it.isNotBlank() },
+                candidate.playCount?.let { formatPlayCount(it) },
+                candidate.durationText.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            if (sub.isNotBlank()) {
+                Text(
+                    sub,
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        SourceStampCard(candidate.pluginName)
+    }
+}

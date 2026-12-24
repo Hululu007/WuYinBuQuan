@@ -416,6 +416,9 @@ class PlaybackQueue(
         queue = queue + tracks
     }
 
+    /** fix94 MV详情倍速：歌曲与视频同速，退出 MV 时宿主复位 1x。 */
+    fun setSpeed(rate: Float) = player.setPlaybackSpeed(rate)
+
     fun pause() {
         player.pause()
         refreshPhoneMusicRoute()

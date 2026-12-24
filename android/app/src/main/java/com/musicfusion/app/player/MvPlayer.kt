@@ -48,6 +48,8 @@ class MvPlayer(
     private var pausedBySync: Boolean = false
     private var offsetMs: Long = 0
     private var audioMode: MvAudioMode = MvAudioMode.SONG_AUDIO
+    /** fix94 用户倍速：漂移校正在此基础上微调，不再打回 1x。 */
+    private var userSpeed: Float = 1f
 
     init {
         player.addListener(object : Player.Listener {
@@ -76,15 +78,21 @@ class MvPlayer(
         headers: Map<String, String> = emptyMap(),
         offsetMs: Long = 0,
         audioMode: MvAudioMode = MvAudioMode.SONG_AUDIO,
+        /** fix94 画质切换/相关推荐本页切换：指定 MV 位置起播，
+         *  null 时按歌曲进度对齐（旧口径）。 */
+        startPositionMs: Long? = null,
     ) {
         this.offsetMs = offsetMs
         this.audioMode = audioMode
         pausedBySync = false
+        userSpeed = 1f
+        player.setPlaybackSpeed(1f)
         httpFactory.setDefaultRequestProperties(headers)
         player.volume = if (audioMode == MvAudioMode.MV_AUDIO) 1f else 0f
         player.setMediaItem(MediaItem.fromUri(url))
         player.prepare()
-        val target = songToMvPositionMs(songPositionMs(), offsetMs)
+        val target = startPositionMs
+            ?: songToMvPositionMs(songPositionMs(), offsetMs)
         if (target > 0) player.seekTo(target)
         if (audioMode == MvAudioMode.SONG_AUDIO && hasSongClock() &&
             !isSongPlaying()
@@ -105,7 +113,7 @@ class MvPlayer(
         if (mode == MvAudioMode.SONG_AUDIO && hasSongClock()) {
             // 回到歌曲出声：视频立即对齐歌曲进度并恢复 1x；
             // 歌曲暂停中则停在对齐帧等恢复
-            player.setPlaybackSpeed(1f)
+            player.setPlaybackSpeed(userSpeed)
             player.seekTo(songToMvPositionMs(songPositionMs(), offsetMs,
                 durationMs.takeIf { it > 0 }))
             if (!isSongPlaying()) {
@@ -113,6 +121,13 @@ class MvPlayer(
                 player.pause()
             }
         }
+    }
+
+    /** fix94 MV详情倍速（仅 MV 出声/无歌曲时钟时宿主才下发，
+     *  静音同频形态倍速会破坏漂移校正，宿主拦截）。 */
+    fun setSpeed(rate: Float) {
+        userSpeed = rate
+        player.setPlaybackSpeed(rate)
     }
 
     fun play() = player.play()
@@ -156,7 +171,7 @@ class MvPlayer(
                 }
                 if (pausedBySync) {
                     pausedBySync = false
-                    player.setPlaybackSpeed(1f)
+                    player.setPlaybackSpeed(userSpeed)
                     player.seekTo(songToMvPositionMs(
                         songPositionMs(), offsetMs,
                         durationMs.takeIf { it > 0 }))
@@ -170,11 +185,13 @@ class MvPlayer(
                     offsetMs = offsetMs,
                     mvDurationMs = durationMs.takeIf { it > 0 },
                 )) {
-                    DriftAction.None -> if (player.playbackParameters.speed != 1f)
-                        player.setPlaybackSpeed(1f)
-                    is DriftAction.AdjustSpeed -> player.setPlaybackSpeed(action.rate)
+                    DriftAction.None ->
+                        if (player.playbackParameters.speed != userSpeed)
+                            player.setPlaybackSpeed(userSpeed)
+                    is DriftAction.AdjustSpeed ->
+                        player.setPlaybackSpeed(userSpeed * action.rate)
                     is DriftAction.SeekMv -> {
-                        player.setPlaybackSpeed(1f)
+                        player.setPlaybackSpeed(userSpeed)
                         player.seekTo(action.targetMs)
                     }
                 }

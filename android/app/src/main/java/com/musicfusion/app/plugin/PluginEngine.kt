@@ -74,6 +74,10 @@ data class MvCandidate(
     val alignConfidence: Double? = null,
     /** fix89 播放量（插件 playCount/viewCount 等别名归一），无则 null。 */
     val playCount: Long? = null,
+    /** fix94 MV详情字段：发布日期/简介/格式，插件给了才显示，不编。 */
+    val publishDate: String? = null,
+    val description: String? = null,
+    val format: String? = null,
     /** 原始候选对象 JSON，mvUrl 时原样回传。 */
     val rawJson: String = "{}",
 )
@@ -253,6 +257,12 @@ interface LoadedPlugin {
 
     /** 二期 MV：候选取链；未实现返回 null，宿主回落纯听歌。 */
     suspend fun mvUrl(candidate: MvCandidate, quality: String? = null): MvUrlResult? = null
+
+    /**
+     * fix94 MV详情相关推荐：插件 getRelatedMv 等别名，候选原始对象入参。
+     * 未实现返回空，宿主整段隐藏不留空壳（不拿推荐列表冒充相关）。
+     */
+    suspend fun relatedMvs(candidate: MvCandidate): List<MvCandidate> = emptyList()
 
     /**
      * 三期 K 歌：搜伴奏候选（与 protocol accompaniment(track, keyword?) 同构）；
