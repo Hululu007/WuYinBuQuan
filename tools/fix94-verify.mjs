@@ -18,8 +18,8 @@ const engine = read("android/app/src/main/java/com/musicfusion/app/plugin/Plugin
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.9"') && gradle.includes("?: 409000"),
-  "version 0.4.9/409000");
+ok(gradle.includes('?: "0.4.10"') && gradle.includes("?: 410000"),
+  "version 0.4.10/410000");
 
 // 三种状态分清：详情/影院/动态背景开关
 ok(sync.includes("MV_DETAIL") && sync.includes("ToggleTheatre") &&

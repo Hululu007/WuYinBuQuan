@@ -74,6 +74,7 @@ import com.musicfusion.app.ui.theme.ThemeMode
 import com.musicfusion.app.ui.theme.ThemeStyle
 import com.musicfusion.app.ui.theme.tokensFor
 import com.musicfusion.app.ui.viewmodel.SleepTimerState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -218,7 +219,9 @@ fun MineScreen(
     onEditSubscription:
         (String, String, String?, String?, Boolean) -> Unit =
         { _, _, _, _, _ -> },
-    onTestSubscription: (String, String?) -> Unit = { _, _ -> },
+    /** fix95 测试结果返回文案，触发行下一行显示、几秒自动消失。 */
+    onTestSubscription: suspend (String, String?) -> String =
+        { _, _ -> "" },
     onUpdateAllSubscriptions: () -> Unit = {},
     /** fix82 订阅设置变更（列表/代理选用/自动更新三档）。 */
     onPluginSubscriptionChange: (PluginSubscriptionSettings) -> Unit = {},
@@ -228,7 +231,7 @@ fun MineScreen(
     onRemoveSubscriptionPlugins: (String) -> Unit = {},
     onUpdateSubscriptionPlugin: (InstalledPlugin) -> Unit = {},
     onCheckSubscriptionUpdates: () -> Unit = {},
-    onTestGithubProxy: (String) -> Unit = {},
+    onTestGithubProxy: suspend (String) -> String = { "" },
     /** 底部菜单入口开关切换（仅我的/MV/K歌/电台，发现/设置常驻）。 */
     onNavTabToggle: (Tab, Boolean) -> Unit = { _, _ -> },
     onNavOrderChange: (List<Tab>) -> Unit = {},
@@ -807,6 +810,21 @@ fun MineScreen(
                 mutableStateOf<String?>(null)
             }
             var customProxy by remember { mutableStateOf("") }
+            // fix95 测试/测速结果行内显示（触发行下一行，
+            // 结果出来后 4 秒自动消失；序号防旧结果清掉新结果）
+            var subTestResult by remember {
+                mutableStateOf<String?>(null)
+            }
+            var subTestSeq by remember { mutableStateOf(0) }
+            var proxyTestResult by remember {
+                mutableStateOf<Pair<String, String>?>(null)
+            }
+            var proxyTestSeq by remember { mutableStateOf(0) }
+            // fix95 代理编辑状态：编辑中不先删原代理，
+            // 取消编辑恢复原值不保存
+            var editingProxy by remember {
+                mutableStateOf<String?>(null)
+            }
             val subSettings = state.pluginSubscription
             val savedSubscriptions = (
                 subSettings.subscriptions +
@@ -876,10 +894,18 @@ fun MineScreen(
                                 .isValidSubscriptionUrl(
                                     subscriptionUrl),
                             onClick = {
-                                onTestSubscription(
-                                    subscriptionUrl.trim(),
-                                    subscriptionToken.trim()
-                                        .ifBlank { null })
+                                val seq = ++subTestSeq
+                                subTestResult = "正在测试订阅地址…"
+                                settingsScope.launch {
+                                    subTestResult =
+                                        onTestSubscription(
+                                            subscriptionUrl.trim(),
+                                            subscriptionToken.trim()
+                                                .ifBlank { null })
+                                    delay(4000)
+                                    if (subTestSeq == seq)
+                                        subTestResult = null
+                                }
                             },
                         ) { Text("测试") }
                         TextButton(
@@ -900,6 +926,13 @@ fun MineScreen(
                                 nameEdited = false
                             },
                         ) { Text("订阅导入") }
+                    }
+                    subTestResult?.let { result ->
+                        Text(
+                            result,
+                            fontSize = tokens.captionSize,
+                            color = tokens.primary,
+                        )
                     }
                     OutlinedTextField(
                         value = subscriptionToken,
@@ -1107,6 +1140,14 @@ fun MineScreen(
                 var clearToken by remember(oldSub) {
                     mutableStateOf(false)
                 }
+                // fix95 编辑弹窗内测试结果（下一行显示，
+                // 4 秒自动消失，不挂到页面顶部）
+                var editTestResult by remember(oldSub) {
+                    mutableStateOf<String?>(null)
+                }
+                var editTestSeq by remember(oldSub) {
+                    mutableStateOf(0)
+                }
                 val hasSavedToken = !subSettings
                     .subscriptionTokens[oldSub].isNullOrBlank()
                 val editValid = com.musicfusion.app.plugin
@@ -1193,6 +1234,13 @@ fun MineScreen(
                                     Text("清除已保存令牌")
                                 }
                             }
+                            editTestResult?.let { result ->
+                                Text(
+                                    result,
+                                    fontSize = tokens.captionSize,
+                                    color = tokens.primary,
+                                )
+                            }
                         }
                     },
                     confirmButton = {
@@ -1200,18 +1248,28 @@ fun MineScreen(
                             TextButton(
                                 enabled = editValid,
                                 onClick = {
-                                    onTestSubscription(
-                                        editUrl.trim(),
-                                        // 留空保持：测试用已存
-                                        // 令牌（不回显）；勾清除
-                                        // 则按无令牌测
-                                        editToken.trim()
-                                            .ifBlank {
-                                                if (clearToken) null
-                                                else subSettings
-                                                    .subscriptionTokens[
-                                                        oldSub]
-                                            })
+                                    val seq = ++editTestSeq
+                                    editTestResult =
+                                        "正在测试订阅地址…"
+                                    settingsScope.launch {
+                                        editTestResult =
+                                            onTestSubscription(
+                                                editUrl.trim(),
+                                                // 留空保持：测试用
+                                                // 已存令牌（不回显）；
+                                                // 勾清除按无令牌测
+                                                editToken.trim()
+                                                    .ifBlank {
+                                                        if (clearToken)
+                                                            null
+                                                        else subSettings
+                                                            .subscriptionTokens[
+                                                                oldSub]
+                                                    })
+                                        delay(4000)
+                                        if (editTestSeq == seq)
+                                            editTestResult = null
+                                    }
                                 },
                             ) { Text("测试") }
                             TextButton(
@@ -1232,7 +1290,7 @@ fun MineScreen(
                     dismissButton = {
                         TextButton(onClick = {
                             editingSub = null
-                        }) { Text("取消") }
+                        }) { Text("取消编辑") }
                     },
                 )
             }
@@ -1280,6 +1338,7 @@ fun MineScreen(
                         val selected =
                             subSettings.selectedProxy == proxy
                         val isCustom = proxy in subSettings.customProxies
+                        Column {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement =
@@ -1302,25 +1361,30 @@ fun MineScreen(
                                 },
                             )
                             TextButton(onClick = {
-                                onTestGithubProxy(proxy)
+                                val seq = ++proxyTestSeq
+                                proxyTestResult =
+                                    proxy to "正在测试加速代理…"
+                                settingsScope.launch {
+                                    proxyTestResult = proxy to
+                                        onTestGithubProxy(proxy)
+                                    delay(4000)
+                                    if (proxyTestSeq == seq)
+                                        proxyTestResult = null
+                                }
                             }) { Text("测试") }
                             if (isCustom) {
                                 TextButton(onClick = {
-                                    // fix90 代理编辑同口径：回填
-                                    // 输入框改完添加并选用
+                                    // fix95 编辑不先删原代理：
+                                    // 回填输入框，保存才替换，
+                                    // 取消编辑恢复原值
+                                    editingProxy = proxy
                                     customProxy = proxy
-                                    onPluginSubscriptionChange(
-                                        subSettings.copy(
-                                            customProxies = subSettings
-                                                .customProxies - proxy,
-                                            selectedProxy =
-                                                if (selected) null
-                                                else subSettings
-                                                    .selectedProxy,
-                                        ),
-                                    )
                                 }) { Text("编辑") }
                                 TextButton(onClick = {
+                                    if (editingProxy == proxy) {
+                                        editingProxy = null
+                                        customProxy = ""
+                                    }
                                     onPluginSubscriptionChange(
                                         subSettings.copy(
                                             customProxies = subSettings
@@ -1333,6 +1397,14 @@ fun MineScreen(
                                     )
                                 }) { Text("删除") }
                             }
+                        }
+                        if (proxyTestResult?.first == proxy) {
+                            Text(
+                                proxyTestResult!!.second,
+                                fontSize = tokens.captionSize,
+                                color = tokens.primary,
+                            )
+                        }
                         }
                     }
                     Row(
@@ -1348,6 +1420,14 @@ fun MineScreen(
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
+                        if (editingProxy != null) {
+                            TextButton(onClick = {
+                                // 取消编辑：原代理未动，
+                                // 只清输入恢复原状
+                                editingProxy = null
+                                customProxy = ""
+                            }) { Text("取消编辑") }
+                        }
                         TextButton(
                             enabled = customProxy.trim()
                                 .startsWith("http"),
@@ -1358,17 +1438,34 @@ fun MineScreen(
                                             it.contains("{url}")) it
                                         else "$it/"
                                     }
+                                val old = editingProxy
                                 onPluginSubscriptionChange(
                                     subSettings.copy(
-                                        customProxies = (subSettings
-                                            .customProxies + proxy)
-                                            .distinct(),
+                                        customProxies = (
+                                            if (old != null)
+                                                subSettings
+                                                    .customProxies
+                                                    .map {
+                                                        if (it == old)
+                                                            proxy
+                                                        else it
+                                                    }
+                                            else subSettings
+                                                .customProxies +
+                                                proxy
+                                            ).distinct(),
                                         selectedProxy = proxy,
                                     ),
                                 )
+                                editingProxy = null
                                 customProxy = ""
                             },
-                        ) { Text("添加并选用") }
+                        ) {
+                            Text(
+                                if (editingProxy != null)
+                                    "保存编辑"
+                                else "添加并选用")
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),

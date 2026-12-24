@@ -7,5 +7,5 @@ ok(d.includes("RecognitionEntryIcon"), "recognition icon present");
 ok(d.includes("11.5f to (4f to 20f)"), "five bars");
 ok(d.includes("drawRoundRect"), "mic head drawn");
 ok(/\?: "0\.\d+\.\d+"/.test(g), "versionName 0.x");
-ok(/\?: [2-9]0\d000/.test(g), "versionCode x0x000");
+ok(/\?: [2-9]\d\d000/.test(g), "versionCode x0x000");
 console.log(`fix68 verify ${n} checks ok`);

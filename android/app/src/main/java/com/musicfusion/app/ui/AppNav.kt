@@ -1944,17 +1944,16 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 }
                             }
                         },
+                        // fix95 结果返回触发行下一行显示，
+                        // 不再挂页面顶部提示
                         onTestSubscription = { url, token ->
-                            scope.launch {
-                                mineMessage = "正在测试订阅地址…"
-                                mineMessage = runCatching {
-                                    "订阅测试通过：" + container
-                                        .pluginManager
-                                        .testSubscription(url, token)
-                                }.getOrElse {
-                                    "订阅测试失败：" +
-                                        (it.message ?: "未知错误")
-                                }
+                            runCatching {
+                                "订阅测试通过：" + container
+                                    .pluginManager
+                                    .testSubscription(url, token)
+                            }.getOrElse {
+                                "订阅测试失败：" +
+                                    (it.message ?: "未知错误")
                             }
                         },
                         onEditSubscription =
@@ -2128,16 +2127,13 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             }
                         },
                         onTestGithubProxy = { proxy ->
-                            scope.launch {
-                                mineMessage = "正在测试加速代理 $proxy …"
-                                mineMessage = runCatching {
-                                    val ms = container.pluginManager
-                                        .testGithubProxy(proxy)
-                                    "加速代理可用：$proxy（${ms}ms）"
-                                }.getOrElse {
-                                    "加速代理不可用：$proxy" +
-                                        "（${it.message ?: "未知错误"}）"
-                                }
+                            runCatching {
+                                val ms = container.pluginManager
+                                    .testGithubProxy(proxy)
+                                "加速代理可用（${ms}ms）"
+                            }.getOrElse {
+                                "加速代理不可用" +
+                                    "（${it.message ?: "未知错误"}）"
                             }
                         },
                         onRemovePlugin = { plugin ->

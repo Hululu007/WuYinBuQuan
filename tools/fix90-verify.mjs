@@ -17,8 +17,8 @@ const mine = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.k
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.9"') && gradle.includes("?: 409000"),
-  "version 0.4.9/409000");
+ok(gradle.includes('?: "0.4.10"') && gradle.includes("?: 410000"),
+  "version 0.4.10/410000");
 
 // MV 对接：getMvTabs/getMvList 优先、getMusicMv 取链、
 // getMvList 不再误作搜索
@@ -137,7 +137,7 @@ ok(pluginStore.includes("reassignSubscription") &&
 ok(appNav.includes("replaceSubscription") &&
   appNav.includes("checkSubscriptionUpdates"),
   "编辑保存后重拉版本信息 自动更新档位不动");
-ok(mine.includes("customProxy = proxy") && mine.includes("代理编辑同口径"),
+ok(mine.includes("customProxy = proxy") && mine.includes("editingProxy = proxy") && mine.includes("取消编辑"),
   "自定义代理编辑同口径回填");
 console.log(`\nfix90-verify: ${n} checks passed`);
 

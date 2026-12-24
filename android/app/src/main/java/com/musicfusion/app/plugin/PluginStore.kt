@@ -474,6 +474,7 @@ class PluginManager(
             mapOf("Authorization" to "Bearer ${authToken!!.trim()}")
         else emptyMap()
         var lastError: String? = null
+        var lastStatus: Int? = null
         for ((index, candidate) in candidates.withIndex()) {
             try {
                 val resp = network.request(candidate, headers = headers)
@@ -482,8 +483,14 @@ class PluginManager(
                     throw PluginImportException(
                         "令牌无效或无权访问该仓库" +
                             "（HTTP ${resp.status}），" +
-                            "请检查只读令牌是否过期或授权了该仓库")
+                            "请检查只读令牌是否过期、是否" +
+                            "授权该仓库 Contents 只读；地址" +
+                            "应为 raw 清单地址（如 " +
+                            "subscriptions/" +
+                            "wuyinbuquan-plugins.json），" +
+                            "不是 blob 网页链接")
                 lastError = "HTTP ${resp.status}"
+                lastStatus = resp.status
             } catch (e: CancellationException) {
                 throw e
             } catch (e: PluginImportException) {
@@ -496,8 +503,18 @@ class PluginManager(
         }
         val via = if (candidates.size > 1)
             "（代理与直连均失败）" else ""
+        // fix95 无令牌 404 多为私有仓未授权或地址不对，
+        // 给人话排查方向（带令牌强制直连口径不变）
+        val hint = if (lastStatus == 404 && !sendAuth)
+            "；若为私有仓库，请填写只读令牌（授权" +
+                "该仓库 Contents 只读，填了走直连不经" +
+                "加速代理），并确认地址是 raw 清单地址" +
+                "（如 subscriptions/" +
+                "wuyinbuquan-plugins.json），" +
+                "不是 blob 网页链接"
+        else ""
         throw PluginImportException(
-            "下载$what 失败：${lastError ?: "未知错误"}$via")
+            "下载$what 失败：${lastError ?: "未知错误"}$via$hint")
     }
 
     /**
