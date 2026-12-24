@@ -40,6 +40,7 @@ import com.musicfusion.app.download.DownloadRequest
 import com.musicfusion.app.plugin.PluginBackupExport
 import com.musicfusion.app.plugin.PluginBackupImportResult
 import com.musicfusion.app.plugin.QualityTier
+import com.musicfusion.app.settings.QualityLogic
 import com.musicfusion.app.sync.SyncResult
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 import com.musicfusion.app.ui.theme.MusicFusionTheme
@@ -120,6 +121,14 @@ fun AppNav(container: AppContainer) {
     }
 }
 
+/** fix88 待确认下载（面板选去向+音质后提交）。 */
+private data class PendingDownload(
+    val track: com.musicfusion.app.data.MergedTrackUi,
+    /** 菜单已选去向（播放页为 null，按默认去向口径预选）。 */
+    val explicitTarget: DownloadTarget?,
+    val fromDiscover: Boolean,
+)
+
 @Composable
 private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings) {
     var current by rememberSaveable { mutableStateOf(Tab.DISCOVER) }
@@ -176,6 +185,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     }
     var libraryTabNonce by rememberSaveable { mutableStateOf(0) }
     val playbackSettings by container.playbackSettingsStore.state.collectAsState()
+    val qualitySettings by container.qualitySettingsStore.state.collectAsState()
     val deviceConnection by
         container.deviceConnectionSettingsStore.state.collectAsState()
     val pluginSubscription by
@@ -275,6 +285,96 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val scope = container.appScope
     val context = LocalContext.current
     val tokens = LocalMusicFusionTokens.current
+
+    // fix88 下载面板（去向+音质两步选）：歌曲卡/集合详情菜单
+    // 选音频目标、播放页点下载都先开面板确认再提交；MV 目标
+    // 不开面板只选目标（原口径）。面板状态在此持有，播放页
+    // 展开分支与主界面分支共用同一宿主渲染。
+    var pendingDownload by remember {
+        mutableStateOf<PendingDownload?>(null)
+    }
+    val nasDownloadAvailable = container.syncManager.isConnected
+    val nasDownloadNote = when {
+        nasDownloadAvailable ->
+            "由 NAS 服务器下载、刮削并入库"
+        jellyfinConfig != null ->
+            "Jellyfin/Navidrome 只读曲库不支持下载入库，存 NAS 不可用"
+        serverConfig != null ->
+            "NAS服务器已断开，恢复连接后可由 NAS 服务器下载、刮削并入库"
+        else ->
+            "NAS服务器未配置，配置后可由 NAS 服务器下载、刮削并入库"
+    }
+    val confirmPendingDownload:
+        (DownloadTarget, QualityTier, Boolean) -> Unit =
+        { target, quality, setAsDefault ->
+            val pending = pendingDownload
+            pendingDownload = null
+            if (pending != null) {
+                if (setAsDefault) container.qualitySettingsStore
+                    .setDownloadQuality(quality)
+                container.qualitySettingsStore.rememberDest(target)
+                container.discoverViewModel.rememberDownloadTarget(target)
+                if (pending.fromDiscover) {
+                    val key = discoverDownloadKey(pending.track, target)
+                    if (key in discoverDownloadingKeys) {
+                        discoverDownloadMessage =
+                            "正在提交下载，请勿重复点击：" +
+                                pending.track.title
+                    } else {
+                        discoverDownloadingKeys =
+                            discoverDownloadingKeys + key
+                        discoverDownloadMessage =
+                            "正在提交下载：${pending.track.title}" +
+                                "（${downloadTargetLabel(target)} · " +
+                                "${QualityLogic.label(quality)}）"
+                        downloadTrack(
+                            container, pending.track, target,
+                            quality = quality,
+                            onMessage = { message ->
+                                discoverDownloadMessage = message
+                                mineMessage = message
+                            },
+                            onFinished = {
+                                discoverDownloadingKeys =
+                                    discoverDownloadingKeys - key
+                            },
+                        )
+                    }
+                } else {
+                    downloadTrack(
+                        container, pending.track, target,
+                        quality = quality,
+                    ) { message ->
+                        mineMessage = message
+                        discoverDownloadMessage = message
+                    }
+                }
+            }
+        }
+    val downloadSheetHost: @Composable () -> Unit = {
+        pendingDownload?.let { pending ->
+            val badge = pending.track.sources
+                .firstOrNull { it.pluginId != null }
+            DownloadQualitySheet(
+                track = pending.track,
+                sourceLabel = badge?.label ?: "在线音乐",
+                initialTarget = QualityLogic.resolveDest(
+                    mode = qualitySettings.destMode,
+                    lastDest = qualitySettings.lastDest,
+                    explicit = pending.explicitTarget,
+                    nasAvailable = nasDownloadAvailable,
+                ),
+                nasAvailable = nasDownloadAvailable,
+                nasNote = nasDownloadNote,
+                defaultQuality = qualitySettings.downloadQuality,
+                availableQualities = QualityLogic.availableTiers(
+                    badge?.qualities.orEmpty()),
+                autoDowngrade = qualitySettings.autoDowngrade,
+                onDismiss = { pendingDownload = null },
+                onConfirm = confirmPendingDownload,
+            )
+        }
+    }
 
     // 进入「设置」页时刷新存储统计（清理后回调内亦刷新）
     LaunchedEffect(current) {
@@ -648,7 +748,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             onSwitchSource = { container.playerViewModel.switchSource() },
             onDownload = {
                 container.playerViewModel.currentTrack()?.let { track ->
-                    downloadTrack(container, track, discoverState.lastDownloadTarget) { mineMessage = it }
+                    pendingDownload = PendingDownload(
+                        track, explicitTarget = null,
+                        fromDiscover = false)
                 }
             },
             onOpenQueue = { /* 队列页一期后续步 */ },
@@ -756,6 +858,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     }
                 },
             )
+            // fix88 下载面板覆盖播放页
+            downloadSheetHost()
         }
         return
     }
@@ -879,6 +983,15 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         playerExpanded = true
                     },
                     onDownload = { track, target ->
+                        // fix88 音频目标先开下载面板选去向+音质，
+                        // 确认后才提交（防重复键在确认时守卫）；
+                        // MV 目标只选目标直接提交（原口径）
+                        if (target == DownloadTarget.DEVICE ||
+                            target == DownloadTarget.NAS) {
+                            pendingDownload = PendingDownload(
+                                track, explicitTarget = target,
+                                fromDiscover = true)
+                        } else {
                         // 防重复提交：同曲同目标在途时只提示、不再提交
                         val key = discoverDownloadKey(track, target)
                         if (key in discoverDownloadingKeys) {
@@ -904,6 +1017,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                         discoverDownloadingKeys - key
                                 },
                             )
+                        }
                         }
                     },
                     onGoMine = { current = Tab.MINE },
@@ -1594,6 +1708,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             navRadioEnabled = navSettings.radioEnabled,
                             deviceConnection = deviceConnection,
                             pluginSubscription = pluginSubscription,
+                            qualitySettings = qualitySettings,
                             plugins = plugins.map { row ->
                                 com.musicfusion.app.plugin.InstalledPlugin(
                                     id = row.id, name = row.name, version = row.version,
@@ -2039,6 +2154,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         onOpenMyLibrary = { current = Tab.LIBRARY },
                         onDeviceConnectionChange =
                             container.deviceConnectionSettingsStore::set,
+                        onDownloadQualityChange =
+                            container.qualitySettingsStore::setDownloadQuality,
+                        onPlayQualityChange =
+                            container.qualitySettingsStore::setPlayQuality,
+                        onDownloadDestModeChange =
+                            container.qualitySettingsStore::setDestMode,
+                        onAutoDowngradeChange =
+                            container.qualitySettingsStore::setAutoDowngrade,
                         onClearCompletedDownloads = {
                             scope.launch {
                                 mineMessage = runCatching {
@@ -2082,6 +2205,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             }
           }
         }
+        // fix88 下载面板（主界面分支；播放页分支同宿主）
+        downloadSheetHost()
     }
 }
 
@@ -2104,6 +2229,8 @@ private fun downloadTrack(
     container: AppContainer,
     track: com.musicfusion.app.data.MergedTrackUi,
     target: DownloadTarget,
+    // fix88 选定下载音质（面板确认传入；MV 目标不选音质忽略）
+    quality: QualityTier = QualityTier.STANDARD,
     // onFinished 置于 onMessage 之前：播放页旧调用以尾随 lambda 传 onMessage
     onFinished: () -> Unit = {},
     onMessage: (String) -> Unit = {},
@@ -2140,30 +2267,58 @@ private fun downloadTrack(
     }
     container.appScope.launch {
         try {
-            val resolved = runCatching {
-                plugin.downloadUrl(pluginTrack, QualityTier.STANDARD)
-            }.getOrNull() ?: run {
-                onMessage("解析下载地址失败：${track.title}")
+            // fix88 按选定音质取链；取链失败且自动降档开时降
+            // 一档再试，实际音质随任务落盘明示；自动降档关
+            // 直接失败提示换音质/换来源（原型口径）
+            var actualQuality = quality
+            var resolved = runCatching {
+                plugin.downloadUrl(pluginTrack, quality)
+            }.getOrNull()
+            if (resolved == null &&
+                container.qualitySettingsStore.state.value.autoDowngrade
+            ) {
+                QualityLogic.downgrade(quality)?.let { lower ->
+                    resolved = runCatching {
+                        plugin.downloadUrl(pluginTrack, lower)
+                    }.getOrNull()
+                    if (resolved != null) actualQuality = lower
+                }
+            }
+            val link = resolved ?: run {
+                onMessage(
+                    if (!container.qualitySettingsStore.state.value
+                            .autoDowngrade &&
+                        QualityLogic.downgrade(quality) != null
+                    ) "选定音质 ${QualityLogic.label(quality)} 不可用" +
+                        "且自动降档已关，请换音质或换来源：${track.title}"
+                    else "解析下载地址失败：${track.title}")
                 return@launch
             }
+            val downgradeNote = if (actualQuality != quality)
+                "（选定 ${QualityLogic.label(quality)} 不可用，" +
+                    "已自动降档，实际 ${QualityLogic.label(actualQuality)}）"
+            else "（${QualityLogic.label(actualQuality)}）"
             if (target == DownloadTarget.NAS) {
                 // fix50：下载入库同步取歌词随任务提交（失败不阻断下载）
                 val lyricsJson = runCatching {
                     plugin.lyricJson(pluginTrack)
                 }.getOrNull()
                 container.syncManager.createNasDownload(
-                    url = resolved.url, headers = resolved.headers,
+                    url = link.url, headers = link.headers,
                     title = track.title, artists = track.artists,
                     album = track.album, coverUrl = track.coverUrl,
                     songDurationMs = track.durationMs,
                     lyricsLinesJson = lyricsJson,
+                    requestedQuality = quality.name,
+                    actualQuality = actualQuality.name,
                 ).fold(
                     onSuccess = { result ->
                         if (result.startsWith("duplicate:")) {
                             onMessage("NAS 曲库已存在，未重复下载：" +
                                 result.removePrefix("duplicate:"))
                         } else {
-                            onMessage("已提交 NAS 下载入库：${track.title}")
+                            onMessage("已提交 NAS 下载入库：" +
+                                "${track.title}$downgradeNote")
                         }
                     },
                     onFailure = {
@@ -2173,16 +2328,19 @@ private fun downloadTrack(
             } else {
                 container.downloader.enqueue(
                     DownloadRequest(
-                        track = track, url = resolved.url,
-                        headers = resolved.headers,
+                        track = track, url = link.url,
+                        headers = link.headers,
                         coverUrl = track.coverUrl,
                         // fix87：保存插件定位信息，失败重试重新取链
                         pluginId = badge.pluginId,
                         sourceLocator = badge.locator,
                         rawJson = pluginTrack.rawJson,
+                        // fix88：选定/实际音质落任务行明示
+                        requestedQuality = quality.name,
+                        actualQuality = actualQuality.name,
                     ),
                 )
-                onMessage("已加入本机下载：${track.title}")
+                onMessage("已加入本机下载：${track.title}$downgradeNote")
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -2381,6 +2539,8 @@ private suspend fun submitMvDownload(
                 pluginId = plugin.manifest.id,
                 quality = resolved.quality
                     ?: candidate.qualities.firstOrNull(),
+                actualQuality = resolved.quality
+                    ?: candidate.qualities.firstOrNull(),
                 mvMetaJson = mvMeta.toString(),
             ),
         )
@@ -2392,6 +2552,8 @@ private suspend fun submitMvDownload(
         title = title, artists = artists, album = album, coverUrl = coverUrl,
         target = "mv", recordingId = recordingId,
         songDurationMs = songDurationMs, mvMeta = mvMeta,
+        actualQuality = resolved.quality
+            ?: candidate.qualities.firstOrNull(),
     ).fold(
         onSuccess = { onMessage("已提交 MV 下载入库：$title") },
         onFailure = { onMessage("MV 下载提交失败：${it.message}") },

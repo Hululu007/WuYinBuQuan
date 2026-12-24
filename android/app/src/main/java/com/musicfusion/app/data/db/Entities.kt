@@ -124,6 +124,10 @@ data class DownloadTaskRow(
     @ColumnInfo(name = "source_locator") val sourceLocator: String? = null,
     /** fix87：原始插件歌曲对象 JSON，重新取链原样回传。 */
     @ColumnInfo(name = "raw_json") val rawJson: String? = null,
+    /** fix88：选定下载音质档（QualityTier 名，旧任务为空）。 */
+    @ColumnInfo(name = "requested_quality") val requestedQuality: String? = null,
+    /** fix88：实际下载音质档（自动降档后更新；MV 存清晰度如 720p）。 */
+    @ColumnInfo(name = "actual_quality") val actualQuality: String? = null,
 )
 
 @Entity(tableName = "installed_plugins")

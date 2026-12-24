@@ -55,6 +55,10 @@ data class DownloadRequest(
     /** fix87：原始插件歌曲对象 JSON，重新取链原样回传。 */
     val rawJson: String? = null,
     val quality: String? = null,
+    /** fix88：选定下载音质档名（QualityTier 名；MV 为空）。 */
+    val requestedQuality: String? = null,
+    /** fix88：实际下载音质档名（取链降档后为降后档；MV 存清晰度）。 */
+    val actualQuality: String? = null,
     /** MV 元数据 JSON（platformMvId/offsetMs/hasAudioTrack 等）。 */
     val mvMetaJson: String? = null,
 )
@@ -70,18 +74,27 @@ class DownloadHttpException(val statusCode: Int) :
     IOException("HTTP $statusCode")
 
 /**
- * fix87 下载失败恢复纯逻辑（JVM 单测覆盖）：
- * 403/404/410 视为来源直链失效（签名过期/下架/防盗链；
- * 真机证据：酷狗《但求疼》播放与下载同死链，重新取链同
- * 音质可能仍拿死链）。恢复分两级、每级只试一次防循环：
- * 第 1 级以 STANDARD 重新取链，仍失效再第 2 级降 LOW
- * 音质重新取链；其他错误（网络/磁盘/截断）不触发。
- * reresolveStage：0=未重新取链，1=已 STANDARD，2=已降 LOW。
+ * fix87 下载失败恢复纯逻辑（JVM 单测覆盖），fix88 泛化到
+ * 选定音质四档：403/404/410 视为来源直链失效（签名过期/
+ * 下架/防盗链；真机证据：酷狗《但求疼》播放与下载同死链，
+ * 重新取链同音质可能仍拿死链）。恢复分两级、每级只试
+ * 一次防循环：第 1 级以选定音质重新取链，仍失效再第 2 级
+ * 降一档音质重新取链（自动降档开关关时不走第 2 级、
+ * 直接失败提示换音质/换来源；选定流畅无可降同样止步）；
+ * 其他错误（网络/磁盘/截断）不触发。旧任务无选定音质
+ * 按 STANDARD 口径（fix87 原行为）。
+ * reresolveStage：0=未重新取链，1=已同档重新取链，2=已降档。
  */
 object DownloadRetryLogic {
     const val STAGE_NONE = 0
-    const val STAGE_STANDARD = 1
-    const val STAGE_LOW = 2
+    const val STAGE_RERESOLVED = 1
+    const val STAGE_DOWNGRADED = 2
+    // fix87 旧名保留（verify/单测历史口径）
+    const val STAGE_STANDARD = STAGE_RERESOLVED
+    const val STAGE_LOW = STAGE_DOWNGRADED
+
+    /** 四档由低到高（QualityTier 声明顺序同口径）。 */
+    val TIER_ORDER = listOf("LOW", "STANDARD", "HIGH", "SUPER")
 
     fun isStaleLinkStatus(statusCode: Int): Boolean =
         statusCode == 403 || statusCode == 404 || statusCode == 410
@@ -92,26 +105,50 @@ object DownloadRetryLogic {
     ): Boolean = !pluginId.isNullOrBlank() &&
         (!rawJson.isNullOrBlank() || !sourceLocator.isNullOrBlank())
 
-    /** 下一级重新取链音质；已降到 LOW 返回 null（不再重试）。 */
-    fun nextReresolveQuality(reresolveStage: Int): String? =
-        when (reresolveStage) {
-            STAGE_NONE -> "STANDARD"
-            STAGE_STANDARD -> "LOW"
-            else -> null
-        }
+    /** 选定档归一：未知/为空回 STANDARD（旧任务口径）。 */
+    fun normalizeQuality(quality: String?): String =
+        quality?.uppercase()?.takeIf { it in TIER_ORDER } ?: "STANDARD"
+
+    /** 降一档档名；已是流畅返回 null。 */
+    fun downgradeQuality(quality: String?): String? {
+        val idx = TIER_ORDER.indexOf(normalizeQuality(quality))
+        return TIER_ORDER.getOrNull(idx - 1)
+    }
+
+    /**
+     * 下一级重新取链音质：未重新取链 -> 选定档；已同档 ->
+     * 降一档（自动降档关或无可降返回 null 不再重试）。
+     */
+    fun nextReresolveQuality(
+        reresolveStage: Int,
+        requestedQuality: String? = null,
+        autoDowngrade: Boolean = true,
+    ): String? = when (reresolveStage) {
+        STAGE_NONE -> normalizeQuality(requestedQuality)
+        STAGE_RERESOLVED ->
+            if (autoDowngrade) downgradeQuality(requestedQuality)
+            else null
+        else -> null
+    }
 
     fun shouldAutoReresolve(
         statusCode: Int, reresolveStage: Int, hasPluginInfo: Boolean,
+        requestedQuality: String? = null,
+        autoDowngrade: Boolean = true,
     ): Boolean = isStaleLinkStatus(statusCode) && hasPluginInfo &&
-        nextReresolveQuality(reresolveStage) != null
+        nextReresolveQuality(
+            reresolveStage, requestedQuality, autoDowngrade) != null
 
     /** 失败文案改人话并保留状态码，不再只显示 HTTP 404。 */
     fun failureMessage(
         statusCode: Int, reresolveStage: Int, hasPluginInfo: Boolean,
+        autoDowngrade: Boolean = true,
     ): String = when {
-        reresolveStage >= STAGE_LOW ->
+        reresolveStage >= STAGE_DOWNGRADED ->
             "来源直链已失效（HTTP $statusCode），已重新取链并降音质仍失败，请换一个来源下载"
-        reresolveStage >= STAGE_STANDARD ->
+        reresolveStage >= STAGE_RERESOLVED && !autoDowngrade ->
+            "来源直链已失效（HTTP $statusCode），已重新取链仍失败且自动降档已关，请换音质或换一个来源下载"
+        reresolveStage >= STAGE_RERESOLVED ->
             "来源直链已失效（HTTP $statusCode），已重新取链仍失败，请换一个来源下载"
         hasPluginInfo ->
             "来源直链已失效（HTTP $statusCode），重新取链未成功，请稍后重试或换一个来源下载"
@@ -150,13 +187,15 @@ class LocalDownloader(
     private val sourceDao: SourceDao? = null,
     /**
      * fix87 重新取链回调（AppContainer 接线到插件 downloadUrl）：
-     * 入参为带插件定位信息的请求与音质档（STANDARD/LOW），
+     * 入参为带插件定位信息的请求与音质档名（四档），
      * 返回新直链；插件不存在/
      * 未加载/取链失败返回 null，调用方回落旧直链。
      */
     private val reresolve:
         suspend (DownloadRequest, String) -> DownloadLink? =
         { _, _ -> null },
+    /** fix88 音质不可用自动降档现读（设置开关，默认开）。 */
+    private val autoDowngrade: () -> Boolean = { true },
 ) {
     // 任务在自有 scope 异步跑：enqueue/retry 立即返回，remove 才能
     // 真正取消进行中的下载（旧实现 enqueue 挂起跑完整程，曲库页
@@ -203,6 +242,8 @@ class LocalDownloader(
             pluginId = request.pluginId,
             sourceLocator = request.sourceLocator,
             rawJson = request.rawJson,
+            requestedQuality = request.requestedQuality,
+            actualQuality = request.actualQuality ?: request.quality,
         )
         dao.upsert(row)
         launchTask(row, request)
@@ -333,6 +374,8 @@ class LocalDownloader(
             pluginId = row.pluginId,
             sourceLocator = row.sourceLocator,
             rawJson = row.rawJson,
+            requestedQuality = row.requestedQuality,
+            actualQuality = row.actualQuality,
         )
     }
 
@@ -352,43 +395,57 @@ class LocalDownloader(
             request.pluginId, request.sourceLocator, request.rawJson)
         try {
             update(currentRow, status = "downloading", progress = 0f)
+            // fix88 选定音质（旧任务为空按 STANDARD）；实际音质
+            // 随降档更新并落任务行，任务行明示实际音质
+            val requestedQuality = DownloadRetryLogic
+                .normalizeQuality(request.requestedQuality)
             if (reresolveFirst && hasPluginInfo) {
-                // 重试先以 STANDARD 重新取链；取链失败回落旧直链
+                // 重试先以选定音质重新取链；取链失败回落旧直链
                 // （插件被删/未加载完成时仍给旧链一次机会）
-                val link = reresolveOrNull(currentRequest, "STANDARD")
+                val link = reresolveOrNull(
+                    currentRequest, requestedQuality)
                 if (link != null) {
-                    reresolveStage = DownloadRetryLogic.STAGE_STANDARD
+                    reresolveStage =
+                        DownloadRetryLogic.STAGE_RERESOLVED
                     currentRequest = currentRequest.copy(
-                        url = link.url, headers = link.headers)
+                        url = link.url, headers = link.headers,
+                        actualQuality = requestedQuality)
                     currentRow = currentRow.copy(
                         url = link.url,
                         headersJson = JSONObject(link.headers).toString(),
+                        actualQuality = requestedQuality,
                         updatedAt = Instant.now().toString())
                     dao.update(currentRow)
                 }
             }
-            // 直链失效恢复循环：STANDARD 重新取链 -> 仍失效降
-            // LOW 音质再取链，每级只试一次；成功后任务行已更新
-            // 为实际可用链。取消异常不进此循环、不会复活任务。
+            // 直链失效恢复循环：选定音质重新取链 -> 仍失效降
+            // 一档再取链（自动降档关则止步直接失败），每级只试
+            // 一次；成功后任务行已更新为实际可用链与实际音质。
+            // 取消异常不进此循环、不会复活任务。
             while (true) {
                 try {
                     downloadWithProgress(currentRow, currentRequest, file)
                     break
                 } catch (e: DownloadHttpException) {
                     if (!DownloadRetryLogic.shouldAutoReresolve(
-                            e.statusCode, reresolveStage, hasPluginInfo)
+                            e.statusCode, reresolveStage, hasPluginInfo,
+                            requestedQuality, autoDowngrade())
                     ) throw e
                     val quality = DownloadRetryLogic
-                        .nextReresolveQuality(reresolveStage) ?: throw e
+                        .nextReresolveQuality(
+                            reresolveStage, requestedQuality,
+                            autoDowngrade()) ?: throw e
                     withContext(Dispatchers.IO) { file.delete() }
                     val link = reresolveOrNull(currentRequest, quality)
                         ?: throw e
                     reresolveStage++
                     currentRequest = currentRequest.copy(
-                        url = link.url, headers = link.headers)
+                        url = link.url, headers = link.headers,
+                        actualQuality = quality)
                     currentRow = currentRow.copy(
                         url = link.url,
                         headersJson = JSONObject(link.headers).toString(),
+                        actualQuality = quality,
                         progress = 0f, bytesDone = 0, bytesTotal = -1,
                         updatedAt = Instant.now().toString())
                     dao.update(currentRow)
@@ -422,7 +479,8 @@ class LocalDownloader(
             val message = if (e is DownloadHttpException &&
                 DownloadRetryLogic.isStaleLinkStatus(e.statusCode)
             ) DownloadRetryLogic.failureMessage(
-                e.statusCode, reresolveStage, hasPluginInfo)
+                e.statusCode, reresolveStage, hasPluginInfo,
+                autoDowngrade())
             else e.message ?: e.javaClass.simpleName
             dao.update(currentRow.copy(
                 status = "failed", progress = 0f, localPath = null,

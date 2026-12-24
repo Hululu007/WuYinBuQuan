@@ -305,6 +305,8 @@ ensureColumns("download_tasks", {
   target: "TEXT NOT NULL DEFAULT 'nas'",
   meta_json: "TEXT",
   source_id: "TEXT",
+  // fix88 音频下载实际音质档记录（客户端取链档位，旧任务为空）
+  quality: "TEXT",
 });
 for (const table of SYNC_TABLES) {
   db.exec(`CREATE INDEX IF NOT EXISTS idx_${table}_sync_seq ON ${table}(sync_seq)`);
@@ -1715,6 +1717,7 @@ interface DownloadTaskView {
   target: string;
   title: string;
   progress: number;
+  quality?: string;
   recordingId?: string;
   sourceId?: string;
   error?: string;
@@ -1732,6 +1735,7 @@ function downloadTaskView(row: Row): DownloadTaskView {
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
+  if (row.quality != null) view.quality = String(row.quality);
   if (row.recording_id != null) view.recordingId = String(row.recording_id);
   if (row.source_id != null) view.sourceId = String(row.source_id);
   if (row.error != null) view.error = String(row.error);
@@ -5708,6 +5712,10 @@ const server = createServer((req, res) => {
             headers[key] = value;
           }
         }
+        // fix88 实际音质档记录：只接受四档 wire 值，其余忽略不报错
+        // （旧客户端不传；地址已按档取链，服务端不据此再选链）
+        const quality = ["low", "standard", "high", "super"].includes(
+          String(body.quality)) ? String(body.quality) : null;
         for (const key of ["album", "isrc", "coverUrl", "recordingId"]) {
           if (body[key] !== undefined && typeof body[key] !== "string") {
             throw httpError(400, "bad_request", `${key} must be a string`);
@@ -5797,8 +5805,8 @@ const server = createServer((req, res) => {
         const ts = nowIso();
         db.prepare(
           `INSERT INTO download_tasks (id, target, meta_json, status, title, artists_json, album, isrc, cover_url,
-             url, headers_json, progress, created_at, updated_at)
-           VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+             url, headers_json, progress, quality, created_at, updated_at)
+           VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
         ).run(
           id,
           target,
@@ -5810,6 +5818,7 @@ const server = createServer((req, res) => {
           strOrNull(body.coverUrl),
           downloadUrl.toString(),
           JSON.stringify(headers),
+          quality,
           ts,
           ts,
         );

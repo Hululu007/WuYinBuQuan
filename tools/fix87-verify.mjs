@@ -20,14 +20,15 @@ const test = read(
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.2"') && gradle.includes("?: 402000"),
-  "version 0.4.2/402000");
+ok(gradle.includes('?: "0.4.3"') && gradle.includes("?: 403000"),
+  "version 0.4.3/403000");
 
 // DB v3 迁移只加可空列
-ok(database.includes("version = 3") &&
+ok(database.includes("version = 4") &&
   database.includes("MIGRATION_2_3") &&
-  database.includes("addMigrations(MIGRATION_1_2, MIGRATION_2_3)"),
-  "room v3 migration registered");
+  database.includes("MIGRATION_3_4") &&
+  database.includes("addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)"),
+  "room v4 migration registered (fix88 adds quality columns)");
 for (const col of ["plugin_id", "source_locator", "raw_json"])
   ok(database.includes(`ADD COLUMN ${col} TEXT`) &&
     entities.includes(`@ColumnInfo(name = "${col}")`),
@@ -51,18 +52,17 @@ ok(downloader.includes("reresolveFirst = DownloadRetryLogic.hasPluginInfo(") &&
 ok(container.includes("reresolve = { request, quality ->") &&
   container.includes("pluginManager.playPlugins()") &&
   container.includes("plugin.downloadUrl(") &&
-  container.includes('quality == "LOW"') &&
-  container.includes("QualityTier.LOW") &&
+  container.includes("QualityLogic.parseTier(quality)") &&
   container.includes("QualityTier.STANDARD"),
-  "container wires reresolve STANDARD then LOW downgrade");
+  "container wires reresolve by tier name (fix88 four tiers)");
 
 // 首次 403/404/410 自动重新取链一次
 ok(downloader.includes("statusCode == 403 || statusCode == 404 || statusCode == 410") &&
   downloader.includes("shouldAutoReresolve(") &&
-  downloader.includes("nextReresolveQuality(reresolveStage) != null") &&
-  downloader.includes('STAGE_NONE -> "STANDARD"') &&
-  downloader.includes('STAGE_STANDARD -> "LOW"'),
-  "stale-link reresolve STANDARD then LOW, once each");
+  downloader.includes("STAGE_RERESOLVED") &&
+  downloader.includes("STAGE_DOWNGRADED") &&
+  downloader.includes("nextReresolveQuality("),
+  "stale-link reresolve same tier then downgrade, once each (fix88)");
 ok(downloader.includes("throw DownloadHttpException(conn.responseCode)") &&
   !downloader.includes('check(conn.responseCode in 200..299)'),
   "http status carried as typed exception");

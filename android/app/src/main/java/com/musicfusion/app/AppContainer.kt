@@ -20,6 +20,8 @@ import com.musicfusion.app.download.StorageManager
 import com.musicfusion.app.library.LocalLibraryImporter
 import com.musicfusion.app.settings.NavSettingsStore
 import com.musicfusion.app.settings.PlaybackSettingsStore
+import com.musicfusion.app.settings.QualityLogic
+import com.musicfusion.app.settings.QualitySettingsStore
 import com.musicfusion.app.settings.DeviceConnectionSettingsStore
 import com.musicfusion.app.settings.PluginSubscriptionSettingsStore
 import com.musicfusion.app.settings.VisualizerSettingsStore
@@ -84,6 +86,10 @@ class AppContainer(context: Context) {
             pluginSubscriptionSettingsStore.state.value
         },
     )
+    // fix88 音质设置（下载/播放默认音质、默认去向、自动降档）；
+    // 先于 downloader/playbackQueue 建，两处经 lambda 现读
+    val qualitySettingsStore =
+        QualitySettingsStore(database.settings(), appScope)
     val libraryImporter = LocalLibraryImporter(context, database)
     val downloader = LocalDownloader(
         context, database.downloadTasks(),
@@ -91,7 +97,7 @@ class AppContainer(context: Context) {
         sourceDao = database.sources(),
         // fix87 下载失败恢复：按任务保存的 pluginId 找已加载插件，
         // 由 rawJson/locator 重建 PluginTrack 重新取链（先
-        // STANDARD 同首次下载口径，仍死链再降 LOW）；插件
+        // 选定音质同首次下载口径，仍死链再降一档）；插件
         // 不存在/未加载完成/取链失败
         // 返回 null，下载器回落旧直链并明示。MV 候选无 rawJson/
         // locator，不走此回调（hasPluginInfo 已拦截）。
@@ -128,12 +134,14 @@ class AppContainer(context: Context) {
                         coverUrl = request.coverUrl,
                         rawJson = raw,
                     ),
-                    if (quality == "LOW") QualityTier.LOW
-                    else QualityTier.STANDARD,
+                    QualityLogic.parseTier(quality)
+                        ?: QualityTier.STANDARD,
                 )
                 DownloadLink(resolved.url, resolved.headers)
             }
         },
+        // fix88 自动降档开关现读（关则直链失效不降档直接失败）
+        autoDowngrade = { qualitySettingsStore.state.value.autoDowngrade },
     )
     val radioRepository = RadioRepository(database, RadioBrowserClient(hostNetwork))
     val radioPlayer = RadioPlayer(context, appScope)
@@ -284,9 +292,9 @@ class AppContainer(context: Context) {
             pluginManager.playPlugins().firstOrNull { it.manifest.id == id }
         },
         trackOf = { badge -> discoverViewModel.trackOf(badge) },
-        onTrackChanged = { track, badge ->
+        onTrackChanged = { track, badge, actualQuality ->
             if (::playerViewModel.isInitialized)
-                playerViewModel.onTrackChanged(track, badge)
+                playerViewModel.onTrackChanged(track, badge, actualQuality)
         },
         onTrackLoading = { track ->
             if (::playerViewModel.isInitialized)
@@ -301,6 +309,8 @@ class AppContainer(context: Context) {
         networkKind = { networkMonitor.currentKind() },
         dataSaver = { playbackSettingsStore.state.value.dataSaver },
         manualBitrateKbps = { playbackSettingsStore.state.value.manualBitrateKbps },
+        // fix88 在线播放默认音质现读（与下载默认、NAS 转码分开）
+        playQuality = { qualitySettingsStore.state.value.playQuality },
         oldCarCompatMode = {
             deviceConnectionSettingsStore.state.value.oldCarCompatMode
         },
