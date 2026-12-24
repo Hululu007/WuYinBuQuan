@@ -19,6 +19,8 @@ data class MvState(
     val mode: MvMode = MvMode.AUDIO,
     val mvSourceId: String? = null,
     val audioMode: MvAudioMode = MvAudioMode.SONG_AUDIO,
+    /** 进入剧院时的接管判定；动态背景回剧院按此恢复音量（fix93）。 */
+    val theatreAudioMode: MvAudioMode = MvAudioMode.SONG_AUDIO,
     val offsetMs: Long = 0,
     val lastError: String? = null,
 )
@@ -28,7 +30,10 @@ sealed interface MvEvent {
     data class MvReady(val audioMode: MvAudioMode) : MvEvent
     data class MvError(val message: String) : MvEvent
     data object ExitMv : MvEvent
-    data object ToggleBackground : MvEvent
+    /** backgroundAudioMode：进动态背景时由宿主判定（有歌曲可播才静音视频）。 */
+    data class ToggleBackground(
+        val backgroundAudioMode: MvAudioMode = MvAudioMode.SONG_AUDIO,
+    ) : MvEvent
     data object TrackChanged : MvEvent
 }
 
@@ -39,36 +44,55 @@ fun reduceMvState(state: MvState, event: MvEvent): MvState = when (event) {
         else MvState(MvMode.MV_LOADING, event.mvSourceId, MvAudioMode.SONG_AUDIO, event.offsetMs)
     is MvEvent.MvReady ->
         if (state.mode != MvMode.MV_LOADING && state.mode != MvMode.MV_THEATRE) state
-        else state.copy(mode = MvMode.MV_THEATRE, audioMode = event.audioMode, lastError = null)
+        else state.copy(mode = MvMode.MV_THEATRE, audioMode = event.audioMode,
+            theatreAudioMode = event.audioMode, lastError = null)
     is MvEvent.MvError ->
         if (state.mode == MvMode.AUDIO) state
         else MvState(lastError = event.message)
     MvEvent.ExitMv, MvEvent.TrackChanged ->
         if (state.mode == MvMode.AUDIO) state else MvState()
-    MvEvent.ToggleBackground -> when (state.mode) {
-        // 动态背景强制歌曲音频；回剧院保守 song_audio，宿主重判后发 MvReady 修正
-        MvMode.MV_THEATRE -> state.copy(mode = MvMode.MV_BACKGROUND, audioMode = MvAudioMode.SONG_AUDIO)
-        MvMode.MV_BACKGROUND -> state.copy(mode = MvMode.MV_THEATRE, audioMode = MvAudioMode.SONG_AUDIO)
+    is MvEvent.ToggleBackground -> when (state.mode) {
+        // 动态背景：有歌曲可播时视频静音歌曲出声；无歌曲时宿主传
+        // MV_AUDIO 保持 MV 出声，避免画面有声源却全场静音（fix93）
+        MvMode.MV_THEATRE -> state.copy(
+            mode = MvMode.MV_BACKGROUND, audioMode = event.backgroundAudioMode)
+        // 回纯净剧院恢复进入时的接管判定，不再强制静音（fix93）
+        MvMode.MV_BACKGROUND -> state.copy(
+            mode = MvMode.MV_THEATRE, audioMode = state.theatreAudioMode)
         else -> state
     }
 }
 
 fun shouldPauseSongAudio(state: MvState): Boolean =
-    state.mode == MvMode.MV_THEATRE && state.audioMode == MvAudioMode.MV_AUDIO
+    state.mode != MvMode.AUDIO && state.mode != MvMode.MV_LOADING &&
+        state.audioMode == MvAudioMode.MV_AUDIO
 
-/** 音轨接管判定：无音轨永不接管；auto 按对齐可信度（缺省阈值 0.8）。 */
+/**
+ * 音轨接管判定（fix93 修订）：
+ * - 明确无音轨（false）永不接管；
+ * - 未知（null，插件未声明）按有音轨处理——主流 MV 文件带音轨，
+ *   旧口径未知即静音视频，频道/MV推荐无当前曲时全场无声；
+ * - auto 且对齐可信度未知：剧院以 MV 出声为准；
+ * - 对齐可信度已知偏低且有歌曲可播：歌曲出声视频静音；
+ * - 无歌曲可播（hasSongAudio=false）：只能 MV 出声。
+ */
 fun decideAudioTakeover(
     hasAudioTrack: Boolean?,
     alignConfidence: Double?,
     preference: String = "auto",
     minConfidence: Double = 0.8,
+    hasSongAudio: Boolean = true,
 ): MvAudioMode {
-    if (hasAudioTrack != true) return MvAudioMode.SONG_AUDIO
+    if (hasAudioTrack == false) return MvAudioMode.SONG_AUDIO
+    if (!hasSongAudio) return MvAudioMode.MV_AUDIO
     return when (preference) {
         "song" -> MvAudioMode.SONG_AUDIO
         "mv" -> MvAudioMode.MV_AUDIO
-        else -> if ((alignConfidence ?: 0.0) >= minConfidence)
-            MvAudioMode.MV_AUDIO else MvAudioMode.SONG_AUDIO
+        else -> when {
+            alignConfidence == null -> MvAudioMode.MV_AUDIO
+            alignConfidence >= minConfidence -> MvAudioMode.MV_AUDIO
+            else -> MvAudioMode.SONG_AUDIO
+        }
     }
 }
 

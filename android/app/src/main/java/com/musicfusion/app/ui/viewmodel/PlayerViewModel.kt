@@ -518,7 +518,8 @@ class PlayerViewModel(
             applyMvEvent(MvEvent.EnterMv(badge.sourceId ?: badge.locator))
             // NAS MV 文件默认带音轨且同文件对齐可信，接管判定走 auto
             val audioMode = decideAudioTakeover(
-                hasAudioTrack = true, alignConfidence = 0.9)
+                hasAudioTrack = true, alignConfidence = 0.9,
+                hasSongAudio = current != null)
             player.load(stream.first, stream.second, 0, audioMode)
             applyMvEvent(MvEvent.MvReady(audioMode))
             if (shouldPauseSongAudio(_state.value.mvState)) queue.pause()
@@ -556,6 +557,7 @@ class PlayerViewModel(
                 hasAudioTrack = result.hasAudioTrack ?: candidate.hasAudioTrack,
                 alignConfidence =
                     result.alignConfidence ?: candidate.alignConfidence,
+                hasSongAudio = current != null,
             )
             closeMvPicker(cancelResolve = false)
             applyMvEvent(MvEvent.EnterMv(candidateUi.key, offset))
@@ -588,7 +590,9 @@ class PlayerViewModel(
         }
         applyMvEvent(MvEvent.EnterMv(sourceKey, offsetMs))
         val audioMode = decideAudioTakeover(
-            hasAudioTrack = hasAudioTrack, alignConfidence = alignConfidence)
+            hasAudioTrack = hasAudioTrack, alignConfidence = alignConfidence,
+            // 频道/MV推荐无当前曲时无歌曲可播，只能 MV 出声（fix93）
+            hasSongAudio = current != null)
         player.load(url, headers, offsetMs, audioMode)
         applyMvEvent(MvEvent.MvReady(audioMode))
         if (shouldPauseSongAudio(_state.value.mvState)) queue.pause()
@@ -598,7 +602,7 @@ class PlayerViewModel(
     fun exitMv() {
         val mvState = _state.value.mvState
         if (mvState.mode == MvMode.AUDIO) return
-        if (shouldPauseSongAudio(mvState)) {
+        if (shouldPauseSongAudio(mvState) && current != null) {
             val songPos = mvToSongPositionMs(
                 mvPlayer?.positionMs ?: queue.positionMs,
                 mvState.offsetMs,
@@ -611,16 +615,58 @@ class PlayerViewModel(
         applyMvEvent(MvEvent.ExitMv)
     }
 
-    /** 剧院 <-> 动态背景：背景强制歌曲音频，接管形态切背景需恢复歌曲播放。 */
+    /**
+     * 播放页顶部 MV 标签：动态背景态点 MV 回纯净剧院，
+     * 纯听歌态打开候选弹层（fix93：旧实现背景态 enterMv
+     * 因 mode!=AUDIO 早退，MV 标签是死键，回不到纯净界面）。
+     */
+    fun onMvModeSelected() {
+        if (_state.value.mvState.mode == MvMode.MV_BACKGROUND) {
+            toggleMvBackground()
+        } else {
+            enterMv()
+        }
+    }
+
+    /**
+     * 剧院 <-> 动态背景双向切换（fix93）：
+     * - 进背景：有当前曲才静音视频、恢复歌曲出声（进度先对齐
+     *   MV 当前位置）；无当前曲保持 MV 出声，不全场静音。
+     * - 回剧院：恢复进入时的接管判定（theatreAudioMode），
+     *   MV 接管时暂停歌曲并恢复视频音量，不再强制静音。
+     */
     fun toggleMvBackground() {
         val before = _state.value.mvState
-        applyMvEvent(MvEvent.ToggleBackground)
-        val after = _state.value.mvState
-        if (after.mode == MvMode.MV_BACKGROUND) {
-            mvPlayer?.setAudioMode(MvAudioMode.SONG_AUDIO)
-            if (shouldPauseSongAudio(before)) queue.togglePlay()
-        } else if (after.mode == MvMode.MV_THEATRE) {
-            mvPlayer?.setAudioMode(MvAudioMode.SONG_AUDIO)
+        val wasPlaying = _state.value.isPlaying
+        when (before.mode) {
+            MvMode.MV_THEATRE -> {
+                val backgroundMode = if (current != null)
+                    MvAudioMode.SONG_AUDIO else MvAudioMode.MV_AUDIO
+                applyMvEvent(MvEvent.ToggleBackground(backgroundMode))
+                if (backgroundMode == MvAudioMode.SONG_AUDIO) {
+                    if (shouldPauseSongAudio(before)) {
+                        queue.seekTo(mvToSongPositionMs(
+                            mvPlayer?.positionMs ?: queue.positionMs,
+                            before.offsetMs, current?.durationMs))
+                        if (wasPlaying && !queue.isPlaying) queue.togglePlay()
+                    }
+                    mvPlayer?.setAudioMode(MvAudioMode.SONG_AUDIO)
+                } else {
+                    mvPlayer?.setAudioMode(MvAudioMode.MV_AUDIO)
+                }
+            }
+            MvMode.MV_BACKGROUND -> {
+                applyMvEvent(MvEvent.ToggleBackground())
+                val restored = _state.value.mvState.audioMode
+                if (restored == MvAudioMode.MV_AUDIO) {
+                    if (queue.isPlaying) queue.pause()
+                    mvPlayer?.setAudioMode(MvAudioMode.MV_AUDIO)
+                    if (wasPlaying) mvPlayer?.play()
+                } else {
+                    mvPlayer?.setAudioMode(MvAudioMode.SONG_AUDIO)
+                }
+            }
+            else -> Unit
         }
     }
 

@@ -48,6 +48,11 @@ check("音轨接管判定：无音轨/偏好/可信度", () => {
   assert.equal(mv.decideAudioTakeover({ hasAudioTrack: true, alignConfidence: 0.5 }), "song_audio");
   assert.equal(mv.decideAudioTakeover({ hasAudioTrack: true, preference: "mv" }), "mv_audio");
   assert.equal(mv.decideAudioTakeover({ hasAudioTrack: true, alignConfidence: 1, preference: "song" }), "song_audio");
+  // fix93：未知音轨/未知对齐按 MV 出声；无歌曲可播只能 MV 出声
+  assert.equal(mv.decideAudioTakeover({}), "mv_audio");
+  assert.equal(mv.decideAudioTakeover({ alignConfidence: 0.5 }), "song_audio");
+  assert.equal(mv.decideAudioTakeover({ alignConfidence: 0.5, hasSongAudio: false }), "mv_audio");
+  assert.equal(mv.decideAudioTakeover({ hasAudioTrack: false, hasSongAudio: false }), "song_audio");
 });
 
 check("漂移校正：容忍/调速/Seek 三档", () => {
@@ -75,12 +80,17 @@ check("状态机：进MV保队列语义与非法迁移", () => {
   s = mv.reduceMvState(s, { type: "mv_ready", audioMode: "mv_audio" });
   assert.equal(s.mode, "mv_theatre");
   assert.equal(mv.shouldPauseSongAudio(s), true);
-  // 动态背景强制歌曲音频
+  // 动态背景：有歌曲可播时歌曲出声；回剧院恢复接管判定（fix93）
   s = mv.reduceMvState(s, { type: "toggle_background" });
   assert.deepEqual([s.mode, s.audioMode], ["mv_background", "song_audio"]);
   assert.equal(mv.shouldPauseSongAudio(s), false);
   s = mv.reduceMvState(s, { type: "toggle_background" });
-  assert.equal(s.mode, "mv_theatre");
+  assert.deepEqual([s.mode, s.audioMode], ["mv_theatre", "mv_audio"]);
+  assert.equal(mv.shouldPauseSongAudio(s), true);
+  // 无歌曲可播进背景保持 MV 出声
+  s = mv.reduceMvState(s, { type: "toggle_background", backgroundAudioMode: "mv_audio" });
+  assert.deepEqual([s.mode, s.audioMode], ["mv_background", "mv_audio"]);
+  assert.equal(mv.shouldPauseSongAudio(s), true);
   // 退出接回纯听歌，来源清空
   s = mv.reduceMvState(s, { type: "exit_mv" });
   assert.deepEqual(s, mv.initialMvState);

@@ -104,15 +104,21 @@ export interface AudioTakeoverInput {
   preference?: "auto" | "mv" | "song";
   /** auto 模式接管所需最低可信度，缺省 0.8。 */
   minConfidence?: number;
+  /** 是否有歌曲音频可播（无当前曲时 false，只能 MV 出声）。缺省 true。 */
+  hasSongAudio?: boolean;
 }
 
 export function decideAudioTakeover(input: AudioTakeoverInput): MvAudioMode {
-  if (!input.hasAudioTrack) return "song_audio";
+  // fix93：明确无音轨才不接管；未知按有音轨（主流 MV 带音轨），
+  // 对齐未知剧院以 MV 出声为准；无歌曲可播只能 MV 出声。
+  if (input.hasAudioTrack === false) return "song_audio";
+  if (input.hasSongAudio === false) return "mv_audio";
   const pref = input.preference ?? "auto";
   if (pref === "song") return "song_audio";
   if (pref === "mv") return "mv_audio";
   const min = input.minConfidence ?? 0.8;
-  return (input.alignConfidence ?? 0) >= min ? "mv_audio" : "song_audio";
+  if (input.alignConfidence === undefined) return "mv_audio";
+  return input.alignConfidence >= min ? "mv_audio" : "song_audio";
 }
 
 // ---------------------------------------------------------------------------
@@ -197,6 +203,8 @@ export interface MvState {
   /** 当前 MV 来源 id（loading/theatre/background 时有值）。 */
   mvSourceId?: string;
   audioMode: MvAudioMode;
+  /** 进入剧院时的接管判定；动态背景回剧院按此恢复音量（fix93）。 */
+  theatreAudioMode?: MvAudioMode;
   offsetMs: number;
   /** 最近一次错误（取链失败等），成功进入 MV 后清除。 */
   lastError?: string;
@@ -213,17 +221,16 @@ export type MvEvent =
   | { type: "mv_ready"; audioMode: MvAudioMode }
   | { type: "mv_error"; message: string }
   | { type: "exit_mv" }
-  | { type: "toggle_background" }
+  | { type: "toggle_background"; backgroundAudioMode?: MvAudioMode }
   /** 切歌：MV 随歌失效，回纯听歌（新歌有 MV 由宿主再 enter_mv）。 */
   | { type: "track_changed" };
 
 /**
  * 状态迁移（纯函数）。非法迁移返回原状态（不抛错，UI 事件竞态友好）：
  * - audio --enter_mv--> mv_loading --mv_ready--> mv_theatre
- * - mv_theatre --toggle_background--> mv_background（强制 song_audio）
- * - mv_background --toggle_background--> mv_theatre（audioMode 由宿主随 mv_ready 重判，
- *   这里保留进入背景前的接管判定需宿主在 toggle 时另行 decideAudioTakeover，
- *   状态机回 theatre 时恢复 song_audio 保守值，宿主确认后可再发 mv_ready 修正）
+ * - mv_theatre --toggle_background--> mv_background（宿主判定背景音频：
+ *   有歌曲可播 song_audio，无歌曲 mv_audio 保持出声）
+ * - mv_background --toggle_background--> mv_theatre（恢复 theatreAudioMode）
  * - 任意 MV 态 --exit_mv / mv_error / track_changed--> audio
  */
 export function reduceMvState(state: MvState, event: MvEvent): MvState {
@@ -242,6 +249,7 @@ export function reduceMvState(state: MvState, event: MvEvent): MvState {
         mode: "mv_theatre",
         ...(state.mvSourceId ? { mvSourceId: state.mvSourceId } : {}),
         audioMode: event.audioMode,
+        theatreAudioMode: event.audioMode,
         offsetMs: state.offsetMs,
       };
     case "mv_error":
@@ -252,10 +260,16 @@ export function reduceMvState(state: MvState, event: MvEvent): MvState {
       return state.mode === "audio" ? state : { ...initialMvState };
     case "toggle_background":
       if (state.mode === "mv_theatre") {
-        return { ...state, mode: "mv_background", audioMode: "song_audio" };
+        return {
+          ...state, mode: "mv_background",
+          audioMode: event.backgroundAudioMode ?? "song_audio",
+        };
       }
       if (state.mode === "mv_background") {
-        return { ...state, mode: "mv_theatre", audioMode: "song_audio" };
+        return {
+          ...state, mode: "mv_theatre",
+          audioMode: state.theatreAudioMode ?? "song_audio",
+        };
       }
       return state;
   }
@@ -263,5 +277,6 @@ export function reduceMvState(state: MvState, event: MvEvent): MvState {
 
 /** 当前是否应暂停歌曲音频（MV 接管出声时）。 */
 export function shouldPauseSongAudio(state: MvState): boolean {
-  return state.mode === "mv_theatre" && state.audioMode === "mv_audio";
+  return state.mode !== "audio" && state.mode !== "mv_loading" &&
+    state.audioMode === "mv_audio";
 }

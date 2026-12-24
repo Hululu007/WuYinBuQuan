@@ -811,7 +811,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             onPlayModeSelected = { mode ->
                 when (mode) {
                     com.musicfusion.app.ui.PlayMode.MV ->
-                        container.playerViewModel.enterMv()
+                        // 动态背景态点 MV 回纯净剧院，纯听歌态开候选弹层
+                        container.playerViewModel.onMvModeSelected()
                     com.musicfusion.app.ui.PlayMode.MUSIC ->
                         container.playerViewModel.exitMv()
                     com.musicfusion.app.ui.PlayMode.KARAOKE -> {

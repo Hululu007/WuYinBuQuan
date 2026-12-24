@@ -1,6 +1,11 @@
 package com.musicfusion.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,9 +60,17 @@ fun MvVideoSurface(mvPlayer: MvPlayer, modifier: Modifier = Modifier) {
             PlayerView(ctx).apply {
                 player = mvPlayer.player
                 useController = false
-                // 剧院/背景均铺满裁切；CI/真机校准 resizeMode 与竖屏 MV 表现
+                // 剧院/背景均铺满裁切
                 resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             }
+        },
+        // 动态背景与剧院共用同一 PlayerView 往返切换时重申
+        // 铺满裁切，避免复用视图保留旧测量只占上半屏（fix93）
+        update = { view ->
+            if (view.player !== mvPlayer.player) view.player = mvPlayer.player
+            view.useController = false
+            view.resizeMode =
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         },
         modifier = modifier.semantics {
             contentDescription = "MV 视频画面"
@@ -109,6 +122,15 @@ fun MvTheatreScreen(
 ) {
     val tokens = LocalMusicFusionTokens.current
     val playFocus = remember { FocusRequester() }
+    // 纯净剧院控制层自动隐藏（fix93）：进剧院/点画面唤出，
+    // 3.5 秒无操作淡出；有错误时常显不藏
+    var controlsVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(controlsVisible, mvState.lastError) {
+        if (controlsVisible && mvState.lastError == null) {
+            kotlinx.coroutines.delay(CONTROLS_AUTO_HIDE_MS)
+            controlsVisible = false
+        }
+    }
     LaunchedEffect(Unit) {
         // TV 进剧院即有焦点落点；手机触摸不受影响
         runCatching { playFocus.requestFocus() }
@@ -120,8 +142,18 @@ fun MvTheatreScreen(
             RoundedCornerShape(tokens.cardRadius),
         )
         .padding(horizontal = tokens.chipSpacing)
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { controlsVisible = !controlsVisible },
+    ) {
         MvVideoSurface(mvPlayer, Modifier.fillMaxSize())
+        AnimatedVisibility(
+            visible = controlsVisible || mvState.lastError != null,
+            enter = fadeIn(), exit = fadeOut(),
+        ) {
         Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
             Row(
                 modifier = barModifier,
@@ -167,8 +199,12 @@ fun MvTheatreScreen(
                 TheatreButton("下一首", onClick = onNext)
             }
         }
+        }
     }
 }
+
+/** 纯净剧院控制层无操作自动隐藏时长（fix93）。 */
+const val CONTROLS_AUTO_HIDE_MS = 3_500L
 
 /**
  * 动态背景容器：视频静音铺底 + 半透明遮罩保歌词可读 + 上层播放页内容。
