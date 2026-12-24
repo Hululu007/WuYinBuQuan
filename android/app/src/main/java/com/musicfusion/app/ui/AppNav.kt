@@ -2176,6 +2176,10 @@ private fun downloadTrack(
                         track = track, url = resolved.url,
                         headers = resolved.headers,
                         coverUrl = track.coverUrl,
+                        // fix87：保存插件定位信息，失败重试重新取链
+                        pluginId = badge.pluginId,
+                        sourceLocator = badge.locator,
+                        rawJson = pluginTrack.rawJson,
                     ),
                 )
                 onMessage("已加入本机下载：${track.title}")

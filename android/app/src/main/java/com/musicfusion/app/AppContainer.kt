@@ -14,6 +14,7 @@ import com.musicfusion.app.sync.ServerConfigStore
 import com.musicfusion.app.sync.PluginManifestSync
 import com.musicfusion.app.sync.SyncManager
 import com.musicfusion.app.sync.JellyfinManager
+import com.musicfusion.app.download.DownloadLink
 import com.musicfusion.app.download.LocalDownloader
 import com.musicfusion.app.download.StorageManager
 import com.musicfusion.app.library.LocalLibraryImporter
@@ -41,6 +42,8 @@ import com.musicfusion.app.plugin.HostNetwork
 import com.musicfusion.app.plugin.HostResponse
 import com.musicfusion.app.plugin.PluginEngine
 import com.musicfusion.app.plugin.PluginManager
+import com.musicfusion.app.plugin.PluginTrack
+import com.musicfusion.app.plugin.QualityTier
 import com.musicfusion.app.plugin.QuickJsPluginEngine
 import com.musicfusion.app.ui.viewmodel.DiscoverViewModel
 import com.musicfusion.app.ui.viewmodel.KaraokeViewModel
@@ -86,6 +89,51 @@ class AppContainer(context: Context) {
         context, database.downloadTasks(),
         onIngested = { request, file -> libraryImporter.onDownloadIngested(request, file) },
         sourceDao = database.sources(),
+        // fix87 下载失败恢复：按任务保存的 pluginId 找已加载插件，
+        // 由 rawJson/locator 重建 PluginTrack 重新取链（先
+        // STANDARD 同首次下载口径，仍死链再降 LOW）；插件
+        // 不存在/未加载完成/取链失败
+        // 返回 null，下载器回落旧直链并明示。MV 候选无 rawJson/
+        // locator，不走此回调（hasPluginInfo 已拦截）。
+        reresolve = { request, quality ->
+            val pluginId = request.pluginId
+            val plugin = pluginId?.let { id ->
+                pluginManager.playPlugins()
+                    .firstOrNull { it.manifest.id == id }
+            }
+            if (plugin == null) null else {
+                val songId = request.sourceLocator
+                    ?.substringAfter(":", request.sourceLocator)
+                    .orEmpty()
+                val raw = request.rawJson?.takeIf {
+                    it.isNotBlank() && it != "{}"
+                } ?: org.json.JSONObject()
+                    .put("id", songId)
+                    .put("platform", pluginId ?: "")
+                    .put("title", request.track.title)
+                    .put("artist",
+                        request.track.artists.joinToString("/"))
+                    .put("album", request.track.album ?: "")
+                    .put("duration",
+                        (request.track.durationMs ?: 0) / 1000)
+                    .put("artwork", request.coverUrl ?: "")
+                    .toString()
+                val resolved = plugin.downloadUrl(
+                    PluginTrack(
+                        platformSongId = songId,
+                        title = request.track.title,
+                        artists = request.track.artists,
+                        album = request.track.album,
+                        durationMs = request.track.durationMs,
+                        coverUrl = request.coverUrl,
+                        rawJson = raw,
+                    ),
+                    if (quality == "LOW") QualityTier.LOW
+                    else QualityTier.STANDARD,
+                )
+                DownloadLink(resolved.url, resolved.headers)
+            }
+        },
     )
     val radioRepository = RadioRepository(database, RadioBrowserClient(hostNetwork))
     val radioPlayer = RadioPlayer(context, appScope)

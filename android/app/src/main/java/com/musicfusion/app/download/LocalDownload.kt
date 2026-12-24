@@ -50,10 +50,75 @@ data class DownloadRequest(
     /** true=MV 本机下载：落 kind='mv' 来源，离线在 MV 页播放。 */
     val isMv: Boolean = false,
     val pluginId: String? = null,
+    /** fix87：在线来源定位，失败重新取链用（MV 候选无此项）。 */
+    val sourceLocator: String? = null,
+    /** fix87：原始插件歌曲对象 JSON，重新取链原样回传。 */
+    val rawJson: String? = null,
     val quality: String? = null,
     /** MV 元数据 JSON（platformMvId/offsetMs/hasAudioTrack 等）。 */
     val mvMetaJson: String? = null,
 )
+
+/** fix87：重新取链结果（新直链 + 请求头）。 */
+data class DownloadLink(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+)
+
+/** fix87：下载 HTTP 状态错误，携带状态码供重新取链决策。 */
+class DownloadHttpException(val statusCode: Int) :
+    IOException("HTTP $statusCode")
+
+/**
+ * fix87 下载失败恢复纯逻辑（JVM 单测覆盖）：
+ * 403/404/410 视为来源直链失效（签名过期/下架/防盗链；
+ * 真机证据：酷狗《但求疼》播放与下载同死链，重新取链同
+ * 音质可能仍拿死链）。恢复分两级、每级只试一次防循环：
+ * 第 1 级以 STANDARD 重新取链，仍失效再第 2 级降 LOW
+ * 音质重新取链；其他错误（网络/磁盘/截断）不触发。
+ * reresolveStage：0=未重新取链，1=已 STANDARD，2=已降 LOW。
+ */
+object DownloadRetryLogic {
+    const val STAGE_NONE = 0
+    const val STAGE_STANDARD = 1
+    const val STAGE_LOW = 2
+
+    fun isStaleLinkStatus(statusCode: Int): Boolean =
+        statusCode == 403 || statusCode == 404 || statusCode == 410
+
+    /** 有插件 id 且有原始歌曲定位（rawJson 或 locator）才可重新取链。 */
+    fun hasPluginInfo(
+        pluginId: String?, sourceLocator: String?, rawJson: String?,
+    ): Boolean = !pluginId.isNullOrBlank() &&
+        (!rawJson.isNullOrBlank() || !sourceLocator.isNullOrBlank())
+
+    /** 下一级重新取链音质；已降到 LOW 返回 null（不再重试）。 */
+    fun nextReresolveQuality(reresolveStage: Int): String? =
+        when (reresolveStage) {
+            STAGE_NONE -> "STANDARD"
+            STAGE_STANDARD -> "LOW"
+            else -> null
+        }
+
+    fun shouldAutoReresolve(
+        statusCode: Int, reresolveStage: Int, hasPluginInfo: Boolean,
+    ): Boolean = isStaleLinkStatus(statusCode) && hasPluginInfo &&
+        nextReresolveQuality(reresolveStage) != null
+
+    /** 失败文案改人话并保留状态码，不再只显示 HTTP 404。 */
+    fun failureMessage(
+        statusCode: Int, reresolveStage: Int, hasPluginInfo: Boolean,
+    ): String = when {
+        reresolveStage >= STAGE_LOW ->
+            "来源直链已失效（HTTP $statusCode），已重新取链并降音质仍失败，请换一个来源下载"
+        reresolveStage >= STAGE_STANDARD ->
+            "来源直链已失效（HTTP $statusCode），已重新取链仍失败，请换一个来源下载"
+        hasPluginInfo ->
+            "来源直链已失效（HTTP $statusCode），重新取链未成功，请稍后重试或换一个来源下载"
+        else ->
+            "来源直链已失效（HTTP $statusCode），该任务未保存插件信息无法重新取链，请移除后从搜索结果重新下载"
+    }
+}
 
 /** 标签写入接口：实现选型 jaudiotagger（ID3/FLAC），一期先定接口。 */
 interface TagWriter {
@@ -83,6 +148,15 @@ class LocalDownloader(
     private val onIngested: suspend (DownloadRequest, File) -> Unit = { _, _ -> },
     /** 删已下载文件时标 local_file source unavailable（可空=不标）。 */
     private val sourceDao: SourceDao? = null,
+    /**
+     * fix87 重新取链回调（AppContainer 接线到插件 downloadUrl）：
+     * 入参为带插件定位信息的请求与音质档（STANDARD/LOW），
+     * 返回新直链；插件不存在/
+     * 未加载/取链失败返回 null，调用方回落旧直链。
+     */
+    private val reresolve:
+        suspend (DownloadRequest, String) -> DownloadLink? =
+        { _, _ -> null },
 ) {
     // 任务在自有 scope 异步跑：enqueue/retry 立即返回，remove 才能
     // 真正取消进行中的下载（旧实现 enqueue 挂起跑完整程，曲库页
@@ -126,6 +200,9 @@ class LocalDownloader(
             headersJson = JSONObject(request.headers).toString(),
             recordingId = request.track.recordingId,
             createdAt = now, updatedAt = now,
+            pluginId = request.pluginId,
+            sourceLocator = request.sourceLocator,
+            rawJson = request.rawJson,
         )
         dao.upsert(row)
         launchTask(row, request)
@@ -133,11 +210,12 @@ class LocalDownloader(
     }
 
     /**
-     * 失败重试：请求由任务行重建（url/headers/标题/歌手/专辑/
-     * recordingId 入队时已落盘），曲库页无需持有原取链请求——
-     * 旧实现 retry 需调用方传 DownloadRequest，AppNav 拿不到，
-     * 「重试」按钮一直是空操作。仅 failed 且未在跑时受理。
-     * 注意：直链可能已过期，过期则再次 failed 并显示新错误。
+     * 失败重试：请求由任务行重建，曲库页无需持有原取链请求。
+     * fix87：任务存有插件定位信息时，先重新向插件取新链
+     * （更新任务行 url/headers）再下载，不再复用已失效的旧
+     * 直链；旧任务无插件信息时回落旧直链，失败文案明示
+     * 无法重新取链、请移除后从搜索结果重新下载。
+     * 仅 failed 且未在跑时受理。
      */
     suspend fun retry(taskId: String): Boolean {
         if (jobs[taskId]?.isActive == true) return false
@@ -151,7 +229,12 @@ class LocalDownloader(
             updatedAt = Instant.now().toString(),
         )
         dao.update(reset)
-        launchTask(reset, requestOf(row))
+        val request = requestOf(row)
+        launchTask(
+            reset, request,
+            reresolveFirst = DownloadRetryLogic.hasPluginInfo(
+                request.pluginId, request.sourceLocator, request.rawJson),
+        )
         return true
     }
 
@@ -208,10 +291,13 @@ class LocalDownloader(
         return count
     }
 
-    private fun launchTask(row: DownloadTaskRow, request: DownloadRequest) {
+    private fun launchTask(
+        row: DownloadTaskRow, request: DownloadRequest,
+        reresolveFirst: Boolean = false,
+    ) {
         jobs[row.id] = scope.launch {
             try {
-                runTask(row, request)
+                runTask(row, request, reresolveFirst)
             } finally {
                 jobs.remove(row.id)
                 activeFiles.remove(row.id)
@@ -244,50 +330,88 @@ class LocalDownloader(
                 ?: if (row.target == "device_mv") "mp4" else "mp3",
             coverUrl = row.coverUrl,
             isMv = row.target == "device_mv",
+            pluginId = row.pluginId,
+            sourceLocator = row.sourceLocator,
+            rawJson = row.rawJson,
         )
     }
 
-    private suspend fun runTask(row: DownloadTaskRow, request: DownloadRequest) {
+    private suspend fun runTask(
+        row: DownloadTaskRow, request: DownloadRequest,
+        reresolveFirst: Boolean = false,
+    ) {
         _active.update { it + row.id }
         val file = File(downloadDir, fileName(request))
         activeFiles[row.id] = file
+        // fix87：currentRow/currentRequest 随重新取链更新，
+        // 进度与终态落库都用当前行，避免旧 url 被写回覆盖新链
+        var currentRow = row
+        var currentRequest = request
+        var reresolveStage = DownloadRetryLogic.STAGE_NONE
+        val hasPluginInfo = DownloadRetryLogic.hasPluginInfo(
+            request.pluginId, request.sourceLocator, request.rawJson)
         try {
-            update(row, status = "downloading", progress = 0f)
-            // 进度落库节流：百分比变化（或未知总量时每 1MB）才写，
-            // 旧实现每 64KB 一次 dao.update，大文件数千次写库刷 UI。
-            var lastPercent = -1
-            var lastBytes = 0L
-            downloadTo(request, file) { done, total ->
-                val percent = if (total > 0)
-                    (done * 100 / total).toInt() else -1
-                val due = if (total > 0) percent != lastPercent
-                    else done - lastBytes >= 1024 * 1024
-                if (due) {
-                    lastPercent = percent
-                    lastBytes = done
-                    dao.update(row.copy(
-                        status = "downloading",
-                        progress = if (total > 0)
-                            (done.toFloat() / total).coerceIn(0f, 1f) else 0f,
-                        bytesDone = done, bytesTotal = total,
-                        updatedAt = Instant.now().toString()))
+            update(currentRow, status = "downloading", progress = 0f)
+            if (reresolveFirst && hasPluginInfo) {
+                // 重试先以 STANDARD 重新取链；取链失败回落旧直链
+                // （插件被删/未加载完成时仍给旧链一次机会）
+                val link = reresolveOrNull(currentRequest, "STANDARD")
+                if (link != null) {
+                    reresolveStage = DownloadRetryLogic.STAGE_STANDARD
+                    currentRequest = currentRequest.copy(
+                        url = link.url, headers = link.headers)
+                    currentRow = currentRow.copy(
+                        url = link.url,
+                        headersJson = JSONObject(link.headers).toString(),
+                        updatedAt = Instant.now().toString())
+                    dao.update(currentRow)
                 }
             }
-            update(row, status = "tagging", progress = 1f)
+            // 直链失效恢复循环：STANDARD 重新取链 -> 仍失效降
+            // LOW 音质再取链，每级只试一次；成功后任务行已更新
+            // 为实际可用链。取消异常不进此循环、不会复活任务。
+            while (true) {
+                try {
+                    downloadWithProgress(currentRow, currentRequest, file)
+                    break
+                } catch (e: DownloadHttpException) {
+                    if (!DownloadRetryLogic.shouldAutoReresolve(
+                            e.statusCode, reresolveStage, hasPluginInfo)
+                    ) throw e
+                    val quality = DownloadRetryLogic
+                        .nextReresolveQuality(reresolveStage) ?: throw e
+                    withContext(Dispatchers.IO) { file.delete() }
+                    val link = reresolveOrNull(currentRequest, quality)
+                        ?: throw e
+                    reresolveStage++
+                    currentRequest = currentRequest.copy(
+                        url = link.url, headers = link.headers)
+                    currentRow = currentRow.copy(
+                        url = link.url,
+                        headersJson = JSONObject(link.headers).toString(),
+                        progress = 0f, bytesDone = 0, bytesTotal = -1,
+                        updatedAt = Instant.now().toString())
+                    dao.update(currentRow)
+                }
+            }
+            update(currentRow, status = "tagging", progress = 1f)
             // MV 不写音频标签，只校验非空
-            if (request.isMv) require(file.length() > 0) { "MV 文件为空" }
+            if (currentRequest.isMv) require(file.length() > 0) { "MV 文件为空" }
             else tagWriter.writeTags(file, TrackMeta(
-                title = request.track.title, artists = request.track.artists,
-                album = request.track.album, lyricText = request.lyricText))
-            onIngested(request, file)
-            dao.update(row.copy(
+                title = currentRequest.track.title,
+                artists = currentRequest.track.artists,
+                album = currentRequest.track.album,
+                lyricText = currentRequest.lyricText))
+            onIngested(currentRequest, file)
+            dao.update(currentRow.copy(
                 status = "done", progress = 1f, error = null,
                 localPath = file.absolutePath,
                 bytesDone = file.length(), bytesTotal = file.length(),
                 updatedAt = Instant.now().toString()))
         } catch (e: CancellationException) {
             // 取消（曲库页移除进行中任务）：删残留、不标 failed，
-            // 任务行由 remove() 删除；必须重抛，不能吞成失败。
+            // 任务行由 remove() 删除；必须重抛，不能吞成失败，
+            // 自动重新取链也不能把已取消任务复活。
             withContext(Dispatchers.IO) { file.delete() }
             throw e
         } catch (e: Exception) {
@@ -295,12 +419,53 @@ class LocalDownloader(
             // 重名避让另起「(1)」文件，残留成无任务引用的孤儿，
             // 存储统计虚高且清理功能删不到。
             withContext(Dispatchers.IO) { file.delete() }
-            dao.update(row.copy(
+            val message = if (e is DownloadHttpException &&
+                DownloadRetryLogic.isStaleLinkStatus(e.statusCode)
+            ) DownloadRetryLogic.failureMessage(
+                e.statusCode, reresolveStage, hasPluginInfo)
+            else e.message ?: e.javaClass.simpleName
+            dao.update(currentRow.copy(
                 status = "failed", progress = 0f, localPath = null,
-                error = e.message ?: e.javaClass.simpleName,
+                error = message,
                 updatedAt = Instant.now().toString()))
         } finally {
             _active.update { it - row.id }
+        }
+    }
+
+    /** 重新取链：失败返回 null 回落旧链；取消必须透传不吞。 */
+    private suspend fun reresolveOrNull(
+        request: DownloadRequest, quality: String,
+    ): DownloadLink? = try {
+        reresolve(request, quality)?.takeIf { it.url.isNotBlank() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    private suspend fun downloadWithProgress(
+        row: DownloadTaskRow, request: DownloadRequest, file: File,
+    ) {
+        // 进度落库节流：百分比变化（或未知总量时每 1MB）才写，
+        // 旧实现每 64KB 一次 dao.update，大文件数千次写库刷 UI。
+        var lastPercent = -1
+        var lastBytes = 0L
+        downloadTo(request, file) { done, total ->
+            val percent = if (total > 0)
+                (done * 100 / total).toInt() else -1
+            val due = if (total > 0) percent != lastPercent
+                else done - lastBytes >= 1024 * 1024
+            if (due) {
+                lastPercent = percent
+                lastBytes = done
+                dao.update(row.copy(
+                    status = "downloading",
+                    progress = if (total > 0)
+                        (done.toFloat() / total).coerceIn(0f, 1f) else 0f,
+                    bytesDone = done, bytesTotal = total,
+                    updatedAt = Instant.now().toString()))
+            }
         }
     }
 
@@ -323,7 +488,8 @@ class LocalDownloader(
                 if (cause is CancellationException) conn.disconnect()
             }
         try {
-            check(conn.responseCode in 200..299) { "HTTP ${conn.responseCode}" }
+            if (conn.responseCode !in 200..299)
+                throw DownloadHttpException(conn.responseCode)
             val total = conn.contentLengthLong
             var done = 0L
             conn.inputStream.use { input ->
