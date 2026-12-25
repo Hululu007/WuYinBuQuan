@@ -15,8 +15,8 @@ const test = read("android/app/src/test/java/com/musicfusion/app/player/MvReleva
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.24"') && gradle.includes("?: 424000"),
-  "version 0.4.24/424000");
+ok(gradle.includes('?: "0.4.25"') && gradle.includes("?: 425000"),
+  "version 0.4.25/425000");
 
 // 1) 动态背景开关移出详情页、进可视化面板，无 MV 置灰说明
 ok(!player.includes("DynamicBackgroundRow"),

@@ -671,17 +671,17 @@ fun DiscoverScreen(
                                 subtitle = "${state.favoriteTracks.size} 首 · 喜欢的歌",
                             ) { onOpenContinue("favorite") },
                         )
-                        if (state.localTracks.isNotEmpty()) add(
-                            RecommendEntry(
-                                pill = "本地音乐", icon = "♪", title = "本地歌曲",
-                                subtitle = "${state.localTracks.size} 首 · 离线可听",
-                            ) { onOpenContinue("local") },
-                        )
                         if (state.playlistCount > 0) add(
                             RecommendEntry(
                                 pill = "全部", icon = "☰", title = "我的歌单",
                                 subtitle = "${state.playlistCount} 个歌单 · 我建的",
                             ) { onOpenContinue("playlists") },
+                        )
+                        if (state.localTracks.isNotEmpty()) add(
+                            RecommendEntry(
+                                pill = "本地音乐", icon = "♪", title = "本地歌曲",
+                                subtitle = "${state.localTracks.size} 首 · 离线可听",
+                            ) { onOpenContinue("local") },
                         )
                     }
                     item {
@@ -689,7 +689,7 @@ fun DiscoverScreen(
                             title = "继续听",
                             trailing = "",
                             infoText = "你的个人快捷入口（最近播放/收藏/" +
-                                "本地歌曲/我的歌单），与平台运营的" +
+                                "我的歌单/本地歌曲），与平台运营的" +
                                 "「推荐歌单」不同",
                         )
                     }

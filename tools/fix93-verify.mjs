@@ -15,8 +15,8 @@ const workflow = read(".github/workflows/android.yml");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.24"') && gradle.includes("?: 424000"),
-  "version 0.4.24/424000");
+ok(gradle.includes('?: "0.4.25"') && gradle.includes("?: 425000"),
+  "version 0.4.25/425000");
 ok(workflow.includes("versionName"),
   "artifact 名动态读 versionName 与 APK 同名含版本");
 

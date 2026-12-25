@@ -18,8 +18,8 @@ const test = read(
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.24"') && gradle.includes("?: 424000"),
-  "version 0.4.24/424000 (fix89 bump)");
+ok(gradle.includes('?: "0.4.25"') && gradle.includes("?: 425000"),
+  "version 0.4.25/425000 (fix89 bump)");
 
 // 车载判定：只认 CAR_AUDIO/HANDSFREE，耳机/音箱/未知不触发
 ok(monitor.includes("const val CLASS_CAR_AUDIO = 0x0420") &&
