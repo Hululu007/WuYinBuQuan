@@ -30,12 +30,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -261,6 +263,22 @@ fun MineScreen(
         containerColor = tokens.card, contentColor = tokens.onSurface,
     )
     var showImport by remember { mutableStateOf(false) }
+    // fix108 插件与音源板块伸缩：常用类默认收起，其余默认展开；
+    // rememberSaveable 记住展开状态（旋转/返回不丢）
+    var expandFavPlugins by androidx.compose.runtime.saveable
+        .rememberSaveable { mutableStateOf(false) }
+    var expandChartFav by androidx.compose.runtime.saveable
+        .rememberSaveable { mutableStateOf(false) }
+    var expandSubscription by androidx.compose.runtime.saveable
+        .rememberSaveable { mutableStateOf(true) }
+    var expandProxy by androidx.compose.runtime.saveable
+        .rememberSaveable { mutableStateOf(true) }
+    var expandUpdate by androidx.compose.runtime.saveable
+        .rememberSaveable { mutableStateOf(true) }
+    var expandBackup by androidx.compose.runtime.saveable
+        .rememberSaveable { mutableStateOf(true) }
+    var expandPluginList by androidx.compose.runtime.saveable
+        .rememberSaveable { mutableStateOf(true) }
     var showImportFileChooser by remember { mutableStateOf(false) }
     var showConnect by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<InstalledPlugin?>(null) }
@@ -833,11 +851,28 @@ fun MineScreen(
                     verticalArrangement =
                         Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    Text(
-                        "常用插件（搜索优先）",
-                        fontSize = tokens.itemTitleSize,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    CollapsibleTitle(
+                        "常用插件（搜索优先）", expandFavPlugins,
+                        summary = com.musicfusion.app.settings
+                            .SearchPriority.effectiveFavorites(
+                                state.plugins.filter {
+                                    it.enabled &&
+                                        com.musicfusion.app.plugin
+                                            .PluginCapability.SEARCH in
+                                            it.capabilities
+                                }.map { it.name }.distinct(),
+                                state.discoverSourceSettings
+                                    .favoritePlugins,
+                                state.discoverSourceSettings
+                                    .favoritesCustomized,
+                            ).let {
+                                it.take(3).joinToString("、") +
+                                    if (it.size > 3)
+                                        " 等 ${it.size} 个"
+                                    else "（${it.size} 个）"
+                            },
+                    ) { expandFavPlugins = !expandFavPlugins }
+                    if (expandFavPlugins) {
                     Text(
                         "勾选的常用插件聚合搜索时先搜先出结果，" +
                             "其余插件后台补齐；长按拖放调整优先顺序" +
@@ -858,6 +893,7 @@ fun MineScreen(
                         settings = state.discoverSourceSettings,
                         onChange = onDiscoverSourceSettingsChange,
                     )
+                    }
                 }
             }
         }
@@ -873,11 +909,24 @@ fun MineScreen(
                     verticalArrangement =
                         Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    Text(
-                        "榜单常用平台",
-                        fontSize = tokens.itemTitleSize,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    CollapsibleTitle(
+                        "榜单常用平台", expandChartFav,
+                        summary = com.musicfusion.app.settings
+                            .ChartPriority.effectiveFavorites(
+                                state.plugins.filter { it.enabled }
+                                    .map { it.name }.distinct(),
+                                state.discoverSourceSettings
+                                    .chartFavoritePlugins,
+                                state.discoverSourceSettings
+                                    .chartFavoritesCustomized,
+                            ).let {
+                                it.take(3).joinToString("、") +
+                                    if (it.size > 3)
+                                        " 等 ${it.size} 个"
+                                    else "（${it.size} 个）"
+                            },
+                    ) { expandChartFav = !expandChartFav }
+                    if (expandChartFav) {
                     Text(
                         "发现页榜单默认只显示这几个平台（三行 6 个），" +
                             "长按拖放调整顺序（最多 6 个）；" +
@@ -894,6 +943,7 @@ fun MineScreen(
                         settings = state.discoverSourceSettings,
                         onChange = onDiscoverSourceSettingsChange,
                     )
+                    }
                 }
             }
         }
@@ -957,10 +1007,10 @@ fun MineScreen(
                     // fix105 订阅导入/更新此订阅进度结果就近显示
                     inlineNotice?.takeIf { isSubscriptionNotice(it) }
                         ?.let { TransientNotice(it) }
-                    Text(
-                        "在线订阅地址", fontSize = tokens.itemTitleSize,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    CollapsibleTitle(
+                        "在线订阅地址", expandSubscription,
+                    ) { expandSubscription = !expandSubscription }
+                    if (expandSubscription) {
                     Text(
                         "GitHub 订阅走选用的加速代理，Gitee 国内直连，" +
                             "通用地址直连；仓库 blob 网页链接自动转原始文件",
@@ -1412,6 +1462,7 @@ fun MineScreen(
                         }) { Text("取消编辑") }
                     },
                 )
+                    }
             }
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -1422,11 +1473,10 @@ fun MineScreen(
                     verticalArrangement =
                         Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    Text(
-                        "GitHub 国内加速代理",
-                        fontSize = tokens.itemTitleSize,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    CollapsibleTitle(
+                        "GitHub 国内加速代理", expandProxy,
+                    ) { expandProxy = !expandProxy }
+                    if (expandProxy) {
                     Text(
                         "单选选用，GitHub 订阅与插件下载经代理拉取；" +
                             "Gitee 与通用地址不走代理",
@@ -1606,6 +1656,7 @@ fun MineScreen(
                             },
                         )
                     }
+                    }
                 }
             }
             Card(
@@ -1620,11 +1671,10 @@ fun MineScreen(
                     // fix105 一键更新进度/结果在板块标题上方就近显示
                     inlineNotice?.takeIf { isUpdateNotice(it) }
                         ?.let { TransientNotice(it) }
-                    Text(
-                        "一键更新与自动更新",
-                        fontSize = tokens.itemTitleSize,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    CollapsibleTitle(
+                        "一键更新与自动更新", expandUpdate,
+                    ) { expandUpdate = !expandUpdate }
+                    if (expandUpdate) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1701,6 +1751,7 @@ fun MineScreen(
                     TextButton(onClick = onCheckSubscriptionUpdates) {
                         Text("立即检查更新")
                     }
+                    }
                 }
             }
             }
@@ -1712,11 +1763,10 @@ fun MineScreen(
             Column(modifier = Modifier.fillMaxWidth()) {
                 // fix103 板块标题层级统一：与在线订阅地址/自动更新
                 // 同为 itemTitleSize SemiBold
-                Text(
-                    "插件备份",
-                    fontSize = tokens.itemTitleSize,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                CollapsibleTitle(
+                    "插件备份", expandBackup,
+                ) { expandBackup = !expandBackup }
+                if (expandBackup) {
                 Row {
                     TextButton(onClick = onExportPluginBackup) { Text("导出备份") }
                     TextButton(onClick = onImportPluginBackup) { Text("导入备份") }
@@ -1728,6 +1778,7 @@ fun MineScreen(
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
                 )
+                }
             }
         }
         item {
@@ -1744,10 +1795,19 @@ fun MineScreen(
                 inlineNotice?.takeIf { isSyncNotice(it) }
                     ?.let { TransientNotice(it) }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable {
+                            expandPluginList = !expandPluginList
+                        },
                     verticalAlignment =
                         androidx.compose.ui.Alignment.CenterVertically,
                 ) {
+                    Text(
+                        if (expandPluginList) "▾" else "▸",
+                        fontSize = tokens.sectionTitleSize,
+                        color = tokens.primary,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
                     Text(
                         "插件清单（共 ${state.plugins.size} 个，" +
                             "已启用 ${state.plugins.count { it.enabled }} 个）",
@@ -1781,7 +1841,7 @@ fun MineScreen(
                 )
             }
         }
-        items(state.plugins) { plugin ->
+        if (expandPluginList) items(state.plugins) { plugin ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
@@ -2634,10 +2694,11 @@ private fun NavTabOrderEditor(
         52.dp.toPx()
     }
     Column {
-        localOrder.forEach { tab ->
+        localOrder.forEach { tab -> key(tab) {
             val isDragging = dragTab == tab
             Row(
                 modifier = Modifier.fillMaxWidth().height(52.dp)
+                    .zIndex(if (isDragging) 1f else 0f)
                     .offset {
                         androidx.compose.ui.unit.IntOffset(
                             0, if (isDragging) dragOffset.toInt() else 0)
@@ -2653,7 +2714,7 @@ private fun NavTabOrderEditor(
                             },
                             onDragCancel = {
                                 dragTab = null; dragOffset = 0f
-                                localOrder = order
+                                onOrderChange(localOrder)
                             },
                         ) { change, dragAmount ->
                             change.consume()
@@ -2692,7 +2753,7 @@ private fun NavTabOrderEditor(
                     onCheckedChange = { onToggle(tab, it) },
                 )
             }
-        }
+        } }
     }
 }
 
@@ -2974,6 +3035,39 @@ private fun VisualizerSettingsEditor(
 }
 
 
+/** fix108 板块伸缩标题：左侧展开/收起按钮，标题行点按切换，
+ * 收起时显示摘要。 */
+@Composable
+private fun CollapsibleTitle(
+    title: String,
+    expanded: Boolean,
+    summary: String = "",
+    onToggle: () -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onToggle() },
+        verticalAlignment =
+            androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Text(
+            if (expanded) "▾" else "▸",
+            fontSize = tokens.itemTitleSize,
+            color = tokens.primary,
+            modifier = Modifier.padding(end = 8.dp),
+        )
+        Text(
+            title, fontSize = tokens.itemTitleSize,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        if (!expanded && summary.isNotEmpty()) Text(
+            summary, fontSize = tokens.captionSize,
+            color = tokens.onSurfaceMuted,
+        )
+    }
+}
+
 /**
  * fix106 常用插件编辑器：已勾选长按拖放排序（同来源拖放手势），
  * 未勾选搜索过滤后勾选加入（封顶 8 个），恢复默认清自定义。
@@ -3064,10 +3158,11 @@ private fun FavoriteEditor(
         return
     }
     Column {
-        localOrder.forEach { name ->
+        localOrder.forEach { name -> key(name) {
             val isDragging = dragName == name
             Row(
                 modifier = Modifier.fillMaxWidth().height(52.dp)
+                    .zIndex(if (isDragging) 1f else 0f)
                     .offset {
                         androidx.compose.ui.unit.IntOffset(
                             0, if (isDragging) dragOffset.toInt() else 0)
@@ -3083,7 +3178,7 @@ private fun FavoriteEditor(
                             },
                             onDragCancel = {
                                 dragName = null; dragOffset = 0f
-                                localOrder = favorites
+                                save(localOrder)
                             },
                         ) { change, dragAmount ->
                             change.consume()
@@ -3125,7 +3220,7 @@ private fun FavoriteEditor(
                     },
                 )
             }
-        }
+        } }
     }
     OutlinedTextField(
         value = query, onValueChange = { query = it },
@@ -3214,10 +3309,11 @@ private fun DiscoverSourceEditor(
         52.dp.toPx()
     }
     Column {
-        localOrder.forEach { key ->
+        localOrder.forEach { key -> key(key) {
             val isDragging = dragKey == key
             Row(
                 modifier = Modifier.fillMaxWidth().height(52.dp)
+                    .zIndex(if (isDragging) 1f else 0f)
                     .offset {
                         androidx.compose.ui.unit.IntOffset(
                             0, if (isDragging) dragOffset.toInt() else 0)
@@ -3233,7 +3329,7 @@ private fun DiscoverSourceEditor(
                             },
                             onDragCancel = {
                                 dragKey = null; dragOffset = 0f
-                                localOrder = settings.order
+                                onChange(settings.copy(order = localOrder))
                             },
                         ) { change, dragAmount ->
                             change.consume()
@@ -3281,7 +3377,7 @@ private fun DiscoverSourceEditor(
                     },
                 )
             }
-        }
+        } }
     }
 }
 
