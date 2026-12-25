@@ -650,7 +650,7 @@ private fun TrackRow(
             containerColor = tokens.card, contentColor = tokens.onSurface,
         ),
     ) {
-        Box {
+        Box(Modifier.fillMaxWidth()) {
             // 歌曲列表行印戳水印（fix37）：-12° 最底层不遮内容
             SourceStampRowWatermark(stampLabel)
         Column(modifier = Modifier.padding(tokens.cardPadding)) {
@@ -790,7 +790,7 @@ private fun JellyfinItemRow(
             containerColor = tokens.card, contentColor = tokens.onSurface,
         ),
     ) {
-        Box {
+        Box(Modifier.fillMaxWidth()) {
             SourceStampRowWatermark(stampLabel)
             Column(modifier = Modifier.padding(tokens.cardPadding)) {
                 Text(
@@ -830,7 +830,7 @@ private fun JellyfinSongRow(
             containerColor = tokens.card, contentColor = tokens.onSurface,
         ),
     ) {
-        Box {
+        Box(Modifier.fillMaxWidth()) {
             SourceStampRowWatermark(stampLabel)
             Column(modifier = Modifier.padding(tokens.cardPadding)) {
                 Text(

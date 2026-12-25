@@ -123,7 +123,9 @@ fun SourceStampCard(
 /**
  * 歌曲列表行印戳水印：在行 Box 内最先渲染（最底层），
  * 右上角 -12° 微倾斜；[subLabel] 为音质等第二行（可空）。
- * 调用方标题须 padding(end = sourceStampReserve(label)) 避让。
+ * 调用方父 Box 须 Modifier.fillMaxWidth()（fix105：裸 Box 只
+ * 包内容宽，TopEnd 只到内容右端、印戳停在标题附近）；
+ * 标题/副标题须 padding(end = sourceStampReserve(label)) 避让。
  */
 @Composable
 fun BoxScope.SourceStampRowWatermark(

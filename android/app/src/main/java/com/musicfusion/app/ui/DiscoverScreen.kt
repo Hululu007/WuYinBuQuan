@@ -949,7 +949,8 @@ private fun DiscoverTrackCard(
             contentColor = tokens.onSurface,
         ),
     ) {
-        Box {
+        // fix105 Box 撑满卡片宽：印戳 TopEnd 对齐胶囊最右端
+        Box(Modifier.fillMaxWidth()) {
             // 歌曲列表行印戳（fix37）：右上角 -12° 微倾斜、最底层
             // 水印先渲染，行内容在其上层，不遮歌名/时长/按钮；
             // 同插件多来源去重，音质附印戳第二行
@@ -1381,7 +1382,7 @@ private fun ChartCard(
         shape = RoundedCornerShape(tokens.cardRadius),
         colors = CardDefaults.cardColors(containerColor = tokens.card),
     ) {
-        Box {
+        Box(Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.padding(tokens.cardPadding),
                 horizontalArrangement =
@@ -1466,7 +1467,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
                 contentColor = tokens.onSurface,
             ),
         ) {
-            Box {
+            // fix105 Box 撑满卡片宽：印戳靠胶囊最右端
+            Box(Modifier.fillMaxWidth()) {
                 // 歌曲列表行印戳水印（fix37）：-12° 最底层不遮内容
                 SourceStampRowWatermark(sourceLabels[row.id].orEmpty())
             Column(
@@ -1496,6 +1498,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
                     ).filter { it.isNotEmpty() }.joinToString(" · "),
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
+                    // fix105 副标题同样避让右端印戳
+                    modifier = Modifier.padding(
+                        end = sourceStampReserve(
+                            sourceLabels[row.id].orEmpty()),
+                    ),
                 )
             }
             }

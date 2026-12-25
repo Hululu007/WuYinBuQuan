@@ -643,6 +643,9 @@ class PluginManager(
         var lastStatus: Int? = null
         var lastNetworkError = false
         for ((index, candidate) in candidates.withIndex()) {
+          // fix105 网络流中断（unexpected end of stream 等）
+          // 同候选自动重试一次，网易云插件下载实测偶发
+          for (attempt in 0..1) {
             try {
                 val resp = network.request(candidate, headers = headers)
                 if (resp.status in 200..299) return resp.body
@@ -659,7 +662,14 @@ class PluginManager(
             } catch (e: Exception) {
                 lastError = e.message ?: "网络错误"
                 lastNetworkError = isNetworkError(e)
+                if (attempt == 0 && (lastNetworkError ||
+                        lastError!!.contains(
+                            "unexpected end of stream",
+                            ignoreCase = true)))
+                    continue
             }
+            break
+          }
             // 还有下一个候选（代理失败回退直连）则继续试
             if (index == candidates.lastIndex) break
         }

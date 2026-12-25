@@ -287,7 +287,38 @@ fun MineScreen(
     // 设置层级（fix38）：一级目录进子页；item 索引按当前子页计算：
     // 0 页眉，[message]，子页首项为返回行，其后各卡顺序见各子页
     var settingsPage by remember { mutableStateOf(SettingsPage.HOME) }
-    val sectionBase = 1 + (if (state.message != null) 1 else 0)
+    // fix105 长页面操作进度就近显示：插件板块的进度/结果不再
+    // 挂页面最上方（页面长看不到），改到对应板块标题上方；
+    // 不在插件子页时仍走顶部提示，不丢消息。
+    fun isUpdateNotice(m: String) =
+        m.startsWith("正在更新订阅插件") ||
+            m.startsWith("正在自动更新订阅") ||
+            m.startsWith("订阅更新完成") ||
+            m.startsWith("订阅更新失败") ||
+            m.startsWith("正在检查订阅更新") ||
+            m.startsWith("有 ") && m.contains("订阅插件可更新") ||
+            m.startsWith("订阅插件已是最新") ||
+            m.startsWith("检查更新失败")
+    fun isSubscriptionNotice(m: String) =
+        m.startsWith("正在订阅导入") ||
+            m.startsWith("订阅导入完成") ||
+            m.startsWith("订阅导入失败") ||
+            m.startsWith("正在保存订阅") ||
+            m.startsWith("订阅已保存") ||
+            m.startsWith("订阅保存失败") ||
+            m.startsWith("已删除订阅") ||
+            m.startsWith("正在更新订阅…")
+    fun isSyncNotice(m: String) =
+        m.startsWith("正在同步插件清单") ||
+            m.startsWith("插件清单已同步") ||
+            m.startsWith("清单同步")
+    val inlineNotice = state.message?.takeIf {
+        settingsPage == SettingsPage.PLUGINS &&
+            (isUpdateNotice(it) || isSubscriptionNotice(it) ||
+                isSyncNotice(it))
+    }
+    val sectionBase = 1 +
+        (if (state.message != null && inlineNotice == null) 1 else 0)
     val nasIndex = sectionBase + 1
     androidx.compose.runtime.LaunchedEffect(highlightNasNonce) {
         if (highlightNasNonce > 0) {
@@ -441,7 +472,7 @@ fun MineScreen(
                 }
             }
         }
-        if (state.message != null) {
+        if (state.message != null && inlineNotice == null) {
             item { TransientNotice(state.message) }
         }
         // 一级目录（fix38+fix80）：界面与导航/插件与音源/曲库与存储/播放/设备连接/关于
@@ -847,6 +878,9 @@ fun MineScreen(
                     verticalArrangement =
                         Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
+                    // fix105 订阅导入/更新此订阅进度结果就近显示
+                    inlineNotice?.takeIf { isSubscriptionNotice(it) }
+                        ?.let { TransientNotice(it) }
                     Text(
                         "在线订阅地址", fontSize = tokens.itemTitleSize,
                         fontWeight = FontWeight.SemiBold,
@@ -1507,6 +1541,9 @@ fun MineScreen(
                     verticalArrangement =
                         Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
+                    // fix105 一键更新进度/结果在板块标题上方就近显示
+                    inlineNotice?.takeIf { isUpdateNotice(it) }
+                        ?.let { TransientNotice(it) }
                     Text(
                         "一键更新与自动更新",
                         fontSize = tokens.itemTitleSize,
@@ -1627,6 +1664,9 @@ fun MineScreen(
                 verticalArrangement =
                     Arrangement.spacedBy(tokens.itemSpacing),
             ) {
+                // fix105 同步清单进度/结果在标题上方就近显示
+                inlineNotice?.takeIf { isSyncNotice(it) }
+                    ?.let { TransientNotice(it) }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment =

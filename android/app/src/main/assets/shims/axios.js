@@ -170,6 +170,9 @@
       request: { use: function (fn) { interceptors.request.push(fn); return interceptors.request.length - 1; } },
       response: { use: function (ok, bad) { interceptors.response.push([ok, bad]); return interceptors.response.length - 1; } },
     };
+    // fix105 TS 编译插件用 axios_1.default.get（suno 实测
+    // TypeError 接口不兼容）：default 自引用回实例本身
+    instance.default = instance;
     instance.isAxiosError = function (e) { return !!(e && e.isAxiosError); };
     instance.all = function (ps) { return Promise.all(ps); };
     instance.spread = function (fn) { return function (arr) { return fn.apply(null, arr); }; };

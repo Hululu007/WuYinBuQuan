@@ -262,7 +262,7 @@ fun KaraokeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = cardShape, colors = cardColors,
                 ) {
-                    Box {
+                    Box(Modifier.fillMaxWidth()) {
                         // 歌曲列表行印戳水印（fix37）：-12° 最底层
                         SourceStampRowWatermark(result.pluginName)
                         Row(
