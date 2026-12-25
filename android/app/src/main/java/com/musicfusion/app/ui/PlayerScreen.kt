@@ -54,6 +54,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -416,12 +417,16 @@ private fun ClassicPlayer(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val compact = maxHeight < 760.dp
     val coverSize = when {
+        maxHeight < 520.dp -> 84.dp
         maxHeight < 640.dp -> 132.dp
         compact -> 168.dp
         else -> 220.dp
     }
-    val vizHeight = if (compact)
-        minOf(visualizerHeightDp, 40) else visualizerHeightDp
+    val vizHeight = when {
+        maxHeight < 520.dp -> 0
+        compact -> minOf(visualizerHeightDp, 40)
+        else -> visualizerHeightDp
+    }
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected,
             onToggleCustomize = { customizeOpen = !customizeOpen },
@@ -444,20 +449,28 @@ private fun ClassicPlayer(
         )
         Spacer(Modifier.height(tokens.sectionSpacing))
         // fix73 封面原位不动，只换呈现效果；可视化已移控制条上方
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        // fix99 矮屏/横屏隐藏封面给歌词与控制行让高
+        if (maxHeight >= 520.dp) Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
             CoverEffectView(state, tokens, coverSize, appearance.coverEffect)
         }
         // fix77 歌词顶部锚定：紧贴封面下方固定间距，不随行数漂移
         Spacer(Modifier.height(tokens.sectionSpacing))
         // 点歌词进入独立全屏歌词页（与带封面详情页区分）
-        Box(modifier = Modifier.fillMaxWidth().clickable { onOpenLyrics() }) {
+        // fix99 歌词区弹性占满剩余高度并内部裁切：长行换行只在
+        // 区内增高，下方功能框/可视化/控制行固定底部不被挤出
+        Box(
+            modifier = Modifier.fillMaxWidth().weight(1f)
+                .clipToBounds().clickable { onOpenLyrics() },
+        ) {
             LyricBlock(state, tokens, centered = false,
                 lyricEffect = appearance.lyricEffect,
-                minHeightDp = if (compact) 96 else 134)
+                modifier = Modifier.fillMaxSize())
         }
         LyricFallbackActions(state, tokens, centered = false,
             onOpenLyricSearch, onUploadLyric)
-        Spacer(Modifier.weight(1f))
         PlayerVisualizerStrip(
             visualizerEnabled, vizHeight, visualizerFrameSource,
             visualizerParams, visualizerDemoMode,
@@ -536,12 +549,16 @@ private fun StagePlayer(
     ) {
         val compact = maxHeight < 760.dp
         val coverSize = when {
+            maxHeight < 520.dp -> 76.dp
             maxHeight < 640.dp -> 116.dp
             compact -> 144.dp
             else -> 180.dp
         }
-        val vizHeight = if (compact)
-            minOf(visualizerHeightDp, 40) else visualizerHeightDp
+        val vizHeight = when {
+            maxHeight < 520.dp -> 0
+            compact -> minOf(visualizerHeightDp, 40)
+            else -> visualizerHeightDp
+        }
         // 氛围光晕：有封面取色用辅色，否则令牌 primary
         Box(
             modifier = Modifier.fillMaxSize().background(
@@ -575,24 +592,29 @@ private fun StagePlayer(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(tokens.sectionSpacing))
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            if (maxHeight >= 520.dp) Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
                 CoverEffectView(state, tokens, coverSize, appearance.coverEffect)
             }
             // fix77 歌词顶部锚定：去掉封面与歌词间 weight，固定间距
             Spacer(Modifier.height(tokens.sectionSpacing))
-            Box(modifier = Modifier.fillMaxWidth().clickable { onOpenLyrics() }) {
+            Box(
+                modifier = Modifier.fillMaxWidth().weight(1f)
+                    .clipToBounds().clickable { onOpenLyrics() },
+            ) {
                 LyricBlock(
                     state, tokens, centered = true,
                     lyricActive = gradient?.lyricActive,
                     lyricInactive = gradient?.lyricInactive,
                     muted = gradient?.muted,
                     lyricEffect = appearance.lyricEffect,
-                    minHeightDp = if (compact) 96 else 134,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
             LyricFallbackActions(state, tokens, centered = true,
                 onOpenLyricSearch, onUploadLyric)
-            Spacer(Modifier.weight(1f))
             PlayerVisualizerStrip(
                 visualizerEnabled, vizHeight, visualizerFrameSource,
                 visualizerParams, visualizerDemoMode, coverPalette,
@@ -648,11 +670,6 @@ private fun FullscreenLyricPlayer(
     var lyricSettingsOpen by rememberSaveable { mutableStateOf(false) }
     // fix82 自适应屏高：小屏压缩歌词窗，控制区不溢出屏外
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-    val lyricMinHeight = when {
-        maxHeight < 640.dp -> 150
-        maxHeight < 760.dp -> 190
-        else -> 232
-    }
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -706,12 +723,16 @@ private fun FullscreenLyricPlayer(
         // Box 垂直居中；多余高度由下方 Spacer(weight) 吸收，
         // 落在功能框与控制区之间，控制区钉底
         Spacer(Modifier.height(26.dp))
-        LyricBlock(state, tokens, centered = true, expanded = true,
-            lyricEffect = appearance.lyricEffect,
-            minHeightDp = lyricMinHeight)
+        // fix99 歌词区弹性+裁切，快捷行与控制行固定底部始终可见
+        Box(
+            modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
+        ) {
+            LyricBlock(state, tokens, centered = true, expanded = true,
+                lyricEffect = appearance.lyricEffect,
+                modifier = Modifier.fillMaxSize())
+        }
         LyricFallbackActions(state, tokens, centered = true,
             onOpenLyricSearch, onUploadLyric)
-        Spacer(Modifier.weight(1f))
         // fix75 歌词全屏只留歌词+歌词设置+播放快捷：无封面/
         // 可视化/界面自定义/模式切换；快捷行快退快进+睡眠定时
         Row(
@@ -785,6 +806,8 @@ private fun LyricOffsetPanel(
     Spacer(Modifier.height(tokens.itemSpacing))
     Column(
         modifier = Modifier.fillMaxWidth()
+            .heightIn(max = 280.dp)
+            .verticalScroll(rememberScrollState())
             .clip(RoundedCornerShape(12.dp))
             .background(tokens.card, RoundedCornerShape(12.dp))
             .border(1.dp, tokens.outline, RoundedCornerShape(12.dp))
@@ -1079,6 +1102,8 @@ private fun LyricFallbackActions(
                         "歌词 · $label",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 // fix79 照原型：描边+浅底(卡片原alpha白5.5%,禁copy改alpha成大灰块)
@@ -1569,8 +1594,8 @@ private fun LyricBlock(
     expanded: Boolean = false,
     /** fix75 歌词展现特效（详情界面自定义选择）。 */
     lyricEffect: LyricEffect = LyricEffect.SWEEP,
-    /** fix82 歌词窗口预留高（小屏自适应压缩，防控制区溢出屏外）。 */
-    minHeightDp: Int = if (expanded) 232 else 134,
+    /** fix99 父级给定的固定分区（weight 弹性高度），内部裁切。 */
+    modifier: Modifier = Modifier,
 ) {
     val activeColor = lyricActive ?: tokens.lyricActive
     val inactiveColor = lyricInactive ?: tokens.lyricInactive
@@ -1614,9 +1639,9 @@ private fun LyricBlock(
         (tokens.lyricNextSize.value + 3).sp else tokens.lyricNextSize
     val lineModifier = Modifier.fillMaxWidth()
     Column(
-        // fix77 预留约四行窗口：详情134dp/全屏232dp，一行与四行
-        // 间距不变、下方功能框与控制区不跳；内容自顶部起排
-        modifier = lineModifier.heightIn(min = minHeightDp.dp),
+        // fix99 固定分区内顶部起排+裁切：内容再多也只占父级
+        // weight 高度，绝不撑高整页挤出底部控制行
+        modifier = modifier.fillMaxWidth().clipToBounds(),
         verticalArrangement = Arrangement.spacedBy(
             if (expanded) tokens.itemSpacing * 2 else tokens.itemSpacing,
         ),
@@ -1650,6 +1675,8 @@ private fun LyricBlock(
                     fontSize = nextSize,
                     color = inactiveColor,
                     textAlign = align,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = lineModifier,
                 )
             }
@@ -1669,6 +1696,8 @@ private fun LyricBlock(
                         alpha = if (lyricEffect == LyricEffect.GLOW &&
                             state.isPlaying) lyricPulse else 1f),
                     textAlign = align,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = lineModifier,
                 )
             } else {
@@ -1701,6 +1730,8 @@ private fun LyricBlock(
                     },
                     fontSize = currentSize,
                     textAlign = align,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = lineModifier,
                 )
             }
@@ -1712,6 +1743,8 @@ private fun LyricBlock(
                     fontSize = tokens.lyricTranslationSize,
                     color = mutedColor,
                     textAlign = align,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = lineModifier,
                 )
             }
@@ -1725,6 +1758,8 @@ private fun LyricBlock(
                     fontSize = nextSize,
                     color = inactiveColor,
                     textAlign = align,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = lineModifier,
                 )
             }

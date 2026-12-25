@@ -119,9 +119,9 @@ const playAt = player.indexOf('showControlHint("上一首")');
 ok(actionsAt > 0 && playAt > actionsAt, "icon row above play row");
 ok(player.includes("BoxWithConstraints") &&
   player.includes("maxHeight < 760.dp") &&
-  player.includes("minHeightDp = if (compact) 96 else 134"),
+  player.includes("weight(1f)") && player.includes("clipToBounds()"),
   "adaptive cover/lyric/visualizer");
-ok(player.includes("lyricMinHeight"), "fullscreen adaptive lyric");
+ok(player.includes("Modifier.fillMaxWidth().weight(1f).clipToBounds()"), "fullscreen adaptive lyric"); // fix99
 ok(player.includes("CONTROL_HINT_DELAY_MS = 3_000L") &&
   (player.match(/delay\(CONTROL_HINT_DELAY_MS\)/g) || []).length === 2,
   "capsule+all player hints 3s unified");

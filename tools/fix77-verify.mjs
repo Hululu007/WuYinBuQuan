@@ -9,7 +9,7 @@ const gradle=read("../android/app/build.gradle.kts");
 const server=read("../server/src/index.ts");
 let n=0;const ok=(c,m)=>{if(!c)throw new Error(m);n++;};
 // 1 歌词间距顶部锚定+功能框
-ok(screen.includes("minHeightDp")&&screen.includes("232")&&screen.includes("134"),"lyric window min height"); // fix82 自适应参数
+ok(screen.includes("weight(1f)")&&screen.includes("clipToBounds()"),"lyric window fixed partition"); // fix99 弹性分区替代 minHeight
 ok(screen.includes("Spacer(Modifier.height(26.dp))"),"fullscreen top anchor 26dp");
 ok(!screen.includes("sectionSpacing * 2"),"classic gap not doubled");
 ok(!screen.includes("padding(top = 10.dp)"),"no alignment hack");
