@@ -490,14 +490,7 @@ class PluginManager(
                 if (resp.status in 200..299) return resp.body
                 if (sendAuth && resp.status in listOf(401, 403, 404))
                     throw PluginImportException(
-                        "令牌无效或无权访问该仓库" +
-                            "（HTTP ${resp.status}），" +
-                            "请检查只读令牌是否过期、是否" +
-                            "授权该仓库 Contents 只读；地址" +
-                            "应为 raw 清单地址（如 " +
-                            "subscriptions/" +
-                            "wuyinbuquan-plugins.json），" +
-                            "不是 blob 网页链接")
+                        authFailureMessage(resp.status, what))
                 lastError = "HTTP ${resp.status}"
                 lastStatus = resp.status
                 lastNetworkError = false
@@ -734,7 +727,8 @@ class PluginManager(
             val parts = parsed.path.split('/')
                 .filter { it.isNotEmpty() }
             if (parts.size < 4) return null
-            val owner = parts[0]; val repo = parts[1]
+            val owner = encodePathSegment(parts[0])
+            val repo = encodePathSegment(parts[1])
             // refs/heads/<branch>/<path> 形式单独处理
             val branch: String
             val pathParts: List<String>
@@ -746,14 +740,48 @@ class PluginManager(
             }
             if (pathParts.isEmpty()) return null
             val path = pathParts.joinToString("/") {
-                java.net.URLEncoder.encode(it, "UTF-8")
-                    .replace("+", "%20")
+                encodePathSegment(it)
             }
-            val ref = java.net.URLEncoder.encode(branch, "UTF-8")
-                .replace("+", "%20")
+            val ref = encodePathSegment(branch)
             return "https://api.github.com/repos/$owner/$repo" +
                 "/contents/$path?ref=$ref"
         }
+
+        /**
+         * fix97 路径段编码：清单里中文文件名常已是 %E5… 形式，
+         * URL.path 原样保留，直接再编码会把 % 变 %25 双重编码
+         * 致 contents 404。先解码再编码；路径段里的 + 是字面
+         * 加号不是空格，解码前先保护成 %2B。非法 % 序列解码
+         * 失败则按字面编码。
+         */
+        fun encodePathSegment(segment: String): String {
+            val decoded = runCatching {
+                java.net.URLDecoder.decode(
+                    segment.replace("+", "%2B"), "UTF-8")
+            }.getOrDefault(segment)
+            return java.net.URLEncoder.encode(decoded, "UTF-8")
+                .replace("+", "%20")
+        }
+
+        /**
+         * fix97 带令牌失败文案区分：清单本身（订阅地址）404
+         * 查令牌/地址；清单内单个条目 404 是文件路径问题，
+         * 不误导用户重建令牌。401/403 始终是令牌问题。
+         */
+        fun authFailureMessage(status: Int, what: String): String =
+            if (status == 404 && what != "订阅地址")
+                "清单内文件不存在（HTTP 404），" +
+                    "是该插件的文件路径问题，" +
+                    "不是令牌问题，无需重建令牌"
+            else
+                "令牌无效或无权访问该仓库" +
+                    "（HTTP $status），" +
+                    "请检查只读令牌是否过期、是否" +
+                    "授权该仓库 Contents 只读；地址" +
+                    "应为 raw 清单地址（如 " +
+                    "subscriptions/" +
+                    "wuyinbuquan-plugins.json），" +
+                    "不是 blob 网页链接"
 
         /** fix96 超时/连不上类网络错误判定（与 HTTP 状态分开）。 */
         fun isNetworkError(e: Exception): Boolean {

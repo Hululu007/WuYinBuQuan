@@ -67,6 +67,46 @@ class SubscriptionAuthLogicTest {
     }
 
     @Test
+    fun `中文文件名不双重编码`() {
+        // fix97 清单里已编码的中文文件名：转换后不出现 %25
+        val encoded = PluginManager.githubApiContentsUrl(
+            "https://raw.githubusercontent.com/owner/repo/main" +
+                "/mirror/%E5%BF%AB%E6%89%8B-index.js")
+        assertEquals(
+            "https://api.github.com/repos/owner/repo/contents" +
+                "/mirror/%E5%BF%AB%E6%89%8B-index.js?ref=main",
+            encoded)
+        assertFalse(encoded!!.contains("%25"))
+        // 中文未编码输入同样正确
+        assertEquals(
+            encoded,
+            PluginManager.githubApiContentsUrl(
+                "https://raw.githubusercontent.com/owner/repo" +
+                    "/main/mirror/快手-index.js"))
+        // 路径段里的 + 是字面加号，不变空格
+        assertEquals(
+            "https://api.github.com/repos/owner/repo/contents" +
+                "/mirror/a%2Bb.js?ref=main",
+            PluginManager.githubApiContentsUrl(
+                "https://raw.githubusercontent.com/owner/repo" +
+                    "/main/mirror/a+b.js"))
+    }
+
+    @Test
+    fun `带令牌404文案区分清单与条目`() {
+        val manifest = PluginManager.authFailureMessage(
+            404, "订阅地址")
+        assertTrue(manifest.contains("令牌无效"))
+        val entry = PluginManager.authFailureMessage(
+            404, "插件 快手")
+        assertTrue(entry.contains("文件路径问题"))
+        assertFalse(entry.contains("令牌无效"))
+        // 401/403 始终是令牌问题
+        assertTrue(PluginManager.authFailureMessage(
+            401, "插件 快手").contains("令牌无效"))
+    }
+
+    @Test
     fun `非raw地址不转换`() {
         assertNull(PluginManager.githubApiContentsUrl(
             "https://example.com/plugins.json"))
