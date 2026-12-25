@@ -290,6 +290,58 @@ class PluginManager(
         return SubscriptionImportResult(added, updated, failures)
     }
 
+    /** fix112 本地包条目（zip 内文件或清单内嵌脚本已读出）。 */
+    data class LocalBundleItem(
+        val name: String,
+        val version: String? = null,
+        val source: String? = null,
+        val sha256: String? = null,
+        val script: String,
+    )
+
+    /**
+     * fix112 本地音源插件包批量导入：与在线订阅互补，离线
+     * 一次性装齐。逐个走 importFromText（格式识别含 fix102
+     * 混淆导出、隔离试运行），已存在按 id 更新不重复；
+     * 清单带 sha256 时先校验，损坏条目计失败不中断其余。
+     * onProgress(done,total,name) 逐个回调供 UI 显示进度。
+     */
+    suspend fun importLocalBundle(
+        items: List<LocalBundleItem>,
+        onProgress: (Int, Int, String) -> Unit = { _, _, _ -> },
+    ): SubscriptionImportResult {
+        if (items.isEmpty())
+            throw PluginImportException("本地包为空，没有可导入的插件")
+        val existingIds = storage.list().map { it.id }.toMutableSet()
+        val added = mutableListOf<InstalledPlugin>()
+        val updated = mutableListOf<InstalledPlugin>()
+        val failures = mutableListOf<String>()
+        items.forEachIndexed { index, item ->
+            onProgress(index, items.size, item.name)
+            try {
+                if (item.sha256 != null) {
+                    val digest = java.security.MessageDigest
+                        .getInstance("SHA-256")
+                        .digest(item.script.toByteArray(Charsets.UTF_8))
+                        .joinToString("") { "%02x".format(it) }
+                    if (!digest.equals(item.sha256, ignoreCase = true))
+                        throw PluginImportException("文件校验失败（哈希不一致）")
+                }
+                val plugin = importFromText(
+                    item.script, sourceUrl = item.source,
+                    remoteVersion = item.version)
+                if (plugin.id in existingIds) updated += plugin
+                else { added += plugin; existingIds += plugin.id }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures += "${item.name}：" + humanFailure(e)
+            }
+        }
+        onProgress(items.size, items.size, "")
+        return SubscriptionImportResult(added, updated, failures)
+    }
+
     /**
      * 检查更新（不装新脚本）：拉各订阅清单/单文件版本提示，
      * 回写 remoteVersion 供 UI 显「可更新」；返回可更新个数。
@@ -1119,7 +1171,9 @@ class PluginManager(
      * 让用户误以为已备份齐全。无插件时 pluginCount=0，
      * 由 UI 提示而不是写空文件。
      */
-    suspend fun exportBackup(): PluginBackupExport {
+    suspend fun exportBackup(
+        settings: PluginBackupSettings? = null,
+    ): PluginBackupExport {
         val entries = storage.list().map { record ->
             val script = storage.readScript(record.id)
                 ?.takeIf { it.isNotBlank() }
@@ -1139,8 +1193,10 @@ class PluginManager(
                 script = script,
             )
         }
+        // fix112 加密导出（含订阅/NAS 令牌），只有本 App 能还原
         return PluginBackupExport(
-            json = PluginBackupCodec.encode(entries, clock()),
+            json = PluginBackupCrypto.encrypt(
+                PluginBackupCodec.encode(entries, clock(), settings)),
             pluginCount = entries.size,
         )
     }
@@ -1156,7 +1212,8 @@ class PluginManager(
      * 备份不含 plugin_kv，恢复不会带回 Cookie/账号配置。
      */
     suspend fun importBackup(json: String): PluginBackupImportResult {
-        val parsed = PluginBackupCodec.parse(json)
+        val parsed = PluginBackupCodec.parse(
+            PluginBackupCrypto.decryptIfEncrypted(json))
         val existingIds = storage.list().map { it.id }.toMutableSet()
         val added = mutableListOf<InstalledPlugin>()
         val overwritten = mutableListOf<InstalledPlugin>()
@@ -1194,7 +1251,8 @@ class PluginManager(
                 )
             }
         }
-        return PluginBackupImportResult(added, overwritten, failures)
+        return PluginBackupImportResult(
+            added, overwritten, failures, parsed.settings)
     }
 
     /** 启停：停用即从引擎卸载并销毁其 QuickJS 上下文，脚本与配置保留。 */

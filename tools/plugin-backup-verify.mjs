@@ -21,7 +21,7 @@ import assert from "node:assert";
 
 /* ---------- 与 PluginBackupCodec 同契约的镜像实现 ---------- */
 const FORMAT_ID = "wuyinbuquan-plugin-backup";
-const CURRENT_VERSION = 1;
+const CURRENT_VERSION = 2;
 
 class PluginBackupError extends Error {}
 
@@ -220,7 +220,7 @@ const ENTRIES = [
 const json = encodeBackup(ENTRIES, 1765881600000);
 const root = JSON.parse(json);
 assert.equal(root.format, FORMAT_ID);
-assert.equal(root.version, 1);
+assert.equal(root.version, 2);
 assert.equal(root.exportedAtMs, 1765881600000);
 assert.equal(root.plugins.length, 2);
 assert.ok(!("author" in root.plugins[1]), "无作者信息时不写 author 键");
@@ -272,9 +272,9 @@ assert.throws(
 assert.throws(
   () =>
     parseBackup(
-      JSON.stringify({ format: FORMAT_ID, version: 2, plugins: [] }),
+      JSON.stringify({ format: FORMAT_ID, version: 3, plugins: [] }),
     ),
-  /备份版本 v2 不受支持.*请升级 App/,
+  /备份版本 v3 不受支持.*请升级 App/,
 );
 assert.throws(
   () => parseBackup(JSON.stringify({ format: FORMAT_ID, plugins: [] })),

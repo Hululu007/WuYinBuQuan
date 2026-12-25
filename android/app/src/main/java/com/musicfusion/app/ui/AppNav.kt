@@ -525,6 +525,49 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         }
     }
 
+    // fix112 本地音源插件包批量导入：选 zip（manifest.json +
+    // plugins/*.js）或清单 json（内嵌脚本），逐个进度就近
+    // 显示在顶部提示，成功/更新/失败计数与失败名单汇总回显
+    val localBundleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            mineMessage = "正在读取本地插件包…"
+            mineMessage = runCatching {
+                val items = withContext(Dispatchers.IO) {
+                    readLocalBundle(context, uri)
+                }
+                val r = container.pluginManager.importLocalBundle(
+                    items,
+                ) { done, total, name ->
+                    mineMessage = if (done < total)
+                        "正在批量导入本地插件…$done/$total（$name）"
+                    else "正在批量导入本地插件…$total/$total"
+                }
+                for (plugin in r.added + r.updated) {
+                    container.pluginManifestSync.pushManifest(plugin)
+                }
+                container.discoverViewModel.refreshSources()
+                buildString {
+                    append("本地包导入完成：新增 ")
+                    append(r.added.size)
+                    append("，更新 ")
+                    append(r.updated.size)
+                    if (r.failures.isNotEmpty()) {
+                        append("，失败 ")
+                        append(r.failures.size)
+                        append("（")
+                        append(r.failures.joinToString("；"))
+                        append("）")
+                    }
+                }
+            }.getOrElse {
+                "本地包导入失败：" + (it.message ?: "未知错误")
+            }
+        }
+    }
+
     // MT/MP 文件管理器选插件（fix46）：显式 setPackage 真调用
     // 对应 App 的文件选择器，不再走系统弹窗（弹窗仍落回系统
     // 选择器、新文件夹 .js 看不到）；类型全放行，读回 uri
@@ -570,8 +613,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 withContext(Dispatchers.IO) {
                     writeBackupText(context, uri, pending.json)
                 }
-                "已导出 ${pending.pluginCount} 个插件备份" +
-                    "（只含脚本与元数据，不含插件配置/Cookie）"
+                "已导出加密备份（${pending.pluginCount} 个插件" +
+                    "及订阅/NAS 设置，含令牌请勿公开分享）"
             }.getOrElse { "备份导出失败：${it.message ?: "未知错误"}" }
         }
     }
@@ -597,10 +640,118 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     container.pluginManifestSync
                         .pushEnabled(plugin.id, plugin.enabled)
                 }
+                // fix112 还原订阅/NAS 设置（令牌自动填回）
+                result.settings?.let { settings ->
+                    val store = container
+                        .pluginSubscriptionSettingsStore
+                    val current = store.state.value
+                    store.set(current.copy(
+                        subscriptions = (current.subscriptions +
+                            settings.subscriptions.map { it.url })
+                            .distinct(),
+                        subscriptionNames =
+                            current.subscriptionNames +
+                                settings.subscriptions
+                                    .mapNotNull { sub ->
+                                        sub.name?.let { sub.url to it }
+                                    },
+                        subscriptionTokens =
+                            current.subscriptionTokens +
+                                settings.subscriptions
+                                    .mapNotNull { sub ->
+                                        sub.token?.let { sub.url to it }
+                                    },
+                        customProxies = (current.customProxies +
+                            settings.customProxies).distinct(),
+                        selectedProxy = settings.selectedProxy
+                            ?: current.selectedProxy,
+                        autoUpdateMode = settings.autoUpdateMode
+                            ?.let { name ->
+                                com.musicfusion.app.settings
+                                    .PluginAutoUpdateMode.entries
+                                    .firstOrNull { it.name == name }
+                            } ?: current.autoUpdateMode,
+                    ))
+                    if (settings.nasServerUrl != null &&
+                        settings.nasToken != null
+                    ) {
+                        container.serverConfigStore.save(
+                            com.musicfusion.app.sync.ServerConfig(
+                                serverUrl = settings.nasServerUrl,
+                                username =
+                                    settings.nasUsername ?: "",
+                                token = settings.nasToken,
+                            ))
+                    }
+                    val kind = settings.jellyfinKind?.let { name ->
+                        com.musicfusion.app.sync.NasServerKind.entries
+                            .firstOrNull { it.name == name }
+                    }
+                    if (kind != null &&
+                        kind != com.musicfusion.app.sync
+                            .NasServerKind.WUYIN &&
+                        settings.jellyfinUrl != null &&
+                        settings.jellyfinToken != null &&
+                        settings.jellyfinUserId != null
+                    ) {
+                        container.jellyfinManager.restore(
+                            com.musicfusion.app.sync.JellyfinConfig(
+                                kind = kind,
+                                baseUrl = settings.jellyfinUrl,
+                                username =
+                                    settings.jellyfinUsername ?: "",
+                                token = settings.jellyfinToken,
+                                userId = settings.jellyfinUserId,
+                                serverName =
+                                    settings.jellyfinServerName
+                                        ?: kind.label,
+                                transcodeKbps =
+                                    settings.jellyfinTranscodeKbps,
+                            ))
+                    }
+                }
                 container.discoverViewModel.refreshSources()
                 pluginBackupImportMessage(result)
             }.getOrElse { "备份导入失败：${it.message ?: "未知错误"}" }
         }
+    }
+
+    // fix112 首次启动/无插件时还原入口：卸载重装后不用先
+    // 摸到设置深处，向导式弹窗直达备份还原与本地包批量导入
+    val installedPluginCount by container.database
+        .installedPlugins().observeAll()
+        .collectAsState(initial = -1)
+    var firstLaunchDismissed by rememberSaveable {
+        mutableStateOf(false)
+    }
+    if (installedPluginCount == 0 && !firstLaunchDismissed) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { firstLaunchDismissed = true },
+            title = { Text("欢迎使用五音不全") },
+            text = {
+                Text(
+                    "还没有音源插件。可以从加密备份一键还原" +
+                        "（插件、订阅与 NAS 设置），或批量导入" +
+                        "本地音源插件包。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    firstLaunchDismissed = true
+                    pluginBackupImportLauncher.launch(arrayOf("*/*"))
+                }) { Text("从备份还原") }
+            },
+            dismissButton = {
+                androidx.compose.foundation.layout.Row {
+                    TextButton(onClick = {
+                        firstLaunchDismissed = true
+                        localBundleLauncher.launch(arrayOf("*/*"))
+                    }) { Text("导入本地包") }
+                    TextButton(onClick = {
+                        firstLaunchDismissed = true
+                    }) { Text("稍后") }
+                }
+            },
+        )
     }
 
     // K 歌麦克风权限：授权后开麦（USB 麦优先，见 karaoke/MicCapture.kt）
@@ -1851,6 +2002,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             ) { mineMessage = it }
                                 ?: pluginFileLauncher.launch(arrayOf("*/*"))
                         },
+                        onImportLocalBundle = {
+                            // 同单文件导入：全放行类型，靠内容探测
+                            localBundleLauncher.launch(arrayOf("*/*"))
+                        },
                         onTogglePlugin = { plugin, enabled ->
                             scope.launch {
                                 container.pluginManager.setEnabled(plugin.id, enabled)
@@ -1880,11 +2035,67 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         onExportPluginBackup = {
                             scope.launch {
                                 mineMessage = runCatching {
+                                    val subSettings = container
+                                        .pluginSubscriptionSettingsStore
+                                        .state.value
                                     val export = container.pluginManager
-                                        .exportBackup()
-                                    if (export.pluginCount == 0) {
-                                        // 无插件不写空文件，明示原因
-                                        "暂无插件可备份：导入插件后再导出备份"
+                                        .exportBackup(
+                                            com.musicfusion.app.plugin
+                                                .PluginBackupSettings(
+                                                subscriptions =
+                                                    subSettings
+                                                        .subscriptions
+                                                        .map { url ->
+                                                            com.musicfusion
+                                                                .app.plugin
+                                                                .PluginBackupSettings
+                                                                .Subscription(
+                                                                url = url,
+                                                                name =
+                                                                    subSettings
+                                                                        .subscriptionNames[url],
+                                                                token =
+                                                                    subSettings
+                                                                        .subscriptionTokens[url],
+                                                            )
+                                                        },
+                                                customProxies =
+                                                    subSettings.customProxies,
+                                                selectedProxy =
+                                                    subSettings.selectedProxy,
+                                                autoUpdateMode =
+                                                    subSettings
+                                                        .autoUpdateMode.name,
+                                                nasServerUrl =
+                                                    serverConfig?.serverUrl,
+                                                nasUsername =
+                                                    serverConfig?.username,
+                                                nasToken =
+                                                    serverConfig?.token,
+                                                jellyfinKind =
+                                                    jellyfinConfig?.kind?.name,
+                                                jellyfinUrl =
+                                                    jellyfinConfig?.baseUrl,
+                                                jellyfinUsername =
+                                                    jellyfinConfig?.username,
+                                                jellyfinToken =
+                                                    jellyfinConfig?.token,
+                                                jellyfinUserId =
+                                                    jellyfinConfig?.userId,
+                                                jellyfinServerName =
+                                                    jellyfinConfig
+                                                        ?.serverName,
+                                                jellyfinTranscodeKbps =
+                                                    jellyfinConfig
+                                                        ?.transcodeKbps ?: 0,
+                                            ))
+                                    if (export.pluginCount == 0 &&
+                                        subSettings.subscriptions.isEmpty() &&
+                                        serverConfig == null &&
+                                        jellyfinConfig == null
+                                    ) {
+                                        // 无插件也无设置不写空文件
+                                        "暂无插件与设置可备份"
                                     } else {
                                         pendingBackupExport = export
                                         val date = java.time.LocalDate.now()
@@ -2934,6 +3145,114 @@ private fun pluginBackupImportMessage(result: PluginBackupImportResult): String 
     val note = if (result.successCount > 0)
         "。备份不含插件配置/Cookie，需登录的插件请重新配置" else ""
     return base + failed + note
+}
+
+/**
+ * fix112 读本地音源插件包：zip（manifest.json 清单 +
+ * plugins/*.js）或清单 json（条目内嵌 script）。清单格式
+ * {format:"wuyinbuquan-local-plugins",plugins:[{name,
+ * version,file,sha256,source,script?}]}。整包上限 64MB，
+ * 单条目 8MB；清单缺文件/无内嵌脚本明示报错不静默跳过。
+ */
+private fun readLocalBundle(
+    context: android.content.Context,
+    uri: Uri,
+): List<com.musicfusion.app.plugin.PluginManager.LocalBundleItem> {
+    val bytes = readBytesLimited(context, uri, 64 * 1024 * 1024, "本地插件包")
+    val isZip = bytes.size >= 4 && bytes[0] == 'P'.code.toByte() &&
+        bytes[1] == 'K'.code.toByte()
+    if (!isZip) {
+        val root = runCatching {
+            org.json.JSONObject(String(bytes, Charsets.UTF_8))
+        }.getOrElse {
+            throw IllegalStateException(
+                "所选文件不是本地插件包（需 zip 或清单 json）")
+        }
+        return parseLocalManifest(root) { entry ->
+            entry.optString("script").takeIf { it.isNotEmpty() }
+                ?: throw IllegalStateException(
+                    "清单 json 未内嵌脚本，请改选 zip 本地包")
+        }
+    }
+    val files = mutableMapOf<String, ByteArray>()
+    var total = 0L
+    java.util.zip.ZipInputStream(
+        java.io.ByteArrayInputStream(bytes)).use { zip ->
+        while (true) {
+            val entry = zip.nextEntry ?: break
+            if (!entry.isDirectory) {
+                val data = zip.readBytes()
+                if (data.size > 8 * 1024 * 1024)
+                    throw IllegalStateException(
+                        "包内文件过大：${entry.name}")
+                total += data.size
+                if (total > 64L * 1024 * 1024)
+                    throw IllegalStateException("本地插件包解压后超过 64MB")
+                files[entry.name] = data
+            }
+            zip.closeEntry()
+        }
+    }
+    val manifestName = files.keys.firstOrNull {
+        it == "manifest.json" || it.endsWith("/manifest.json")
+    } ?: throw IllegalStateException("zip 内缺少 manifest.json 清单")
+    val root = org.json.JSONObject(
+        String(files.getValue(manifestName), Charsets.UTF_8))
+    return parseLocalManifest(root) { entry ->
+        val file = entry.optString("file")
+        val data = files[file] ?: files.entries.firstOrNull {
+            it.key.substringAfterLast('/') ==
+                file.substringAfterLast('/')
+        }?.value ?: throw IllegalStateException(
+            "包内缺少插件文件：$file")
+        String(data, Charsets.UTF_8)
+    }
+}
+
+private fun parseLocalManifest(
+    root: org.json.JSONObject,
+    scriptOf: (org.json.JSONObject) -> String,
+): List<com.musicfusion.app.plugin.PluginManager.LocalBundleItem> {
+    val plugins = root.optJSONArray("plugins")
+        ?: throw IllegalStateException("清单缺少 plugins 数组")
+    if (plugins.length() == 0)
+        throw IllegalStateException("本地包清单为空，没有可导入的插件")
+    return (0 until plugins.length()).map { i ->
+        val entry = plugins.getJSONObject(i)
+        com.musicfusion.app.plugin.PluginManager.LocalBundleItem(
+            name = entry.optString("name").ifEmpty { "插件${i + 1}" },
+            version = entry.optString("version").takeIf { it.isNotEmpty() },
+            source = entry.optString("source").takeIf { it.isNotEmpty() },
+            sha256 = entry.optString("sha256").takeIf { it.isNotEmpty() },
+            script = scriptOf(entry),
+        )
+    }
+}
+
+private fun readBytesLimited(
+    context: android.content.Context,
+    uri: Uri,
+    maxBytes: Int,
+    label: String,
+): ByteArray {
+    val input = runCatching {
+        context.contentResolver.openInputStream(uri)
+    }.getOrNull() ?: uri.path?.let { path ->
+        runCatching { java.io.FileInputStream(path) }.getOrNull()
+    } ?: throw IllegalStateException("无法打开所选文件")
+    input.use { stream ->
+        val buffer = ByteArray(64 * 1024)
+        val out = java.io.ByteArrayOutputStream()
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            out.write(buffer, 0, read)
+            if (out.size() > maxBytes)
+                throw IllegalStateException(
+                    "$label 超过 ${maxBytes / 1024 / 1024}MB 上限")
+        }
+        return out.toByteArray()
+    }
 }
 
 /** 读插件文件文本（ContentResolver），上限 5MB，超限抛错由 UI 回显。 */

@@ -165,7 +165,7 @@ check("插件选择器只传全放行", (nav.match(/arrayOf\("\*\/\*"\)/g) || []
 
 // fix46：三项分开真调用，作废 fix45 系统弹窗口径
 check("导入选择器三项分开", mine.includes("系统文件选择器") &&
-  mine.includes('"MT管理器"') && mine.includes('"MP文件管理器"') &&
+  mine.includes("单个插件文件（MT管理器）") && mine.includes("单个插件文件（MP文件管理器）") &&
   !mine.includes("其他文件管理器（MT/MP等）") &&
   mine.includes("onImportPluginFileMt") &&
   mine.includes("onImportPluginFileMp"));

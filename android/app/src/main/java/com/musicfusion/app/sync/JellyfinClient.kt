@@ -428,6 +428,21 @@ class JellyfinManager(
         cfg
     }.onFailure { markDisconnected(it) }
 
+    /** fix112 备份还原：加密备份带回 token，免重新登录直接恢复。 */
+    suspend fun restore(config: JellyfinConfig) {
+        dao.put(AppSettingRow(KEY_KIND, config.kind.name))
+        dao.put(AppSettingRow(KEY_URL, config.baseUrl))
+        dao.put(AppSettingRow(KEY_USERNAME, config.username))
+        dao.put(AppSettingRow(KEY_TOKEN, config.token))
+        dao.put(AppSettingRow(KEY_USER_ID, config.userId))
+        dao.put(AppSettingRow(KEY_SERVER_NAME, config.serverName))
+        dao.put(AppSettingRow(
+            KEY_TRANSCODE, config.transcodeKbps.toString()))
+        _config.value = config
+        _nasState.value = NasConnectionState.CONNECTED
+        _browse.value = JellyfinBrowseState()
+    }
+
     suspend fun disconnect() {
         listOf(
             KEY_KIND, KEY_URL, KEY_USERNAME, KEY_TOKEN,

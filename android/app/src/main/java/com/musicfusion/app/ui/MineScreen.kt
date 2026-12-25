@@ -179,6 +179,8 @@ fun MineScreen(
     onImportPluginFileMt: () -> Unit = {},
     /** MP文件管理器选插件（fix46 显式包名真调用其文件选择器）。 */
     onImportPluginFileMp: () -> Unit = {},
+    /** fix112 本地音源插件包批量导入（zip / 清单 json）。 */
+    onImportLocalBundle: () -> Unit = {},
     onTogglePlugin: (InstalledPlugin, Boolean) -> Unit,
     onRemovePlugin: (InstalledPlugin) -> Unit,
     onConnectServer: (url: String, username: String, password: String) -> Unit,
@@ -833,11 +835,12 @@ fun MineScreen(
                     fontWeight = FontWeight.SemiBold, color = tokens.onBackground,
                 )
                 // fix111 导入本地文件胶囊按钮；导入 URL 已合并进
-                // 在线订阅地址板块的「单个插件 URL」模式
+                // 在线订阅地址板块的「单个插件 URL」模式。
+                // fix112 改名「本地音源插件」：批量包与单文件同入口
                 FilterChip(
                     selected = false,
                     onClick = { showImportFileChooser = true },
-                    label = { Text("导入文件") },
+                    label = { Text("本地音源插件") },
                 )
             }
         }
@@ -1375,7 +1378,11 @@ fun MineScreen(
                         }) { Text("取消编辑") }
                     },
                 )
-                    } else {
+            }
+            // fix112 修 fix111 语法：订阅模式 if 块在弹窗前已
+            // 闭合，原 } else 无匹配 if（CI Unexpected tokens）；
+            // 单个插件 URL 区改独立 if，弹窗保持常驻组合
+            if (expandSubscription && singleUrlMode) {
                     Text(
                         "填单个插件脚本地址直接导入一个插件；" +
                             "清单地址请用「订阅清单地址」模式",
@@ -1826,9 +1833,11 @@ fun MineScreen(
                     TextButton(onClick = onImportPluginBackup) { Text("导入备份") }
                 }
                 Text(
-                    "卸载/换机前导出备份，重装后导入即可恢复全部插件" +
-                        "（含启停状态）。备份只含插件脚本与元数据，" +
-                        "不含插件配置/Cookie，恢复后需登录的插件请重新配置",
+                    "卸载/换机前导出加密备份（保存位置自选），" +
+                        "重装后导入即可恢复全部插件、订阅地址与" +
+                        "NAS 设置，令牌自动填回不用再输入。" +
+                        "备份含令牌且只有本 App 能识别还原，" +
+                        "请勿公开分享；插件配置/Cookie 不在备份内",
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
                 )
@@ -2495,21 +2504,27 @@ fun MineScreen(
         // 文件选择器（按包名），未安装明示并回退系统选择器
         AlertDialog(
             onDismissRequest = { showImportFileChooser = false },
-            title = { Text("导入插件文件") },
+            title = { Text("本地音源插件") },
             text = {
                 Column {
+                    // fix112 批量包优先：zip 或清单 json 一次装齐，
+                    // 与在线订阅下载导入互补；单文件导入保留兼容
+                    TextButton(onClick = {
+                        showImportFileChooser = false
+                        onImportLocalBundle()
+                    }) { Text("批量导入本地包（zip / 清单 json）") }
                     TextButton(onClick = {
                         showImportFileChooser = false
                         onImportPluginFile()
-                    }) { Text("系统文件选择器") }
+                    }) { Text("单个插件文件（系统文件选择器）") }
                     TextButton(onClick = {
                         showImportFileChooser = false
                         onImportPluginFileMt()
-                    }) { Text("MT管理器") }
+                    }) { Text("单个插件文件（MT管理器）") }
                     TextButton(onClick = {
                         showImportFileChooser = false
                         onImportPluginFileMp()
-                    }) { Text("MP文件管理器") }
+                    }) { Text("单个插件文件（MP文件管理器）") }
                 }
             },
             confirmButton = {},

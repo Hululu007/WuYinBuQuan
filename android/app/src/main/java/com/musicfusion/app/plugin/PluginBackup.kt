@@ -72,7 +72,38 @@ data class PluginBackupFailure(
 data class PluginBackupParseResult(
     val entries: List<PluginBackupEntry>,
     val failures: List<PluginBackupFailure>,
+    /** fix112 订阅/NAS 设置（v2 起，旧备份为 null）。 */
+    val settings: PluginBackupSettings? = null,
 )
+
+/**
+ * fix112 备份附带设置：订阅地址/名称/令牌、代理与自动更新、
+ * NAS 服务器地址/账号/令牌。令牌只进加密备份（见
+ * [PluginBackupCrypto]），还原自动填回不用再输入；
+ * NAS 密码 App 本就不存（只存 token），token 足够免登录恢复。
+ */
+data class PluginBackupSettings(
+    val subscriptions: List<Subscription> = emptyList(),
+    val customProxies: List<String> = emptyList(),
+    val selectedProxy: String? = null,
+    val autoUpdateMode: String? = null,
+    val nasServerUrl: String? = null,
+    val nasUsername: String? = null,
+    val nasToken: String? = null,
+    val jellyfinKind: String? = null,
+    val jellyfinUrl: String? = null,
+    val jellyfinUsername: String? = null,
+    val jellyfinToken: String? = null,
+    val jellyfinUserId: String? = null,
+    val jellyfinServerName: String? = null,
+    val jellyfinTranscodeKbps: Int = 0,
+) {
+    data class Subscription(
+        val url: String,
+        val name: String? = null,
+        val token: String? = null,
+    )
+}
 
 /** 导出结果：备份 JSON 全文 + 插件个数（UI 据此提示空备份）。 */
 data class PluginBackupExport(
@@ -89,6 +120,8 @@ data class PluginBackupImportResult(
     val added: List<InstalledPlugin>,
     val overwritten: List<InstalledPlugin>,
     val failures: List<PluginBackupFailure>,
+    /** fix112 备份附带设置，AppNav 负责落盘恢复。 */
+    val settings: PluginBackupSettings? = null,
 ) {
     val successCount: Int get() = added.size + overwritten.size
 }
@@ -98,13 +131,17 @@ object PluginBackupCodec {
     const val FORMAT_ID = "wuyinbuquan-plugin-backup"
 
     /** 当前备份格式版本；更高版本的文件明确拒绝并提示升级。 */
-    const val CURRENT_VERSION = 1
+    const val CURRENT_VERSION = 2
 
     /**
      * 组装备份 JSON。只写白名单字段——plugin_kv（Cookie/账号
      * 配置）永不进备份，调用方传什么额外数据也写不进去。
      */
-    fun encode(entries: List<PluginBackupEntry>, exportedAtMs: Long): String {
+    fun encode(
+        entries: List<PluginBackupEntry>,
+        exportedAtMs: Long,
+        settings: PluginBackupSettings? = null,
+    ): String {
         val plugins = JSONArray()
         for (entry in entries) {
             val obj = JSONObject()
@@ -123,12 +160,13 @@ object PluginBackupCodec {
             entry.subscriptionUrl?.let { obj.put("subscriptionUrl", it) }
             plugins.put(obj)
         }
-        return JSONObject()
+        val root = JSONObject()
             .put("format", FORMAT_ID)
             .put("version", CURRENT_VERSION)
             .put("exportedAtMs", exportedAtMs)
             .put("plugins", plugins)
-            .toString(2)
+        settings?.let { root.put("settings", encodeSettings(it)) }
+        return root.toString(2)
     }
 
     /**
@@ -179,7 +217,7 @@ object PluginBackupCodec {
             if (entry != null) entries += entry
             if (failure != null) failures += failure
         }
-        return PluginBackupParseResult(entries, failures)
+        return PluginBackupParseResult(entries, failures, parseSettings(root))
     }
 
     /**
@@ -233,6 +271,75 @@ object PluginBackupCodec {
         ) to null
     }
 
+    private fun encodeSettings(s: PluginBackupSettings): JSONObject {
+        val subs = JSONArray()
+        for (sub in s.subscriptions) {
+            val o = JSONObject().put("url", sub.url)
+            sub.name?.let { o.put("name", it) }
+            sub.token?.let { o.put("token", it) }
+            subs.put(o)
+        }
+        val obj = JSONObject()
+            .put("subscriptions", subs)
+            .put("customProxies", JSONArray(s.customProxies))
+            .put("jellyfinTranscodeKbps", s.jellyfinTranscodeKbps)
+        s.selectedProxy?.let { obj.put("selectedProxy", it) }
+        s.autoUpdateMode?.let { obj.put("autoUpdateMode", it) }
+        s.nasServerUrl?.let { obj.put("nasServerUrl", it) }
+        s.nasUsername?.let { obj.put("nasUsername", it) }
+        s.nasToken?.let { obj.put("nasToken", it) }
+        s.jellyfinKind?.let { obj.put("jellyfinKind", it) }
+        s.jellyfinUrl?.let { obj.put("jellyfinUrl", it) }
+        s.jellyfinUsername?.let { obj.put("jellyfinUsername", it) }
+        s.jellyfinToken?.let { obj.put("jellyfinToken", it) }
+        s.jellyfinUserId?.let { obj.put("jellyfinUserId", it) }
+        s.jellyfinServerName?.let { obj.put("jellyfinServerName", it) }
+        return obj
+    }
+
+    private fun parseSettings(root: JSONObject): PluginBackupSettings? {
+        val obj = root.optJSONObject("settings") ?: return null
+        fun str(key: String) =
+            (obj.opt(key) as? String)?.takeIf { it.isNotEmpty() }
+        val subs = mutableListOf<PluginBackupSettings.Subscription>()
+        val arr = obj.optJSONArray("subscriptions")
+        if (arr != null) for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val url = (o.opt("url") as? String)
+                ?.takeIf { it.isNotEmpty() } ?: continue
+            subs += PluginBackupSettings.Subscription(
+                url = url,
+                name = (o.opt("name") as? String)
+                    ?.takeIf { it.isNotEmpty() },
+                token = (o.opt("token") as? String)
+                    ?.takeIf { it.isNotEmpty() },
+            )
+        }
+        val proxies = mutableListOf<String>()
+        val parr = obj.optJSONArray("customProxies")
+        if (parr != null) for (i in 0 until parr.length()) {
+            (parr.opt(i) as? String)?.takeIf { it.isNotEmpty() }
+                ?.let { proxies += it }
+        }
+        return PluginBackupSettings(
+            subscriptions = subs,
+            customProxies = proxies,
+            selectedProxy = str("selectedProxy"),
+            autoUpdateMode = str("autoUpdateMode"),
+            nasServerUrl = str("nasServerUrl"),
+            nasUsername = str("nasUsername"),
+            nasToken = str("nasToken"),
+            jellyfinKind = str("jellyfinKind"),
+            jellyfinUrl = str("jellyfinUrl"),
+            jellyfinUsername = str("jellyfinUsername"),
+            jellyfinToken = str("jellyfinToken"),
+            jellyfinUserId = str("jellyfinUserId"),
+            jellyfinServerName = str("jellyfinServerName"),
+            jellyfinTranscodeKbps =
+                (obj.opt("jellyfinTranscodeKbps") as? Number)?.toInt() ?: 0,
+        )
+    }
+
     /** 可空字符串字段：缺失/null 合法（value=null），非字符串非法（返回 null）。 */
     private class OptionalString(val value: String?)
 
@@ -242,6 +349,71 @@ object PluginBackupCodec {
             raw == null || raw === JSONObject.NULL -> OptionalString(null)
             raw is String -> OptionalString(raw)
             else -> null
+        }
+    }
+}
+
+/**
+ * fix112 备份加密：AES-256-GCM，随机 salt/IV 每文件不同，
+ * 密钥由 App 内置口令经 PBKDF2-HMAC-SHA256（12 万轮）派生。
+ * 安全性边界（明示）：免输入还原意味着密钥在 App 内，
+ * 只能防随手打开/转发误看，不能防逆向 App 提取密钥；
+ * 备份文件仍应按含令牌的敏感文件保管、勿公开分享。
+ * 旧版明文备份照常可导入（decryptIfEncrypted 直通）。
+ */
+object PluginBackupCrypto {
+    const val ENCRYPTED_FORMAT_ID = "wuyinbuquan-plugin-backup-encrypted"
+    private const val APP_PASSPHRASE = "wuyinbuquan-backup-v1-9f3c7a"
+    private const val ITERATIONS = 120_000
+
+    private fun deriveKey(salt: ByteArray): javax.crypto.SecretKey {
+        val spec = javax.crypto.spec.PBEKeySpec(
+            APP_PASSPHRASE.toCharArray(), salt, ITERATIONS, 256)
+        val raw = javax.crypto.SecretKeyFactory
+            .getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(spec).encoded
+        return javax.crypto.spec.SecretKeySpec(raw, "AES")
+    }
+
+    fun encrypt(plain: String): String {
+        val random = java.security.SecureRandom()
+        val salt = ByteArray(16).also { random.nextBytes(it) }
+        val iv = ByteArray(12).also { random.nextBytes(it) }
+        val cipher = javax.crypto.Cipher
+            .getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            javax.crypto.Cipher.ENCRYPT_MODE, deriveKey(salt),
+            javax.crypto.spec.GCMParameterSpec(128, iv))
+        val ciphertext = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        val b64 = java.util.Base64.getEncoder()
+        return JSONObject()
+            .put("format", ENCRYPTED_FORMAT_ID)
+            .put("version", 1)
+            .put("salt", b64.encodeToString(salt))
+            .put("iv", b64.encodeToString(iv))
+            .put("ciphertext", b64.encodeToString(ciphertext))
+            .toString(2)
+    }
+
+    /** 加密备份解密为明文；非加密文件原样返回（旧备份兼容）。 */
+    fun decryptIfEncrypted(text: String): String {
+        val root = runCatching { JSONObject(text) }.getOrNull()
+            ?: return text
+        if (root.opt("format") != ENCRYPTED_FORMAT_ID) return text
+        return try {
+            val b64 = java.util.Base64.getDecoder()
+            val salt = b64.decode(root.getString("salt"))
+            val iv = b64.decode(root.getString("iv"))
+            val ciphertext = b64.decode(root.getString("ciphertext"))
+            val cipher = javax.crypto.Cipher
+                .getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                javax.crypto.Cipher.DECRYPT_MODE, deriveKey(salt),
+                javax.crypto.spec.GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+        } catch (e: Exception) {
+            throw PluginBackupException(
+                "加密备份解密失败（文件损坏或不是本 App 导出的备份）")
         }
     }
 }
