@@ -12,5 +12,5 @@ let n=0; const check=(name,c)=>{assert(c,name);n++;console.log(`ok - ${name}`)};
 check("搜索按来源分条不合并", vm.includes("按来源分条") && !vm.includes("LinkedHashMap<String, MutableList<Pair<LoadedPlugin, PluginTrack>>>"));
 check("每条单来源", vm.includes("sources = listOf("));
 check("同locator精确去重", vm.includes("seen.add(locator)"));
-check("印戳内缩不截断", stamp.includes("padding(end = 12.dp, top = 10.dp)") && stamp.includes("softWrap = false"));
+check("印戳内缩不截断", stamp.includes("topInsetDp(label).dp") && stamp.includes("softWrap = false"));
 console.log(`fix59 verify ${n} checks passed`);

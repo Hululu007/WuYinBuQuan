@@ -835,6 +835,9 @@ class MusicFreeAdapter(
                 trackCount = o.optInt("trackCount", 0).takeIf { it > 0 }
                     ?: o.optInt("musicCount", 0).takeIf { it > 0 }
                     ?: o.optInt("songCount", 0).takeIf { it > 0 },
+                author = o.optStringOrNull("author")
+                    ?: o.optStringOrNull("creator")
+                    ?: o.optStringOrNull("artist"),
                 rawJson = withPlatform(o, manifest.name).toString(),
             )
         }

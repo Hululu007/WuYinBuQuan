@@ -1,5 +1,6 @@
 package com.musicfusion.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 
@@ -86,6 +88,29 @@ object SourceStampColors {
     fun reserveDp(label: String): Int =
         if (label.isBlank()) 0
         else minOf(132, 28 + label.length * 13)
+
+    /** fix109 长名印戳截断上限（超出省略号，保证完整落在卡内）。 */
+    fun displayLabel(label: String): String =
+        if (label.length <= 12) label
+        else label.take(11) + "…"
+
+    /** fix109 长名缩小字号（sp）：<=6 字 12，<=9 字 11，其余 10。 */
+    fun fontSp(label: String): Int = when {
+        displayLabel(label).length <= 6 -> 12
+        displayLabel(label).length <= 9 -> 11
+        else -> 10
+    }
+
+    /**
+     * fix109 旋转防裁切上内缩（dp）：-12° 绕右上角旋转，
+     * 左端上抬约 宽度*sin12°；旧口径固定 top=10，长名
+     * 左端冲出卡片顶部被裁。按估算宽度补足上内缩。
+     */
+    fun topInsetDp(label: String): Int {
+        val shown = displayLabel(label)
+        val widthDp = 12 + shown.length * fontSp(label)
+        return 6 + (widthDp * 0.208f).toInt()
+    }
 }
 
 /** 标题避让印戳的右距（无印戳为 0）。 */
@@ -111,7 +136,11 @@ fun SourceStampCard(
         color = color,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
-        modifier = modifier.alpha(0.85f)
+        modifier = modifier.alpha(0.95f)
+            .background(
+                tokens.card.copy(alpha = 0.75f),
+                RoundedCornerShape(tokens.cardRadius / 2),
+            )
             .border(
                 1.dp, color.copy(alpha = 0.7f),
                 RoundedCornerShape(tokens.cardRadius / 2),
@@ -135,13 +164,20 @@ fun BoxScope.SourceStampRowWatermark(
     if (label.isBlank()) return
     val tokens = LocalMusicFusionTokens.current
     val color = stampColor(label)
+    val shown = SourceStampColors.displayLabel(label)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.align(Alignment.TopEnd)
-            // fix59：内缩避开卡片圆角裁切，旋转后印戳完整显示
-            .padding(end = 12.dp, top = 10.dp)
+            // fix109：上内缩按印戳宽度补足旋转上抬量，
+            // 长名左端不再冲出卡片顶部被裁切
+            .padding(
+                end = 12.dp,
+                top = SourceStampColors.topInsetDp(label).dp,
+            )
             .zIndex(0f)
-            .alpha(0.65f)
+            // fix109：不透明度 0.65→0.95 + 卡片底色衬底，
+            // 与底层标题/封面对比清晰不叠糊
+            .alpha(0.95f)
             // fix104 旋转支点钉右上角：旧口径绕中心旋转，
             // 印戳宽度不同右边缘参差不齐；支点在右上角后
             // 所有行印戳右边缘统一对齐容器右端-12dp。
@@ -149,15 +185,20 @@ fun BoxScope.SourceStampRowWatermark(
                 rotationZ = -12f
                 transformOrigin = TransformOrigin(1f, 0f)
             }
+            .background(
+                tokens.card.copy(alpha = 0.88f),
+                RoundedCornerShape(tokens.cardRadius / 2),
+            )
             .border(
-                1.dp, color,
+                1.5.dp, color,
                 RoundedCornerShape(tokens.cardRadius / 2),
             )
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
         Text(
-            label,
-            fontSize = tokens.captionSize,
+            shown,
+            fontSize = SourceStampColors.fontSp(label)
+                .let { it.sp },
             color = color,
             fontWeight = FontWeight.Bold,
             maxLines = 1, softWrap = false,

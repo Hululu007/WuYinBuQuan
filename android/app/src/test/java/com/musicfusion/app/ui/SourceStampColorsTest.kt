@@ -58,4 +58,16 @@ class SourceStampColorsTest {
         assertEquals(132,
             SourceStampColors.reserveDp("网易云音乐·QQ音乐·酷狗音乐"))
     }
+
+    @Test fun longNameStampNotClipped() {
+        // fix109 长名截断+缩字+旋转上内缩补足
+        assertEquals(12, SourceStampColors
+            .displayLabel("拾光·酷我音乐（夏·立夏）").length)
+        assertEquals(10, SourceStampColors
+            .fontSp("拾光·酷我音乐（夏·立夏）"))
+        assertEquals(12, SourceStampColors.fontSp("网易云音乐"))
+        assertTrue(SourceStampColors
+            .topInsetDp("拾光·酷我音乐（夏·立夏）") > 30)
+        assertTrue(SourceStampColors.topInsetDp("B站") < 20)
+    }
 }

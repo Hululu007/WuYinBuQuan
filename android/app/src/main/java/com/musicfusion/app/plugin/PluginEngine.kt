@@ -173,6 +173,8 @@ data class PluginPlaylist(
     val playCountText: String? = null,
     val description: String? = null,
     val trackCount: Int? = null,
+    /** fix109 歌单作者（插件给才有，详情页显示）。 */
+    val author: String? = null,
     val rawJson: String,
 )
 

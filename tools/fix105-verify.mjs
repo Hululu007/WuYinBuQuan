@@ -14,8 +14,8 @@ const gradle = read("android/app/build.gradle.kts");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.23"') && gradle.includes("?: 423000"),
-  "version 0.4.23/423000");
+ok(gradle.includes('?: "0.4.24"') && gradle.includes("?: 424000"),
+  "version 0.4.24/424000");
 
 // 枚举全部水印调用点：父 Box 必须 fillMaxWidth
 const files = readdirSync(join(r, ui)).filter((f) => f.endsWith(".kt"));
@@ -42,7 +42,7 @@ ok((discover.match(/Box\(Modifier\.fillMaxWidth\(\)\)/g) || []).length >= 3,
 // 印戳组件口径不变：TopEnd + 右距 12dp + 支点右上角 + 分色
 const stamp = read(ui + "SourceStamp.kt");
 ok(stamp.includes("Modifier.align(Alignment.TopEnd)") &&
-  stamp.includes(".padding(end = 12.dp, top = 10.dp)") &&
+  stamp.includes("topInsetDp(label).dp") &&
   stamp.includes("TransformOrigin(1f, 0f)"),
   "印戳 TopEnd 右距12dp 支点右上角");
 ok(stamp.includes("NETEASE_RED") && stamp.includes("QQ_YELLOW") &&

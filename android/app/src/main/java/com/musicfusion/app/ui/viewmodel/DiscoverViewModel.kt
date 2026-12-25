@@ -130,7 +130,6 @@ class DiscoverViewModel(
                     pluginName = o.optString("plugin"),
                     chartTitle = o.optString("title"),
                     coverUrl = str(o, "cover"),
-                    subtitle = str(o, "subtitle"),
                 )
             }
             val mvs = cards("mvs").mapIndexed { i, o ->
@@ -182,7 +181,6 @@ class DiscoverViewModel(
                         JSONObject().put("plugin", it.pluginName)
                             .put("title", it.chartTitle)
                             .put("cover", it.coverUrl ?: "")
-                            .put("subtitle", it.subtitle ?: "")
                     }))
                     .put("mvs", arr(st.mvRecommendations.take(20).map {
                         JSONObject().put("plugin", it.pluginName)
@@ -773,7 +771,6 @@ class DiscoverViewModel(
         pluginName = plugin.manifest.name,
         chartTitle = chart.title,
         coverUrl = chart.coverUrl,
-        subtitle = chart.description?.takeIf { it.isNotBlank() },
     )
 
     private fun playlistCardUi(
@@ -832,6 +829,14 @@ class DiscoverViewModel(
             title = sheet.title, coverUrl = sheet.coverUrl,
             sourceLabel = plugin.manifest.name,
             description = sheet.description, plugin = plugin,
+            // fix109 作者/播放量/歌曲数移详情页（无数据不占位）
+            metaText = listOfNotNull(
+                sheet.author?.takeIf { it.isNotBlank() }
+                    ?.let { "作者 $it" },
+                sheet.playCountText?.takeIf { it.isNotBlank() }
+                    ?.let { "播放 $it" },
+                sheet.trackCount?.let { "共 $it 首" },
+            ).joinToString(" · ").takeIf { it.isNotEmpty() },
         ) { page -> plugin.playlistTracks(sheet, page) }
     }
 
@@ -850,6 +855,7 @@ class DiscoverViewModel(
         sourceLabel: String,
         description: String?,
         plugin: LoadedPlugin,
+        metaText: String? = null,
         loader: suspend (Int) ->
             com.musicfusion.app.plugin.PluginPage<PluginTrack>,
     ) {
@@ -865,6 +871,7 @@ class DiscoverViewModel(
                 detail = com.musicfusion.app.ui.CollectionDetailUi(
                     title = title, coverUrl = coverUrl,
                     sourceLabel = sourceLabel, description = description,
+                    metaText = metaText,
                     tracks = detailCache["$sourceLabel|$title"]
                         ?: emptyList(),
                     loading = true, collectable = true,
@@ -926,6 +933,7 @@ class DiscoverViewModel(
                 title = d.title, coverUrl = d.coverUrl,
                 sourceLabel = d.sourceLabel,
                 description = d.description, plugin = plugin,
+                metaText = d.metaText,
                 loader = loader,
             )
             return

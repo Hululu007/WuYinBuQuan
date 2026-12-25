@@ -198,8 +198,6 @@ data class ChartCardUi(
     val pluginName: String,
     val chartTitle: String,
     val coverUrl: String? = null,
-    /** 副行（插件给的榜单简介；无首数/更新数据时不造假，为 null 不显示）。 */
-    val subtitle: String? = null,
 )
 
 /** MV 推荐卡（点卡直接播 MV，与 MV 页共用候选取链）。 */
@@ -223,6 +221,8 @@ data class CollectionDetailUi(
     val coverUrl: String?,
     val sourceLabel: String,
     val description: String?,
+    /** fix109 作者/播放量等统计（卡片精简后移详情；无数据 null 不占位）。 */
+    val metaText: String? = null,
     val tracks: List<MergedTrackUi> = emptyList(),
     val rows: List<RecordingRow> = emptyList(),
     val loading: Boolean = true,
@@ -1319,7 +1319,7 @@ private fun RecommendCard(
  * （带时长），去掉专辑、逐首来源印章与动作行；整格点按播放，
  * 长按或右上角溢出菜单保留 MV（无源置灰）/K歌/下载本地与 NAS。
  */
-/** 推荐歌单横滑卡：封面 + 歌单名 + 插件/播放量，点按进详情页。 */
+/** 推荐歌单横滑卡（fix109 精简）：封面+印戳+歌单名，作者/播放量移详情页。 */
 @Composable
 private fun PlaylistCard(
     card: PlaylistCardUi,
@@ -1348,12 +1348,6 @@ private fun PlaylistCard(
             fontSize = tokens.itemTitleSize, fontWeight = FontWeight.Medium,
             color = tokens.onSurface, maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            listOfNotNull(card.pluginName, card.playCountText)
-                .joinToString(" · "),
-            fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -1396,9 +1390,10 @@ private fun MvRecommendCard(card: MvCardUi, onClick: () -> Unit) {
             fontWeight = FontWeight.Medium, color = tokens.onSurface,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            listOf(card.artistText, card.playCountText, card.pluginName)
-                .filter { it.isNotEmpty() }.joinToString(" · "),
+        // fix109 精简：只留歌手（识别 MV 的重要内容），
+        // 播放量/插件名去掉（插件名印戳已有）
+        if (card.artistText.isNotEmpty()) Text(
+            card.artistText,
             fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
@@ -1406,8 +1401,8 @@ private fun MvRecommendCard(card: MvCardUi, onClick: () -> Unit) {
 }
 
 /**
- * 榜单大卡（fix41 原型版式）：左侧色块封面 + 右上角插件印戳 +
- * 榜名 + 副行（插件简介，无首数/更新数据不造假），点按进详情。
+ * 榜单大卡（fix41 原型版式，fix109 精简）：左侧色块封面 +
+ * 右上角插件印戳 + 榜名，简介移详情页，点按进详情。
  */
 @Composable
 private fun ChartCard(
@@ -1469,14 +1464,6 @@ private fun ChartCard(
                         color = tokens.onSurface,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
-                    card.subtitle?.let { subtitle ->
-                        Text(
-                            subtitle, fontSize = tokens.captionSize,
-                            color = tokens.onSurfaceMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
             // 卡片印戳回正水平：插件名在卡右上角
@@ -1618,9 +1605,6 @@ private fun OnlineSectionHeader(
     onSelect: (String?) -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
-    var expanded by remember { mutableStateOf(false) }
-    // fix105 下拉内搜索快速定位子分类（83 插件后下拉太长）
-    var query by remember { mutableStateOf("") }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
@@ -1637,72 +1621,85 @@ private fun OnlineSectionHeader(
         )
         Spacer(Modifier.weight(1f))
         if (plugins.isNotEmpty()) {
-            Box {
-                Card(
-                    onClick = { expanded = true },
-                    shape = RoundedCornerShape(999.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = tokens.card,
-                        contentColor = tokens.onSurface,
-                    ),
-                ) {
-                    Text(
-                        "${selected ?: "全部"} ▾",
-                        fontSize = tokens.bodySize, maxLines = 1,
-                        modifier = Modifier.padding(
-                            horizontal = tokens.cardPadding,
-                            vertical = tokens.chipSpacing,
-                        ),
+            PluginFilterDropdown(plugins, selected, onSelect)
+        }
+    }
+}
+
+/**
+ * 插件子分类下拉（fix105 三处分区，fix109 搜索结果页同口径）：
+ * 「全部 ▾」胶囊 + 下拉内搜索快速定位 + 只列有结果的插件 +
+ * 单击选中。搜索页去掉横滑 chips 长排改用此下拉。
+ */
+@Composable
+private fun PluginFilterDropdown(
+    plugins: List<String>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    var expanded by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    Box {
+        Card(
+            onClick = { expanded = true },
+            shape = RoundedCornerShape(999.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = tokens.card,
+                contentColor = tokens.onSurface,
+            ),
+        ) {
+            Text(
+                "${selected ?: "全部"} ▾",
+                fontSize = tokens.bodySize, maxLines = 1,
+                modifier = Modifier.padding(
+                    horizontal = tokens.cardPadding,
+                    vertical = tokens.chipSpacing,
+                ),
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false; query = "" },
+        ) {
+            DropdownMenuItem(
+                text = { Text("全部") },
+                onClick = {
+                    expanded = false; query = ""
+                    onSelect(null)
+                },
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("搜索平台") },
+                singleLine = true,
+                modifier = Modifier.width(220.dp)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+            Column(
+                modifier = Modifier.heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                val filtered = plugins.filter {
+                    query.isBlank() ||
+                        it.contains(query.trim(), ignoreCase = true)
+                }
+                if (filtered.isEmpty()) {
+                    DropdownMenuItem(
+                        text = { Text("无匹配平台") },
+                        onClick = {},
+                        enabled = false,
                     )
                 }
-                DropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = {
-                        expanded = false; query = ""
-                    },
-                ) {
+                filtered.forEach { name ->
                     DropdownMenuItem(
-                        text = { Text("全部") },
+                        text = { Text(name) },
                         onClick = {
                             expanded = false; query = ""
-                            onSelect(null)
+                            onSelect(name)
                         },
                     )
-                    // 全部下面一行搜索，输入过滤后单击选中
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = { Text("搜索平台") },
-                        singleLine = true,
-                        modifier = Modifier.width(220.dp)
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                    )
-                    Column(
-                        modifier = Modifier.heightIn(max = 360.dp)
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        val filtered = plugins.filter {
-                            query.isBlank() ||
-                                it.contains(query.trim(),
-                                    ignoreCase = true)
-                        }
-                        if (filtered.isEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text("无匹配平台") },
-                                onClick = {},
-                                enabled = false,
-                            )
-                        }
-                        filtered.forEach { name ->
-                            DropdownMenuItem(
-                                text = { Text(name) },
-                                onClick = {
-                                    expanded = false; query = ""
-                                    onSelect(name)
-                                },
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -1842,9 +1839,10 @@ private fun SearchResultsPage(
             },
         )
         DiscoverScopeChips(state, onScopeChange)
-        // 在线插件子分类（用户2026-12-18拍板，作废fix42搜索页无插件行）：
-        // 仅选中「在线音乐」时下方横滑一行，全部插件 + 结果实际来源
-        // （网易云音乐/汽水音乐等），点选只看该插件结果。
+        // 在线插件子分类（fix109 改参照发现页三处下拉设计）：
+        // 仅选中「在线音乐」时显示（全部不显示口径不变），
+        // 「全部 ▾」下拉+搜索快速定位+只列有结果的插件+单击选中，
+        // 去掉横滑 chips 长排。
         val onlinePluginNames = state.results
             .flatMap { it.sources }
             .filter { it.kind == BadgeKind.ONLINE }
@@ -1852,27 +1850,21 @@ private fun SearchResultsPage(
         if (state.scope == DiscoverScope.ONLINE &&
             onlinePluginNames.isNotEmpty()
         ) {
-            LazyRow(
-                horizontalArrangement =
-                    Arrangement.spacedBy(tokens.chipSpacing),
-                modifier = Modifier.padding(bottom = tokens.itemSpacing),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(bottom = tokens.itemSpacing),
             ) {
-                item {
-                    FilterChip(
-                        selected = state.searchPluginFilter == null,
-                        onClick = { onSearchPluginFilterChange(null) },
-                        label = {
-                            Text("全部插件", fontSize = tokens.bodySize)
-                        },
-                    )
-                }
-                items(onlinePluginNames) { name ->
-                    FilterChip(
-                        selected = state.searchPluginFilter == name,
-                        onClick = { onSearchPluginFilterChange(name) },
-                        label = { Text(name, fontSize = tokens.bodySize) },
-                    )
-                }
+                Text(
+                    "在线音乐平台", fontSize = tokens.bodySize,
+                    color = tokens.onSurfaceMuted,
+                )
+                Spacer(Modifier.weight(1f))
+                PluginFilterDropdown(
+                    plugins = onlinePluginNames,
+                    selected = state.searchPluginFilter,
+                    onSelect = onSearchPluginFilterChange,
+                )
             }
         }
         state.searchMessage?.let { message ->

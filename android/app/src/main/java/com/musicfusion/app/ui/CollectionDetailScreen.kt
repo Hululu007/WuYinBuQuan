@@ -131,6 +131,17 @@ fun CollectionDetailScreen(
                             fontSize = tokens.captionSize,
                             color = tokens.onSurfaceMuted,
                         )
+                        // fix109 作者/播放量等统计（卡片移来，无数据不占位）
+                        detail.metaText?.takeIf { it.isNotBlank() }
+                            ?.let { meta ->
+                                Text(
+                                    meta,
+                                    fontSize = tokens.captionSize,
+                                    color = tokens.onSurfaceMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                     }
                 }
                 detail.description?.takeIf { it.isNotBlank() }?.let { desc ->

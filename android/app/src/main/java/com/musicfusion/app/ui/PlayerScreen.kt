@@ -436,21 +436,7 @@ private fun ClassicPlayer(
             onToggleCustomize = { customizeOpen = !customizeOpen },
             customizeOpen = customizeOpen)
         Spacer(Modifier.height(tokens.sectionSpacing))
-        Text(
-            state.title,
-            fontSize = tokens.playerTitleSize,
-            fontWeight = FontWeight.Bold,
-            color = tokens.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            "${state.artistText} · ${state.sourceLabel}",
-            fontSize = tokens.bodySize,
-            color = tokens.onSurfaceMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        PlayerTitleBlock(state, tokens, muted = tokens.onSurfaceMuted)
         Spacer(Modifier.height(tokens.sectionSpacing))
         // fix73 封面原位不动，只换呈现效果；可视化已移控制条上方
         // fix99 矮屏/横屏隐藏封面给歌词与控制行让高
@@ -469,11 +455,11 @@ private fun ClassicPlayer(
             modifier = Modifier.fillMaxWidth().weight(1f)
                 .clipToBounds().clickable { onOpenLyrics() },
         ) {
-            LyricBlock(state, tokens, centered = false,
+            LyricBlock(state, tokens, centered = true,
                 lyricEffect = appearance.lyricEffect,
                 modifier = Modifier.fillMaxSize())
         }
-        LyricFallbackActions(state, tokens, centered = false,
+        LyricFallbackActions(state, tokens, centered = true,
             onOpenLyricSearch, onUploadLyric)
         PlayerVisualizerStrip(
             visualizerEnabled, vizHeight, visualizerFrameSource,
@@ -579,23 +565,10 @@ private fun StagePlayer(
                 onToggleCustomize = { customizeOpen = !customizeOpen },
                 customizeOpen = customizeOpen)
             Spacer(Modifier.height(tokens.sectionSpacing))
-            Text(
-                state.title,
-                fontSize = tokens.playerTitleSize,
-                fontWeight = FontWeight.Bold,
-                color = tokens.onBackground,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                "${state.artistText} · ${state.sourceLabel}",
-                fontSize = tokens.bodySize,
+            PlayerTitleBlock(
+                state, tokens,
                 // 亮封面渐变上令牌 muted 对比度约 1.8:1，用取色派生色
-                color = gradient?.muted ?: tokens.onSurfaceMuted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+                muted = gradient?.muted ?: tokens.onSurfaceMuted,
             )
             Spacer(Modifier.height(tokens.sectionSpacing))
             if (availableHeight >= 520.dp) Box(
@@ -646,6 +619,56 @@ private fun StagePlayer(
 }
 
 /**
+ * 播放标题区（fix109）：歌名（大）与歌手（小）同一行居中、
+ * 基线对齐，下一行插件来源+音质居中保留。长歌名/长歌手
+ * 各自 weight 截断不挤爆。播放详情（经典/渐变）与歌词
+ * 全屏共用；K歌舞台/MV影院版式不同，明确排除。
+ */
+@Composable
+private fun PlayerTitleBlock(
+    state: PlayerUiState,
+    tokens: MusicFusionTokens,
+    muted: Color,
+    titleSize: androidx.compose.ui.unit.TextUnit =
+        tokens.playerTitleSize,
+    artistSize: androidx.compose.ui.unit.TextUnit = tokens.bodySize,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            state.title,
+            fontSize = titleSize,
+            fontWeight = FontWeight.Bold,
+            color = tokens.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+                .alignByBaseline(),
+        )
+        if (state.artistText.isNotBlank()) Text(
+            "  ${state.artistText}",
+            fontSize = artistSize,
+            color = muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+                .alignByBaseline(),
+        )
+    }
+    if (state.sourceLabel.isNotBlank()) Text(
+        state.sourceLabel,
+        fontSize = artistSize,
+        color = muted,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/**
  * 全屏歌词页：与带封面的播放详情页是两个界面。无封面/可视化/
  * 操作行，歌词占满中部大字逐字滚动，底部只留进度与播放控件；
  * 左上返回图标或系统返回回详情页。
@@ -689,21 +712,11 @@ private fun FullscreenLyricPlayer(
                     modifier = Modifier.size(26.dp),
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    state.title,
-                    fontSize = tokens.bodySize,
-                    fontWeight = FontWeight.Bold,
-                    color = tokens.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "${state.artistText} · ${state.sourceLabel}",
-                    fontSize = tokens.captionSize,
-                    color = tokens.onSurfaceMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            Box(modifier = Modifier.weight(1f)) {
+                PlayerTitleBlock(
+                    state, tokens, muted = tokens.onSurfaceMuted,
+                    titleSize = tokens.bodySize,
+                    artistSize = tokens.captionSize,
                 )
             }
             // fix80 右上角齿轮「歌词设置」：首节歌词同步微调
