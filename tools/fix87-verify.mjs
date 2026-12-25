@@ -20,8 +20,8 @@ const test = read(
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.17"') && gradle.includes("?: 417000"),
-  "version 0.4.17/417000");
+ok(gradle.includes('?: "0.4.18"') && gradle.includes("?: 418000"),
+  "version 0.4.18/418000");
 
 // DB v3 迁移只加可空列
 ok(database.includes("version = 4") &&

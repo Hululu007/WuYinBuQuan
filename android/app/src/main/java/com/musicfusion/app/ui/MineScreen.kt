@@ -24,6 +24,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -953,6 +954,14 @@ fun MineScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    // fix103 输入区与已保存列表分区：分隔线+小标题，
+                    // 不再与上方输入框混成一坨（真机反馈）
+                    HorizontalDivider(color = tokens.outline)
+                    Text(
+                        "已保存订阅（${savedSubscriptions.size}）",
+                        fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     if (savedSubscriptions.isEmpty()) {
                         Text(
                             "暂无已保存订阅：导入后保存在此列表，" +
@@ -1588,6 +1597,13 @@ fun MineScreen(
             // 逐个重新导入。无插件时入口仍显示（导入恢复正是在
             // 空列表时用；导出无插件由 AppNav 提示不写空文件）。
             Column(modifier = Modifier.fillMaxWidth()) {
+                // fix103 板块标题层级统一：与在线订阅地址/自动更新
+                // 同为 itemTitleSize SemiBold
+                Text(
+                    "插件备份",
+                    fontSize = tokens.itemTitleSize,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 Row {
                     TextButton(onClick = onExportPluginBackup) { Text("导出备份") }
                     TextButton(onClick = onImportPluginBackup) { Text("导入备份") }
@@ -1601,18 +1617,40 @@ fun MineScreen(
                 )
             }
         }
-        if (state.serverConnected) {
-            item {
+        item {
+            // fix103 插件清单醒目标题与上方板块区分；说明降为
+            // caption 独占一行，同步按钮在标题行右端单行完整
+            // 显示（旧版说明占满行宽把按钮挤成竖排，真机反馈）
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(top = tokens.cardPadding),
+                verticalArrangement =
+                    Arrangement.spacedBy(tokens.itemSpacing),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment =
+                        androidx.compose.ui.Alignment.CenterVertically,
                 ) {
                     Text(
-                        "插件清单与服务端同步，启停双向、更新只提示",
-                        fontSize = tokens.bodySize, color = tokens.onSurface,
-                        modifier = Modifier.padding(top = tokens.cardPadding),
+                        "插件清单（共 ${state.plugins.size} 个，" +
+                            "已启用 ${state.plugins.count { it.enabled }} 个）",
+                        fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = onSyncPlugins) { Text("同步清单") }
+                    if (state.serverConnected) {
+                        TextButton(onClick = onSyncPlugins) {
+                            Text("同步清单", maxLines = 1)
+                        }
+                    }
+                }
+                if (state.serverConnected) {
+                    Text(
+                        "插件清单与服务端同步，启停双向、更新只提示",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
                 }
             }
         }
