@@ -262,8 +262,7 @@ fun MineScreen(
     val cardColors = CardDefaults.cardColors(
         containerColor = tokens.card, contentColor = tokens.onSurface,
     )
-    var showImport by remember { mutableStateOf(false) }
-    // fix108 插件与音源板块伸缩：常用类默认收起，其余默认展开；
+    // fix111 板块伸缩：仅在线订阅地址与插件清单默认展开，其余默认收起；
     // rememberSaveable 记住展开状态（旋转/返回不丢）
     var expandFavPlugins by androidx.compose.runtime.saveable
         .rememberSaveable { mutableStateOf(false) }
@@ -272,11 +271,11 @@ fun MineScreen(
     var expandSubscription by androidx.compose.runtime.saveable
         .rememberSaveable { mutableStateOf(true) }
     var expandProxy by androidx.compose.runtime.saveable
-        .rememberSaveable { mutableStateOf(true) }
+        .rememberSaveable("fix111-expandProxy") { mutableStateOf(false) }
     var expandUpdate by androidx.compose.runtime.saveable
-        .rememberSaveable { mutableStateOf(true) }
+        .rememberSaveable("fix111-expandUpdate") { mutableStateOf(false) }
     var expandBackup by androidx.compose.runtime.saveable
-        .rememberSaveable { mutableStateOf(true) }
+        .rememberSaveable("fix111-expandBackup") { mutableStateOf(false) }
     var expandPluginList by androidx.compose.runtime.saveable
         .rememberSaveable { mutableStateOf(true) }
     var showImportFileChooser by remember { mutableStateOf(false) }
@@ -833,118 +832,13 @@ fun MineScreen(
                     "音源插件", fontSize = tokens.sectionTitleSize,
                     fontWeight = FontWeight.SemiBold, color = tokens.onBackground,
                 )
-                Row {
-                    TextButton(onClick = { showImportFileChooser = true }) { Text("导入文件") }
-                    TextButton(onClick = { showImport = true }) { Text("导入 URL") }
-                }
-            }
-        }
-        item {
-            // fix106 常用插件（搜索优先）：勾选+拖放排序，
-            // 第一梯队先搜逐个上屏，其余后台补齐
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardShape, colors = cardColors,
-            ) {
-                Column(
-                    modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement =
-                        Arrangement.spacedBy(tokens.itemSpacing),
-                ) {
-                    CollapsibleTitle(
-                        "常用插件（搜索优先）", expandFavPlugins,
-                        summary = com.musicfusion.app.settings
-                            .SearchPriority.effectiveFavorites(
-                                state.plugins.filter {
-                                    it.enabled &&
-                                        com.musicfusion.app.plugin
-                                            .PluginCapability.SEARCH in
-                                            it.capabilities
-                                }.map { it.name }.distinct(),
-                                state.discoverSourceSettings
-                                    .favoritePlugins,
-                                state.discoverSourceSettings
-                                    .favoritesCustomized,
-                            ).let {
-                                it.take(3).joinToString("、") +
-                                    if (it.size > 3)
-                                        " 等 ${it.size} 个"
-                                    else "（${it.size} 个）"
-                            },
-                    ) { expandFavPlugins = !expandFavPlugins }
-                    if (expandFavPlugins) {
-                    Text(
-                        "勾选的常用插件聚合搜索时先搜先出结果，" +
-                            "其余插件后台补齐；长按拖放调整优先顺序" +
-                            "（最多 8 个）。未自定义时默认网易云、QQ、" +
-                            "酷狗、汽水等主流平台在前。",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    FavoritePluginsEditor(
-                        names = state.plugins
-                            .filter {
-                                it.enabled &&
-                                    com.musicfusion.app.plugin
-                                        .PluginCapability.SEARCH in
-                                        it.capabilities
-                            }
-                            .map { it.name }.distinct(),
-                        settings = state.discoverSourceSettings,
-                        onChange = onDiscoverSourceSettingsChange,
-                    )
-                    }
-                }
-            }
-        }
-        item {
-            // fix107 榜单常用平台：榜单墙默认三行6个，
-            // 勾选+拖放排序，下拉仍可选长尾平台看全部榜单
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardShape, colors = cardColors,
-            ) {
-                Column(
-                    modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement =
-                        Arrangement.spacedBy(tokens.itemSpacing),
-                ) {
-                    CollapsibleTitle(
-                        "榜单常用平台", expandChartFav,
-                        summary = com.musicfusion.app.settings
-                            .ChartPriority.effectiveFavorites(
-                                state.plugins.filter { it.enabled }
-                                    .map { it.name }.distinct(),
-                                state.discoverSourceSettings
-                                    .chartFavoritePlugins,
-                                state.discoverSourceSettings
-                                    .chartFavoritesCustomized,
-                            ).let {
-                                it.take(3).joinToString("、") +
-                                    if (it.size > 3)
-                                        " 等 ${it.size} 个"
-                                    else "（${it.size} 个）"
-                            },
-                    ) { expandChartFav = !expandChartFav }
-                    if (expandChartFav) {
-                    Text(
-                        "发现页榜单默认只显示这几个平台（三行 6 个），" +
-                            "长按拖放调整顺序（最多 6 个）；" +
-                            "榜单下拉仍可选择其他平台看全部榜单。" +
-                            "未自定义时默认网易云、汽水、QQ、酷狗、" +
-                            "酷我、咪咕。",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    ChartFavoritesEditor(
-                        names = state.plugins
-                            .filter { it.enabled }
-                            .map { it.name }.distinct(),
-                        settings = state.discoverSourceSettings,
-                        onChange = onDiscoverSourceSettingsChange,
-                    )
-                    }
-                }
+                // fix111 导入本地文件胶囊按钮；导入 URL 已合并进
+                // 在线订阅地址板块的「单个插件 URL」模式
+                FilterChip(
+                    selected = false,
+                    onClick = { showImportFileChooser = true },
+                    label = { Text("导入文件") },
+                )
             }
         }
         item {
@@ -954,6 +848,9 @@ fun MineScreen(
             // 失败自动切换回退直连）、一键更新全部逐个进度 +
             // 自动更新关闭/仅提醒/自动更新三档
             var subscriptionUrl by remember { mutableStateOf("") }
+            // fix111 导入 URL 合并：订阅清单地址 / 单个插件 URL 两模式
+            var singleUrlMode by remember { mutableStateOf(false) }
+            var singlePluginUrl by remember { mutableStateOf("") }
             // fix90 订阅名称：地址输入后按来源自动预填
             // （仓库名/域名），用户改过后不再自动覆盖
             var subscriptionName by remember { mutableStateOf("") }
@@ -1011,6 +908,22 @@ fun MineScreen(
                         "在线订阅地址", expandSubscription,
                     ) { expandSubscription = !expandSubscription }
                     if (expandSubscription) {
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(tokens.itemSpacing),
+                    ) {
+                        FilterChip(
+                            selected = !singleUrlMode,
+                            onClick = { singleUrlMode = false },
+                            label = { Text("订阅清单地址") },
+                        )
+                        FilterChip(
+                            selected = singleUrlMode,
+                            onClick = { singleUrlMode = true },
+                            label = { Text("单个插件 URL") },
+                        )
+                    }
+                    if (!singleUrlMode) {
                     Text(
                         "GitHub 订阅走选用的加速代理，Gitee 国内直连，" +
                             "通用地址直连；仓库 blob 网页链接自动转原始文件",
@@ -1462,6 +1375,31 @@ fun MineScreen(
                         }) { Text("取消编辑") }
                     },
                 )
+                    } else {
+                    Text(
+                        "填单个插件脚本地址直接导入一个插件；" +
+                            "清单地址请用「订阅清单地址」模式",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    OutlinedTextField(
+                        value = singlePluginUrl,
+                        onValueChange = { singlePluginUrl = it },
+                        label = { Text("插件脚本地址") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    FilterChip(
+                        selected = false,
+                        enabled = singlePluginUrl.trim()
+                            .startsWith("http"),
+                        onClick = {
+                            onImportPluginUrl(singlePluginUrl.trim())
+                            singlePluginUrl = ""
+                        },
+                        label = { Text("导入插件") },
+                    )
+                    }
                     }
             }
             Card(
@@ -1757,14 +1695,130 @@ fun MineScreen(
             }
         }
         item {
+            // fix106 常用插件（搜索优先）：勾选+拖放排序，
+            // 第一梯队先搜逐个上屏，其余后台补齐
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    CollapsibleTitle(
+                        "常用插件（搜索优先）", expandFavPlugins,
+                        summary = com.musicfusion.app.settings
+                            .SearchPriority.effectiveFavorites(
+                                state.plugins.filter {
+                                    it.enabled &&
+                                        com.musicfusion.app.plugin
+                                            .PluginCapability.SEARCH in
+                                            it.capabilities
+                                }.map { it.name }.distinct(),
+                                state.discoverSourceSettings
+                                    .favoritePlugins,
+                                state.discoverSourceSettings
+                                    .favoritesCustomized,
+                            ).let {
+                                it.take(3).joinToString("、") +
+                                    if (it.size > 3)
+                                        " 等 ${it.size} 个"
+                                    else "（${it.size} 个）"
+                            },
+                    ) { expandFavPlugins = !expandFavPlugins }
+                    if (expandFavPlugins) {
+                    Text(
+                        "勾选的常用插件聚合搜索时先搜先出结果，" +
+                            "其余插件后台补齐；长按拖放调整优先顺序" +
+                            "（最多 8 个）。未自定义时默认网易云、QQ、" +
+                            "酷狗、汽水等主流平台在前。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    FavoritePluginsEditor(
+                        names = state.plugins
+                            .filter {
+                                it.enabled &&
+                                    com.musicfusion.app.plugin
+                                        .PluginCapability.SEARCH in
+                                        it.capabilities
+                            }
+                            .map { it.name }.distinct(),
+                        settings = state.discoverSourceSettings,
+                        onChange = onDiscoverSourceSettingsChange,
+                    )
+                    }
+                }
+            }
+        }
+        item {
+            // fix107 榜单常用平台：榜单墙默认三行6个，
+            // 勾选+拖放排序，下拉仍可选长尾平台看全部榜单
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    CollapsibleTitle(
+                        "榜单常用平台", expandChartFav,
+                        summary = com.musicfusion.app.settings
+                            .ChartPriority.effectiveFavorites(
+                                state.plugins.filter { it.enabled }
+                                    .map { it.name }.distinct(),
+                                state.discoverSourceSettings
+                                    .chartFavoritePlugins,
+                                state.discoverSourceSettings
+                                    .chartFavoritesCustomized,
+                            ).let {
+                                it.take(3).joinToString("、") +
+                                    if (it.size > 3)
+                                        " 等 ${it.size} 个"
+                                    else "（${it.size} 个）"
+                            },
+                    ) { expandChartFav = !expandChartFav }
+                    if (expandChartFav) {
+                    Text(
+                        "发现页榜单默认只显示这几个平台（三行 6 个），" +
+                            "长按拖放调整顺序（最多 6 个）；" +
+                            "榜单下拉仍可选择其他平台看全部榜单。" +
+                            "未自定义时默认网易云、汽水、QQ、酷狗、" +
+                            "酷我、咪咕。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    ChartFavoritesEditor(
+                        names = state.plugins
+                            .filter { it.enabled }
+                            .map { it.name }.distinct(),
+                        settings = state.discoverSourceSettings,
+                        onChange = onDiscoverSourceSettingsChange,
+                    )
+                    }
+                }
+            }
+        }
+        item {
             // 插件备份：卸载/换机前导出、重装后导入恢复，避免
             // 逐个重新导入。无插件时入口仍显示（导入恢复正是在
             // 空列表时用；导出无插件由 AppNav 提示不写空文件）。
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // fix103 板块标题层级统一：与在线订阅地址/自动更新
-                // 同为 itemTitleSize SemiBold
+            // fix111 改名「插件备份与还原」并加胶囊卡片背景，
+            // 与其他板块一致
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+            Column(
+                modifier = Modifier.padding(tokens.cardPadding),
+                verticalArrangement =
+                    Arrangement.spacedBy(tokens.itemSpacing),
+            ) {
                 CollapsibleTitle(
-                    "插件备份", expandBackup,
+                    "插件备份与还原", expandBackup,
                 ) { expandBackup = !expandBackup }
                 if (expandBackup) {
                 Row {
@@ -1779,6 +1833,7 @@ fun MineScreen(
                     color = tokens.onSurfaceMuted,
                 )
                 }
+            }
             }
         }
         item {
@@ -1808,11 +1863,25 @@ fun MineScreen(
                         color = tokens.primary,
                         modifier = Modifier.padding(end = 8.dp),
                     )
+                    // fix111 标题行只留伸展按钮+「插件清单」，
+                    // 统计与同步清单按钮下移单独一行
                     Text(
-                        "插件清单（共 ${state.plugins.size} 个，" +
-                            "已启用 ${state.plugins.count { it.enabled }} 个）",
+                        "插件清单",
                         fontSize = tokens.sectionTitleSize,
                         fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment =
+                        androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "（共 ${state.plugins.size} 个，" +
+                            "已启用 ${state.plugins.count { it.enabled }} 个）",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
                         modifier = Modifier.weight(1f),
                     )
                     if (state.serverConnected) {
@@ -2451,23 +2520,6 @@ fun MineScreen(
             },
         )
     }
-    if (showImport) {
-        var url by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showImport = false },
-            title = { Text("导入插件 URL") },
-            text = { OutlinedTextField(url, { url = it }, label = { Text("插件脚本地址") }) },
-            confirmButton = {
-                TextButton(
-                    enabled = url.startsWith("http"),
-                    onClick = { onImportPluginUrl(url.trim()); showImport = false },
-                ) { Text("导入") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showImport = false }) { Text("取消") }
-            },
-        )
-    }
     if (showConnect) {
         // fix76 三选一：五音不全服务器 / Jellyfin / Navidrome，
         // 后两者同形表单，测试连接认证成功只存 token 不存密码
@@ -3045,25 +3097,33 @@ private fun CollapsibleTitle(
     onToggle: () -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
-    Row(
+    // fix111 收起态标题与摘要说明分两行：标题一行不被挤压换行，
+    // 摘要下一行；全部板块共用此组件一致（插件清单标题已两行）
+    Column(
         modifier = Modifier.fillMaxWidth().clickable { onToggle() },
-        verticalAlignment =
-            androidx.compose.ui.Alignment.CenterVertically,
     ) {
-        Text(
-            if (expanded) "▾" else "▸",
-            fontSize = tokens.itemTitleSize,
-            color = tokens.primary,
-            modifier = Modifier.padding(end = 8.dp),
-        )
-        Text(
-            title, fontSize = tokens.itemTitleSize,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f),
-        )
+        Row(
+            verticalAlignment =
+                androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Text(
+                if (expanded) "▾" else "▸",
+                fontSize = tokens.itemTitleSize,
+                color = tokens.primary,
+                modifier = Modifier.padding(end = 8.dp),
+            )
+            Text(
+                title, fontSize = tokens.itemTitleSize,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
         if (!expanded && summary.isNotEmpty()) Text(
             summary, fontSize = tokens.captionSize,
             color = tokens.onSurfaceMuted,
+            modifier = Modifier.padding(start = 24.dp, top = 2.dp),
         )
     }
 }

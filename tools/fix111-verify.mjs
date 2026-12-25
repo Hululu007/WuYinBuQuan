@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+/** fix111：插件与音源页整理（用户 2026-12-25 19:31 拍板）。
+ * 仅在线订阅地址/插件清单默认展开；订阅第一项；备份改名加胶囊；
+ * 导入URL合并进订阅板块双模式；导入文件胶囊。 */
+import assert from "node:assert";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const r = join(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => readFileSync(join(r, p), "utf8");
+let n = 0;
+const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
+const gradle = read("android/app/build.gradle.kts");
+ok(gradle.includes('?: "0.4.26"') && gradle.includes("?: 426000"),
+  "version 0.4.26/426000");
+const mine = read(
+  "android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
+// 默认展开口径
+ok(/expandSubscription[\s\S]{0,120}mutableStateOf\(true\)/.test(mine) &&
+   /expandPluginList[\s\S]{0,120}mutableStateOf\(true\)/.test(mine),
+  "在线订阅地址与插件清单默认展开");
+for (const v of ["expandFavPlugins", "expandChartFav",
+  "expandProxy", "expandUpdate", "expandBackup"]) {
+  ok(new RegExp(v + "[\\s\\S]{0,140}mutableStateOf\\(false\\)")
+    .test(mine), v + " 默认收起");
+}
+ok(mine.includes('rememberSaveable("fix111-expandProxy")'),
+  "新默认覆盖旧伸缩状态");
+// 板块顺序：订阅第一
+const order = ["在线订阅地址", "GitHub 国内加速代理",
+  "一键更新与自动更新", "常用插件（搜索优先）",
+  "榜单常用平台", "插件备份与还原", "插件清单"]
+  .map((t) => t === "插件清单"
+    ? mine.indexOf('"插件清单",') : mine.indexOf('"' + t));
+ok(order.every((i) => i >= 0) &&
+   order.every((v, i) => i === 0 || order[i - 1] < v),
+  "板块顺序 订阅第一/代理/更新/常用/榜单/备份/清单");
+// 备份改名+胶囊卡片
+ok(mine.includes('"插件备份与还原"') &&
+   !mine.includes('"插件备份",'),
+  "插件备份改名插件备份与还原");
+ok(/插件备份与还原[\s\S]{0,400}onExportPluginBackup/.test(mine) &&
+   mine.includes("onImportPluginBackup"),
+  "备份导出/还原入口保留");
+// 导入URL合并双模式
+ok(mine.includes('"订阅清单地址"') &&
+   mine.includes('"单个插件 URL"') &&
+   mine.includes("singleUrlMode"),
+  "订阅板块双模式切换");
+ok(mine.includes("onImportPluginUrl(singlePluginUrl.trim())"),
+  "单个插件URL走原导入逻辑");
+ok(!mine.includes('"导入 URL"') && !mine.includes("showImport)"),
+  "旧导入URL按钮与弹窗已移除");
+ok(mine.includes("onImportSubscription(") &&
+   mine.includes("已保存订阅（"),
+  "订阅清单导入与已保存列表保留");
+// 导入文件胶囊
+ok(/FilterChip\([\s\S]{0,300}label = \{ Text\("导入文件"\) \},/
+  .test(mine) && mine.includes("showImportFileChooser = true"),
+  "导入文件胶囊按钮");
+// 黄金路径
+ok(mine.includes("onUpdateSubscription(sub)") &&
+   mine.includes("onSyncPlugins") &&
+   mine.includes("if (expandPluginList) items(state.plugins)"),
+  "更新此订阅/同步清单/插件列表保留");
+ok(mine.includes('"插件清单",') && mine.includes("（共 ${state.plugins.size} 个，"),
+  "插件清单标题行精简统计下移一行");
+ok(mine.includes("收起态标题与摘要说明分两行") &&
+   mine.includes("padding(start = 24.dp, top = 2.dp)"),
+  "收起标题摘要两行标题不挤压");
+console.log(`fix111-verify ${n}/${n} 通过`);
