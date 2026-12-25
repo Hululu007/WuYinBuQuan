@@ -47,7 +47,7 @@ ok(full.indexOf("weight(1f)") < full.indexOf("LyricFallbackActions") &&
 ok(player.includes("maxHeight < 520.dp -> 84.dp") &&
   player.includes("maxHeight < 520.dp -> 76.dp") &&
   (player.match(/maxHeight < 520\.dp -> 0/g) || []).length === 2 &&
-  (player.match(/if \(maxHeight >= 520\.dp\) Box\(/g) || []).length === 2,
+  (player.match(/if \(availableHeight >= 520\.dp\) Box\(/g) || []).length === 2,
   "矮屏/横屏封面与可视化压缩档，两布局一致");
 
 // 歌词设置面板有界滚动，不挤控制行

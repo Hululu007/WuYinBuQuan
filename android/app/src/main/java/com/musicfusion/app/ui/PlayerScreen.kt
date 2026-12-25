@@ -415,6 +415,8 @@ private fun ClassicPlayer(
     // fix82 自适应屏高：封面/歌词窗/可视化按可用高度压缩，
     // 控制区永远完整落在屏内，不再溢出设备屏幕之外
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    // Column 内隐式 receiver 冲突取不到 maxHeight，先捕获约束值
+    val availableHeight = maxHeight
     val compact = maxHeight < 760.dp
     val coverSize = when {
         maxHeight < 520.dp -> 84.dp
@@ -450,7 +452,7 @@ private fun ClassicPlayer(
         Spacer(Modifier.height(tokens.sectionSpacing))
         // fix73 封面原位不动，只换呈现效果；可视化已移控制条上方
         // fix99 矮屏/横屏隐藏封面给歌词与控制行让高
-        if (maxHeight >= 520.dp) Box(
+        if (availableHeight >= 520.dp) Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
@@ -547,6 +549,8 @@ private fun StagePlayer(
             Brush.verticalGradient(listOf(gradStart, gradMid, gradEnd)),
         ),
     ) {
+        // Column 内隐式 receiver 冲突取不到 maxHeight，先捕获约束值
+        val availableHeight = maxHeight
         val compact = maxHeight < 760.dp
         val coverSize = when {
             maxHeight < 520.dp -> 76.dp
@@ -592,7 +596,7 @@ private fun StagePlayer(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(tokens.sectionSpacing))
-            if (maxHeight >= 520.dp) Box(
+            if (availableHeight >= 520.dp) Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
