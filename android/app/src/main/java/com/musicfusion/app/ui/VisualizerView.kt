@@ -69,7 +69,7 @@ import kotlinx.coroutines.delay
  *   bars/mirror_bars/circular 需帧的 magnitudes，wave 需帧的 pcm，
  *   缺对应数据时该效果呈静默基线；
  * - frameSource 为 null 或 latestFrame 返回无数据帧时，柱体衰落到
- *   静默基线并明示「可视化占位 · 未接入音频数据」；
+ *   静默基线（fix100 起不叠占位文案）；
  * - [demoMode] 为明确标注的演示模式（合成正弦幅度谱/PCM），
  *   默认关，开启时画面叠加「演示数据 · 非真实音频」；
  *   真实帧到达时真实数据优先于演示数据。
@@ -183,9 +183,9 @@ fun VisualizerView(
                 )
             }
         }
+        // fix100 无真实数据只呈静默基线，不再叠占位文案
         val label = when {
             demoMode && !hasRealFrame -> "演示数据 · 非真实音频"
-            !hasRealFrame && showPlaceholderLabel -> "可视化占位 · 未接入音频数据"
             else -> null
         }
         if (label != null) {

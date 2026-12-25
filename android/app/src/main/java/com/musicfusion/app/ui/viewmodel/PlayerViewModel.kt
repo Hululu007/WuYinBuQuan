@@ -1034,8 +1034,13 @@ class PlayerViewModel(
         }
     }
 
-    fun playQueue(tracks: List<MergedTrackUi>, startIndex: Int) {
+    fun playQueue(rawTracks: List<MergedTrackUi>, startIndex: Int) {
         takeoverFromRadio()
+        // fix100 本地来源优先：乐观 UI 与队列同序，本地点播
+        // 副标题即显示本地音乐、不显示取链文案
+        val tracks = rawTracks.map {
+            com.musicfusion.app.player.SourcePriority.prioritize(it)
+        }
         // 乐观更新：点击即切到目标曲（取链在途显示加载中），
         // 不再等取链成功才换标题——取链失败时旧曲残留会让用户
         // 以为点错歌（真机回归：点七里香仍显示上一首）。
@@ -1048,6 +1053,9 @@ class PlayerViewModel(
                 it.copy(
                     title = track.title, artistText = track.artistText,
                     sourceLabel = track.sources.firstOrNull()?.label ?: "",
+                    loadingLabel = com.musicfusion.app.player
+                        .SourcePriority.loadingLabel(
+                            track.sources.firstOrNull()),
                     isPlaying = false, positionMs = 0,
                     durationMs = track.durationMs ?: 0,
                     lyricLines = emptyList(),
@@ -1066,7 +1074,9 @@ class PlayerViewModel(
     }
 
     /** 切歌乐观更新（队列 onTrackLoading）：立即切标题/封面/歌词态。 */
-    fun onTrackLoading(track: MergedTrackUi) {
+    fun onTrackLoading(rawTrack: MergedTrackUi) {
+        val track = com.musicfusion.app.player.SourcePriority
+            .prioritize(rawTrack)
         // fix77：取消上一首歌词 Job + 关歌词搜索弹层。放在
         // 乐观更新早退之前——playQueue 已先行切 UI 时本回调会
         // 早退，但旧歌词 Job/弹层仍须失效，不能漏。
@@ -1085,6 +1095,9 @@ class PlayerViewModel(
             it.copy(
                 title = track.title, artistText = track.artistText,
                 sourceLabel = track.sources.firstOrNull()?.label ?: "",
+                loadingLabel = com.musicfusion.app.player
+                    .SourcePriority.loadingLabel(
+                        track.sources.firstOrNull()),
                 isPlaying = false, positionMs = 0,
                 durationMs = track.durationMs ?: 0,
                 lyricLines = emptyList(),
@@ -1100,6 +1113,12 @@ class PlayerViewModel(
                 isLoading = true, playbackError = null,
             )
         }
+    }
+
+    /** fix100 本地文件不可播回退在线：明示原因，起播成功后清除。 */
+    fun onSourceFallback(track: MergedTrackUi, message: String) {
+        if (current !== track && current?.title != track.title) return
+        _state.update { it.copy(playbackError = message) }
     }
 
     /** 队列全部来源失败回调：把原因显示到播放页，不再静默。 */

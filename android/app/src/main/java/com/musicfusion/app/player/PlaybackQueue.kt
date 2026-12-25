@@ -60,6 +60,8 @@ class PlaybackQueue(
     /** 切歌乐观通知：点新歌立即切 UI（不等取链），旧声同步停掉。 */
     private val onTrackLoading: (MergedTrackUi) -> Unit = {},
     private val onAllSourcesFailed: (MergedTrackUi, String) -> Unit = { _, _ -> },
+    /** fix100 本地文件损坏回退下一来源时明示（不静默换在线）。 */
+    private val onSourceFallback: (MergedTrackUi, String) -> Unit = { _, _ -> },
     /** 服务端地址/token（NAS 来源拼 stream/transcode URL；独立模式为 null）。 */
     private val serverBaseUrl: () -> String? = { null },
     private val authToken: () -> String? = { null },
@@ -386,7 +388,9 @@ class PlaybackQueue(
 
     fun setQueue(tracks: List<MergedTrackUi>, startIndex: Int = 0) {
         autoPausedByCarDisconnect = false
-        queue = tracks
+        // fix100 入队即按来源优先级排序：本地 > NAS > 在线，
+        // 下载入库合并到在线记录的歌也先播本机文件
+        queue = tracks.map { SourcePriority.prioritize(it) }
         index = startIndex.coerceIn(0, maxOf(0, tracks.lastIndex))
         sourceIndex = 0
         val gen = ++generation
@@ -413,7 +417,7 @@ class PlaybackQueue(
             setQueue(tracks, 0)
             return
         }
-        queue = queue + tracks
+        queue = queue + tracks.map { SourcePriority.prioritize(it) }
     }
 
     /** fix94 MV详情倍速：歌曲与视频同速，退出 MV 时宿主复位 1x。 */
@@ -526,6 +530,13 @@ class PlaybackQueue(
     private fun tryNextSourceOrTrack(error: PlaybackException? = null) {
         val track = queue.getOrNull(index) ?: return
         if (sourceIndex < track.sources.lastIndex) {
+            // fix100 本地文件损坏/不可播回退在线时明示，不静默
+            if (track.sources[sourceIndex].kind == BadgeKind.LOCAL_FILE) {
+                onSourceFallback(
+                    track,
+                    "本地文件不可播，已回退在线取链",
+                )
+            }
             sourceIndex++
             launchPlay(++generation)
         } else {

@@ -172,6 +172,8 @@ data class PlayerUiState(
     val mvState: MvState = MvState(),
     /** 取链在途（点击后乐观切歌、尚未出声）。 */
     val isLoading: Boolean = false,
+    /** fix100 加载文案按来源：本地「正在打开本地文件…」，在线才取链。 */
+    val loadingLabel: String = "正在取链播放…",
     /** 播放失败原因（全部来源失败时显示，不再静默保留上一首）。 */
     val playbackError: String? = null,
 )
@@ -1876,7 +1878,7 @@ private fun PlayerControls(
                 fontSize = tokens.bodySize, color = tokens.secondary,
             )
             state.isLoading -> Text(
-                "正在取链播放…",
+                state.loadingLabel,
                 fontSize = tokens.bodySize, color = mutedColor,
             )
         }

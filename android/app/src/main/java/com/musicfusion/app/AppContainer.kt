@@ -369,6 +369,10 @@ class AppContainer(context: Context) {
             if (::playerViewModel.isInitialized)
                 playerViewModel.onPlaybackFailed(track, message)
         },
+        onSourceFallback = { track, message ->
+            if (::playerViewModel.isInitialized)
+                playerViewModel.onSourceFallback(track, message)
+        },
         serverBaseUrl = { serverConfigStore.current?.serverUrl },
         authToken = { serverConfigStore.current?.token },
         networkKind = { networkMonitor.currentKind() },
@@ -640,11 +644,13 @@ class AppContainer(context: Context) {
             // File 判断，保持原样交播放器。suspend 标记不能放
             // 进 filter 谓词，显式循环收集。
             val sources = mutableListOf<com.musicfusion.app.data.db.SourceRow>()
+            var localMissing = false
             for (src in candidates) {
                 val missing = src.kind == "local_file" &&
                     src.locator.startsWith("/") &&
                     !java.io.File(src.locator).isFile
                 if (missing) {
+                    localMissing = true
                     database.sources().markLocalFileUnavailable(
                         locator = src.locator,
                         now = java.time.Instant.now().toString(),
@@ -699,17 +705,25 @@ class AppContainer(context: Context) {
                             else -> BadgeKind.LOCAL_FILE
                         },
                         pluginId = src.pluginId,
+                        // fix100 本地标「本地音乐·实际格式」；
+                        // 本地文件缺失回退在线时副标题明示回退
                         label = when (src.kind) {
                             "nas_file" -> "NAS"
-                            "online" -> "在线音乐"
-                            else -> "本地"
+                            "online" -> if (localMissing)
+                                "在线音乐（本地文件缺失，已回退）"
+                            else "在线音乐"
+                            else -> com.musicfusion.app.player
+                                .SourcePriority.localLabel(
+                                    src.format, src.quality)
                         },
                         locator = src.locator,
                         sourceId = src.id,
                     )
                 },
                 inLibrary = true, recordingId = row.id,
-            )
+            ).let {
+                com.musicfusion.app.player.SourcePriority.prioritize(it)
+            }
         }
         if (tracks.isEmpty()) return false
         val start = tracks.indexOfFirst { it.recordingId == startId }
