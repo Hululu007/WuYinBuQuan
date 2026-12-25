@@ -20,7 +20,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -66,6 +68,12 @@ class DiscoverViewModel(
     private var searchKeyword: String = ""
     private var searchPageNum: Int = 1
     private var searchPluginsUsed: List<LoadedPlugin> = emptyList()
+    /** fix106 同词结果缓存（5 分钟内秒出，后台刷新替换）。 */
+    private data class SearchCacheEntry(
+        val results: List<MergedTrackUi>, val atMs: Long,
+        val hasMore: Boolean,
+    )
+    private val searchCache = mutableMapOf<String, SearchCacheEntry>()
 
     init {
         restoreOnlineCache()
@@ -276,6 +284,9 @@ class DiscoverViewModel(
     private var detailPlugin: LoadedPlugin? = null
     private var detailPage: Int = 1
     private var detailGeneration: Int = 0
+    /** fix106 详情歌曲缓存（来源|标题 -> 行），先显示再刷新。 */
+    private val detailCache =
+        mutableMapOf<String, List<MergedTrackUi>>()
 
     /**
      * 在线音乐区加载：全部 = 各插件交错混排预览（每卡标插件名）；
@@ -311,6 +322,8 @@ class DiscoverViewModel(
         // charts->playlists->mvs 三阶段串行 awaitAll 且最后才
         // 一次性更新 UI，任一插件慢/超时整页等满三段超时叠加。
         onlineJob = viewModelScope.launch {
+            // fix106 后台聚合限流 6 路，83 插件三段不再全并发
+            val onlineGate = Semaphore(6)
             coroutineScope {
                 if (selected == null) {
                     // fix104 逐插件到达即上屏：旧口径每段 awaitAll
@@ -324,7 +337,7 @@ class DiscoverViewModel(
                         coroutineScope {
                             plugins.forEach { plugin ->
                                 launch {
-                                    val charts = fetchCharts(plugin)
+                                    val charts = onlineGate.withPermit { fetchCharts(plugin) }
                                     lock.withLock {
                                         acc[plugin.manifest.id] =
                                             plugin to charts
@@ -374,7 +387,7 @@ class DiscoverViewModel(
                             plugins.forEach { plugin ->
                                 launch {
                                     val sheets =
-                                        fetchPlaylists(plugin, null).items
+                                        onlineGate.withPermit { fetchPlaylists(plugin, null) }.items
                                     lock.withLock {
                                         acc[plugin.manifest.id] =
                                             plugin to sheets
@@ -428,7 +441,7 @@ class DiscoverViewModel(
                         coroutineScope {
                             plugins.forEach { plugin ->
                                 launch {
-                                    val mvs = fetchMvs(plugin)
+                                    val mvs = onlineGate.withPermit { fetchMvs(plugin) }
                                     lock.withLock {
                                         acc[plugin.manifest.id] =
                                             plugin to mvs
@@ -776,6 +789,9 @@ class DiscoverViewModel(
         loader: suspend (Int) ->
             com.musicfusion.app.plugin.PluginPage<PluginTrack>,
     ) {
+        // fix106 用户当前页最高优先：后台推荐/榜单/MV 聚合让路，
+        // 不占同插件 QuickJS 锁排在详情前面
+        onlineJob?.cancel(); onlineJob = null; onlineKey = null
         val generation = ++detailGeneration
         detailLoader = loader
         detailPlugin = plugin
@@ -785,28 +801,48 @@ class DiscoverViewModel(
                 detail = com.musicfusion.app.ui.CollectionDetailUi(
                     title = title, coverUrl = coverUrl,
                     sourceLabel = sourceLabel, description = description,
+                    tracks = detailCache["$sourceLabel|$title"]
+                        ?: emptyList(),
                     loading = true, collectable = true,
                 ),
             )
         }
         viewModelScope.launch {
-            val page = withTimeoutOrNull(45_000) {
+            val page = withTimeoutOrNull(25_000) {
                 runCatching { loader(1) }.getOrNull()
             }
             if (generation != detailGeneration) return@launch
             val tracks = merge(
                 page?.items.orEmpty().map { plugin to it })
+            val failed = page == null
+            if (!failed && tracks.isNotEmpty()) {
+                detailCache["$sourceLabel|$title"] = tracks
+                // fix106 全量返回先渲染首屏行，再逐批补齐
+                var shown = minOf(50, tracks.size)
+                while (shown < tracks.size) {
+                    val batch = tracks.take(shown)
+                    _state.update { state ->
+                        val d = state.detail ?: return@update state
+                        state.copy(detail = d.copy(
+                            tracks = batch, loading = true))
+                    }
+                    kotlinx.coroutines.delay(50)
+                    if (generation != detailGeneration) return@launch
+                    shown = minOf(shown + 50, tracks.size)
+                }
+            }
             detailPage = 2
             _state.update { state ->
                 val detail = state.detail ?: return@update state
                 state.copy(
                     detail = detail.copy(
-                        tracks = tracks, loading = false,
+                        tracks = if (failed && detail.tracks.isNotEmpty())
+                            detail.tracks else tracks,
+                        loading = false, failed = failed,
                         hasMore = page != null && !page.isEnd &&
                             tracks.isNotEmpty(),
-                        // fix90 空详情只由详情页静态文案显示
-                        // 一行，不再 TransientNotice 重复两行
-                        message = null,
+                        message = if (failed)
+                            "加载失败/超时，可点重试" else null,
                     ),
                 )
             }
@@ -818,14 +854,26 @@ class DiscoverViewModel(
         val loader = detailLoader ?: return
         val plugin = detailPlugin ?: return
         val detail = _state.value.detail ?: return
-        if (detail.loading || !detail.hasMore) return
+        if (detail.loading) return
+        // fix106 失败重试走第一页重拉
+        if (detail.failed && detail.tracks.isEmpty()) {
+            val d = detail
+            openOnlineDetail(
+                title = d.title, coverUrl = d.coverUrl,
+                sourceLabel = d.sourceLabel,
+                description = d.description, plugin = plugin,
+                loader = loader,
+            )
+            return
+        }
+        if (!detail.hasMore) return
         val generation = detailGeneration
         val pageToLoad = detailPage
         _state.update {
             it.copy(detail = it.detail?.copy(loading = true))
         }
         viewModelScope.launch {
-            val page = withTimeoutOrNull(45_000) {
+            val page = withTimeoutOrNull(25_000) {
                 runCatching { loader(pageToLoad) }.getOrNull()
             }
             if (generation != detailGeneration) return@launch
@@ -843,7 +891,9 @@ class DiscoverViewModel(
                 state.copy(
                     detail = current.copy(
                         tracks = current.tracks + fresh,
-                        loading = false,
+                        loading = false, failed = page == null,
+                        message = if (page == null)
+                            "加载更多失败/超时，可重试" else null,
                         hasMore = page != null && !page.isEnd &&
                             fresh.isNotEmpty(),
                     ),
@@ -971,7 +1021,12 @@ class DiscoverViewModel(
     }
 
     fun refreshSources(reloadOnline: Boolean = true) {
-        val names = pluginManager.searchPlugins().map { it.manifest.name }
+        // fix106 全站插件顺序：常用在前（子分类/下拉同序）
+        val names = com.musicfusion.app.settings.SearchPriority.ordered(
+            pluginManager.searchPlugins().map { it.manifest.name },
+            sourceSettings.favoritePlugins,
+            sourceSettings.favoritesCustomized,
+        )
         val linkOnly = pluginManager.linkOnlyPlugins().map { it.manifest.name }
         _state.update {
             it.copy(
@@ -1091,9 +1146,17 @@ class DiscoverViewModel(
             (scope == com.musicfusion.app.ui.DiscoverScope.ALL &&
                 sourceSettings.showOnline)
         val searchable = pluginManager.searchPlugins()
-        val plugins = if (wantOnline) searchable
-            .filter { it.manifest.name in _state.value.selectedSources }
-        else emptyList()
+        val plugins = if (wantOnline) {
+            val selected = searchable
+                .filter { it.manifest.name in _state.value.selectedSources }
+            val order = com.musicfusion.app.settings.SearchPriority
+                .ordered(
+                    selected.map { it.manifest.name },
+                    sourceSettings.favoritePlugins,
+                    sourceSettings.favoritesCustomized,
+                )
+            selected.sortedBy { order.indexOf(it.manifest.name) }
+        } else emptyList()
         if (scope == com.musicfusion.app.ui.DiscoverScope.ONLINE &&
             plugins.isEmpty()
         ) {
@@ -1124,17 +1187,37 @@ class DiscoverViewModel(
                 searchPluginFilter = null,
             )
         }
+        // fix106 搜索同样抢占后台聚合
+        onlineJob?.cancel(); onlineJob = null; onlineKey = null
         searchKeyword = keyword
         searchPageNum = 1
         searchPluginsUsed = plugins
         searchJob?.cancel()
+        // fix106 同词缓存：5 分钟内先秒出上次结果，后台刷新替换
+        val cacheKey = keyword + "|" + scope.name + "|" +
+            plugins.joinToString(",") { it.manifest.name }
+        val cached = searchCache[cacheKey]?.takeIf {
+            System.currentTimeMillis() - it.atMs < 5 * 60_000 &&
+                it.results.isNotEmpty()
+        }
+        if (cached != null) {
+            _state.update {
+                it.copy(
+                    results = cached.results,
+                    searchHasMore = cached.hasMore,
+                    searchDoneCount = 0,
+                    searchTotalCount = plugins.size,
+                    searchFailedCount = 0,
+                )
+            }
+        }
         searchJob = viewModelScope.launch {
             val localResults = searchLocalLibrary(keyword, scope)
-            // fix66 渐进出结果：哪个插件先回先上屏，不等最慢插件
-            // awaitAll（旧口径一个插件卡满超时，全部结果一起迟到）。
+            // fix66 渐进出结果 + fix106 两梯队：常用插件并发先搜
+            // 逐个上屏，其余后台补齐；并发限流防 83 路同时抢
+            // 网络/CPU 全超时（旧口径无上限 launch 全超时报错）。
             val accumulated =
                 mutableListOf<Pair<LoadedPlugin, PluginTrack>>()
-            // fix76 Jellyfin 结果单独逐条列，不与本地/在线合并
             var jellyfinResults: List<MergedTrackUi> = emptyList()
             val wantJellyfin = jellyfinConnected() && (
                 scope == com.musicfusion.app.ui.DiscoverScope.NAS ||
@@ -1143,9 +1226,9 @@ class DiscoverViewModel(
             var failed = 0
             var anyHasMore = false
             var remaining = plugins.size + if (wantJellyfin) 1 else 0
+            var doneCount = 0
             fun publish() {
                 val onlineResults = merge(accumulated)
-                // 本地/NAS 在前；同歌在线来源并入本地条目，不重复列
                 val results = localResults.map { local ->
                     val match = onlineResults.firstOrNull {
                         normalize(it.title) == normalize(local.title) &&
@@ -1162,18 +1245,29 @@ class DiscoverViewModel(
                     }
                 } + jellyfinResults
                 val done = remaining == 0
+                if (done && results.isNotEmpty()) {
+                    searchCache[cacheKey] = SearchCacheEntry(
+                        results, System.currentTimeMillis(), anyHasMore)
+                }
                 _state.update {
                     it.copy(
-                        searching = !done, results = results,
-                        searchHasMore = anyHasMore,
+                        searching = !done,
+                        // 缓存刷新中先保留缓存结果，全部搜完再替换，
+                        // 避免结果先消失再逐个回来闪烁
+                        results = if (cached != null && !done)
+                            cached.results else results,
+                        searchHasMore = if (cached != null && !done)
+                            cached.hasMore else anyHasMore,
+                        searchDoneCount = doneCount,
+                        searchTotalCount = plugins.size,
+                        searchFailedCount = failed,
                         searchMessage = if (!done) null else when {
                             results.isNotEmpty() && failed > 0 ->
                                 "有 $failed 个来源搜索失败/超时，结果可能不全"
                             results.isEmpty() && plugins.isNotEmpty() &&
                                 failed == plugins.size ->
                                 "全部来源搜索失败/超时，请检查网络或插件是否可用"
-                            // fix85 本地/NAS 真实空由结果页明示
-                            // 共 0 条，不再叠一句换关键词
+                            // fix85 本地/NAS 真实空由结果页明示共0条
                             results.isEmpty() && (scope ==
                                 com.musicfusion.app.ui.DiscoverScope.LOCAL ||
                                 scope ==
@@ -1187,6 +1281,26 @@ class DiscoverViewModel(
                 }
             }
             if (plugins.isEmpty() && !wantJellyfin) publish()
+            val (tier1Names, _) =
+                com.musicfusion.app.settings.SearchPriority.tiers(
+                    plugins.map { it.manifest.name },
+                    sourceSettings.favoritePlugins,
+                    sourceSettings.favoritesCustomized,
+                )
+            val tier1 = plugins.filter { it.manifest.name in tier1Names }
+            val tier2 = plugins.filter { it.manifest.name !in tier1Names }
+            suspend fun searchOne(plugin: LoadedPlugin, timeoutMs: Long) {
+                val page = withTimeoutOrNull(timeoutMs) {
+                    runCatching { plugin.search(keyword) }.getOrNull()
+                }
+                if (page == null) failed++
+                if (page?.hasMore == true) anyHasMore = true
+                accumulated += page?.tracks.orEmpty()
+                    .map { plugin to it }
+                remaining--
+                doneCount++
+                publish()
+            }
             coroutineScope {
                 if (wantJellyfin) launch {
                     jellyfinResults = runCatching {
@@ -1197,20 +1311,17 @@ class DiscoverViewModel(
                     remaining--
                     publish()
                 }
-                plugins.forEach { plugin ->
-                    launch {
-                        val page = withTimeoutOrNull(20_000) {
-                            runCatching { plugin.search(keyword) }
-                                .getOrNull()
-                        }
-                        if (page == null) failed++
-                        if (page?.hasMore == true) anyHasMore = true
-                        accumulated += page?.tracks.orEmpty()
-                            .map { plugin to it }
-                        remaining--
-                        publish()
-                    }
-                }
+                // 第一梯队常用并发 6 路、单插件 15s 封顶
+                val gate1 = Semaphore(6)
+                tier1.map { plugin ->
+                    async { gate1.withPermit { searchOne(plugin, 15_000) } }
+                }.awaitAll()
+                // 第二梯队其余后台补齐并发 4 路、单插件 12s 封顶，
+                // 慢插件跳过标注失败数，不拖整页
+                val gate2 = Semaphore(4)
+                tier2.map { plugin ->
+                    async { gate2.withPermit { searchOne(plugin, 12_000) } }
+                }.awaitAll()
             }
         }
     }
@@ -1229,9 +1340,11 @@ class DiscoverViewModel(
             var anyHasMore = false
             var remaining = plugins.size
             coroutineScope {
+                val gate = Semaphore(6)
                 plugins.forEach { plugin ->
                     launch {
-                        val page = withTimeoutOrNull(20_000) {
+                      gate.withPermit {
+                        val page = withTimeoutOrNull(15_000) {
                             runCatching {
                                 plugin.search(keyword, nextPage)
                             }.getOrNull()
@@ -1257,6 +1370,7 @@ class DiscoverViewModel(
                                 },
                             )
                         }
+                      }
                     }
                 }
             }

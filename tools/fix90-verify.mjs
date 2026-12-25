@@ -17,8 +17,8 @@ const mine = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.k
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.20"') && gradle.includes("?: 420000"),
-  "version 0.4.20/420000");
+ok(gradle.includes('?: "0.4.21"') && gradle.includes("?: 421000"),
+  "version 0.4.21/421000");
 
 // MV 对接：getMvTabs/getMvList 优先、getMusicMv 取链、
 // getMvList 不再误作搜索
@@ -162,10 +162,12 @@ console.log(`\nfix90-verify: ${n} checks passed (final)`);
 
 // fix90 回归：歌单详情四平台 0 首（排队+慢接口吃完 15/20s）
 const discoverVm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
+// fix106 口径更新：详情 DETAIL 最高优先抢占后台，
+// 内层 20s/外层 25s + 失败明示重试，不再靠拉长等待
 ok(adapters.includes("getMusicSheetInfo") &&
-  adapters.includes("发现页后台刷新占插件上下文") &&
-  discoverVm.includes("withTimeoutOrNull(45_000)"),
-  "歌单/榜单详情超时 30s 详情页等待 45s 不被排队掐断");
+  adapters.includes("EvalPriority.DETAIL") &&
+  discoverVm.includes("withTimeoutOrNull(25_000)"),
+  "歌单/榜单详情 DETAIL优先 内20s外25s 失败重试");
 ok(!discoverVm.includes("这个集合没拉到歌曲"),
   "空详情文案只显示一行 不重复");
 console.log(`\nfix90-verify: ${n} checks passed (regression)`);

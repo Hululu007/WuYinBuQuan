@@ -216,10 +216,24 @@ fun CollectionDetailScreen(
                     )
                 } else if (!detail.loading && detail.tracks.isEmpty()) {
                     Text(
-                        "这个集合没拉到歌曲，可能插件不支持详情",
+                        if (detail.failed)
+                            "加载失败/超时，点下方重试"
+                        else "这个集合没拉到歌曲，可能插件不支持详情",
                         fontSize = tokens.bodySize,
                         color = tokens.onSurfaceMuted,
                     )
+                }
+                if (detail.loading && detail.tracks.isNotEmpty()) {
+                    Text(
+                        "已显示缓存歌曲，正在刷新…",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+                if (detail.failed && !detail.loading) {
+                    TextButton(onClick = onLoadMore) {
+                        Text("重试加载")
+                    }
                 }
             }
             itemsIndexed(detail.tracks) { index, track ->

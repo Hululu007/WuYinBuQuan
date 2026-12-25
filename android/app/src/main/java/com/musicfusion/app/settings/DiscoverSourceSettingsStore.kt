@@ -24,6 +24,10 @@ data class DiscoverSourceSettings(
     val order: List<String> = listOf("LOCAL", "NAS", "ONLINE"),
     /** 发现页 MV推荐横滑预览开关（设置›界面与导航›发现页）。 */
     val mvPreviewEnabled: Boolean = true,
+    /** fix106 常用插件（搜索第一梯队，勾选+拖放序，存插件名）。 */
+    val favoritePlugins: List<String> = emptyList(),
+    /** fix106 是否已自定义常用（false=默认主流平台网易云第一）。 */
+    val favoritesCustomized: Boolean = false,
 ) {
     val anyVisible: Boolean
         get() = showAll || showLocal || showNas || showOnline
@@ -49,6 +53,10 @@ class DiscoverSourceSettingsStore(
             showNas = dao.get(KEY_NAS) != "false",
             showOnline = dao.get(KEY_ONLINE) != "false",
             mvPreviewEnabled = dao.get(KEY_MV_PREVIEW) != "false",
+            favoritePlugins = dao.get(KEY_FAVORITES)
+                ?.split("\u0001")?.filter { it.isNotBlank() }
+                ?.distinct() ?: emptyList(),
+            favoritesCustomized = dao.get(KEY_FAVORITES_CUSTOM) == "true",
             order = dao.get(KEY_ORDER)?.split(",")
                 ?.filter { it in setOf("LOCAL", "NAS", "ONLINE") }
                 ?.distinct()
@@ -72,6 +80,15 @@ class DiscoverSourceSettingsStore(
         persist(KEY_NAS, safe.showNas)
         persist(KEY_ONLINE, safe.showOnline)
         persist(KEY_MV_PREVIEW, safe.mvPreviewEnabled)
+        persist(KEY_FAVORITES_CUSTOM, safe.favoritesCustomized)
+        scope.launch {
+            runCatching {
+                dao.put(AppSettingRow(
+                    KEY_FAVORITES,
+                    safe.favoritePlugins.joinToString("\u0001"),
+                ))
+            }
+        }
         scope.launch {
             runCatching {
                 dao.put(AppSettingRow(KEY_ORDER, safe.order.joinToString(",")))
@@ -92,5 +109,7 @@ class DiscoverSourceSettingsStore(
         const val KEY_ONLINE = "discover.show_online"
         const val KEY_ORDER = "discover.source_order"
         const val KEY_MV_PREVIEW = "discover.mv_preview"
+        const val KEY_FAVORITES = "discover.favorite_plugins"
+        const val KEY_FAVORITES_CUSTOM = "discover.favorites_customized"
     }
 }

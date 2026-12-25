@@ -33,6 +33,9 @@ interface JsRuntime {
  */
 object EvalPriority {
     const val PLAYBACK = 10
+    /** fix106 用户当前页详情（歌单/榜单/MV详情）最高优先，
+     * 抢占后台聚合/推荐排队，仅次于取链播放。 */
+    const val DETAIL = 9
     const val USER = 8
     const val LYRIC = 5
     const val BACKGROUND = -5
@@ -714,7 +717,7 @@ class MusicFreeAdapter(
                 """.trimIndent(),
                 // fix90 回归：发现页后台刷新占插件上下文时，
                 // 15s 易被排队+慢接口吃完致详情 0 首；给 30s。
-                timeoutMs = 30_000, priority = EvalPriority.USER,
+                timeoutMs = 20_000, priority = EvalPriority.DETAIL,
             )
         }.getOrNull()
         return parseTrackPage(json, page)
@@ -860,7 +863,7 @@ class MusicFreeAdapter(
                 """.trimIndent(),
                 // fix90 回归：发现页后台刷新占插件上下文时，
                 // 15s 易被排队+慢接口吃完致详情 0 首；给 30s。
-                timeoutMs = 30_000, priority = EvalPriority.USER,
+                timeoutMs = 20_000, priority = EvalPriority.DETAIL,
             )
         }.getOrNull()
         return parseTrackPage(json, page)

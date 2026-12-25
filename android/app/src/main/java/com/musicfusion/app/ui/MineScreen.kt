@@ -364,7 +364,7 @@ fun MineScreen(
             "播放控制 进度条 滑块 时间标签",
             SettingsPage.UI_NAV, sectionBase + 5),
         SettingsEntry("音源插件", "设置 › 插件与音源",
-            "插件 音源 导入 MusicFree LX 备份 订阅 GitHub Gitee " +
+            "插件 音源 导入 MusicFree LX 备份 订阅 GitHub Gitee 常用插件 搜索优先 优先顺序 " +
                 "加速代理 自动更新 一键更新",
             SettingsPage.PLUGINS, sectionBase + 1),
         SettingsEntry("NAS服务器", "设置 › 曲库与存储",
@@ -818,6 +818,46 @@ fun MineScreen(
                 Row {
                     TextButton(onClick = { showImportFileChooser = true }) { Text("导入文件") }
                     TextButton(onClick = { showImport = true }) { Text("导入 URL") }
+                }
+            }
+        }
+        item {
+            // fix106 常用插件（搜索优先）：勾选+拖放排序，
+            // 第一梯队先搜逐个上屏，其余后台补齐
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "常用插件（搜索优先）",
+                        fontSize = tokens.itemTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "勾选的常用插件聚合搜索时先搜先出结果，" +
+                            "其余插件后台补齐；长按拖放调整优先顺序" +
+                            "（最多 8 个）。未自定义时默认网易云、QQ、" +
+                            "酷狗、汽水等主流平台在前。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    FavoritePluginsEditor(
+                        names = state.plugins
+                            .filter {
+                                it.enabled &&
+                                    com.musicfusion.app.plugin
+                                        .PluginCapability.SEARCH in
+                                        it.capabilities
+                            }
+                            .map { it.name }.distinct(),
+                        settings = state.discoverSourceSettings,
+                        onChange = onDiscoverSourceSettingsChange,
+                    )
                 }
             }
         }
@@ -2893,6 +2933,159 @@ private fun VisualizerSettingsEditor(
             onCheckedChange = {
                 onChange(settings.copy(params = params.copy(showPeaks = it)))
             },
+        )
+    }
+}
+
+
+/**
+ * fix106 常用插件编辑器：已勾选长按拖放排序（同来源拖放手势），
+ * 未勾选搜索过滤后勾选加入（封顶 8 个），恢复默认清自定义。
+ */
+@Composable
+private fun FavoritePluginsEditor(
+    names: List<String>,
+    settings: DiscoverSourceSettings,
+    onChange: (DiscoverSourceSettings) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val favorites = com.musicfusion.app.settings.SearchPriority
+        .effectiveFavorites(
+            names, settings.favoritePlugins,
+            settings.favoritesCustomized,
+        )
+    var query by remember { mutableStateOf("") }
+    var localOrder by remember(favorites) { mutableStateOf(favorites) }
+    var dragName by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableStateOf(0f) }
+    val rowHeightPx = with(
+        androidx.compose.ui.platform.LocalDensity.current) {
+        52.dp.toPx()
+    }
+    fun save(list: List<String>) = onChange(
+        settings.copy(
+            favoritePlugins = list.distinct().take(8),
+            favoritesCustomized = true,
+        ),
+    )
+    if (names.isEmpty()) {
+        Text(
+            "暂无可搜索插件，导入后可在此勾选常用",
+            fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
+        )
+        return
+    }
+    Column {
+        localOrder.forEach { name ->
+            val isDragging = dragName == name
+            Row(
+                modifier = Modifier.fillMaxWidth().height(52.dp)
+                    .offset {
+                        androidx.compose.ui.unit.IntOffset(
+                            0, if (isDragging) dragOffset.toInt() else 0)
+                    }
+                    .pointerInput(name) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                dragName = name; dragOffset = 0f
+                            },
+                            onDragEnd = {
+                                dragName = null; dragOffset = 0f
+                                save(localOrder)
+                            },
+                            onDragCancel = {
+                                dragName = null; dragOffset = 0f
+                                localOrder = favorites
+                            },
+                        ) { change, dragAmount ->
+                            change.consume()
+                            dragOffset += dragAmount.y
+                            val idx = localOrder.indexOf(name)
+                            when {
+                                dragOffset > rowHeightPx / 2 &&
+                                    idx < localOrder.lastIndex -> {
+                                    localOrder = localOrder.toMutableList()
+                                        .also {
+                                            it[idx] = it[idx + 1]
+                                            it[idx + 1] = name
+                                        }
+                                    dragOffset -= rowHeightPx
+                                }
+                                dragOffset < -rowHeightPx / 2 && idx > 0 -> {
+                                    localOrder = localOrder.toMutableList()
+                                        .also {
+                                            it[idx] = it[idx - 1]
+                                            it[idx - 1] = name
+                                        }
+                                    dragOffset += rowHeightPx
+                                }
+                            }
+                        }
+                    },
+                verticalAlignment =
+                    androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Text("≡", modifier = Modifier.padding(end = 10.dp))
+                Text(
+                    name, fontSize = tokens.bodySize,
+                    modifier = Modifier.weight(1f),
+                )
+                Checkbox(
+                    checked = true,
+                    onCheckedChange = {
+                        save(localOrder.filter { it != name })
+                    },
+                )
+            }
+        }
+    }
+    OutlinedTextField(
+        value = query, onValueChange = { query = it },
+        label = { Text("搜索插件加入常用") },
+        singleLine = true, modifier = Modifier.fillMaxWidth(),
+    )
+    val others = names.filter { it !in favorites }
+        .filter {
+            query.isBlank() ||
+                it.contains(query.trim(), ignoreCase = true)
+        }
+    others.take(30).forEach { name ->
+        Row(
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            verticalAlignment =
+                androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Text(
+                name, fontSize = tokens.bodySize,
+                modifier = Modifier.weight(1f),
+            )
+            Checkbox(
+                checked = false,
+                enabled = favorites.size < 8,
+                onCheckedChange = { save(favorites + name) },
+            )
+        }
+    }
+    if (others.size > 30) Text(
+        "还有 ${others.size - 30} 个，输入关键词过滤",
+        fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+    )
+    if (favorites.size >= 8) Text(
+        "常用已满 8 个，先取消一个再添加",
+        fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+    )
+    Row {
+        TextButton(onClick = {
+            onChange(settings.copy(
+                favoritePlugins = emptyList(),
+                favoritesCustomized = false,
+            ))
+        }) { Text("恢复默认常用") }
+        if (!settings.favoritesCustomized) Text(
+            "当前为默认常用",
+            fontSize = tokens.captionSize,
+            color = tokens.onSurfaceMuted,
+            modifier = Modifier.padding(top = 14.dp),
         )
     }
 }

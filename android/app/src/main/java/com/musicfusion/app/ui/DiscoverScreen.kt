@@ -122,6 +122,10 @@ data class DiscoverUiState(
     val linkOnlySourceNames: List<String> = emptyList(),
     val results: List<MergedTrackUi> = emptyList(),
     val searching: Boolean = false,
+    /** fix106 搜索进度：已搜/总数/失败数（部分成功正常显示）。 */
+    val searchDoneCount: Int = 0,
+    val searchTotalCount: Int = 0,
+    val searchFailedCount: Int = 0,
     /** 搜索反馈文案（无插件/无结果/失败等），null = 无提示。 */
     val searchMessage: String? = null,
     val hasSearched: Boolean = false,
@@ -224,6 +228,8 @@ data class CollectionDetailUi(
     val message: String? = null,
     /** 可收藏为本地歌单（在线歌单/榜单为 true，本地集合为 false）。 */
     val collectable: Boolean = false,
+    /** fix106 详情加载失败/超时（明示重试，不静默 0 首）。 */
+    val failed: Boolean = false,
 )
 
 /** 推荐歌单卡（插件名 + 歌单名 + 封面 + 播放量文案）。 */
@@ -1844,7 +1850,14 @@ private fun SearchResultsPage(
             )
         }
         if (state.searching) Text(
-            "正在聚合搜索…", fontSize = tokens.bodySize,
+            if (state.searchTotalCount > 0)
+                "正在搜索…已搜 ${state.searchDoneCount}/" +
+                    "${state.searchTotalCount} 个来源" +
+                    if (state.searchFailedCount > 0)
+                        "（${state.searchFailedCount} 个失败/超时）"
+                    else ""
+            else "正在聚合搜索…",
+            fontSize = tokens.bodySize,
             color = tokens.onSurfaceMuted,
         )
         LazyColumn(
