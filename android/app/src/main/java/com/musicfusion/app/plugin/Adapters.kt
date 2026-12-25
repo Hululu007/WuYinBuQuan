@@ -488,7 +488,7 @@ class MusicFreeAdapter(
                 const r = await fn.call(p, cand);
                 return Array.isArray(r) ? r : (r && r.data) || [];
                 """.trimIndent(),
-                timeoutMs = 15_000, priority = EvalPriority.BACKGROUND,
+                timeoutMs = 15_000, priority = EvalPriority.USER,
             )
         }.getOrNull() ?: return emptyList()
         if (json == "null") return emptyList()
@@ -658,7 +658,10 @@ class MusicFreeAdapter(
         return chartTracks(first)
     }
 
-    /** 全部榜单展平（分组 data 展开）；每项保留 rawJson 回传详情。 */
+    /** 全部榜单展平（分组 data 展开）；每项保留 rawJson 回传详情。
+     *  fix104 榜单/标签/推荐歌单同 MV 推荐口径升 USER 优先级：
+     *  BACKGROUND 等锁封顶 5s，三段同插件串行时慢插件歌单段
+     *  排队超时吞空（真机全部模式只剩汽水音乐）。 */
     override suspend fun charts(): List<PluginChart> {
         val json = runCatching {
             runtime.evalJson(
@@ -675,7 +678,7 @@ class MusicFreeAdapter(
                 }
                 return out;
                 """.trimIndent(),
-                timeoutMs = 12_000, priority = EvalPriority.BACKGROUND,
+                timeoutMs = 15_000, priority = EvalPriority.USER,
             )
         }.getOrNull() ?: return emptyList()
         val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
@@ -748,7 +751,7 @@ class MusicFreeAdapter(
                 }
                 return out;
                 """.trimIndent(),
-                timeoutMs = 12_000, priority = EvalPriority.BACKGROUND,
+                timeoutMs = 15_000, priority = EvalPriority.USER,
             )
         }.getOrNull() ?: return emptyList()
         val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
@@ -807,7 +810,7 @@ class MusicFreeAdapter(
                 return { data: Array.isArray(data) ? data : [],
                   isEnd: !result || result.isEnd !== false };
                 """.trimIndent(),
-                timeoutMs = 12_000, priority = priority,
+                timeoutMs = 15_000, priority = priority,
             )
         }.getOrNull()
         val root = json?.let { runCatching { JSONObject(it) }.getOrNull() }

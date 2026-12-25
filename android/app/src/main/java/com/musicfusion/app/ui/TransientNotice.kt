@@ -38,7 +38,11 @@ const val NOTICE_FADE_MS = 600
 
 /** 进行中提示不自动消失（任务还在跑，消失会误以为已结束）。 */
 fun isTransientNotice(message: String): Boolean =
-    !message.startsWith("正在")
+    !message.startsWith("正在") &&
+        // fix104 订阅更新/导入结果常驻点按关闭，不 3 秒消失
+        !message.startsWith("订阅更新完成") &&
+        !message.startsWith("订阅更新失败") &&
+        !message.startsWith("订阅导入完成")
 
 @Composable
 fun TransientNotice(

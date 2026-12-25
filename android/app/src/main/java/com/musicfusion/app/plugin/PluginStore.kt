@@ -81,6 +81,19 @@ object PluginFormatDetector {
 class PluginImportException(message: String) : Exception(message)
 
 /**
+ * fix104 订阅更新补齐口径（纯逻辑，可单测）：清单条目
+ * 地址在本机已装插件 sourceUrl 中无对应即缺失成员，
+ * 更新时补齐安装；已装成员走版本对比更新，不重复装。
+ */
+object SubscriptionUpdateLogic {
+    fun missingEntries(
+        entries: List<PluginManager.SubscriptionEntry>,
+        installedSourceUrls: Set<String>,
+    ): List<PluginManager.SubscriptionEntry> =
+        entries.filter { it.url !in installedSourceUrls }
+}
+
+/**
  * fix92 删除订阅连带删插件的计数口径（纯逻辑，可单测）。
  * 现有数据每插件只存一个 subscriptionUrl，无多来源记录，
  * 无法区分「也被其他订阅/手动导入过」；最安全口径：
@@ -204,6 +217,8 @@ class PluginManager(
         val updated: List<InstalledPlugin>,
         val upToDate: Int,
         val failures: List<String>,
+        /** fix104 更新时补齐安装的清单缺失成员。 */
+        val added: List<InstalledPlugin> = emptyList(),
     )
 
     /**
@@ -320,8 +335,11 @@ class PluginManager(
 
     /**
      * 一键更新全部订阅插件：按订阅分组重拉清单/单文件，
-     * 只更新本机已装的订阅插件（清单新增插件不擅自安装，
-     * 需重新订阅导入）；版本相同计入已是最新不重装脚本。
+     * 更新本机已装成员并补齐清单里缺失的成员（fix104：
+     * 旧口径只更新已装、清单新增/此前导入失败的不装，
+     * 用户点一键更新后总数不变且无从知晓；订阅是用户
+     * 主动保存的，更新即按清单补齐，删掉的插件会装回）。
+     * 版本相同计入已是最新不重装脚本。
      * [onProgress] 逐个插件回调（已处理/总数/插件名）供 UI 显示进度。
      */
     suspend fun updateAllSubscriptions(
@@ -330,21 +348,14 @@ class PluginManager(
     ): SubscriptionUpdateResult =
         updateSubscriptions(null, onProgress)
 
-    /** fix82 更新单个订阅（列表逐个更新）；无已装成员则按订阅导入。 */
+    /** fix82 更新单个订阅（列表逐个更新）；fix104 无已装
+     *  成员也走同一更新路径按清单补齐，不再分叉导入。 */
     suspend fun updateSubscription(
         rawUrl: String,
         onProgress: (done: Int, total: Int, label: String) -> Unit =
             { _, _, _ -> },
     ): SubscriptionUpdateResult {
         val url = normalizeSubscriptionUrl(rawUrl)
-        val hasMember = storage.list().any {
-            (it.subscriptionUrl ?: it.sourceUrl) == url
-        }
-        if (!hasMember) {
-            val r = importSubscription(url)
-            return SubscriptionUpdateResult(
-                r.added + r.updated, 0, r.failures)
-        }
         return updateSubscriptions(setOf(url), onProgress)
     }
 
@@ -365,33 +376,106 @@ class PluginManager(
         onProgress: (done: Int, total: Int, label: String) -> Unit,
         onlyPluginId: String? = null,
     ): SubscriptionUpdateResult {
-        val installed = storage.list().filter {
+        val allInstalled = storage.list()
+        val installed = allInstalled.filter {
             onlyPluginId == null || it.id == onlyPluginId
         }
-        val subscriptions = installed
-            .mapNotNull { it.subscriptionUrl ?: it.sourceUrl }
-            .distinct()
+        // fix104 一键更新覆盖全部已保存订阅（含零成员订阅），
+        // 不只从已装成员反推；隐藏订阅（已删预设）不更新。
+        val settings = subscriptionSettings()
+        val subscriptions = buildList {
+            addAll(installed.mapNotNull {
+                it.subscriptionUrl ?: it.sourceUrl
+            })
+            if (onlyPluginId == null) addAll(
+                settings.subscriptions.map {
+                    normalizeSubscriptionUrl(it)
+                })
+            if (onlySubscriptions != null) addAll(onlySubscriptions)
+        }.distinct()
+            .filter { it !in settings.hiddenSubscriptions }
             .filter { onlySubscriptions == null || it in onlySubscriptions }
         if (subscriptions.isEmpty()) throw PluginImportException(
             "没有订阅插件：先用订阅地址导入，或用 URL 导入插件")
-        val total = installed.count {
-            (it.subscriptionUrl ?: it.sourceUrl) in subscriptions
-        }
-        var done = 0
-        val updated = mutableListOf<InstalledPlugin>()
-        var upToDate = 0
-        val failures = mutableListOf<String>()
-        for (sub in subscriptions) {
+        // 第一阶段拉全部订阅清单/单文件，算出总任务数
+        // （已装成员 + 清单缺失成员），进度分母先定再逐个处理，
+        // 不静默干等（fix104 过程信息可见）。
+        onProgress(0, 0, "正在读取订阅清单")
+        data class SubPlan(
+            val sub: String,
+            val members: List<InstalledPlugin>,
+            val body: String?,
+            val entries: List<SubscriptionEntry>?,
+            val missing: List<SubscriptionEntry>,
+            val error: String?,
+        )
+        val memberUrls = allInstalled.mapNotNull { it.sourceUrl }.toSet()
+        val plans = subscriptions.map { sub ->
             val members = installed.filter {
                 (it.subscriptionUrl ?: it.sourceUrl) == sub
             }
             try {
-                val token = storedToken(sub)
                 val body = fetchText(
-                    sub, "订阅地址", authToken = token)
+                    sub, "订阅地址", authToken = storedToken(sub))
                 if (PluginFormatDetector.detect(body) != null) {
-                    val remote = extractVersionHint(body)
-                    for (member in members) {
+                    SubPlan(sub, members, body, null, emptyList(), null)
+                } else {
+                    val entries = parseSubscriptionManifest(body, sub)
+                        ?: throw PluginImportException("订阅清单解析失败")
+                    // 缺失成员：清单条目地址本机无对应已装插件
+                    // （单插件单独更新不补齐，只动这一首）
+                    val missing = if (onlyPluginId != null) emptyList()
+                    else SubscriptionUpdateLogic.missingEntries(
+                        entries, memberUrls)
+                    SubPlan(sub, members, body, entries, missing, null)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                SubPlan(sub, members, null, null, emptyList(),
+                    humanFailure(e))
+            }
+        }
+        val total = plans.sumOf {
+            maxOf(it.members.size, 1) + it.missing.size
+        }
+        var done = 0
+        val updated = mutableListOf<InstalledPlugin>()
+        val added = mutableListOf<InstalledPlugin>()
+        var upToDate = 0
+        val failures = mutableListOf<String>()
+        val existingIds = allInstalled.map { it.id }.toMutableSet()
+        for (plan in plans) {
+            val sub = plan.sub
+            val members = plan.members
+            if (plan.error != null) {
+                failures += "$sub：${plan.error}"
+                done += maxOf(members.size, 1)
+                onProgress(done.coerceAtMost(total), total, sub)
+                continue
+            }
+            val body = plan.body!!
+            val token = storedToken(sub)
+            if (plan.entries == null) {
+                // 单文件订阅：无成员则补齐安装这一首
+                if (members.isEmpty()) {
+                    try {
+                        val plugin = importFromText(
+                            body, sourceUrl = sub, subscriptionUrl = sub,
+                            remoteVersion = extractVersionHint(body))
+                        if (plugin.id in existingIds) updated += plugin
+                        else { added += plugin; existingIds += plugin.id }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failures += "$sub：" + humanFailure(e)
+                    }
+                    done++; onProgress(done, total, sub)
+                    continue
+                }
+                val remote = extractVersionHint(body)
+                for (member in members) {
+                    try {
                         if (remote != null &&
                             compareVersions(remote, member.version) <= 0
                         ) {
@@ -399,59 +483,99 @@ class PluginManager(
                             upToDate++
                         } else {
                             updated += importFromText(
-                                body, sourceUrl = member.sourceUrl ?: sub,
-                                subscriptionUrl = sub, remoteVersion = remote)
+                                body,
+                                sourceUrl = member.sourceUrl ?: sub,
+                                subscriptionUrl = sub,
+                                remoteVersion = remote)
                         }
-                        done++; onProgress(done, total, member.name)
-                    }
-                    continue
-                }
-                val entries = parseSubscriptionManifest(body, sub)
-                    ?: throw PluginImportException("订阅清单解析失败")
-                for (member in members) {
-                    val entry = entries.firstOrNull {
-                        it.url == member.sourceUrl
-                    } ?: entries.firstOrNull {
-                        it.name != null && it.name == member.name
-                    }
-                    if (entry == null) {
-                        failures += "${member.name}：订阅清单中已无此插件"
-                        done++; onProgress(done, total, member.name)
-                        continue
-                    }
-                    if (entry.version != null &&
-                        compareVersions(entry.version, member.version) <= 0
-                    ) {
-                        persistRemoteVersion(member, entry.version)
-                        upToDate++
-                        done++; onProgress(done, total, member.name)
-                        continue
-                    }
-                    try {
-                        val script = fetchText(
-                            entry.url, "插件 ${member.name}",
-                            authToken = token, authBaseUrl = sub)
-                        updated += importFromText(
-                            script, sourceUrl = entry.url,
-                            subscriptionUrl = sub,
-                            remoteVersion = entry.version)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        failures += "${member.name}：" +
-                            humanFailure(e)
+                        failures += "${member.name}：" + humanFailure(e)
                     }
                     done++; onProgress(done, total, member.name)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                failures += "$sub：" + humanFailure(e)
-                done += members.size
-                onProgress(done.coerceAtMost(total), total, sub)
+                continue
+            }
+            val entries = plan.entries
+            for (member in members) {
+                val entry = entries.firstOrNull {
+                    it.url == member.sourceUrl
+                } ?: entries.firstOrNull {
+                    it.name != null && it.name == member.name
+                }
+                if (entry == null) {
+                    failures += "${member.name}：订阅清单中已无此插件"
+                    done++; onProgress(done, total, member.name)
+                    continue
+                }
+                if (entry.version != null &&
+                    compareVersions(entry.version, member.version) <= 0
+                ) {
+                    persistRemoteVersion(member, entry.version)
+                    upToDate++
+                    done++; onProgress(done, total, member.name)
+                    continue
+                }
+                try {
+                    val script = fetchText(
+                        entry.url, "插件 ${member.name}",
+                        authToken = token, authBaseUrl = sub)
+                    updated += importFromText(
+                        script, sourceUrl = entry.url,
+                        subscriptionUrl = sub,
+                        remoteVersion = entry.version)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failures += "${member.name}：" + humanFailure(e)
+                }
+                done++; onProgress(done, total, member.name)
+            }
+            // fix104 补齐缺失成员：6 路并发预取（同 fix102
+            // 导入口径），试运行落盘串行按清单序。
+            if (plan.missing.isNotEmpty()) {
+                val scripts = coroutineScope {
+                    val gate = Semaphore(6)
+                    plan.missing.map { entry ->
+                        async {
+                            gate.withPermit {
+                                runCatching {
+                                    fetchText(
+                                        entry.url,
+                                        "插件 ${entry.name ?: entry.url}",
+                                        authToken = token,
+                                        authBaseUrl = sub)
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                }
+                for ((entry, fetched) in plan.missing.zip(scripts)) {
+                    try {
+                        val script = fetched.getOrElse { throw it }
+                        val plugin = importFromText(
+                            script, sourceUrl = entry.url,
+                            subscriptionUrl = sub,
+                            remoteVersion = entry.version)
+                        if (plugin.id in existingIds) updated += plugin
+                        else {
+                            added += plugin
+                            existingIds += plugin.id
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failures += "${entry.name ?: entry.url}：" +
+                            humanFailure(e)
+                    }
+                    done++
+                    onProgress(done, total, entry.name ?: entry.url)
+                }
             }
         }
-        return SubscriptionUpdateResult(updated, upToDate, failures)
+        return SubscriptionUpdateResult(
+            updated, upToDate, failures, added)
     }
 
     /**

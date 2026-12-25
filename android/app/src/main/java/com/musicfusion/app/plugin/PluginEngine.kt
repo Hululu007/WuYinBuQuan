@@ -311,7 +311,10 @@ interface LoadedPlugin {
     suspend fun recommendedPlaylists(
         tag: PluginPlaylistTag?,
         page: Int,
-        priority: Int = EvalPriority.BACKGROUND,
+        // fix104 发现页可见区默认 USER：BACKGROUND 等锁封顶
+        // 5s，同插件榜单/歌单/MV 三段串行抢锁，慢插件歌单
+        // 段排队超时被吞成空，只剩最快的汽水音乐出卡。
+        priority: Int = EvalPriority.USER,
     ): PluginPage<PluginPlaylist> = PluginPage(emptyList(), page, isEnd = true)
 
     suspend fun recommendedPlaylists(): List<PluginPlaylist> =

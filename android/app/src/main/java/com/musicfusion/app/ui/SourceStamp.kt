@@ -10,7 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -139,7 +140,13 @@ fun BoxScope.SourceStampRowWatermark(
             .padding(end = 12.dp, top = 10.dp)
             .zIndex(0f)
             .alpha(0.65f)
-            .rotate(-12f)
+            // fix104 旋转支点钉右上角：旧口径绕中心旋转，
+            // 印戳宽度不同右边缘参差不齐；支点在右上角后
+            // 所有行印戳右边缘统一对齐容器右端-12dp。
+            .graphicsLayer {
+                rotationZ = -12f
+                transformOrigin = TransformOrigin(1f, 0f)
+            }
             .border(
                 1.dp, color,
                 RoundedCornerShape(tokens.cardRadius / 2),

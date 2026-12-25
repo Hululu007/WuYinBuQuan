@@ -161,6 +161,9 @@ data class DiscoverUiState(
     val recommendedPlaylists: List<PlaylistCardUi> = emptyList(),
     val playlistsHasMore: Boolean = false,
     val playlistsLoading: Boolean = false,
+    /** fix104 榜单/MV 段加载中（空时显示占位不整段隐藏）。 */
+    val chartsLoading: Boolean = false,
+    val mvsLoading: Boolean = false,
     /** MV 推荐横滑（插件有数据才显示，点卡直接播 MV）。 */
     val mvRecommendations: List<MvCardUi> = emptyList(),
     /** 榜单卡片墙（全部=交错，单插件=全部榜单；点卡进详情不展开）。 */
@@ -679,7 +682,8 @@ fun DiscoverScreen(
                     }
                 }
                 if (state.recommendedPlaylists.isNotEmpty() ||
-                    state.playlistTags.isNotEmpty()) {
+                    state.playlistTags.isNotEmpty() ||
+                    state.playlistsLoading) {
                     item {
                         Column {
                             OnlineSectionHeader(
@@ -716,7 +720,7 @@ fun DiscoverScreen(
                             if (state.recommendedPlaylists.isEmpty()) {
                                 Text(
                                     if (state.playlistsLoading)
-                                        "正在加载推荐歌单…"
+                                        "正在加载各平台推荐歌单…"
                                     else "这个分类下暂无推荐歌单",
                                     fontSize = tokens.bodySize,
                                     color = tokens.onSurfaceMuted,
@@ -761,7 +765,8 @@ fun DiscoverScreen(
                     }
                 }
                 if (mvPreviewEnabled &&
-                    state.mvRecommendations.isNotEmpty()) {
+                    (state.mvRecommendations.isNotEmpty() ||
+                        state.mvsLoading)) {
                     item {
                         Column {
                             OnlineSectionHeader(
@@ -770,6 +775,13 @@ fun DiscoverScreen(
                                 selected = state.selectedOnlinePlugin,
                                 onSelect = onSelectOnlinePlugin,
                             )
+                            if (state.mvRecommendations.isEmpty()) {
+                                Text(
+                                    "正在加载各平台 MV 推荐…",
+                                    fontSize = tokens.bodySize,
+                                    color = tokens.onSurfaceMuted,
+                                )
+                            }
                             LazyRow(
                                 horizontalArrangement = Arrangement
                                     .spacedBy(tokens.itemSpacing),
@@ -787,7 +799,8 @@ fun DiscoverScreen(
                         }
                     }
                 }
-                if (state.chartCards.isNotEmpty()) {
+                if (state.chartCards.isNotEmpty() ||
+                    state.chartsLoading) {
                     item {
                         OnlineSectionHeader(
                             title = "榜单",
@@ -795,6 +808,15 @@ fun DiscoverScreen(
                             selected = state.selectedOnlinePlugin,
                             onSelect = onSelectOnlinePlugin,
                         )
+                    }
+                    if (state.chartCards.isEmpty()) {
+                        item {
+                            Text(
+                                "正在加载各平台榜单…",
+                                fontSize = tokens.bodySize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
                     }
                     // 榜单卡片墙：点卡进集合详情页，发现页不展开歌曲
                     itemsIndexed(visibleChartCards.chunked(2)) {

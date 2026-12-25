@@ -268,7 +268,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     // fix42：设置页提示一次性显示，结果类提示 3 秒自动消失不残留
     LaunchedEffect(mineMessage) {
         val msg = mineMessage
-        if (msg != null && !msg.startsWith("正在")) {
+        // fix104 订阅更新/导入结果常驻到点按关闭：旧口径
+        // 3 秒消失，用户没看到过程与失败信息。
+        if (msg != null && !msg.startsWith("正在") &&
+            !msg.startsWith("订阅更新完成") &&
+            !msg.startsWith("订阅更新失败") &&
+            !msg.startsWith("订阅导入完成")) {
             kotlinx.coroutines.delay(3000)
             if (mineMessage == msg) mineMessage = null
         }
@@ -457,16 +462,19 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         val r = container.pluginManager
                             .updateAllSubscriptions { done, total, label ->
                                 mineMessage = "正在自动更新订阅插件…" +
-                                    " $done/$total $label"
+                                    if (total > 0) " $done/$total $label"
+                                    else " $label"
                             }
-                        for (plugin in r.updated) {
+                        for (plugin in r.added + r.updated) {
                             container.pluginManifestSync
                                 .pushManifest(plugin)
                         }
                         container.discoverViewModel.refreshSources()
                         pluginUpdatableCount = 0
-                        mineMessage = "订阅插件已自动更新 " +
-                            "${r.updated.size} 个" +
+                        mineMessage = "订阅更新完成：新增 " +
+                            "${r.added.size}，已更新 " +
+                            "${r.updated.size}，已是最新 " +
+                            "${r.upToDate}" +
                             if (r.failures.isNotEmpty())
                                 "，失败 ${r.failures.size} 个" else ""
                     }
@@ -2008,9 +2016,11 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                             done, total, label ->
                                             mineMessage =
                                                 "正在更新订阅插件…" +
-                                                    " $done/$total $label"
+                                                    if (total > 0)
+                                                        " $done/$total $label"
+                                                    else " $label"
                                         }
-                                    for (plugin in r.updated) {
+                                    for (plugin in r.added + r.updated) {
                                         container.pluginManifestSync
                                             .pushManifest(plugin)
                                     }
@@ -2018,7 +2028,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                         .refreshSources()
                                     pluginUpdatableCount = 0
                                     buildString {
-                                        append("订阅更新完成：已更新 ")
+                                        append("订阅更新完成：新增 ")
+                                        append(r.added.size)
+                                        append("，已更新 ")
                                         append(r.updated.size)
                                         append("，已是最新 ")
                                         append(r.upToDate)
@@ -2026,10 +2038,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                             append("，失败 ")
                                             append(r.failures.size)
                                             append("（")
-                                            append(r.failures
+                                            append(r.failures.take(5)
                                                 .joinToString("；"))
+                                            if (r.failures.size > 5)
+                                                append("；等 " +
+                                                    "${r.failures.size} 个")
                                             append("）")
                                         }
+                                        append("（点按关闭）")
                                     }
                                 }.getOrElse {
                                     "订阅更新失败：" +
@@ -2058,21 +2074,30 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                             done, total, label ->
                                             mineMessage =
                                                 "正在更新订阅…" +
-                                                    " $done/$total $label"
+                                                    if (total > 0)
+                                                        " $done/$total $label"
+                                                    else " $label"
                                         }
-                                    for (plugin in r.updated) {
+                                    for (plugin in r.added + r.updated) {
                                         container.pluginManifestSync
                                             .pushManifest(plugin)
                                     }
                                     container.discoverViewModel
                                         .refreshSources()
-                                    "订阅更新完成：已更新 " +
+                                    "订阅更新完成：新增 " +
+                                        "${r.added.size}，已更新 " +
                                         "${r.updated.size}，已是最新 " +
                                         "${r.upToDate}" +
-                                        if (r.failures.isNotEmpty())
+                                        (if (r.failures.isNotEmpty())
                                             "，失败 " +
-                                                r.failures.joinToString("；")
-                                        else ""
+                                                "${r.failures.size}（" +
+                                                r.failures.take(5)
+                                                    .joinToString("；") +
+                                                (if (r.failures.size > 5)
+                                                    "；等 " +
+                                                        "${r.failures.size} 个"
+                                                else "") + "）"
+                                        else "") + "（点按关闭）"
                                 }.getOrElse {
                                     "订阅更新失败：" +
                                         (it.message ?: "未知错误")

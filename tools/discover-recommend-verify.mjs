@@ -180,7 +180,7 @@ check("三标题下拉同步过滤", (discover.match(/OnlineSectionHeader\(/g) |
   discover.includes('selected ?: "全部"') &&
   discover.includes("onSelectOnlinePlugin"));
 check("在线音乐小字灰色紧跟标题", discover.includes('"在线音乐", fontSize = tokens.captionSize'));
-check("全部每插件一个代表榜", discoverVm.includes("charts.firstOrNull()"));
+check("全部每插件一个代表榜", discoverVm.includes("cs.firstOrNull()"));
 check("单平台六个封顶加查看全部", discover.includes("state.chartCards.take(6)") &&
   discover.includes("查看全部榜单") && discover.includes("AllChartsPage("));
 check("搜索结果单独页加分页", discover.includes("SearchResultsPage(") &&
@@ -202,7 +202,7 @@ check("fix45插件加载中不误报无插件", discover.includes("pluginsLoadin
 check("fix45发现页缓存先展示后刷新", discoverVm.includes("restoreOnlineCache()") &&
   discoverVm.includes("persistOnlineCache()") &&
   discoverVm.includes("discover.online_cache") &&
-  discoverVm.includes("fresh.ifEmpty { it.chartCards }"));
+  discoverVm.includes("it.chartCards") && discoverVm.includes("逐插件到达即上屏"));
 check("fix45封面磁盘缓存", mainActivity.includes("cover_cache") &&
   mainActivity.includes("DiskCache.Builder()") &&
   coverImage.includes("diskCachePolicy"));

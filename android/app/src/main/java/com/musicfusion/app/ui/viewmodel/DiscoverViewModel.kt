@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -302,6 +303,8 @@ class DiscoverViewModel(
                 onlinePlugins = plugins.map { p -> p.manifest.name },
                 selectedOnlinePlugin = selected?.manifest?.name,
                 playlistsLoading = true,
+                chartsLoading = true,
+                mvsLoading = true,
             )
         }
         // fix66 分段上屏：三段并发、哪段先回哪段先显示。旧口径
@@ -310,66 +313,140 @@ class DiscoverViewModel(
         onlineJob = viewModelScope.launch {
             coroutineScope {
                 if (selected == null) {
+                    // fix104 逐插件到达即上屏：旧口径每段 awaitAll
+                    // 等最慢插件，首屏长时间只有缓存/先到平台，
+                    // 用户误以为只有一个平台。到达顺序不影响
+                    // 交错混排（按插件名单序重排）。
                     launch {
-                        val perCharts = plugins.map { plugin ->
-                            async { plugin to fetchCharts(plugin) }
-                        }.awaitAll()
-                        if (onlineKey != key) return@launch
-                        // 全部时每插件只列一个代表榜，所有平台列出
-                        chartSources = perCharts.mapNotNull { (plugin, charts) ->
-                            charts.firstOrNull()?.let { plugin to it }
-                        }
-                        val fresh = chartSources.mapIndexed { i, (pl, c) ->
-                            chartCardUi(i, pl, c)
-                        }
-                        _state.update {
-                            it.copy(chartCards =
-                                fresh.ifEmpty { it.chartCards })
-                        }
-                        persistOnlineCache()
-                    }
-                    launch {
-                        val perPlaylists = plugins.map { plugin ->
-                            async {
-                                plugin to fetchPlaylists(plugin, null).items
+                        val acc = mutableMapOf<String, Pair<LoadedPlugin,
+                            List<com.musicfusion.app.plugin.PluginChart>>>()
+                        val lock = kotlinx.coroutines.sync.Mutex()
+                        coroutineScope {
+                            plugins.forEach { plugin ->
+                                launch {
+                                    val charts = fetchCharts(plugin)
+                                    lock.withLock {
+                                        acc[plugin.manifest.id] =
+                                            plugin to charts
+                                        if (onlineKey != key) return@withLock
+                                        val ordered = plugins.mapNotNull {
+                                            acc[it.manifest.id]
+                                        }
+                                        chartSources = ordered.mapNotNull {
+                                                (pl, cs) ->
+                                            cs.firstOrNull()?.let { pl to it }
+                                        }
+                                        val fresh = chartSources
+                                            .mapIndexed { i, (pl, c) ->
+                                                chartCardUi(i, pl, c)
+                                            }
+                                        _state.update {
+                                            it.copy(
+                                                chartCards = fresh.ifEmpty {
+                                                    it.chartCards
+                                                },
+                                                chartsLoading =
+                                                    acc.size < plugins.size,
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        }.awaitAll()
-                        if (onlineKey != key) return@launch
-                        playlistSources = interleave(perPlaylists.map {
-                                (plugin, sheets) -> sheets.map { plugin to it } })
-                        val fresh = playlistSources.mapIndexed { i, (pl, s) ->
-                            playlistCardUi(i, pl, s)
                         }
-                        _state.update {
-                            it.copy(
-                                playlistTags = emptyList(),
-                                selectedTagIndex = -1,
-                                playlistsHasMore = false,
-                                playlistsLoading = false,
-                                recommendedPlaylists =
-                                    fresh.ifEmpty {
-                                        it.recommendedPlaylists
-                                    },
-                            )
+                        if (onlineKey == key) {
+                            _state.update { it.copy(chartsLoading = false) }
+                            persistOnlineCache()
                         }
-                        persistOnlineCache()
                     }
                     launch {
-                        val perMvs = plugins.map { plugin ->
-                            async { plugin to fetchMvs(plugin) }
-                        }.awaitAll()
-                        if (onlineKey != key) return@launch
-                        mvSources = interleave(perMvs.map { (plugin, mvs) ->
-                            mvs.map { plugin to it }
-                        })
-                        val fresh = mvSources.mapIndexed { i, (pl, m) ->
-                            mvCardUi(i, pl, m)
+                        val acc = mutableMapOf<String, Pair<LoadedPlugin,
+                            List<com.musicfusion.app.plugin.PluginPlaylist>>>()
+                        val lock = kotlinx.coroutines.sync.Mutex()
+                        coroutineScope {
+                            plugins.forEach { plugin ->
+                                launch {
+                                    val sheets =
+                                        fetchPlaylists(plugin, null).items
+                                    lock.withLock {
+                                        acc[plugin.manifest.id] =
+                                            plugin to sheets
+                                        if (onlineKey != key) return@withLock
+                                        val ordered = plugins.mapNotNull {
+                                            acc[it.manifest.id]
+                                        }
+                                        playlistSources = interleave(
+                                            ordered.map { (pl, ss) ->
+                                                ss.map { pl to it }
+                                            })
+                                        val fresh = playlistSources
+                                            .mapIndexed { i, (pl, sh) ->
+                                                playlistCardUi(i, pl, sh)
+                                            }
+                                        _state.update {
+                                            it.copy(
+                                                playlistTags = emptyList(),
+                                                selectedTagIndex = -1,
+                                                playlistsHasMore = false,
+                                                playlistsLoading =
+                                                    acc.size < plugins.size,
+                                                recommendedPlaylists =
+                                                    fresh.ifEmpty {
+                                                        it.recommendedPlaylists
+                                                    },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        _state.update {
-                            it.copy(mvRecommendations =
-                                fresh.ifEmpty { it.mvRecommendations })
+                        if (onlineKey == key) {
+                            _state.update {
+                                it.copy(playlistsLoading = false)
+                            }
+                            persistOnlineCache()
                         }
-                        persistOnlineCache()
+                    }
+                    launch {
+                        val acc = mutableMapOf<String, Pair<LoadedPlugin,
+                            List<com.musicfusion.app.plugin.MvCandidate>>>()
+                        val lock = kotlinx.coroutines.sync.Mutex()
+                        coroutineScope {
+                            plugins.forEach { plugin ->
+                                launch {
+                                    val mvs = fetchMvs(plugin)
+                                    lock.withLock {
+                                        acc[plugin.manifest.id] =
+                                            plugin to mvs
+                                        if (onlineKey != key) return@withLock
+                                        val ordered = plugins.mapNotNull {
+                                            acc[it.manifest.id]
+                                        }
+                                        mvSources = interleave(
+                                            ordered.map { (pl, ms) ->
+                                                ms.map { pl to it }
+                                            })
+                                        val fresh = mvSources
+                                            .mapIndexed { i, (pl, m) ->
+                                                mvCardUi(i, pl, m)
+                                            }
+                                        _state.update {
+                                            it.copy(
+                                                mvRecommendations =
+                                                    fresh.ifEmpty {
+                                                        it.mvRecommendations
+                                                    },
+                                                mvsLoading =
+                                                    acc.size < plugins.size,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (onlineKey == key) {
+                            _state.update { it.copy(mvsLoading = false) }
+                            persistOnlineCache()
+                        }
                     }
                 } else {
                     launch {
@@ -377,10 +454,12 @@ class DiscoverViewModel(
                         if (onlineKey != key) return@launch
                         chartSources = charts.map { selected to it }
                         _state.update {
-                            it.copy(chartCards =
-                                chartSources.mapIndexed { i, (pl, c) ->
-                                    chartCardUi(i, pl, c)
-                                })
+                            it.copy(
+                                chartsLoading = false,
+                                chartCards =
+                                    chartSources.mapIndexed { i, (pl, c) ->
+                                        chartCardUi(i, pl, c)
+                                    })
                         }
                     }
                     launch {
@@ -410,10 +489,12 @@ class DiscoverViewModel(
                         if (onlineKey != key) return@launch
                         mvSources = mvs.map { selected to it }
                         _state.update {
-                            it.copy(mvRecommendations =
-                                mvSources.mapIndexed { i, (pl, m) ->
-                                    mvCardUi(i, pl, m)
-                                })
+                            it.copy(
+                                mvsLoading = false,
+                                mvRecommendations =
+                                    mvSources.mapIndexed { i, (pl, m) ->
+                                        mvCardUi(i, pl, m)
+                                    })
                         }
                     }
                 }
@@ -446,7 +527,7 @@ class DiscoverViewModel(
         }
         // 外层超时须 > 等锁封顶5s+执行12s，否则未执行先被外层
         // 取消、空结果进负缓存（旧口径外层15s叠内层必误杀慢插件）
-        val charts = withTimeoutOrNull(20_000) {
+        val charts = withTimeoutOrNull(25_000) {
             runCatching { plugin.charts() }.getOrNull()
         }.orEmpty()
         cache.charts = charts
@@ -463,7 +544,7 @@ class DiscoverViewModel(
                 System.currentTimeMillis() - cache.tagsAt <
                 NEGATIVE_CACHE_TTL_MS) return it
         }
-        val tags = withTimeoutOrNull(20_000) {
+        val tags = withTimeoutOrNull(25_000) {
             runCatching { plugin.playlistTags() }.getOrNull()
         }.orEmpty()
         cache.tags = tags
@@ -503,7 +584,7 @@ class DiscoverViewModel(
                 (cache.playlistsAt[key] ?: 0L) <
                 NEGATIVE_CACHE_TTL_MS) return it
         }
-        val page = withTimeoutOrNull(20_000) {
+        val page = withTimeoutOrNull(25_000) {
             runCatching { plugin.recommendedPlaylists(tag, 1) }.getOrNull()
         }
         val accum = PlaylistAccum(
@@ -551,7 +632,7 @@ class DiscoverViewModel(
             val tag = tags.getOrNull(_state.value.selectedTagIndex)
             val accum = fetchPlaylists(plugin, tag)
             if (!accum.isEnd) {
-                val page = withTimeoutOrNull(20_000) {
+                val page = withTimeoutOrNull(25_000) {
                     runCatching {
                         plugin.recommendedPlaylists(
                             tag, accum.nextPage,
