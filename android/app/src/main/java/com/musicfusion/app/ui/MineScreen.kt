@@ -364,7 +364,7 @@ fun MineScreen(
             "播放控制 进度条 滑块 时间标签",
             SettingsPage.UI_NAV, sectionBase + 5),
         SettingsEntry("音源插件", "设置 › 插件与音源",
-            "插件 音源 导入 MusicFree LX 备份 订阅 GitHub Gitee 常用插件 搜索优先 优先顺序 " +
+            "插件 音源 导入 MusicFree LX 备份 订阅 GitHub Gitee 常用插件 搜索优先 优先顺序 榜单常用平台 " +
                 "加速代理 自动更新 一键更新",
             SettingsPage.PLUGINS, sectionBase + 1),
         SettingsEntry("NAS服务器", "设置 › 曲库与存储",
@@ -854,6 +854,42 @@ fun MineScreen(
                                         .PluginCapability.SEARCH in
                                         it.capabilities
                             }
+                            .map { it.name }.distinct(),
+                        settings = state.discoverSourceSettings,
+                        onChange = onDiscoverSourceSettingsChange,
+                    )
+                }
+            }
+        }
+        item {
+            // fix107 榜单常用平台：榜单墙默认三行6个，
+            // 勾选+拖放排序，下拉仍可选长尾平台看全部榜单
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "榜单常用平台",
+                        fontSize = tokens.itemTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "发现页榜单默认只显示这几个平台（三行 6 个），" +
+                            "长按拖放调整顺序（最多 6 个）；" +
+                            "榜单下拉仍可选择其他平台看全部榜单。" +
+                            "未自定义时默认网易云、汽水、QQ、酷狗、" +
+                            "酷我、咪咕。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    ChartFavoritesEditor(
+                        names = state.plugins
+                            .filter { it.enabled }
                             .map { it.name }.distinct(),
                         settings = state.discoverSourceSettings,
                         onChange = onDiscoverSourceSettingsChange,
@@ -2947,13 +2983,69 @@ private fun FavoritePluginsEditor(
     names: List<String>,
     settings: DiscoverSourceSettings,
     onChange: (DiscoverSourceSettings) -> Unit,
-) {
-    val tokens = LocalMusicFusionTokens.current
-    val favorites = com.musicfusion.app.settings.SearchPriority
+) = FavoriteEditor(
+    names = names,
+    favorites = com.musicfusion.app.settings.SearchPriority
         .effectiveFavorites(
             names, settings.favoritePlugins,
             settings.favoritesCustomized,
-        )
+        ),
+    max = 8,
+    customized = settings.favoritesCustomized,
+    emptyText = "暂无可搜索插件，导入后可在此勾选常用",
+    searchLabel = "搜索插件加入常用",
+    onSave = { list ->
+        onChange(settings.copy(
+            favoritePlugins = list, favoritesCustomized = true))
+    },
+    onReset = {
+        onChange(settings.copy(
+            favoritePlugins = emptyList(),
+            favoritesCustomized = false))
+    },
+)
+
+/** fix107 榜单常用平台编辑器（同常用插件手势，封顶 6）。 */
+@Composable
+private fun ChartFavoritesEditor(
+    names: List<String>,
+    settings: DiscoverSourceSettings,
+    onChange: (DiscoverSourceSettings) -> Unit,
+) = FavoriteEditor(
+    names = names,
+    favorites = com.musicfusion.app.settings.ChartPriority
+        .effectiveFavorites(
+            names, settings.chartFavoritePlugins,
+            settings.chartFavoritesCustomized,
+        ),
+    max = 6,
+    customized = settings.chartFavoritesCustomized,
+    emptyText = "暂无已启用插件，导入后可在此勾选榜单常用",
+    searchLabel = "搜索插件加入榜单常用",
+    onSave = { list ->
+        onChange(settings.copy(
+            chartFavoritePlugins = list,
+            chartFavoritesCustomized = true))
+    },
+    onReset = {
+        onChange(settings.copy(
+            chartFavoritePlugins = emptyList(),
+            chartFavoritesCustomized = false))
+    },
+)
+
+@Composable
+private fun FavoriteEditor(
+    names: List<String>,
+    favorites: List<String>,
+    max: Int,
+    customized: Boolean,
+    emptyText: String,
+    searchLabel: String,
+    onSave: (List<String>) -> Unit,
+    onReset: () -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
     var query by remember { mutableStateOf("") }
     var localOrder by remember(favorites) { mutableStateOf(favorites) }
     var dragName by remember { mutableStateOf<String?>(null) }
@@ -2962,15 +3054,11 @@ private fun FavoritePluginsEditor(
         androidx.compose.ui.platform.LocalDensity.current) {
         52.dp.toPx()
     }
-    fun save(list: List<String>) = onChange(
-        settings.copy(
-            favoritePlugins = list.distinct().take(8),
-            favoritesCustomized = true,
-        ),
-    )
+    fun save(list: List<String>) =
+        onSave(list.distinct().take(max))
     if (names.isEmpty()) {
         Text(
-            "暂无可搜索插件，导入后可在此勾选常用",
+            emptyText,
             fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
         )
         return
@@ -3041,7 +3129,7 @@ private fun FavoritePluginsEditor(
     }
     OutlinedTextField(
         value = query, onValueChange = { query = it },
-        label = { Text("搜索插件加入常用") },
+        label = { Text(searchLabel) },
         singleLine = true, modifier = Modifier.fillMaxWidth(),
     )
     val others = names.filter { it !in favorites }
@@ -3061,7 +3149,7 @@ private fun FavoritePluginsEditor(
             )
             Checkbox(
                 checked = false,
-                enabled = favorites.size < 8,
+                enabled = favorites.size < max,
                 onCheckedChange = { save(favorites + name) },
             )
         }
@@ -3070,18 +3158,13 @@ private fun FavoritePluginsEditor(
         "还有 ${others.size - 30} 个，输入关键词过滤",
         fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
     )
-    if (favorites.size >= 8) Text(
-        "常用已满 8 个，先取消一个再添加",
+    if (favorites.size >= max) Text(
+        "已满 $max 个，先取消一个再添加",
         fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
     )
     Row {
-        TextButton(onClick = {
-            onChange(settings.copy(
-                favoritePlugins = emptyList(),
-                favoritesCustomized = false,
-            ))
-        }) { Text("恢复默认常用") }
-        if (!settings.favoritesCustomized) Text(
+        TextButton(onClick = onReset) { Text("恢复默认常用") }
+        if (!customized) Text(
             "当前为默认常用",
             fontSize = tokens.captionSize,
             color = tokens.onSurfaceMuted,

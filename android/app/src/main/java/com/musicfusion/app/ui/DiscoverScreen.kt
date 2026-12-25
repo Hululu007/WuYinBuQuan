@@ -179,6 +179,8 @@ data class DiscoverUiState(
     val mvRecommendations: List<MvCardUi> = emptyList(),
     /** 榜单卡片墙（全部=交错，单插件=全部榜单；点卡进详情不展开）。 */
     val chartCards: List<ChartCardUi> = emptyList(),
+    /** fix107 榜单墙默认显示的常用平台数（其余点「更多」展开）。 */
+    val chartFavoriteCount: Int = 0,
     /** 集合详情页（歌单/榜单/收藏/本地/我的歌单共用），null=发现态。 */
     val detail: CollectionDetailUi? = null,
 ) {
@@ -569,10 +571,21 @@ fun DiscoverScreen(
         // → 最近播放；三处标题右侧插件下拉同步过滤，搜索结果单独页。
         // 卡片只用真实数据，无数据整段隐藏，不编造。
         val showRecommendations = true
-        // 榜单可见卡：全部=每插件一个代表榜（VM 已取），
+        // 榜单可见卡：全部=默认只露常用平台（fix107，不足6个
+        // 按实际数），点「更多在线音乐平台榜单」展开其余；
         // 单平台最多三排六个，超过出「查看全部榜单」按钮
-        val visibleChartCards = if (state.selectedOnlinePlugin == null)
-            state.chartCards else state.chartCards.take(6)
+        var chartsExpanded by remember(state.selectedOnlinePlugin) {
+            mutableStateOf(false)
+        }
+        val visibleChartCards = when {
+            state.selectedOnlinePlugin != null ->
+                state.chartCards.take(6)
+            chartsExpanded -> state.chartCards
+            else -> state.chartCards.take(state.chartFavoriteCount)
+        }
+        val showMoreChartsButton =
+            state.selectedOnlinePlugin == null &&
+                state.chartCards.size > state.chartFavoriteCount
         val showAllChartsButton = state.selectedOnlinePlugin != null &&
             state.chartCards.size > 6
         val continueEntryCount = listOf(
@@ -589,9 +602,11 @@ fun DiscoverScreen(
                     state.playlistTags.isNotEmpty()) 1 else 0) +
                 (if (mvPreviewEnabled &&
                     state.mvRecommendations.isNotEmpty()) 1 else 0) +
-                (if (visibleChartCards.isNotEmpty())
+                (if (visibleChartCards.isNotEmpty() ||
+                    state.chartCards.isNotEmpty())
                     1 + (visibleChartCards.size + 1) / 2 +
-                        (if (showAllChartsButton) 1 else 0) else 0)
+                        (if (showAllChartsButton ||
+                            showMoreChartsButton) 1 else 0) else 0)
         Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -848,6 +863,24 @@ fun DiscoverScreen(
                                 )
                             }
                             if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    if (showMoreChartsButton) {
+                        item {
+                            TextButton(
+                                onClick = {
+                                    chartsExpanded = !chartsExpanded
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    if (chartsExpanded)
+                                        "收起更多在线音乐平台榜单"
+                                    else "更多在线音乐平台榜单" +
+                                        "（还有 ${state.chartCards.size -
+                                            state.chartFavoriteCount} 个）›",
+                                )
+                            }
                         }
                     }
                     if (showAllChartsButton) {

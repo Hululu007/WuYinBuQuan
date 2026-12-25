@@ -114,7 +114,17 @@ class DiscoverViewModel(
                     playCountText = str(o, "play"),
                 )
             }
-            val charts = cards("charts").mapIndexed { i, o ->
+            // fix107 缓存榜单卡只留榜单常用平台（旧缓存长尾不闪现）
+            val chartFavNames = com.musicfusion.app.settings
+                .ChartPriority.effectiveFavorites(
+                    cards("charts").map { it.optString("plugin") },
+                    sourceSettings.chartFavoritePlugins,
+                    sourceSettings.chartFavoritesCustomized,
+                )
+            val charts = cards("charts")
+                .filter { it.optString("plugin") in chartFavNames }
+                .sortedBy { chartFavNames.indexOf(it.optString("plugin")) }
+                .mapIndexed { i, o ->
                 com.musicfusion.app.ui.ChartCardUi(
                     key = "cache-ch-$i",
                     pluginName = o.optString("plugin"),
@@ -141,7 +151,9 @@ class DiscoverViewModel(
                     it.chartCards.isNotEmpty()) it
                 else it.copy(
                     recommendedPlaylists = playlists,
-                    chartCards = charts, mvRecommendations = mvs,
+                    chartCards = charts,
+                    chartFavoriteCount = charts.size,
+                    mvRecommendations = mvs,
                 )
             }
         }
@@ -165,7 +177,8 @@ class DiscoverViewModel(
                                 .put("cover", it.coverUrl ?: "")
                                 .put("play", it.playCountText ?: "")
                         }))
-                    .put("charts", arr(st.chartCards.take(20).map {
+                    .put("charts", arr(st.chartCards
+                        .take(st.chartFavoriteCount).map {
                         JSONObject().put("plugin", it.pluginName)
                             .put("title", it.chartTitle)
                             .put("cover", it.coverUrl ?: "")
@@ -306,7 +319,10 @@ class DiscoverViewModel(
         // charts/playlists/mvs eval，用户搜索排在后面干等。
         val key = (selected?.manifest?.name ?: "ALL") + "|" +
             _state.value.selectedTagIndex + "|" +
-            plugins.joinToString(",") { it.manifest.id }
+            plugins.joinToString(",") { it.manifest.id } + "|" +
+            // fix107 榜单常用变更要重排榜单墙
+            sourceSettings.chartFavoritesCustomized + ":" +
+            sourceSettings.chartFavoritePlugins.joinToString(",")
         if (onlineJob?.isActive == true && onlineKey == key) return
         onlineKey = key
         _state.update {
@@ -345,10 +361,45 @@ class DiscoverViewModel(
                                         val ordered = plugins.mapNotNull {
                                             acc[it.manifest.id]
                                         }
-                                        chartSources = ordered.mapNotNull {
-                                                (pl, cs) ->
-                                            cs.firstOrNull()?.let { pl to it }
-                                        }
+                                        // fix107 榜单墙只显示常用平台
+                                        // （默认六个三行6卡，每平台首榜）；
+                                        // 全量仍拉取保下拉可选长尾平台
+                                        val chartFavs = com.musicfusion
+                                            .app.settings.ChartPriority
+                                            .effectiveFavorites(
+                                                plugins.map {
+                                                    it.manifest.name
+                                                },
+                                                sourceSettings
+                                                    .chartFavoritePlugins,
+                                                sourceSettings
+                                                    .chartFavoritesCustomized,
+                                            )
+                                        val favSources = chartFavs
+                                            .mapNotNull { favName ->
+                                                ordered.firstOrNull {
+                                                    it.first.manifest.name ==
+                                                        favName
+                                                }?.let { (pl, cs) ->
+                                                    cs.firstOrNull()
+                                                        ?.let { pl to it }
+                                                }
+                                            }
+                                        // 其余平台排在常用后，
+                                        // 点「更多」展开；未导入/
+                                        // 无资源常用跳过不占位
+                                        val extraSources = ordered
+                                            .filter { (pl, _) ->
+                                                pl.manifest.name !in
+                                                    chartFavs
+                                            }
+                                            .mapNotNull { (pl, cs) ->
+                                                cs.firstOrNull()
+                                                    ?.let { pl to it }
+                                            }
+                                        chartSources =
+                                            favSources + extraSources
+                                        val favCount = favSources.size
                                         val fresh = chartSources
                                             .mapIndexed { i, (pl, c) ->
                                                 chartCardUi(i, pl, c)
@@ -363,9 +414,21 @@ class DiscoverViewModel(
                                                     .map { (pl, _) ->
                                                         pl.manifest.name
                                                     },
+                                                // 加载中保缓存防闪空；
+                                                // 拉完为空（常用全取消/
+                                                // 无榜单）如实清空
                                                 chartCards = fresh.ifEmpty {
-                                                    it.chartCards
+                                                    if (acc.size <
+                                                        plugins.size)
+                                                        it.chartCards
+                                                    else fresh
                                                 },
+                                                chartFavoriteCount =
+                                                    if (fresh.isEmpty() &&
+                                                        acc.size <
+                                                        plugins.size)
+                                                        it.chartFavoriteCount
+                                                    else favCount,
                                                 chartsLoading =
                                                     acc.size < plugins.size,
                                             )
@@ -494,7 +557,8 @@ class DiscoverViewModel(
                                 chartCards =
                                     chartSources.mapIndexed { i, (pl, c) ->
                                         chartCardUi(i, pl, c)
-                                    })
+                                    },
+                                chartFavoriteCount = chartSources.size)
                         }
                     }
                     launch {
@@ -1105,7 +1169,14 @@ class DiscoverViewModel(
     fun onSourceSettingsChange(
         settings: com.musicfusion.app.settings.DiscoverSourceSettings,
     ) {
+        val chartFavChanged =
+            settings.chartFavoritePlugins !=
+                sourceSettings.chartFavoritePlugins ||
+                settings.chartFavoritesCustomized !=
+                sourceSettings.chartFavoritesCustomized
         sourceSettings = settings
+        // fix107 榜单常用勾选/排序后立即重排榜单墙
+        if (chartFavChanged) loadOnlineSection()
         // 全部固定首位，其余按设置顺序
         val visible = buildList {
             if (settings.showAll) add(com.musicfusion.app.ui.DiscoverScope.ALL)

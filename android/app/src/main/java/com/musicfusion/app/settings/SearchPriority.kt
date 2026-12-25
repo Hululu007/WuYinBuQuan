@@ -55,3 +55,38 @@ object SearchPriority {
         return tier1 + tier2
     }
 }
+
+/**
+ * fix107 榜单常用平台（纯逻辑，单测覆盖）：
+ * 榜单段「全部」模式默认只显示 6 个常用平台（三行 6 卡，
+ * 每平台首张代表榜），长尾插件不再占满榜单墙；下拉选
+ * 具体平台仍看该平台全部榜单。默认名单与顺序由用户
+ * 2026-12-25 指定（网易云、汽水、QQ、酷狗、酷我、咪咕，
+ * 无 B站），与 fix106 搜索常用默认名单不同，不要混。
+ * 设置›插件与音源可勾选+拖放自定义，恢复默认清自定义。
+ */
+object ChartPriority {
+    /** 默认榜单常用匹配词（按序，插件名包含即命中，每词取首个）。 */
+    val DEFAULT_CHART_KEYS = listOf(
+        "网易云", "汽水", "QQ", "酷狗", "酷我", "咪咕",
+    )
+
+    /** 榜单墙上限：三行 6 个。 */
+    const val CHART_MAX = 6
+
+    /** 未自定义时按默认词从已装插件名里挑（保持默认序）。 */
+    fun defaultFavorites(names: List<String>): List<String> =
+        DEFAULT_CHART_KEYS.mapNotNull { key ->
+            names.firstOrNull { it.contains(key, ignoreCase = true) }
+        }.distinct().take(CHART_MAX)
+
+    /** 生效名单：自定义用用户名单（过滤已卸载、去重、封顶 6）。 */
+    fun effectiveFavorites(
+        names: List<String>,
+        custom: List<String>,
+        customized: Boolean,
+    ): List<String> =
+        if (customized) custom.filter { it in names }
+            .distinct().take(CHART_MAX)
+        else defaultFavorites(names)
+}

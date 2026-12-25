@@ -28,6 +28,10 @@ data class DiscoverSourceSettings(
     val favoritePlugins: List<String> = emptyList(),
     /** fix106 是否已自定义常用（false=默认主流平台网易云第一）。 */
     val favoritesCustomized: Boolean = false,
+    /** fix107 榜单常用平台（榜单墙默认 6 个，勾选+拖放序）。 */
+    val chartFavoritePlugins: List<String> = emptyList(),
+    /** fix107 是否已自定义榜单常用（false=默认六平台）。 */
+    val chartFavoritesCustomized: Boolean = false,
 ) {
     val anyVisible: Boolean
         get() = showAll || showLocal || showNas || showOnline
@@ -57,6 +61,11 @@ class DiscoverSourceSettingsStore(
                 ?.split("\u0001")?.filter { it.isNotBlank() }
                 ?.distinct() ?: emptyList(),
             favoritesCustomized = dao.get(KEY_FAVORITES_CUSTOM) == "true",
+            chartFavoritePlugins = dao.get(KEY_CHART_FAVORITES)
+                ?.split("\u0001")?.filter { it.isNotBlank() }
+                ?.distinct() ?: emptyList(),
+            chartFavoritesCustomized =
+                dao.get(KEY_CHART_FAVORITES_CUSTOM) == "true",
             order = dao.get(KEY_ORDER)?.split(",")
                 ?.filter { it in setOf("LOCAL", "NAS", "ONLINE") }
                 ?.distinct()
@@ -81,6 +90,15 @@ class DiscoverSourceSettingsStore(
         persist(KEY_ONLINE, safe.showOnline)
         persist(KEY_MV_PREVIEW, safe.mvPreviewEnabled)
         persist(KEY_FAVORITES_CUSTOM, safe.favoritesCustomized)
+        persist(KEY_CHART_FAVORITES_CUSTOM, safe.chartFavoritesCustomized)
+        scope.launch {
+            runCatching {
+                dao.put(AppSettingRow(
+                    KEY_CHART_FAVORITES,
+                    safe.chartFavoritePlugins.joinToString("\u0001"),
+                ))
+            }
+        }
         scope.launch {
             runCatching {
                 dao.put(AppSettingRow(
@@ -111,5 +129,8 @@ class DiscoverSourceSettingsStore(
         const val KEY_MV_PREVIEW = "discover.mv_preview"
         const val KEY_FAVORITES = "discover.favorite_plugins"
         const val KEY_FAVORITES_CUSTOM = "discover.favorites_customized"
+        const val KEY_CHART_FAVORITES = "discover.chart_favorite_plugins"
+        const val KEY_CHART_FAVORITES_CUSTOM =
+            "discover.chart_favorites_customized"
     }
 }
