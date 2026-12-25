@@ -42,8 +42,16 @@ for (const [dir, exts] of [["android", [".kt", ".kts"]]]) {
         const end = raw.indexOf('"""', i + 3);
         i = end < 0 ? raw.length : end + 2;
       } else if (c === "/" && n === "*") {
-        const end = raw.indexOf("*/", i + 2);
-        i = end < 0 ? raw.length : end + 1;
+        // Kotlin 块注释可嵌套（fix113）：注释内出现 /* 会再开一层，
+        // 必须按深度找配对 */，否则 KDoc 里写 glob 会吞掉后续代码
+        let depth = 1; i += 2;
+        while (i < raw.length && depth > 0) {
+          if (raw.startsWith("/*", i)) { depth++; i += 2; }
+          else if (raw.startsWith("*/", i)) { depth--; i += 2; }
+          else i++;
+        }
+        if (depth > 0) { fail(`块注释未闭合 ${relative(root, file)}`); bad++; }
+        i--;
       } else if (c === "/" && n === "/") {
         const end = raw.indexOf("\n", i);
         i = end < 0 ? raw.length : end - 1;

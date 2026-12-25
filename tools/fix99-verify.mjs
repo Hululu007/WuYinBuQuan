@@ -12,8 +12,8 @@ const mvDetail = read("android/app/src/main/java/com/musicfusion/app/ui/MvDetail
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.27"') && gradle.includes("?: 427000"),
-  "version 0.4.27/427000");
+ok(gradle.includes('?: "0.4.28"') && gradle.includes("?: 428000"),
+  "version 0.4.28/428000");
 
 // 歌词区三处（经典/舞台/全屏）均为 weight 弹性分区 + 裁切
 ok((player.match(/Modifier\.fillMaxWidth\(\)\.weight\(1f\)\s*\n?\s*\.clipToBounds\(\)/g) || []).length >= 2 &&

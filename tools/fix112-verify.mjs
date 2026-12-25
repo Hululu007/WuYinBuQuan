@@ -11,8 +11,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.4.27"') && gradle.includes("?: 427000"),
-  "version 0.4.27/427000");
+ok(gradle.includes('?: "0.4.28"') && gradle.includes("?: 428000"),
+  "version 0.4.28/428000");
 const store = read(
   "android/app/src/main/java/com/musicfusion/app/plugin/PluginStore.kt");
 ok(store.includes("suspend fun importLocalBundle(") &&

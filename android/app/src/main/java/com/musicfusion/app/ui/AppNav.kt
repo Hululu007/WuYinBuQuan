@@ -526,7 +526,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     }
 
     // fix112 本地音源插件包批量导入：选 zip（manifest.json +
-    // plugins/*.js）或清单 json（内嵌脚本），逐个进度就近
+    // plugins 目录下 js 文件）或清单 json（内嵌脚本），逐个进度就近
     // 显示在顶部提示，成功/更新/失败计数与失败名单汇总回显
     val localBundleLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -3149,7 +3149,7 @@ private fun pluginBackupImportMessage(result: PluginBackupImportResult): String 
 
 /**
  * fix112 读本地音源插件包：zip（manifest.json 清单 +
- * plugins/*.js）或清单 json（条目内嵌 script）。清单格式
+ * plugins 目录下 js 文件）或清单 json（条目内嵌 script）。清单格式
  * {format:"wuyinbuquan-local-plugins",plugins:[{name,
  * version,file,sha256,source,script?}]}。整包上限 64MB，
  * 单条目 8MB；清单缺文件/无内嵌脚本明示报错不静默跳过。
