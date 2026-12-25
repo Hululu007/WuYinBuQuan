@@ -70,6 +70,8 @@ data class MvCandidateUi(
     val format: String? = null,
     /** NAS 已入库 MV 来源（播放页候选置首；已入库不再提供下载入库）。 */
     val isNas: Boolean = false,
+    /** fix98 相关性标注：本曲MV/同名不同歌手/同歌手其他MV/相关结果。 */
+    val matchLabel: String? = null,
 ) {
     val artistText: String get() = artists.joinToString(" / ")
     val durationText: String
@@ -99,6 +101,8 @@ data class MvPickerUiState(
     val resolvingKey: String? = null,
     /** 下载入库提交中的候选 key 集（防重复提交）。 */
     val downloadingKeys: Set<String> = emptySet(),
+    /** fix98 无歌名+歌手双匹配候选时明示，相关结果不冒充本曲 MV。 */
+    val noExactMatch: Boolean = false,
 )
 
 /** 本机已下载 MV（离线可播）。 */
@@ -421,6 +425,10 @@ private fun MvCandidateCard(
                 horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
                 verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
             ) {
+                candidate.matchLabel?.let { label ->
+                    InfoTag(label, if (label == "本曲MV") tokens.primary
+                        else tokens.onSurfaceMuted)
+                }
                 if (candidate.isNas) InfoTag("NAS 已入库", tokens.primary)
                 if (resolving) InfoTag("取链中…", tokens.secondary)
                 candidate.qualities.forEach { quality ->
@@ -604,6 +612,14 @@ fun MvCandidatePage(
                 state.candidates.isEmpty() -> Text(
                     "未找到 MV 候选，换个搜索词重搜试试",
                     fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
+                )
+            }
+            if (state.candidates.isNotEmpty() && state.noExactMatch &&
+                !state.searching) {
+                Text(
+                    "未找到本曲 MV（歌名与歌手双匹配），以下为相关结果",
+                    fontSize = tokens.bodySize,
+                    fontWeight = FontWeight.Medium, color = tokens.onSurface,
                 )
             }
             if (state.candidates.isNotEmpty()) {

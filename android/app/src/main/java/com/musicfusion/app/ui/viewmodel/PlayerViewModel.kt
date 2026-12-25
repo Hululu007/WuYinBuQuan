@@ -461,11 +461,16 @@ class PlayerViewModel(
             if (generation != mvPickerGeneration) return@launch
             val failed = outcomes.count { it.second?.isSuccess != true }
             mvCandidateIndex.clear()
+            // fix98 相关性打分：歌名+歌手双匹配置顶标「本曲MV」，
+            // 仅歌名/仅歌手降级排后并标注，不冒充本曲 MV
             val online = outcomes.flatMap { (plugin, result) ->
                 result?.getOrNull().orEmpty().map { plugin to it }
             }.map { (plugin, candidate) ->
                 val key = "${plugin.manifest.id}:${candidate.platformMvId}"
                 mvCandidateIndex[key] = plugin to candidate
+                val match = com.musicfusion.app.player.classifyMvMatch(
+                    track.title, track.artists,
+                    candidate.title, candidate.artists)
                 MvCandidateUi(
                     key = key,
                     pluginId = plugin.manifest.id,
@@ -477,14 +482,21 @@ class PlayerViewModel(
                     qualities = candidate.qualities,
                     hasAudioTrack = candidate.hasAudioTrack,
                     alignConfidence = candidate.alignConfidence,
-                )
-            }.distinctBy { it.key }
-                .sortedByDescending { it.alignConfidence ?: 0.0 }
+                    matchLabel = match.label,
+                ) to match.score
+            }.distinctBy { it.first.key }
+                .sortedWith(
+                    compareByDescending<Pair<MvCandidateUi, Int>> { it.second }
+                        .thenByDescending {
+                            it.first.alignConfidence ?: 0.0 })
+                .map { it.first }
             val candidates = nasCandidates + online
             _mvPicker.update {
                 it.copy(
                     searching = false,
                     candidates = candidates,
+                    noExactMatch = candidates.none {
+                        it.matchLabel == "本曲MV" },
                     error = when {
                         candidates.isNotEmpty() -> null
                         failed == plugins.size ->
@@ -521,6 +533,8 @@ class PlayerViewModel(
                         listOfNotNull(badge.bestQuality)
                     },
                     isNas = true,
+                    // NAS 来源即本曲已入库 MV，双匹配口径置顶
+                    matchLabel = "本曲MV",
                 )
             }.distinctBy { it.key }
     }
@@ -766,9 +780,16 @@ class PlayerViewModel(
      */
     fun setDynamicBackground(enabled: Boolean) {
         _dynamicBackground.value = enabled
-        if (!enabled &&
-            _state.value.mvState.mode == MvMode.MV_BACKGROUND) {
+        val mode = _state.value.mvState.mode
+        if (!enabled && mode == MvMode.MV_BACKGROUND) {
             exitMv()
+        }
+        // fix98 MV 已加载时打开开关立即进背景（此前只记偏好，
+        // 用户在详情页开开关看不到任何效果）；未加载 MV 时记偏好，
+        // 面板文案说明先选 MV 再切回听歌生效
+        if (enabled && (mode == MvMode.MV_DETAIL ||
+                mode == MvMode.MV_THEATRE)) {
+            toggleMvBackground()
         }
     }
 

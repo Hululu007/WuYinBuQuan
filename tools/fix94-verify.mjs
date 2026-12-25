@@ -18,16 +18,16 @@ const engine = read("android/app/src/main/java/com/musicfusion/app/plugin/Plugin
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.12"') && gradle.includes("?: 412000"),
-  "version 0.4.12/412000");
+ok(gradle.includes('?: "0.4.13"') && gradle.includes("?: 413000"),
+  "version 0.4.13/413000");
 
 // 三种状态分清：详情/影院/动态背景开关
 ok(sync.includes("MV_DETAIL") && sync.includes("ToggleTheatre") &&
   sync.includes("MvMode.MV_DETAIL -> state.copy(mode = MvMode.MV_THEATRE)"),
   "状态机 MV详情<->影院，取链成功落详情");
 ok(player.includes("MvMode.MV_DETAIL") && player.includes("MvDetailScreen(") &&
-  player.includes("DynamicBackgroundRow"),
-  "播放页分发 MV详情，听歌详情动态背景开关行");
+  player.includes("CustomizeOverlay") && player.includes("动态背景"),
+  "播放页分发 MV详情，动态背景开关在可视化面板（fix98 移入）");
 ok(theatre.includes("退出全屏") && !theatre.includes("TheatreButton(\"动态背景\""),
   "影院退出回详情，不再叠动态背景按钮");
 

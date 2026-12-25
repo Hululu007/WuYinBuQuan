@@ -424,15 +424,8 @@ private fun ClassicPlayer(
         minOf(visualizerHeightDp, 40) else visualizerHeightDp
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected,
-            onToggleCustomize = { customizeOpen = !customizeOpen })
-        DynamicBackgroundRow(tokens, state, dynamicBackgroundEnabled,
-            onDynamicBackgroundChange)
-        if (customizeOpen) CustomizePanel(
-            tokens, appearance, visualizerEnabled, visualizerParams,
-            playerControlSettings, onCoverEffectChange,
-            onLyricEffectChange, onVisualizerEffectChange,
-            onPlayerControlSettingsChange,
-        )
+            onToggleCustomize = { customizeOpen = !customizeOpen },
+            customizeOpen = customizeOpen)
         Spacer(Modifier.height(tokens.sectionSpacing))
         Text(
             state.title,
@@ -475,6 +468,16 @@ private fun ClassicPlayer(
             controlSettings = playerControlSettings,
         )
     }
+    // fix98 可视化面板改独立浮层（底部抽屉）：不顶动详情内容、
+    // 不挤控制行；点遮罩/再点图标/关闭按钮退出
+    if (customizeOpen) CustomizeOverlay(
+        tokens, state, appearance, visualizerEnabled, visualizerParams,
+        playerControlSettings, onCoverEffectChange,
+        onLyricEffectChange, onVisualizerEffectChange,
+        onPlayerControlSettingsChange,
+        dynamicBackgroundEnabled, onDynamicBackgroundChange,
+        onClose = { customizeOpen = false },
+    )
     }
 }
 
@@ -550,15 +553,8 @@ private fun StagePlayer(
         var customizeOpen by rememberSaveable { mutableStateOf(false) }
         Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
             PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected,
-                onToggleCustomize = { customizeOpen = !customizeOpen })
-            DynamicBackgroundRow(tokens, state, dynamicBackgroundEnabled,
-                onDynamicBackgroundChange)
-            if (customizeOpen) CustomizePanel(
-                tokens, appearance, visualizerEnabled, visualizerParams,
-                playerControlSettings, onCoverEffectChange,
-                onLyricEffectChange, onVisualizerEffectChange,
-                onPlayerControlSettingsChange,
-            )
+                onToggleCustomize = { customizeOpen = !customizeOpen },
+                customizeOpen = customizeOpen)
             Spacer(Modifier.height(tokens.sectionSpacing))
             Text(
                 state.title,
@@ -609,6 +605,15 @@ private fun StagePlayer(
                 controlSettings = playerControlSettings,
                 )
         }
+        // fix98 同经典布局：独立浮层，不与详情/歌词混排
+        if (customizeOpen) CustomizeOverlay(
+            tokens, state, appearance, visualizerEnabled,
+            visualizerParams, playerControlSettings,
+            onCoverEffectChange, onLyricEffectChange,
+            onVisualizerEffectChange, onPlayerControlSettingsChange,
+            dynamicBackgroundEnabled, onDynamicBackgroundChange,
+            onClose = { customizeOpen = false },
+        )
     }
 }
 
@@ -1218,10 +1223,15 @@ private fun LyricSearchDialog(
  * 自定义三节：播放封面 / 歌词展现特效 / 进度条样式，与设置
  * 同一套选择、两处同步保存。
  */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * fix98 可视化设置独立浮层：半透明遮罩 + 底部抽屉，覆盖在
+ * 详情之上不顶动内容；点遮罩或关闭按钮退出，再点顶栏图标
+ * 同样退出（图标打开时显示选中色）。
+ */
 @Composable
-private fun CustomizePanel(
+private fun CustomizeOverlay(
     tokens: MusicFusionTokens,
+    state: PlayerUiState,
     appearance: PlayerAppearanceSettings,
     visualizerEnabled: Boolean,
     visualizerParams: VisualizerParams,
@@ -1230,6 +1240,57 @@ private fun CustomizePanel(
     onLyricEffectChange: (LyricEffect) -> Unit,
     onVisualizerEffectChange: (VisualizerEffect?) -> Unit,
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit,
+    dynamicBackgroundEnabled: Boolean,
+    onDynamicBackgroundChange: (Boolean) -> Unit,
+    onClose: () -> Unit,
+) {
+    BackHandler { onClose() }
+    Box(
+        modifier = Modifier.fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable { onClose() },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth()
+                .padding(tokens.screenPadding)
+                // 抽屉内点击不穿透到遮罩关闭
+                .clickable(
+                    interactionSource = remember {
+                        androidx.compose.foundation.interaction
+                            .MutableInteractionSource()
+                    },
+                    indication = null,
+                ) {},
+        ) {
+            CustomizePanel(
+                tokens, state, appearance, visualizerEnabled,
+                visualizerParams, controlSettings, onCoverEffectChange,
+                onLyricEffectChange, onVisualizerEffectChange,
+                onPlayerControlSettingsChange,
+                dynamicBackgroundEnabled, onDynamicBackgroundChange,
+                onClose,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CustomizePanel(
+    tokens: MusicFusionTokens,
+    state: PlayerUiState,
+    appearance: PlayerAppearanceSettings,
+    visualizerEnabled: Boolean,
+    visualizerParams: VisualizerParams,
+    controlSettings: PlayerControlSettings,
+    onCoverEffectChange: (CoverEffect) -> Unit,
+    onLyricEffectChange: (LyricEffect) -> Unit,
+    onVisualizerEffectChange: (VisualizerEffect?) -> Unit,
+    onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit,
+    dynamicBackgroundEnabled: Boolean = false,
+    onDynamicBackgroundChange: (Boolean) -> Unit = {},
+    onClose: () -> Unit = {},
 ) {
     Card(
         modifier = Modifier.fillMaxWidth()
@@ -1247,10 +1308,47 @@ private fun CustomizePanel(
                 .padding(tokens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
         ) {
-            Text(
-                "可视化与界面自定义",
-                fontSize = tokens.bodySize, fontWeight = FontWeight.Bold,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "可视化与界面自定义",
+                    fontSize = tokens.bodySize,
+                    fontWeight = FontWeight.Bold,
+                )
+                TextButton(onClick = onClose) { Text("关闭") }
+            }
+            // fix98 动态背景开关从播放详情页移入本面板（详情页
+            // 开关行挤出控制行且无说明）；无 MV 时置灰说明
+            val dynamicAvailable = state.hasMv ||
+                state.mvState.mode == MvMode.MV_BACKGROUND
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("动态背景", fontSize = tokens.bodySize,
+                        color = if (dynamicAvailable) tokens.onSurface
+                            else tokens.onSurfaceMuted)
+                    Text(
+                        if (dynamicAvailable)
+                            "开启后 MV 作听歌背景静音续播，歌曲出声；" +
+                                "未加载 MV 时先点 MV 选候选，再切回听歌生效"
+                        else "当前歌曲无 MV 来源，动态背景不可用",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+                androidx.compose.material3.Switch(
+                    checked = dynamicBackgroundEnabled ||
+                        state.mvState.mode == MvMode.MV_BACKGROUND,
+                    onCheckedChange = onDynamicBackgroundChange,
+                    enabled = dynamicAvailable,
+                )
+            }
             Text("音频可视化（播放控制条正上方）",
                 fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
             FlowRow(horizontalArrangement =
@@ -1352,38 +1450,6 @@ private fun CustomizePanel(
     }
 }
 
-/**
- * fix94 动态背景开关行（听歌详情）：开着时从 MV详情切回听歌，
- * 视频作背景静音续播、歌曲出声；关掉即退出 MV 回纯听歌。
- * 无 MV 来源且未在背景态时不显示，不占版面。
- */
-@Composable
-private fun DynamicBackgroundRow(
-    tokens: MusicFusionTokens,
-    state: PlayerUiState,
-    enabled: Boolean,
-    onChange: (Boolean) -> Unit,
-) {
-    if (!state.hasMv &&
-        state.mvState.mode != MvMode.MV_BACKGROUND) return
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "动态背景",
-            fontSize = tokens.captionSize,
-            color = tokens.onSurfaceMuted,
-        )
-        androidx.compose.material3.Switch(
-            checked = enabled ||
-                state.mvState.mode == MvMode.MV_BACKGROUND,
-            onCheckedChange = onChange,
-        )
-    }
-}
-
 /** 顶栏：返回图标 + 模式切换（听歌|MV|K歌，两风格共用）。
  *  fix94 MV 详情页共用；无 MV 来源时 MV 标签置灰（点按仍开候选
  *  弹层给出原因，不进空白页）。 */
@@ -1396,6 +1462,8 @@ internal fun PlayerTopBar(
     onToggleCustomize: () -> Unit = {},
     /** fix94 MV详情顶栏不显示界面自定义（听歌详情专属）。 */
     showCustomize: Boolean = true,
+    /** fix98 面板打开时图标显示选中色，再点一次退出。 */
+    customizeOpen: Boolean = false,
 ) {
     val content = tokens.onBackground.copy(alpha = tokens.controlAlpha)
     val currentMode = when (state.mvState.mode) {
@@ -1453,7 +1521,7 @@ internal fun PlayerTopBar(
             Icon(
                 painterResource(R.drawable.ic_visualizer),
                 contentDescription = "可视化与界面自定义",
-                tint = content,
+                tint = if (customizeOpen) tokens.primary else content,
                 modifier = Modifier.size(24.dp),
             )
         } else {
