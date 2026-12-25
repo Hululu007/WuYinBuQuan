@@ -27,7 +27,8 @@ const check = (name, cond) => {
 
 // 1) 印戳水印
 // fix37：行印戳 -12° 最底层水印（SourceStamp 组件），卡片回正
-check("印戳半透明+旋转+描边", stamp.includes("alpha(0.55f)") &&
+// fix101 分色后 alpha 0.65 保证官方主色可辨
+check("印戳半透明+旋转+描边", stamp.includes("alpha(0.65f)") &&
   stamp.includes("rotate(-12f)") && stamp.includes(".border(") &&
   stamp.includes("zIndex(0f)") &&
   discover.includes("SourceStampRowWatermark("));

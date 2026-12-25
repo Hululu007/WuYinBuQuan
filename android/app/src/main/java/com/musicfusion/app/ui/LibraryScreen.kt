@@ -562,7 +562,12 @@ private fun DownloadCard(
                         "device_mv" -> "MV · 本机"
                         else -> "本机"
                     },
-                    fontSize = tokens.captionSize, color = tokens.primary,
+                    fontSize = tokens.captionSize,
+                    // fix101 下载目标标记与印戳同色表（本机深青/NAS靛蓝）
+                    color = androidx.compose.ui.graphics.Color(
+                        SourceStampColors.argbFor(
+                            if (task.target in setOf("nas", "mv"))
+                                "NAS" else "本机")),
                 )
             }
             Text(
@@ -650,11 +655,19 @@ private fun TrackRow(
             SourceStampRowWatermark(stampLabel)
         Column(modifier = Modifier.padding(tokens.cardPadding)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    // fix101 标题/动作按钮避让右上角印戳
+                    .padding(end = sourceStampReserve(stampLabel)),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                TextButton(onClick = onPlay) {
-                    Text(track.title, fontSize = tokens.itemTitleSize)
+                TextButton(
+                    onClick = onPlay,
+                    modifier = Modifier.weight(1f, fill = false),
+                ) {
+                    Text(
+                        track.title, fontSize = tokens.itemTitleSize,
+                        maxLines = 1,
+                    )
                 }
                 if (actionLabel != null && onAction != null) {
                     TextButton(onClick = onAction) { Text(actionLabel) }
@@ -780,7 +793,12 @@ private fun JellyfinItemRow(
         Box {
             SourceStampRowWatermark(stampLabel)
             Column(modifier = Modifier.padding(tokens.cardPadding)) {
-                Text(item.name, fontWeight = FontWeight.SemiBold)
+                Text(
+                    item.name, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(
+                        end = sourceStampReserve(stampLabel)),
+                )
                 val sub = listOfNotNull(
                     item.artists.joinToString(" / ")
                         .takeIf { it.isNotBlank() },
@@ -815,7 +833,12 @@ private fun JellyfinSongRow(
         Box {
             SourceStampRowWatermark(stampLabel)
             Column(modifier = Modifier.padding(tokens.cardPadding)) {
-                Text(song.title, fontWeight = FontWeight.SemiBold)
+                Text(
+                    song.title, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(
+                        end = sourceStampReserve(stampLabel)),
+                )
                 val sub = listOfNotNull(
                     song.artistText.takeIf { it.isNotBlank() },
                     song.album,

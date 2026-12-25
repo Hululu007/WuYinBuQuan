@@ -11,20 +11,91 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 
 /**
- * 来源印戳（fix37 原型定版）：在线标插件名、NAS 标服务器类型、
- * 本地标「本地音乐」、混合标「全部」。
+ * 来源印戳（fix37 原型定版，fix101 色表定版）：在线标插件名、
+ * NAS 标服务器类型、本地标「本地音乐」、混合标「全部」。
  * - 卡片印戳回正水平显示（继续听/推荐歌单/MV/榜单卡右上角）；
  * - 歌曲列表行印戳右上角微倾斜约 -12°、置于内容最底层水印，
- *   不占布局、不遮歌名/时长/按钮（行内容在其上层渲染）。
+ *   不占布局；标题行按 [SourceStampColors.reserveDp] 预留右距，
+ *   长标题截断避让，不压印戳（fix101）。
+ * - 颜色按平台官方图标主色（2026-12-25 用户拍板）：
+ *   网易云红 / QQ 黄 / 汽水绿 / 音悦台亮绿 / 酷狗蓝 / 酷我橙 /
+ *   咪咕粉红 / B站紫（与咪咕粉红区分，用户选定）。
+ *   本地深青、NAS 靛蓝、在线通用/全部灰蓝；
+ *   其他插件按名称哈希从备用色板取色，同名恒定、异名可区分。
  */
 
-/** 卡片印戳：水平回正，半透明描边小印章。 */
+/** 印戳色映射纯逻辑（ARGB Long，可 JVM 单测）。 */
+object SourceStampColors {
+    // 官方主色（QQ 黄在浅底需加深才可读，取深黄保留黄识别）
+    const val NETEASE_RED = 0xFFD33A31L
+    const val QQ_YELLOW = 0xFFC99700L
+    const val QISHUI_GREEN = 0xFF00A86BL
+    const val YINYUETAI_LIME = 0xFF7AC70CL
+    const val KUGOU_BLUE = 0xFF1E88E5L
+    const val KUWO_ORANGE = 0xFFFF7A00L
+    const val MIGU_PINK = 0xFFFF2E7EL
+    const val BILIBILI_PURPLE = 0xFF8E44ADL
+    const val LOCAL_TEAL = 0xFF00838FL
+    const val NAS_INDIGO = 0xFF3F51B5L
+    const val ONLINE_GREY = 0xFF78909CL
+
+    /** 未知插件备用色板（避开已定版主色相）。 */
+    private val fallbackPalette = listOf(
+        0xFF00897BL, 0xFF6D4C41L, 0xFF827717L,
+        0xFF546E7AL, 0xFF00695CL, 0xFF5D4037L,
+    )
+
+    fun argbFor(label: String): Long {
+        // 多来源拼接「网易云音乐·QQ音乐」取首个来源定色
+        val name = label.substringBefore('·').trim()
+        val lower = name.lowercase()
+        return when {
+            name.isBlank() -> ONLINE_GREY
+            "网易" in name -> NETEASE_RED
+            "qq" in lower -> QQ_YELLOW
+            "汽水" in name -> QISHUI_GREEN
+            "音悦台" in name -> YINYUETAI_LIME
+            "酷狗" in name -> KUGOU_BLUE
+            "酷我" in name -> KUWO_ORANGE
+            "咪咕" in name -> MIGU_PINK
+            "b站" in lower || "bilibili" in lower ||
+                "哔哩" in name -> BILIBILI_PURPLE
+            "本地" in name || "本机" in name -> LOCAL_TEAL
+            "nas" in lower || "jellyfin" in lower ||
+                "navidrome" in lower || "服务器" in name -> NAS_INDIGO
+            "在线" in name || name == "全部" -> ONLINE_GREY
+            else -> fallbackPalette[
+                (name.hashCode() and Int.MAX_VALUE) % fallbackPalette.size
+            ]
+        }
+    }
+
+    /**
+     * 标题行右距预留（dp）：印戳 caption 约 12sp/字 + 内边距与
+     * 右上角内缩，封顶防多来源长印戳吃掉整行标题。
+     */
+    fun reserveDp(label: String): Int =
+        if (label.isBlank()) 0
+        else minOf(132, 28 + label.length * 13)
+}
+
+/** 标题避让印戳的右距（无印戳为 0）。 */
+fun sourceStampReserve(label: String): Dp =
+    SourceStampColors.reserveDp(label).dp
+
+@Composable
+private fun stampColor(label: String): Color =
+    Color(SourceStampColors.argbFor(label))
+
+/** 卡片印戳：水平回正，半透明描边小印章，按来源官方主色。 */
 @Composable
 fun SourceStampCard(
     label: String,
@@ -32,15 +103,16 @@ fun SourceStampCard(
 ) {
     if (label.isBlank()) return
     val tokens = LocalMusicFusionTokens.current
+    val color = stampColor(label)
     Text(
         label,
         fontSize = tokens.captionSize,
-        color = tokens.primary,
+        color = color,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
-        modifier = modifier.alpha(0.75f)
+        modifier = modifier.alpha(0.85f)
             .border(
-                1.dp, tokens.primary.copy(alpha = 0.7f),
+                1.dp, color.copy(alpha = 0.7f),
                 RoundedCornerShape(tokens.cardRadius / 2),
             )
             .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -50,6 +122,7 @@ fun SourceStampCard(
 /**
  * 歌曲列表行印戳水印：在行 Box 内最先渲染（最底层），
  * 右上角 -12° 微倾斜；[subLabel] 为音质等第二行（可空）。
+ * 调用方标题须 padding(end = sourceStampReserve(label)) 避让。
  */
 @Composable
 fun BoxScope.SourceStampRowWatermark(
@@ -58,16 +131,17 @@ fun BoxScope.SourceStampRowWatermark(
 ) {
     if (label.isBlank()) return
     val tokens = LocalMusicFusionTokens.current
+    val color = stampColor(label)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.align(Alignment.TopEnd)
             // fix59：内缩避开卡片圆角裁切，旋转后印戳完整显示
             .padding(end = 12.dp, top = 10.dp)
             .zIndex(0f)
-            .alpha(0.55f)
+            .alpha(0.65f)
             .rotate(-12f)
             .border(
-                1.dp, tokens.primary,
+                1.dp, color,
                 RoundedCornerShape(tokens.cardRadius / 2),
             )
             .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -75,14 +149,14 @@ fun BoxScope.SourceStampRowWatermark(
         Text(
             label,
             fontSize = tokens.captionSize,
-            color = tokens.primary,
+            color = color,
             fontWeight = FontWeight.Bold,
             maxLines = 1, softWrap = false,
         )
         subLabel?.takeIf { it.isNotBlank() }?.let { sub ->
             Text(
                 sub, fontSize = tokens.captionSize,
-                color = tokens.primary, maxLines = 1,
+                color = color, maxLines = 1,
             )
         }
     }

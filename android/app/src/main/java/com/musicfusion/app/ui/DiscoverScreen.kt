@@ -949,6 +949,12 @@ private fun DiscoverTrackCard(
                     Text(
                         track.title, fontSize = tokens.itemTitleSize,
                         fontWeight = FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        // fix101 标题截断避让右上角印戳
+                        modifier = Modifier.padding(
+                            end = sourceStampReserve(
+                                stampLabels.joinToString("·")),
+                        ),
                     )
                     Text(
                         listOf(track.artistText, track.album.orEmpty(),
@@ -1383,7 +1389,11 @@ private fun ChartCard(
                         )
                     }
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f)
+                        // fix101 榜单标题避让右上角印戳
+                        .padding(end = sourceStampReserve(card.pluginName)),
+                ) {
                     Text(
                         card.chartTitle, fontSize = tokens.itemTitleSize,
                         fontWeight = FontWeight.Bold,
@@ -1445,6 +1455,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
                 Text(
                     row.title, fontSize = tokens.bodySize,
                     fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(
+                        end = sourceStampReserve(
+                            sourceLabels[row.id].orEmpty()),
+                    ),
                 )
                 val artists = runCatching {
                     org.json.JSONArray(row.artistsJson).let { arr ->

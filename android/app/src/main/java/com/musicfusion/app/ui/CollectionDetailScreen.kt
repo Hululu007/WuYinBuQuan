@@ -313,7 +313,11 @@ private fun DetailTrackRow(
             )
             Column(
                 modifier = Modifier.weight(1f)
-                    .padding(start = tokens.itemSpacing),
+                    .padding(start = tokens.itemSpacing)
+                    // fix101 标题截断避让右上角印戳（⋮ 按钮宽一并预留）
+                    .padding(end = sourceStampReserve(
+                        track.sources.map { it.label }.distinct()
+                            .joinToString("·"))),
             ) {
                 Text(
                     track.title, fontSize = tokens.bodySize,

@@ -270,7 +270,12 @@ fun KaraokeScreen(
                             modifier = Modifier.fillMaxWidth()
                                 .padding(tokens.cardPadding),
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.weight(1f)
+                                    // fix101 标题避让印戳（点歌按钮宽一并预留）
+                                    .padding(end = sourceStampReserve(
+                                        result.pluginName)),
+                            ) {
                                 Text(
                                     result.title,
                                     fontSize = tokens.itemTitleSize,
