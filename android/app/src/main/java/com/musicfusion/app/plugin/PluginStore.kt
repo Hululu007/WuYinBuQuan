@@ -2,6 +2,11 @@ package com.musicfusion.app.plugin
 
 import com.musicfusion.app.settings.PluginSubscriptionSettings
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URL
@@ -47,14 +52,27 @@ interface PluginStorage {
     suspend fun recordPlayResult(pluginId: String, success: Boolean)
 }
 
-/** 格式探测：LX 头注释在文件最前；含 module.exports 视为 MusicFree。 */
+/**
+ * 格式探测：LX 头注释在文件最前；MusicFree 认导出形态。
+ * fix102 混淆插件（hebijunge 59 个实测）用
+ * module[解码函数(...)] = {...} 导出，源码里没有字面
+ * module.exports/exports.，旧探测全判无法识别（真机
+ * 87 个失败 60）；引擎本就注入 globalThis.module，
+ * 这种导出能正常加载，探测放宽到 module[/exports[。
+ * 误判风险由导入隔离试运行兜底：无有效导出 manifest
+ * 为空能力，不会把清单 JSON 当插件（JSON 无 module[）。
+ */
 object PluginFormatDetector {
+    private val bracketExport = Regex("""\b(?:module|exports)\s*\[""")
+
     fun detect(source: String): PluginFormat? {
         val head = source.take(2048)
         val isLx = head.contains("@name") &&
             (source.contains("lx.on") || source.contains("EVENT_NAMES"))
         if (isLx) return PluginFormat.LX
-        if (source.contains("module.exports") || source.contains("exports."))
+        if (source.contains("module.exports") ||
+            source.contains("exports.") ||
+            bracketExport.containsMatchIn(source))
             return PluginFormat.MUSICFREE
         return null
     }
@@ -221,11 +239,27 @@ class PluginManager(
         val added = mutableListOf<InstalledPlugin>()
         val updated = mutableListOf<InstalledPlugin>()
         val failures = mutableListOf<String>()
-        for (entry in entries) {
+        // fix102 条目脚本 6 路并发预取（真机 87 个串行约
+        // 6 分钟，每条 api 通道往返约 4 秒）；试运行落盘
+        // 仍串行按清单序，结果计数与失败名单顺序不变。
+        val scripts = coroutineScope {
+            val gate = Semaphore(6)
+            entries.map { entry ->
+                async {
+                    gate.withPermit {
+                        runCatching {
+                            fetchText(
+                                entry.url,
+                                "插件 ${entry.name ?: entry.url}",
+                                authToken = token, authBaseUrl = url)
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        for ((entry, fetched) in entries.zip(scripts)) {
             try {
-                val script = fetchText(
-                    entry.url, "插件 ${entry.name ?: entry.url}",
-                    authToken = token, authBaseUrl = url)
+                val script = fetched.getOrElse { throw it }
                 val plugin = importFromText(
                     script, sourceUrl = entry.url,
                     subscriptionUrl = url, remoteVersion = entry.version)
