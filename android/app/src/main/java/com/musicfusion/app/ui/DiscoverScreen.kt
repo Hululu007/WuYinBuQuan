@@ -25,7 +25,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -152,6 +155,10 @@ data class DiscoverUiState(
     val playlistCount: Int = 0,
     /** 在线音乐子分类：已启用且支持在线内容的插件名。 */
     val onlinePlugins: List<String> = emptyList(),
+    /** fix105 三段各自有资源的插件名（无数据/无能力不进下拉）。 */
+    val playlistPlugins: List<String> = emptyList(),
+    val mvSectionPlugins: List<String> = emptyList(),
+    val chartPlugins: List<String> = emptyList(),
     /** 选中的在线音乐（null = 全部交错混排预览）。 */
     val selectedOnlinePlugin: String? = null,
     /** 单插件全量模式：推荐歌单标签分类。 */
@@ -688,7 +695,7 @@ fun DiscoverScreen(
                         Column {
                             OnlineSectionHeader(
                                 title = "推荐歌单",
-                                plugins = state.onlinePlugins,
+                                plugins = state.playlistPlugins,
                                 selected = state.selectedOnlinePlugin,
                                 onSelect = onSelectOnlinePlugin,
                             )
@@ -771,7 +778,7 @@ fun DiscoverScreen(
                         Column {
                             OnlineSectionHeader(
                                 title = "MV推荐",
-                                plugins = state.onlinePlugins,
+                                plugins = state.mvSectionPlugins,
                                 selected = state.selectedOnlinePlugin,
                                 onSelect = onSelectOnlinePlugin,
                             )
@@ -804,7 +811,7 @@ fun DiscoverScreen(
                     item {
                         OnlineSectionHeader(
                             title = "榜单",
-                            plugins = state.onlinePlugins,
+                            plugins = state.chartPlugins,
                             selected = state.selectedOnlinePlugin,
                             onSelect = onSelectOnlinePlugin,
                         )
@@ -1573,6 +1580,8 @@ private fun OnlineSectionHeader(
 ) {
     val tokens = LocalMusicFusionTokens.current
     var expanded by remember { mutableStateOf(false) }
+    // fix105 下拉内搜索快速定位子分类（83 插件后下拉太长）
+    var query by remember { mutableStateOf("") }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
@@ -1609,17 +1618,51 @@ private fun OnlineSectionHeader(
                 }
                 DropdownMenu(
                     expanded = expanded,
-                    onDismissRequest = { expanded = false },
+                    onDismissRequest = {
+                        expanded = false; query = ""
+                    },
                 ) {
                     DropdownMenuItem(
                         text = { Text("全部") },
-                        onClick = { expanded = false; onSelect(null) },
+                        onClick = {
+                            expanded = false; query = ""
+                            onSelect(null)
+                        },
                     )
-                    plugins.forEach { name ->
-                        DropdownMenuItem(
-                            text = { Text(name) },
-                            onClick = { expanded = false; onSelect(name) },
-                        )
+                    // 全部下面一行搜索，输入过滤后单击选中
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("搜索平台") },
+                        singleLine = true,
+                        modifier = Modifier.width(220.dp)
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                    Column(
+                        modifier = Modifier.heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        val filtered = plugins.filter {
+                            query.isBlank() ||
+                                it.contains(query.trim(),
+                                    ignoreCase = true)
+                        }
+                        if (filtered.isEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("无匹配平台") },
+                                onClick = {},
+                                enabled = false,
+                            )
+                        }
+                        filtered.forEach { name ->
+                            DropdownMenuItem(
+                                text = { Text(name) },
+                                onClick = {
+                                    expanded = false; query = ""
+                                    onSelect(name)
+                                },
+                            )
+                        }
                     }
                 }
             }

@@ -342,6 +342,14 @@ class DiscoverViewModel(
                                             }
                                         _state.update {
                                             it.copy(
+                                                // fix105 只列有榜单资源的插件
+                                                chartPlugins = ordered
+                                                    .filter { (_, cs) ->
+                                                        cs.isNotEmpty()
+                                                    }
+                                                    .map { (pl, _) ->
+                                                        pl.manifest.name
+                                                    },
                                                 chartCards = fresh.ifEmpty {
                                                     it.chartCards
                                                 },
@@ -384,6 +392,13 @@ class DiscoverViewModel(
                                             }
                                         _state.update {
                                             it.copy(
+                                                playlistPlugins = ordered
+                                                    .filter { (_, ss) ->
+                                                        ss.isNotEmpty()
+                                                    }
+                                                    .map { (pl, _) ->
+                                                        pl.manifest.name
+                                                    },
                                                 playlistTags = emptyList(),
                                                 selectedTagIndex = -1,
                                                 playlistsHasMore = false,
@@ -431,6 +446,13 @@ class DiscoverViewModel(
                                             }
                                         _state.update {
                                             it.copy(
+                                                mvSectionPlugins = ordered
+                                                    .filter { (_, ms) ->
+                                                        ms.isNotEmpty()
+                                                    }
+                                                    .map { (pl, _) ->
+                                                        pl.manifest.name
+                                                    },
                                                 mvRecommendations =
                                                     fresh.ifEmpty {
                                                         it.mvRecommendations

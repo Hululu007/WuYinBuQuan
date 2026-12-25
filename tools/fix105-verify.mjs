@@ -77,4 +77,16 @@ const store = read("android/app/src/main/java/com/musicfusion/app/plugin/PluginS
 ok(store.includes("unexpected end of stream") && store.includes("for (attempt in 0..1)"),
   "订阅下载网络流中断重试一次");
 
+// 子分类下拉：空资源过滤 + 下拉内搜索
+const vm = read(ui + "viewmodel/DiscoverViewModel.kt");
+ok(vm.includes("chartPlugins = ordered") &&
+  vm.includes("playlistPlugins = ordered") &&
+  vm.includes("mvSectionPlugins = ordered"),
+  "三段下拉只列有资源插件");
+ok(discover.includes("搜索平台") && discover.includes("无匹配平台") &&
+  discover.includes("state.playlistPlugins") &&
+  discover.includes("state.mvSectionPlugins") &&
+  discover.includes("state.chartPlugins"),
+  "三处下拉搜索过滤一致");
+
 console.log(`fix105-verify ${n}/${n} passed`);
