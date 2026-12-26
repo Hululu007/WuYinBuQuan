@@ -253,7 +253,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                         it.positionInRoot().y + it.size.height
                 },
             ) {
-                listOf("听歌", "MV", "K歌", "电台", "演奏")
+                listOf("听歌", "MV", "K歌", "演奏", "电台")
                     .forEachIndexed { i, label ->
                         val a = seg(0.88f + i * 0.015f, 0.93f + i * 0.015f)
                         Text(

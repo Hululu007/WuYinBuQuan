@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.78"')&&read("android/app/build.gradle.kts").includes("?: 478000"),"version 0.4.78/478000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.79"')&&read("android/app/build.gradle.kts").includes("?: 479000"),"version 0.4.79/479000");
 const cover=read("android/app/src/main/java/com/musicfusion/app/ui/theme/CoverImage.kt");
 ok(cover.includes("onPlaceholderClick")&&cover.includes('Text(\n                "+"'),"占位中央加号可点");
 ok(cover.includes("loadFailed")&&cover.includes("embeddedFound"),"无图/失败才显加号");

@@ -9,7 +9,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.4.78"') && gradle.includes("?: 478000"), "version 0.4.78/478000");
+ok(gradle.includes('?: "0.4.79"') && gradle.includes("?: 479000"), "version 0.4.79/479000");
 const stamp = read("android/app/src/main/java/com/musicfusion/app/ui/SourceStamp.kt");
 ok(stamp.includes(".background(color, shape)"), "平台色不透明实底");
 ok(!stamp.includes("tokens.card.copy(alpha = 0.55f)"), "去除半透明白底");
@@ -20,7 +20,7 @@ const lib = read("android/app/src/main/java/com/musicfusion/app/ui/LibraryScreen
 ok(lib.includes("onArgbFor(targetLabel)"), "下载目标标记同强对比口径");
 const test = read("android/app/src/test/java/com/musicfusion/app/ui/SourceStampColorsTest.kt");
 ok(test.includes("strongContrastOnColor") && test.includes(">= 4.5"), "单测对比度保底4.5");
-ok(gradle.includes('archivesName.set("wuyinbuquan-v$appVersionName")'), "APK名带v wuyinbuquan-v0.4.78-debug.apk");
+ok(gradle.includes('archivesName.set("wuyinbuquan-v$appVersionName")'), "APK名带v wuyinbuquan-v0.4.79-debug.apk");
 const yml = read(".github/workflows/android.yml");
 ok(yml.includes('echo "name=wuyinbuquan-v${version}-debug"'), "artifact zip同名带v");
 console.log(`fix130 verify ${n} checks passed`);

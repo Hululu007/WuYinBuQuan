@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.4.78"')&&g.includes("?: 478000"),"version 0.4.78/478000");
+const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.4.79"')&&g.includes("?: 479000"),"version 0.4.79/479000");
 const fq=read("android/app/src/main/java/com/musicfusion/app/player/FileQuality.kt");
 ok(fq.includes("高品质 FLAC")&&fq.includes("estimateKbps")&&fq.includes("tierLabel"),"无损格式+码率估算识别");
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");

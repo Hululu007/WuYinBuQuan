@@ -1,7 +1,7 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.4.78"')&&g.includes("?: 478000"),"version 0.4.78/478000");
-ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.4.78-debug.apk");
+const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.4.79"')&&g.includes("?: 479000"),"version 0.4.79/479000");
+ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.4.79-debug.apk");
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/KaraokeViewModel.kt");
 ok(vm.includes("fun clearSongSearch()")&&vm.includes('songSearchKeyword = ""')&&vm.includes("songSearchResults = emptyList()")&&vm.includes("songSearchMessage = null")&&vm.includes("isSearchingSongs = false"),"清空搜索框结果提示与搜索中态");
 ok(vm.includes("songSearchGeneration++")&&vm.includes("songSearchJob?.cancel()"),"取消在途搜索且代次作废防迟到回填");
