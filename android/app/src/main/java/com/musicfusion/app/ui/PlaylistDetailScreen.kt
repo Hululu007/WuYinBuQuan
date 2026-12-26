@@ -53,6 +53,10 @@ fun PlaylistDetailScreen(
     onEnqueueTrack: (RecordingRow) -> Unit = {},
     onFavoriteTrack: (RecordingRow) -> Unit = {},
     onAddTrackToPlaylist: (RecordingRow) -> Unit = {},
+    /** fix163 歌单详情更多下拉 MV/K歌/演奏。 */
+    onPlayMvTrack: (RecordingRow) -> Unit = {},
+    onKaraokeTrack: (RecordingRow) -> Unit = {},
+    onPerformTrack: (RecordingRow) -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     val cardShape = RoundedCornerShape(tokens.cardRadius)
@@ -161,6 +165,12 @@ fun PlaylistDetailScreen(
                             },
                             onFavorite = { onFavoriteTrack(track) },
                             onDownload = { onDownloadTrack(track) },
+                        )
+                        // fix163 歌单详情补竖三点更多下拉
+                        TrackMoreMenu(
+                            onPlayMv = { onPlayMvTrack(track) },
+                            onKaraoke = { onKaraokeTrack(track) },
+                            onPerform = { onPerformTrack(track) },
                         )
                         TextButton(onClick = { pendingRemove = track }) {
                             Text("移除")

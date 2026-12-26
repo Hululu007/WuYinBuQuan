@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.75"')&&read("android/app/build.gradle.kts").includes("?: 475000"),"version 0.4.75/475000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.76"')&&read("android/app/build.gradle.kts").includes("?: 476000"),"version 0.4.76/476000");
 const act=read("android/app/src/main/java/com/musicfusion/app/ui/TrackCardActions.kt");
 for(const t of ["添加到播放列表","添加到歌单","添加到收藏","下载"])ok(act.includes(`contentDescription = "${t}"`),"图标直达 "+t);
 ok(read("android/app/src/main/res/drawable/ic_track_add_playlist.xml").includes("添加到歌单"),"歌单图标资源");
@@ -16,6 +16,6 @@ ok(read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt").includes("
 ok(read("docs/decisions.md").includes("fix152"),"decisions fix152");
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 ok(ps.includes("ic_track_add_playlist")&&ps.lastIndexOf("已收藏到我的收藏")<ps.indexOf("showControlHint(\"添加到歌单\")")&&ps.indexOf("showControlHint(\"添加到歌单\")")<ps.lastIndexOf("fix138 播放方式"),"播放详情歌单在收藏与顺序之间");
-ok(d.includes('Text("演奏")')&&d.includes("fix158 与推荐歌单/榜单详情一致"),"搜索四图标+更多下拉演奏");
+ok(act.includes('Text("演奏")')&&d.includes("fix158 与推荐歌单/榜单详情一致")&&d.includes("TrackMoreMenu("),"搜索四图标+更多下拉演奏");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt").includes("performanceSeedTitle = track.title"),"演奏带曲接线");
 console.log(`fix152 verify ${n} checks passed`);

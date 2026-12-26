@@ -127,7 +127,10 @@ class MvChannelViewModel(
         _state.update {
             it.copy(
                 serverConnected = serverConnected(),
-                mvPluginNames = pluginManager.mvPlugins().map { p -> p.manifest.name },
+                mvPluginNames = (pluginManager.mvPlugins() +
+                    pluginManager.searchPlugins())
+                    .distinctBy { it.manifest.id }
+                    .map { p -> p.manifest.name },
             )
         }
         loadNas()
@@ -140,6 +143,7 @@ class MvChannelViewModel(
      * 20s 超时隔离；已有推荐不重拉（进页刷新只补空）。
      */
     private var recommendedJob: kotlinx.coroutines.Job? = null
+    private var searchJob: kotlinx.coroutines.Job? = null
     fun loadRecommended() {
         if (_state.value.recommended.isNotEmpty() ||
             recommendedJob?.isActive == true) return
@@ -241,8 +245,20 @@ class MvChannelViewModel(
         }
     }
 
-    fun onKeywordChange(keyword: String) =
-        _state.update { it.copy(keyword = keyword) }
+    fun onKeywordChange(keyword: String) {
+        // 清空搜索框即清在线结果回推荐/本机/NAS，不留旧结果冒充新词
+        if (keyword.isBlank()) {
+            searchGeneration++
+            searchJob?.cancel()
+            _state.update {
+                it.copy(keyword = keyword, searching = false,
+                    candidates = emptyList(), searchedKeyword = "",
+                    searchDone = 0, searchTotal = 0, message = null)
+            }
+        } else {
+            _state.update { it.copy(keyword = keyword) }
+        }
+    }
 
     fun onSelectArtist(artist: String?) =
         _state.update { it.copy(selectedArtist = artist) }
@@ -262,22 +278,59 @@ class MvChannelViewModel(
             _state.update { it.copy(message = "先输入搜索词或选一位歌手") }
             return
         }
-        val plugins = pluginManager.mvPlugins()
+        // fix163 搜索无效根因：只搜声明 MV 能力的插件，许多插件
+        // 未声明但 search 支持 mv/video 或自带 MV 方法被漏掉；
+        // 且等全部插件返回才上屏、结果埋在推荐下方像没反应。
+        // 改 MV 插件优先 + 全部搜索插件兜底，逐插件到达即上屏。
+        val plugins = (pluginManager.mvPlugins() +
+            pluginManager.searchPlugins())
+            .distinctBy { it.manifest.id }
         if (plugins.isEmpty()) {
             _state.update {
-                it.copy(message = "没有声明 MV 能力的插件（在「设置」导入后重试）",
-                    candidates = emptyList())
+                it.copy(message = "没有可搜索的插件（在「设置」导入后重试）",
+                    candidates = emptyList(), searchedKeyword = keyword)
             }
             return
         }
         val generation = ++searchGeneration
-        _state.update { it.copy(searching = true, message = null) }
-        viewModelScope.launch {
+        searchJob?.cancel()
+        // 搜索让位：停推荐后台拉取，不占同插件锁排在搜索前面
+        recommendedJob?.cancel()
+        _state.update {
+            it.copy(searching = true, message = null,
+                candidates = emptyList(), searchedKeyword = keyword,
+                searchDone = 0, searchTotal = plugins.size,
+                recommendedLoading = false)
+        }
+        searchJob = viewModelScope.launch {
             val synthetic = PluginTrack(
-                platformSongId = "", title = keyword, artists = emptyList())
-            val outcomes = plugins.map { plugin ->
+                platformSongId = "", title = keyword,
+                artists = emptyList())
+            val acc = mutableListOf<Triple<MvCandidateUi, LoadedPlugin,
+                MvCandidate>>()
+            var done = 0
+            var failed = 0
+            fun publish() {
+                val ranked = synchronized(acc) { acc.toList() }
+                    .sortedWith(compareByDescending<
+                        Triple<MvCandidateUi, LoadedPlugin, MvCandidate>> {
+                        mvRelevance(it.first, keyword)
+                    }.thenByDescending {
+                        it.first.alignConfidence ?: 0.0
+                    })
+                    .distinctBy { it.first.key }
+                ranked.forEach { (ui, plugin, candidate) ->
+                    candidateIndex[ui.key] = plugin to candidate
+                }
+                if (generation != searchGeneration) return
+                _state.update {
+                    it.copy(candidates = ranked.map { r -> r.first }
+                        .take(60), searchDone = done)
+                }
+            }
+            plugins.map { plugin ->
                 async {
-                    val result = withTimeoutOrNull(15_000) {
+                    val result = withTimeoutOrNull(20_000) {
                         try {
                             Result.success<List<MvCandidate>>(
                                 plugin.mvSearch(synthetic, keyword))
@@ -287,51 +340,72 @@ class MvChannelViewModel(
                             Result.failure<List<MvCandidate>>(e)
                         }
                     }
-                    plugin to result
+                    if (generation != searchGeneration) return@async
+                    synchronized(acc) {
+                        done++
+                        if (result?.isSuccess != true) failed++
+                        result?.getOrNull().orEmpty()
+                            .forEach { candidate ->
+                                val ui = MvCandidateUi(
+                                    key = "${plugin.manifest.id}:" +
+                                        candidate.platformMvId,
+                                    pluginId = plugin.manifest.id,
+                                    pluginName = plugin.manifest.name,
+                                    title = candidate.title
+                                        .ifBlank { keyword },
+                                    artists = candidate.artists,
+                                    durationMs = candidate.durationMs,
+                                    coverUrl = candidate.coverUrl,
+                                    qualities = candidate.qualities,
+                                    hasAudioTrack =
+                                        candidate.hasAudioTrack,
+                                    alignConfidence =
+                                        candidate.alignConfidence,
+                                    playCount = candidate.playCount,
+                                    publishDate = candidate.publishDate,
+                                    description = candidate.description,
+                                    format = candidate.format,
+                                )
+                                acc += Triple(ui, plugin, candidate)
+                            }
+                    }
+                    publish()
                 }
             }.awaitAll()
             if (generation != searchGeneration) return@launch
-            val failed = outcomes.count { it.second?.isSuccess != true }
-            val ranked = outcomes.flatMap { (plugin, result) ->
-                result?.getOrNull().orEmpty().map { plugin to it }
-            }.map { (plugin, candidate) ->
-                val ui = MvCandidateUi(
-                    key = "${plugin.manifest.id}:${candidate.platformMvId}",
-                    pluginId = plugin.manifest.id,
-                    pluginName = plugin.manifest.name,
-                    title = candidate.title.ifBlank { keyword },
-                    artists = candidate.artists,
-                    durationMs = candidate.durationMs,
-                    coverUrl = candidate.coverUrl,
-                    qualities = candidate.qualities,
-                    hasAudioTrack = candidate.hasAudioTrack,
-                    alignConfidence = candidate.alignConfidence,
-                )
-                Triple(ui, plugin, candidate)
-            }.sortedByDescending { it.first.alignConfidence ?: 0.0 }
-                .distinctBy { it.first.key }
-            candidateIndex.clear()
-            ranked.forEach { (ui, plugin, candidate) ->
-                candidateIndex[ui.key] = plugin to candidate
-            }
-            val candidates = ranked.map { it.first }
+            val count = _state.value.candidates.size
             _state.update {
                 it.copy(
-                    searching = false, candidates = candidates,
+                    searching = false, searchDone = done,
                     message = when {
-                        candidates.isEmpty() && failed == plugins.size ->
+                        count == 0 && failed == plugins.size ->
                             "MV 搜索失败（${plugins.size} 个插件均超时或出错），" +
                                 "换个搜索词重试"
-                        candidates.isEmpty() ->
-                            "未找到 MV 候选，换个搜索词试试"
+                        count == 0 ->
+                            "未找到「$keyword」的 MV，换歌名或歌手试试"
                         failed > 0 ->
-                            "部分插件搜索失败（$failed/${plugins.size}），" +
-                                "已显示其余候选"
-                        else -> null
+                            "已找到 $count 个 MV（$failed/${plugins.size} " +
+                                "个插件未返回）"
+                        else -> "已找到 $count 个 MV"
                     },
                 )
             }
         }
+    }
+
+    /** 搜索相关性：标题全含 > 标题含词 > 歌手含词，避免无关候选靠前。 */
+    private fun mvRelevance(ui: MvCandidateUi, keyword: String): Int {
+        val title = ui.title.lowercase()
+        val artist = ui.artistText.lowercase()
+        val terms = keyword.lowercase().split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+        var score = 0
+        if (title.contains(keyword.lowercase())) score += 100
+        terms.forEach { term ->
+            if (title.contains(term)) score += 30
+            if (artist.contains(term)) score += 20
+        }
+        return score
     }
 
     private companion object {

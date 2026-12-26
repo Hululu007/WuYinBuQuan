@@ -308,7 +308,6 @@ private fun DetailTrackRow(
 ) {
     val tokens = LocalMusicFusionTokens.current
     var downloadMenuExpanded by remember { mutableStateOf(false) }
-    var moreMenuExpanded by remember { mutableStateOf(false) }
     val hasMv = track.hasMv || track.mvId != null
     val inFlight = DownloadTarget.entries.filter {
         discoverDownloadKey(track, it) in downloadingKeys
@@ -428,35 +427,13 @@ private fun DetailTrackRow(
                     }
                 },
             )
-            // fix156 MV/K歌/演奏收进更多下拉，不占卡片行宽
-            Box {
-                IconButton(onClick = { moreMenuExpanded = true }) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_track_more),
-                        contentDescription = "更多",
-                        tint = tokens.primary,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-                DropdownMenu(
-                    expanded = moreMenuExpanded,
-                    onDismissRequest = { moreMenuExpanded = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(if (hasMv) "MV" else "MV（无）") },
-                        enabled = hasMv,
-                        onClick = { moreMenuExpanded = false; onPlayMv() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("K歌") },
-                        onClick = { moreMenuExpanded = false; onKaraoke() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("演奏") },
-                        onClick = { moreMenuExpanded = false; onPerform() },
-                    )
-                }
-            }
+            // fix163 共用竖三点更多下拉 MV/K歌/演奏
+            TrackMoreMenu(
+                hasMv = hasMv,
+                onPlayMv = onPlayMv,
+                onKaraoke = onKaraoke,
+                onPerform = onPerform,
+            )
         }
         }
         }

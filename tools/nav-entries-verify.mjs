@@ -31,8 +31,8 @@ const check = (name, cond) => {
 // 1) 发现页顶部快捷入口已删，行内 MV/K歌保留
 check("发现页无顶部快捷入口", !discover.includes('"MV频道"') &&
   !discover.includes("onOpenMv") && !nav.includes("onOpenMv"));
-check("行内 MV/K歌保留", discover.includes('"MV（无）"') &&
-  discover.includes('Text("K歌")'));
+check("行内 MV/K歌保留", readFileSync(join(app, "ui/TrackCardActions.kt"), "utf8").includes('"MV（无）"') &&
+  readFileSync(join(app, "ui/TrackCardActions.kt"), "utf8").includes('Text("K歌")') && discover.includes("TrackMoreMenu("));
 
 // 2) 持久化四键，缺键默认启用
 check("四键齐全", ["nav.library_enabled", "nav.mv_enabled",

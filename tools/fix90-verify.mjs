@@ -17,8 +17,8 @@ const mine = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.k
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.75"') && gradle.includes("?: 475000"),
-  "version 0.4.75/475000");
+ok(gradle.includes('?: "0.4.76"') && gradle.includes("?: 476000"),
+  "version 0.4.76/476000");
 
 // MV 对接：getMvTabs/getMvList 优先、getMusicMv 取链、
 // getMvList 不再误作搜索

@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.75"')&&read("android/app/build.gradle.kts").includes("?: 475000"),"version 0.4.75/475000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.76"')&&read("android/app/build.gradle.kts").includes("?: 476000"),"version 0.4.76/476000");
 const lib=read("android/app/src/main/java/com/musicfusion/app/ui/LibraryScreen.kt");
 ok(lib.includes('title = "我的音乐我做主"')&&!lib.includes("曲库 · 个人资产与管理"),"去标题小字");
 ok(lib.includes("ic_tab_settings")&&lib.includes('contentDescription = "返回设置"'),"标题前返回设置图标");

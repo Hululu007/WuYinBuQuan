@@ -587,6 +587,48 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             }
         }
 
+    // fix163 Recording 行更多下拉：MV 先起播该曲再进 MV 候选，
+    // K歌组装曲目入队进全屏，演奏带曲名进演奏页
+    val playMvRecording:
+        (com.musicfusion.app.data.db.RecordingRow) -> Unit = { row ->
+            scope.launch {
+                val started = container.playLocal(listOf(row), row.id)
+                if (started) {
+                    playerExpanded = true
+                    container.playerViewModel.enterMv()
+                } else {
+                    libraryMessage =
+                        "「${row.title}」没有可用来源，未能打开 MV"
+                    discoverDownloadMessage = libraryMessage
+                }
+            }
+        }
+    val karaokeRecording:
+        (com.musicfusion.app.data.db.RecordingRow) -> Unit = { row ->
+            scope.launch {
+                val track = runCatching {
+                    container.trackForRecording(row)
+                }.getOrNull() ?: com.musicfusion.app.data.MergedTrackUi(
+                    title = row.title,
+                    artists = runCatching {
+                        val arr = org.json.JSONArray(row.artistsJson)
+                        (0 until arr.length()).map { arr.optString(it) }
+                            .filter { it.isNotBlank() }
+                    }.getOrDefault(emptyList()),
+                    album = row.album, durationMs = row.durationMs,
+                    coverUrl = row.coverUrl, sources = emptyList(),
+                    inLibrary = true, recordingId = row.id,
+                )
+                container.karaokeViewModel.enterFromPlayer(track)
+                karaokeFullscreen = true
+            }
+        }
+    val performRecording:
+        (com.musicfusion.app.data.db.RecordingRow) -> Unit = { row ->
+            performanceSeedTitle = row.title
+            current = Tab.PERFORMANCE
+        }
+
     // 进入「设置」页时刷新存储统计（清理后回调内亦刷新）
     LaunchedEffect(current) {
         if (current == Tab.DISCOVER) {
@@ -1872,6 +1914,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         pendingAddRecording = row
                     },
                     onRecordingDownload = openDownloadForRecording,
+                    onRecordingPlayMv = playMvRecording,
+                    onRecordingKaraoke = karaokeRecording,
+                    onRecordingPerform = performRecording,
                     onDetailEnqueueTrack = { index ->
                         discoverState.detail?.tracks?.getOrNull(index)
                             ?.let { track ->
@@ -1927,6 +1972,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             onAddTrackToPlaylist = { track ->
                                 pendingAddRecording = track
                             },
+                            onPlayMvTrack = playMvRecording,
+                            onKaraokeTrack = karaokeRecording,
+                            onPerformTrack = performRecording,
                         )
                     } else {
                         // 本地歌曲只列 local_file 来源（下载/扫描），
@@ -2071,6 +2119,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             },
                             onEnqueueRecording = enqueueRecording,
                             onFavoriteRecording = favoriteRecording,
+                            onPlayMvRecording = playMvRecording,
+                            onKaraokeRecording = karaokeRecording,
+                            onPerformRecording = performRecording,
                             onRemoveFavorite = { track ->
                                 scope.launch {
                                     libraryMessage = runCatching {

@@ -15,8 +15,8 @@ const notice = read("android/app/src/main/java/com/musicfusion/app/ui/TransientN
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.75"') && gradle.includes("?: 475000"),
-  "version 0.4.75/475000");
+ok(gradle.includes('?: "0.4.76"') && gradle.includes("?: 476000"),
+  "version 0.4.76/476000");
 
 // A 推荐歌单/榜单/标签升 USER，不再 BACKGROUND 等锁超时吞空
 ok(!adapters.includes("priority = EvalPriority.BACKGROUND"),

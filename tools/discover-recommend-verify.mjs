@@ -84,7 +84,7 @@ check("榜单只留卡片墙不展开", discover.includes('title = "榜单"') &&
 check("集合详情页共用模板", detail.includes("播放全部") &&
   detail.includes("随机播放") && detail.includes("收藏歌单") &&
   detail.includes("加入队列") && detail.includes("加载更多歌曲") &&
-  detail.includes('Text(if (hasMv) "MV"') && detail.includes('"MV（无）"') &&
+  detail.includes("TrackMoreMenu(") && read("android/app/src/main/java/com/musicfusion/app/ui/TrackCardActions.kt").includes('"MV（无）"') &&
   detail.includes("展开简介"));
 check("空载判定与无数据引导", discover.includes("showRecommendations") &&
   discover.includes("hasRecommendations") &&

@@ -435,6 +435,10 @@ fun DiscoverScreen(
     onRecordingFavorite: (RecordingRow) -> Unit = {},
     onRecordingAddToPlaylist: (RecordingRow) -> Unit = {},
     onRecordingDownload: (RecordingRow) -> Unit = {},
+    /** fix163 最近播放更多下拉 MV/K歌/演奏（与集合详情同口径）。 */
+    onRecordingPlayMv: (RecordingRow) -> Unit = {},
+    onRecordingKaraoke: (RecordingRow) -> Unit = {},
+    onRecordingPerform: (RecordingRow) -> Unit = {},
     // fix119 悬浮胶囊显隐联动底部预留：无当前曲不留空白
     miniPlayerVisible: Boolean = false,
 ) {
@@ -1030,6 +1034,9 @@ fun DiscoverScreen(
                     onFavoriteRecording = onRecordingFavorite,
                     onAddRecordingToPlaylist = onRecordingAddToPlaylist,
                     onDownloadRecording = onRecordingDownload,
+                    onPlayMvRecording = onRecordingPlayMv,
+                    onKaraokeRecording = onRecordingKaraoke,
+                    onPerformRecording = onRecordingPerform,
                 )
             }
         }
@@ -1122,7 +1129,6 @@ private fun DiscoverTrackCard(
 ) {
     val tokens = LocalMusicFusionTokens.current
     var downloadMenuExpanded by remember { mutableStateOf(false) }
-    var moreMenuExpanded by remember { mutableStateOf(false) }
     val hasMv = track.hasMv || track.mvId != null
     val inFlight = DownloadTarget.entries.filter {
         discoverDownloadKey(track, it) in downloadingKeys
@@ -1270,35 +1276,13 @@ private fun DiscoverTrackCard(
                     }
                     },
                 )
-                // fix158 MV/K歌/演奏收进更多下拉，与集合详情同口径
-                Box {
-                    IconButton(onClick = { moreMenuExpanded = true }) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_track_more),
-                            contentDescription = "更多",
-                            tint = tokens.primary,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = moreMenuExpanded,
-                        onDismissRequest = { moreMenuExpanded = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(if (hasMv) "MV" else "MV（无）") },
-                            enabled = hasMv,
-                            onClick = { moreMenuExpanded = false; onPlayMv() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("K歌") },
-                            onClick = { moreMenuExpanded = false; onKaraoke() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("演奏") },
-                            onClick = { moreMenuExpanded = false; onPerform() },
-                        )
-                    }
-                }
+                // fix163 共用竖三点更多下拉 MV/K歌/演奏
+                TrackMoreMenu(
+                    hasMv = hasMv,
+                    onPlayMv = onPlayMv,
+                    onKaraoke = onKaraoke,
+                    onPerform = onPerform,
+                )
             }
         }
         }
@@ -1655,6 +1639,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
     onFavoriteRecording: (RecordingRow) -> Unit = {},
     onAddRecordingToPlaylist: (RecordingRow) -> Unit = {},
     onDownloadRecording: (RecordingRow) -> Unit = {},
+    onPlayMvRecording: (RecordingRow) -> Unit = {},
+    onKaraokeRecording: (RecordingRow) -> Unit = {},
+    onPerformRecording: (RecordingRow) -> Unit = {},
 ) {
     if (rows.isEmpty()) return
     item { DiscoverSectionHeader(title = title, trailing = "") }
@@ -1706,12 +1693,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
                             sourceLabels[row.id].orEmpty()),
                     ),
                 )
-                TrackCardIconActions(
-                    onEnqueue = { onEnqueueRecording(row) },
-                    onAddToPlaylist = { onAddRecordingToPlaylist(row) },
-                    onFavorite = { onFavoriteRecording(row) },
-                    onDownload = { onDownloadRecording(row) },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TrackCardIconActions(
+                        onEnqueue = { onEnqueueRecording(row) },
+                        onAddToPlaylist = { onAddRecordingToPlaylist(row) },
+                        onFavorite = { onFavoriteRecording(row) },
+                        onDownload = { onDownloadRecording(row) },
+                    )
+                    // fix163 最近播放补竖三点更多下拉 MV/K歌/演奏
+                    TrackMoreMenu(
+                        onPlayMv = { onPlayMvRecording(row) },
+                        onKaraoke = { onKaraokeRecording(row) },
+                        onPerform = { onPerformRecording(row) },
+                    )
+                }
             }
             }
         }

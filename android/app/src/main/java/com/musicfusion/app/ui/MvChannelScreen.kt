@@ -131,6 +131,10 @@ data class MvChannelUiState(
     /** fix141 MV推荐（原型区块）：进页自动拉各 MV 插件推荐。 */
     val recommended: List<MvCandidateUi> = emptyList(),
     val recommendedLoading: Boolean = false,
+    /** fix163 已提交搜索词与逐插件进度（结果逐个上屏）。 */
+    val searchedKeyword: String = "",
+    val searchDone: Int = 0,
+    val searchTotal: Int = 0,
 ) {
     /** 歌手聚合（按 MV 数降序），频道页 chips 用。 */
     val artists: List<String>
@@ -194,7 +198,7 @@ fun MvChannelScreen(
         TransientNotice(
             state.message,
             Modifier.padding(top = tokens.itemSpacing))
-        if (state.searching) LoadingRow("正在向插件搜索 MV 候选…")
+        if (state.searching) LoadingRow("正在搜索 MV「${state.searchedKeyword}」…已搜 ${state.searchDone}/${state.searchTotal} 个插件")
         state.resolvingTitle?.let { LoadingRow("正在取链：$it…") }
 
         LazyColumn(
@@ -202,6 +206,38 @@ fun MvChannelScreen(
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
             modifier = Modifier.padding(top = tokens.sectionSpacing),
         ) {
+            // ---- 在线候选 ----
+            if (state.candidates.isNotEmpty()) {
+                item { SectionTitle("搜索结果「${state.searchedKeyword}」（${state.candidates.size}）") }
+                items(state.candidates, key = { it.key }) { candidate ->
+                    MvCandidateCard(
+                        candidate,
+                        serverConnected = state.serverConnected,
+                        downloading = candidate.key in state.downloadingKeys,
+                        onPlay = { onPlayCandidate(candidate) },
+                        onDownloadLocal = { onDownloadLocal(candidate) },
+                        onDownloadNas = { onDownloadNas(candidate) },
+                    )
+                }
+            } else if (!state.searching && state.message == null &&
+                state.mvPluginNames.isNotEmpty()
+            ) {
+                item {
+                    Text(
+                        "输入歌名或歌手点「搜 MV」，结果会逐个插件显示在这里。",
+                        fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
+                    )
+                }
+            } else if (state.mvPluginNames.isEmpty()) {
+                item {
+                    Text(
+                        "没有声明 MV 能力的插件：在「设置」导入支持 MV 的音源插件后，" +
+                            "这里可按自定义搜索词找在线 MV 候选。",
+                        fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
+                    )
+                }
+            }
+
             // ---- MV推荐（fix141 原型区块，进页自动加载） ----
             if (state.recommended.isNotEmpty()) {
                 item { SectionTitle("MV推荐（${state.recommended.size}）") }
@@ -218,39 +254,6 @@ fun MvChannelScreen(
             } else if (state.recommendedLoading) {
                 item { LoadingRow("正在加载各平台 MV推荐…") }
             }
-            // ---- 在线候选 ----
-            if (state.candidates.isNotEmpty()) {
-                item { SectionTitle("在线候选（${state.candidates.size}）") }
-                items(state.candidates, key = { it.key }) { candidate ->
-                    MvCandidateCard(
-                        candidate,
-                        serverConnected = state.serverConnected,
-                        downloading = candidate.key in state.downloadingKeys,
-                        onPlay = { onPlayCandidate(candidate) },
-                        onDownloadLocal = { onDownloadLocal(candidate) },
-                        onDownloadNas = { onDownloadNas(candidate) },
-                    )
-                }
-            } else if (!state.searching && state.message == null &&
-                state.mvPluginNames.isNotEmpty()
-            ) {
-                item {
-                    Text(
-                        "输入搜索词点「搜 MV」，或选一位歌手后搜索，" +
-                            "这里显示在线 MV 候选。",
-                        fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
-                    )
-                }
-            } else if (state.mvPluginNames.isEmpty()) {
-                item {
-                    Text(
-                        "没有声明 MV 能力的插件：在「设置」导入支持 MV 的音源插件后，" +
-                            "这里可按自定义搜索词找在线 MV 候选。",
-                        fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
-                    )
-                }
-            }
-
             // ---- 歌手 MV ----
             if (state.artists.isNotEmpty()) {
                 item { SectionTitle("歌手 MV") }

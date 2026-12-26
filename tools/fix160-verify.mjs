@@ -1,10 +1,10 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.75"')&&read("android/app/build.gradle.kts").includes("?: 475000"),"version 0.4.75/475000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.76"')&&read("android/app/build.gradle.kts").includes("?: 476000"),"version 0.4.76/476000");
 const icon=read("android/app/src/main/res/drawable/ic_track_more.xml");
 ok(icon.includes("M12,5")&&icon.includes("M12,12")&&icon.includes("M12,19"),"更多图标竖向三点");
 ok(!icon.includes("M5,12")&&!icon.includes("M19,12"),"更多图标不再横向三点");
-ok(read("android/app/src/main/java/com/musicfusion/app/ui/CollectionDetailScreen.kt").includes("R.drawable.ic_track_more"),"推荐歌单/榜单详情共用竖向更多图标");
-ok(read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt").includes("R.drawable.ic_track_more"),"搜索/最近等发现列表共用竖向更多图标");
+ok(read("android/app/src/main/java/com/musicfusion/app/ui/CollectionDetailScreen.kt").includes("TrackMoreMenu(")&&read("android/app/src/main/java/com/musicfusion/app/ui/TrackCardActions.kt").includes("R.drawable.ic_track_more"),"推荐歌单/榜单详情共用竖向更多图标");
+ok(read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt").includes("TrackMoreMenu("),"搜索/最近等发现列表共用竖向更多图标");
 ok(read("docs/decisions.md").includes("fix160"),"decisions fix160");
 console.log(`fix160 verify ${n} checks passed`);

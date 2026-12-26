@@ -1,9 +1,9 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.75"')&&read("android/app/build.gradle.kts").includes("?: 475000"),"version 0.4.75/475000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.76"')&&read("android/app/build.gradle.kts").includes("?: 476000"),"version 0.4.76/476000");
 const col=read("android/app/src/main/java/com/musicfusion/app/ui/CollectionDetailScreen.kt");
-ok(col.includes("ic_track_more")&&col.includes("moreMenuExpanded"),"歌单详情更多图标下拉");
-ok(col.includes('Text(if (hasMv) "MV" else "MV（无）")')&&col.includes('Text("K歌")')&&col.includes('Text("演奏")'),"下拉含MV/K歌/演奏");
+ok(col.includes("TrackMoreMenu("),"歌单详情更多图标下拉");
+const act=read("android/app/src/main/java/com/musicfusion/app/ui/TrackCardActions.kt");ok(act.includes('Text(if (hasMv) "MV" else "MV（无）")')&&act.includes('Text("K歌")')&&act.includes('Text("演奏")'),"下拉含MV/K歌/演奏");
 ok(!col.includes('TextButton(onClick = onKaraoke)'),"K歌不再占卡片行");
 ok(col.includes("onPerform: (MergedTrackUi) -> Unit"),"演奏回调接线");
 const disc=read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");

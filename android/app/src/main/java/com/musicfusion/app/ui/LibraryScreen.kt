@@ -103,6 +103,10 @@ fun LibraryScreen(
     onAddFavoriteToPlaylist: (RecordingRow) -> Unit = {},
     onEnqueueRecording: (RecordingRow) -> Unit = {},
     onFavoriteRecording: (RecordingRow) -> Unit = {},
+    /** fix163 收藏/本地/NAS 更多下拉 MV/K歌/演奏。 */
+    onPlayMvRecording: (RecordingRow) -> Unit = {},
+    onKaraokeRecording: (RecordingRow) -> Unit = {},
+    onPerformRecording: (RecordingRow) -> Unit = {},
     /** NAS 选项卡显示时回调（fix45 拉服务端曲库刷新镜像）。 */
     onNasTabShown: () -> Unit = {},
     onJellyfinCategory: (JellyfinCategory) -> Unit = {},
@@ -299,6 +303,9 @@ fun LibraryScreen(
                                 },
                                 onEnqueue = { onEnqueueRecording(track) },
                                 onFavorite = { onFavoriteRecording(track) },
+                                onPlayMv = { onPlayMvRecording(track) },
+                                onKaraoke = { onKaraokeRecording(track) },
+                                onPerform = { onPerformRecording(track) },
                             )
                         }
                     }
@@ -324,6 +331,9 @@ fun LibraryScreen(
                                 onDownload = { onDownloadTrack(track) },
                                 onEnqueue = { onEnqueueRecording(track) },
                                 onFavorite = { onFavoriteRecording(track) },
+                                onPlayMv = { onPlayMvRecording(track) },
+                                onKaraoke = { onKaraokeRecording(track) },
+                                onPerform = { onPerformRecording(track) },
                             ) { onPlayLocal(track) }
                         }
                     }
@@ -394,6 +404,15 @@ fun LibraryScreen(
                                     },
                                     onFavorite = {
                                         onFavoriteRecording(track)
+                                    },
+                                    onPlayMv = {
+                                        onPlayMvRecording(track)
+                                    },
+                                    onKaraoke = {
+                                        onKaraokeRecording(track)
+                                    },
+                                    onPerform = {
+                                        onPerformRecording(track)
                                     },
                                 ) { onPlayLocal(track) }
                             }
@@ -711,6 +730,9 @@ private fun TrackRow(
     onAddToPlaylist: (() -> Unit)? = null,
     onEnqueue: (() -> Unit)? = null,
     onFavorite: (() -> Unit)? = null,
+    onPlayMv: (() -> Unit)? = null,
+    onKaraoke: (() -> Unit)? = null,
+    onPerform: (() -> Unit)? = null,
     onPlay: () -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
@@ -757,6 +779,15 @@ private fun TrackRow(
                     onDownload = if (downloadLabel != null)
                         onDownload else null,
                 )
+                // fix163 我的音乐我做主各列表补竖三点更多下拉
+                if (onPlayMv != null && onKaraoke != null &&
+                    onPerform != null) {
+                    TrackMoreMenu(
+                        onPlayMv = onPlayMv,
+                        onKaraoke = onKaraoke,
+                        onPerform = onPerform,
+                    )
+                }
                 if (actionLabel != null && onAction != null) {
                     TextButton(onClick = onAction) { Text(actionLabel) }
                 }

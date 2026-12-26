@@ -4,7 +4,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -71,6 +78,47 @@ fun TrackCardIconActions(
                 }
                 downloadMenu()
             }
+        }
+    }
+}
+
+/**
+ * fix163 歌曲卡片「更多」竖三点下拉：MV/K歌/演奏收进下拉，
+ * 与推荐歌单/榜单详情同口径。点卡片本身播放，下拉不重复播放项；
+ * 无 MV 音源时 MV 置灰标「MV（无）」。
+ */
+@Composable
+fun TrackMoreMenu(
+    hasMv: Boolean = true,
+    onPlayMv: () -> Unit,
+    onKaraoke: () -> Unit,
+    onPerform: () -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(40.dp)) {
+            Icon(
+                painterResource(R.drawable.ic_track_more),
+                contentDescription = "更多",
+                tint = tokens.primary,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(if (hasMv) "MV" else "MV（无）") },
+                enabled = hasMv,
+                onClick = { expanded = false; onPlayMv() },
+            )
+            DropdownMenuItem(
+                text = { Text("K歌") },
+                onClick = { expanded = false; onKaraoke() },
+            )
+            DropdownMenuItem(
+                text = { Text("演奏") },
+                onClick = { expanded = false; onPerform() },
+            )
         }
     }
 }
