@@ -225,7 +225,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                "听歌、看 MV、K歌、电台、演奏\n一款软件全都有",
+                "听歌、看 MV、K歌、演奏、电台\n一款软件全都有",
                 fontSize = 16.sp, lineHeight = 24.sp, color = Color(0xFF7FE3C3),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.graphicsLayer {

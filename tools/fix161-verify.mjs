@@ -1,9 +1,9 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.77"')&&read("android/app/build.gradle.kts").includes("?: 477000"),"version 0.4.77/477000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.78"')&&read("android/app/build.gradle.kts").includes("?: 478000"),"version 0.4.78/478000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(sp.includes('"五音齐全"'),"开屏五音齐全名称文字");
-ok(sp.includes("听歌、看 MV、K歌、电台、演奏"),"开屏功能简介");
+ok(sp.includes("听歌、看 MV、K歌、演奏、电台"),"开屏功能简介");
 ok(sp.includes("在线插件 · 本地音乐 · NAS 曲库"),"开屏来源简介");
 ok(sp.includes('listOf("听歌", "MV", "K歌", "电台", "演奏")'),"五类功能胶囊");
 ok(sp.includes("Animatable")&&sp.includes("seg(0.06f + i * 0.08f")&&sp.includes("seg(0.74f, 0.84f)"),"入场依次浮现动态");
