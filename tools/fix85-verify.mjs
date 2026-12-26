@@ -12,8 +12,8 @@ const vm = read(
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.76"') && gradle.includes("?: 476000"),
-  "version 0.4.76/476000 (fix89 bump)");
+ok(gradle.includes('?: "0.4.77"') && gradle.includes("?: 477000"),
+  "version 0.4.77/477000 (fix89 bump)");
 
 // 根因修复一：结果页点选范围按新范围真搜，不只改选中态
 ok(vm.includes("val before = _state.value") &&

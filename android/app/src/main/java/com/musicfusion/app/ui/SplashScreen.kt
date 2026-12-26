@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +36,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -48,7 +53,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.sin
 
 /**
- * fix155 开屏品牌动态页，fix162 按用户定版改序：图标淡水印作
+ * fix155 开屏品牌动态页，fix162/164 按用户定版改序：图标淡水印作
  * 背景，先逐字出宫商角徵羽五音（带律动条），原「正在加载
  * 插件」位置换成「五音不全」，随后删除横线自左向右划过，
  * 再浮现「五音齐全」名称与功能简介、五类功能胶囊。插件恢复
@@ -77,6 +82,12 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
     }
     fun seg(from: Float, to: Float): Float =
         ((enter.value - from) / (to - from)).coerceIn(0f, 1f)
+    // fix164 背景 Logo 底边与功能胶囊行底边对齐：实测胶囊行
+    // 在根布局中的底边位置，序列播完时背景图滑到对齐位置。
+    val density = LocalDensity.current
+    var rootTopPx by remember { mutableStateOf(0f) }
+    var rootHeightPx by remember { mutableStateOf(0) }
+    var capsuleBottomPx by remember { mutableStateOf(0f) }
     Box(
         modifier = modifier.fillMaxSize()
             .background(
@@ -89,7 +100,11 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-            ) {},
+            ) {}
+            .onGloballyPositioned {
+                rootTopPx = it.positionInRoot().y
+                rootHeightPx = it.size.height
+            },
         contentAlignment = Alignment.Center,
     ) {
         // 图标作背景：大尺寸淡水印铺底，前景内容在其上浮现
@@ -97,7 +112,18 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             painter = painterResource(
                 com.musicfusion.app.R.drawable.ic_launcher_foreground),
             contentDescription = null,
-            modifier = Modifier.size(420.dp)
+            modifier = Modifier.align(Alignment.TopCenter)
+                .offset {
+                    val bgPx = with(density) { 420.dp.roundToPx() }
+                    val centered = (rootHeightPx - bgPx) / 2
+                    val aligned = if (capsuleBottomPx > 0f)
+                        (capsuleBottomPx - rootTopPx).toInt() - bgPx
+                    else centered
+                    val a = seg(0.88f, 1f)
+                    IntOffset(0, (centered + (aligned - centered) * a)
+                        .toInt())
+                }
+                .size(420.dp)
                 .graphicsLayer {
                     alpha = 0.10f + 0.06f * seg(0f, 0.15f)
                     val sc = 0.92f + 0.08f * seg(0f, 0.15f)
@@ -164,9 +190,10 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             // 第二段：原加载提示位置出「五音不全」，删除线划过
             Box(contentAlignment = Alignment.Center) {
                 Text(
-                    "五音不全", fontSize = 30.sp,
+                    // fix164 与五音齐全字号对换：原名大、Logo绿加粗
+                    "五音不全", fontSize = 44.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFB8C6D9), letterSpacing = 6.sp,
+                    color = Color(0xFF2FD6A3), letterSpacing = 8.sp,
                     modifier = Modifier.graphicsLayer {
                         val a = seg(0.50f, 0.60f)
                         alpha = a
@@ -174,7 +201,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                     },
                 )
                 Box(
-                    modifier = Modifier.width(176.dp).height(3.dp)
+                    modifier = Modifier.width(248.dp).height(3.dp)
                         .graphicsLayer {
                             val a = seg(0.62f, 0.72f)
                             alpha = if (a > 0f) 1f else 0f
@@ -188,8 +215,8 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(14.dp))
             // 第三段：五音齐全名称与简介浮现
             Text(
-                "五音齐全", fontSize = 44.sp, fontWeight = FontWeight.Bold,
-                color = Color.White, letterSpacing = 8.sp,
+                "五音齐全", fontSize = 30.sp, fontWeight = FontWeight.Bold,
+                color = Color.White, letterSpacing = 6.sp,
                 modifier = Modifier.graphicsLayer {
                     val a = seg(0.74f, 0.84f)
                     alpha = a
@@ -219,7 +246,13 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                 },
             )
             Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.onGloballyPositioned {
+                    capsuleBottomPx =
+                        it.positionInRoot().y + it.size.height
+                },
+            ) {
                 listOf("听歌", "MV", "K歌", "电台", "演奏")
                     .forEachIndexed { i, label ->
                         val a = seg(0.88f + i * 0.015f, 0.93f + i * 0.015f)
