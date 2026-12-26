@@ -1,0 +1,16 @@
+import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
+const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.75"')&&read("android/app/build.gradle.kts").includes("?: 475000"),"version 0.4.75/475000");
+const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
+ok(sp.includes('listOf("宫", "商", "角", "徵", "羽")')&&sp.includes("seg(0.06f + i * 0.08f"),"宫商角徵羽逐字出现");
+ok(sp.includes('"五音不全"')&&sp.includes("seg(0.50f, 0.60f)"),"五音不全在五音之后出现");
+ok(sp.includes("seg(0.62f, 0.72f)")&&sp.includes("TransformOrigin(0f, 0.5f)")&&sp.includes("0xFFFF6B6B"),"删除横线自左向右划过");
+ok(sp.indexOf('"五音不全"')<sp.indexOf('"五音齐全", fontSize = 44.sp')&&sp.includes("seg(0.74f, 0.84f)"),"删除线后出五音齐全");
+ok(sp.includes("听歌、看 MV、K歌、电台、演奏")&&sp.includes("seg(0.84f, 0.92f)"),"五音齐全下功能简介");
+ok(!sp.includes('pluginsLoading -> "正在加载插件…"')&&sp.includes("已加载 $chartLoaded/$chartTotal 个插件"),"不再显示正在加载插件只报计数");
+ok(sp.includes("tween(3_200")&&sp.includes("MIN_MS = 3_600")&&sp.includes("MAX_MS = 12_000"),"动态3.2s最短3.6s最长12s缓冲插件加载");
+ok(sp.includes("R.drawable.ic_launcher_foreground")&&!sp.includes("R.mipmap.ic_launcher"),"开屏仍用前景PNG不崩");
+ok(sp.includes('contentDescription = "五音不全"')&&read("docs/decisions.md").includes("应用名/包名不变"),"划线保留五音不全名五音齐全不误认改名");
+ok(sp.includes(".border(3.dp, Color(0xFF2FD6A3)"),"主Logo绿色加粗突出");
+ok(read("docs/decisions.md").includes("fix162"),"decisions fix162");
+console.log(`fix162 verify ${n} checks passed`);

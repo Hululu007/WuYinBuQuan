@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.74"')&&read("android/app/build.gradle.kts").includes("?: 474000"),"version 0.4.74/474000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.75"')&&read("android/app/build.gradle.kts").includes("?: 475000"),"version 0.4.75/475000");
 const col=read("android/app/src/main/java/com/musicfusion/app/ui/CollectionDetailScreen.kt");
 ok(col.includes("ic_track_more")&&col.includes("moreMenuExpanded"),"歌单详情更多图标下拉");
 ok(col.includes('Text(if (hasMv) "MV" else "MV（无）")')&&col.includes('Text("K歌")')&&col.includes('Text("演奏")'),"下拉含MV/K歌/演奏");

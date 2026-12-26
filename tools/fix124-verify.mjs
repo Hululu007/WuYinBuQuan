@@ -9,8 +9,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.4.74"') && gradle.includes("?: 474000"),
-  "version 0.4.74/474000");
+ok(gradle.includes('?: "0.4.75"') && gradle.includes("?: 475000"),
+  "version 0.4.75/475000");
 
 const perf = read(
   "android/app/src/main/java/com/musicfusion/app/ui/PerformanceScreen.kt");

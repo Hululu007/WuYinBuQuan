@@ -10,6 +10,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Brush
@@ -46,16 +48,16 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.sin
 
 /**
- * fix155 开屏品牌动态页：冷启动先出品牌画面（应用名+口号+
- * 五音律动条），插件恢复与发现页三段（推荐歌单/MV推荐/榜单）
- * fix161：图标作淡背景水印，前景依次浮现「五音齐全」名称、
- * 功能简介与五类功能胶囊，给发现页插件加载留短暂缓冲；
- * 在后台继续加载，主界面在开屏后同步组装；就绪（或超时兜底）
- * 才揭开，进发现页时下拉与卡片已齐，不再灰屏、转圈、滑动卡顿
- * 中操作。原生窗口背景同色同图（res/drawable/splash_background），
- * Compose 首帧前也不露系统灰底。
- * fix159：图标只能用前景 PNG，@mipmap/ic_launcher 在 API26+ 是
- * adaptive-icon XML，bitmap/painterResource 加载会直接崩溃。
+ * fix155 开屏品牌动态页，fix162 按用户定版改序：图标淡水印作
+ * 背景，先逐字出宫商角徵羽五音（带律动条），原「正在加载
+ * 插件」位置换成「五音不全」，随后删除横线自左向右划过，
+ * 再浮现「五音齐全」名称与功能简介、五类功能胶囊。插件恢复
+ * 与发现页三段（推荐歌单/MV推荐/榜单）打开即在后台加载，
+ * 主界面在开屏后同步组装；动态播完且就绪才揭开（最长兜底
+ * 防长尾插件困住用户），进发现页时内容尽量已刷新直出。
+ * 原生窗口背景同色同图，Compose 首帧前不露系统灰底。
+ * fix159：图标只能用前景 PNG，@mipmap/ic_launcher 在 API26+
+ * 是 adaptive-icon XML，bitmap/painterResource 加载会崩溃。
  */
 @Composable
 fun SplashScreen(status: String, modifier: Modifier = Modifier) {
@@ -67,13 +69,14 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
         ),
         label = "splashPhase",
     )
-    // fix161 入场动态：图标→名称→简介→功能胶囊依次浮现上移
+    // fix162 入场时序（约3.2s）：五音逐字→五音不全→删除线
+    // →五音齐全+简介→功能胶囊；seg 为该段 0→1 进度。
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        enter.animateTo(1f, tween(1_200, easing = FastOutSlowInEasing))
+        enter.animateTo(1f, tween(3_200, easing = FastOutSlowInEasing))
     }
-    fun stage(from: Float): Float =
-        ((enter.value - from) / (1f - from)).coerceIn(0f, 1f)
+    fun seg(from: Float, to: Float): Float =
+        ((enter.value - from) / (to - from)).coerceIn(0f, 1f)
     Box(
         modifier = modifier.fillMaxSize()
             .background(
@@ -96,8 +99,8 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             contentDescription = null,
             modifier = Modifier.size(420.dp)
                 .graphicsLayer {
-                    alpha = 0.10f + 0.06f * stage(0f)
-                    val sc = 0.92f + 0.08f * stage(0f)
+                    alpha = 0.10f + 0.06f * seg(0f, 0.15f)
+                    val sc = 0.92f + 0.08f * seg(0f, 0.15f)
                     scaleX = sc; scaleY = sc
                 },
         )
@@ -109,23 +112,88 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             Image(
                 painter = painterResource(
                     com.musicfusion.app.R.drawable.ic_launcher_foreground),
-                contentDescription = "五音齐全",
-                modifier = Modifier.size(132.dp)
+                contentDescription = "五音不全",
+                modifier = Modifier.size(104.dp)
                     .graphicsLayer {
-                        alpha = stage(0f)
-                        val sc = 0.86f + 0.14f * stage(0f)
+                        val a = seg(0f, 0.12f)
+                        alpha = a
+                        val sc = 0.86f + 0.14f * a
                         scaleX = sc; scaleY = sc
-                        translationY = 24f * (1f - stage(0f))
+                        translationY = 24f * (1f - a)
                     }
-                    .clip(RoundedCornerShape(28.dp)),
+                    .clip(RoundedCornerShape(24.dp))
+                    // 主 Logo 绿色加粗描边突出
+                    .border(3.dp, Color(0xFF2FD6A3), RoundedCornerShape(24.dp)),
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
+            // 第一段：宫商角徵羽逐字出现，每字上方律动条同步起伏
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                modifier = Modifier.height(76.dp),
+            ) {
+                listOf("宫", "商", "角", "徵", "羽")
+                    .forEachIndexed { i, label ->
+                        val a = seg(0.06f + i * 0.08f, 0.16f + i * 0.08f)
+                        val h = 14f + 26f *
+                            ((sin(phase + i * 1.1f) + 1f) / 2f)
+                        Column(
+                            horizontalAlignment =
+                                Alignment.CenterHorizontally,
+                            modifier = Modifier.graphicsLayer {
+                                alpha = a
+                                translationY = 18f * (1f - a)
+                                val sc = 0.7f + 0.3f * a
+                                scaleX = sc; scaleY = sc
+                            },
+                        ) {
+                            Box(
+                                modifier = Modifier.width(10.dp)
+                                    .height(h.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(Color(0xFF2FD6A3)),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(label, fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFD9FFF2))
+                        }
+                    }
+            }
+            Spacer(Modifier.height(20.dp))
+            // 第二段：原加载提示位置出「五音不全」，删除线划过
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    "五音不全", fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFB8C6D9), letterSpacing = 6.sp,
+                    modifier = Modifier.graphicsLayer {
+                        val a = seg(0.50f, 0.60f)
+                        alpha = a
+                        translationY = 20f * (1f - a)
+                    },
+                )
+                Box(
+                    modifier = Modifier.width(176.dp).height(3.dp)
+                        .graphicsLayer {
+                            val a = seg(0.62f, 0.72f)
+                            alpha = if (a > 0f) 1f else 0f
+                            scaleX = a
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        }
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color(0xFFFF6B6B)),
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            // 第三段：五音齐全名称与简介浮现
             Text(
                 "五音齐全", fontSize = 44.sp, fontWeight = FontWeight.Bold,
                 color = Color.White, letterSpacing = 8.sp,
                 modifier = Modifier.graphicsLayer {
-                    alpha = stage(0.18f)
-                    translationY = 28f * (1f - stage(0.18f))
+                    val a = seg(0.74f, 0.84f)
+                    alpha = a
+                    translationY = 28f * (1f - a)
                 },
             )
             Spacer(Modifier.height(12.dp))
@@ -134,8 +202,9 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                 fontSize = 16.sp, lineHeight = 24.sp, color = Color(0xFF7FE3C3),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.graphicsLayer {
-                    alpha = stage(0.38f)
-                    translationY = 24f * (1f - stage(0.38f))
+                    val a = seg(0.84f, 0.92f)
+                    alpha = a
+                    translationY = 24f * (1f - a)
                 },
             )
             Spacer(Modifier.height(8.dp))
@@ -144,16 +213,16 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                 fontSize = 14.sp, color = Color(0xFFB8C6D9),
                 textAlign = TextAlign.Center, lineHeight = 22.sp,
                 modifier = Modifier.graphicsLayer {
-                    alpha = stage(0.52f)
-                    translationY = 20f * (1f - stage(0.52f))
+                    val a = seg(0.88f, 0.96f)
+                    alpha = a
+                    translationY = 20f * (1f - a)
                 },
             )
-            Spacer(Modifier.height(20.dp))
-            // 五类功能胶囊依次浮现，与简介互相对照
+            Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("听歌", "MV", "K歌", "电台", "演奏")
                     .forEachIndexed { i, label ->
-                        val a = stage(0.58f + i * 0.07f)
+                        val a = seg(0.88f + i * 0.015f, 0.93f + i * 0.015f)
                         Text(
                             label, fontSize = 13.sp,
                             color = Color(0xFFD9FFF2),
@@ -168,40 +237,27 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                         )
                     }
             }
-            Spacer(Modifier.height(28.dp))
-            // 五音律动条：宫商角徵羽五柱随相位起伏
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.height(56.dp),
+            Spacer(Modifier.height(22.dp))
+            // 状态行预留高度防跳版；插件加载中不再显示该文案
+            Box(
+                modifier = Modifier.height(20.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                val labels = listOf("宫", "商", "角", "徵", "羽")
-                labels.forEachIndexed { i, label ->
-                    val h = 18f + 30f *
-                        ((sin(phase + i * 1.1f) + 1f) / 2f)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            modifier = Modifier.width(10.dp)
-                                .height(h.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(Color(0xFF2FD6A3)),
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(label, fontSize = 11.sp,
-                            color = Color(0xFF8FA6BE))
-                    }
-                }
+                Text(
+                    status, fontSize = 13.sp, color = Color(0xFF8FA6BE),
+                    modifier = Modifier.graphicsLayer {
+                        alpha = seg(0.92f, 1f)
+                    },
+                )
             }
-            Spacer(Modifier.height(28.dp))
-            Text(status, fontSize = 14.sp, color = Color(0xFFB8C6D9))
         }
     }
 }
 
 /** fix155 开屏就绪判定（纯逻辑，单测/verify 同口径）。 */
 object SplashGate {
-    const val MIN_MS = 1_600L
-    const val MAX_MS = 10_000L
+    const val MIN_MS = 3_600L
+    const val MAX_MS = 12_000L
 
     fun ready(
         elapsedMs: Long,
@@ -224,7 +280,10 @@ object SplashGate {
         chartLoaded: Int,
         chartTotal: Int,
     ): String = when {
-        pluginsLoading -> "正在加载插件…"
+        // fix162：「正在加载插件」已换成五音不全动态，只报计数
+        pluginsLoading ->
+            if (chartTotal > 0) "已加载 $chartLoaded/$chartTotal 个插件"
+            else ""
         playlistsLoading || chartsLoading || mvsLoading ->
             if (chartTotal > 0)
                 "正在准备推荐歌单、MV推荐和榜单…" +
