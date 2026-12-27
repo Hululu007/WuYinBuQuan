@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.17"')&&read("android/app/build.gradle.kts").includes("?: 517000"),"version 0.5.6/517000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.18"')&&read("android/app/build.gradle.kts").includes("?: 518000"),"version 0.5.6/518000");
 const ad=read("android/app/src/main/java/com/musicfusion/app/plugin/Adapters.kt");
 ok(ad.includes("fun mvCandidatePlayable")&&ad.includes("manifest.hasMvUrl"),"MV候选可播性过滤(有mvUrl或自带视频地址)");
 ok((ad.match(/mvCandidatePlayable\(it, manifest\.hasMvUrl\)/g)||[]).length===3,"mvSearch/related/recommended三处过滤");
@@ -21,7 +21,7 @@ ok(sp.includes("十项全能")&&sp.includes("tween(3_200")&&sp.includes("MIN_MS 
 const ps=read("android/app/src/main/java/com/musicfusion/app/plugin/PluginStore.kt");
 ok(ps.includes("fix169 降为 4 路")&&ps.includes("val gate = Semaphore(4)"),"插件恢复4路与动画错峰");
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
-ok(vm.includes("lastProgressAtMs")&&vm.includes(">= 250L")||vm.includes("250L"),"发现页榜单进度250ms节流");
+ok(!vm.includes("lastProgressAtMs")&&vm.includes("tier1Published"),"fix198榜单进度不写state梯队发布");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt").includes("上游失效/需登录"),"MV失败文案区分");
 ok(read("docs/decisions.md").includes("fix169"),"decisions fix169");
 console.log(`fix169 verify ${n} checks passed`);

@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.17"')&&read("android/app/build.gradle.kts").includes("?: 517000"),"version 0.5.6/517000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.18"')&&read("android/app/build.gradle.kts").includes("?: 518000"),"version 0.5.6/518000");
 const d=read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 const card=d.slice(d.indexOf("private fun DiscoverTrackCard"),d.indexOf("private fun DownloadMenuItem"));
 ok(card.includes("TrackMoreMenu("),"搜索卡更多图标下拉");

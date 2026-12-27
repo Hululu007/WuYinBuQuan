@@ -8,7 +8,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.17"') && gradle.includes("?: 517000"), "version 0.5.6/517000");
+ok(gradle.includes('?: "0.5.18"') && gradle.includes("?: 518000"), "version 0.5.6/518000");
 ok(gradle.includes('archivesName.set("wuyinbuquan-v$appVersionName")'), "APK名带v wuyinbuquan-v0.5.6-debug.apk");
 const mine = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 ok(mine.includes("SettingsPage.BACKUP") && mine.includes("onClick = { settingsPage = SettingsPage.BACKUP }"), "备份点击进详情页");

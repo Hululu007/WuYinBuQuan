@@ -2,6 +2,8 @@ package com.musicfusion.app.plugin
 
 import com.musicfusion.app.settings.PluginSubscriptionSettings
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -1316,8 +1318,16 @@ class PluginManager(
     @Volatile var pluginRestoreTotal: Int = 0
         private set
 
-    /** 启动时恢复：只加载 enabled 的插件，单个失败不阻塞其余与 App 启动。 */
-    suspend fun restoreEnabled(): List<InstalledPlugin> {
+    /** 已成功加载的插件总数（fix198 榜单「还有N个」口径）。 */
+    fun loadedPluginCount(): Int = engine.loadedPlugins().size
+
+    /**
+     * 启动时恢复：只加载 enabled 的插件，单个失败不阻塞其余与
+     * App 启动。fix198 整体切 Dispatchers.Default：文件 IO 与
+     * QuickJS eval 不占主线程，发现页滑动/切页不被堵。
+     */
+    suspend fun restoreEnabled(): List<InstalledPlugin> =
+        withContext(Dispatchers.Default) {
         try {
             val all = storage.list()
             // fix151 插件恢复并行化：旧口径 83 个插件逐个串行
@@ -1354,11 +1364,11 @@ class PluginManager(
                     }
                 }.awaitAll()
             }
-            return all
+            all
         } finally {
             pluginsRestored = true
         }
-    }
+        }
 
     /** 搜索来源：只有声明 search 的已启用插件（LX 无 search，不出现在此）。 */
     fun searchPlugins(): List<LoadedPlugin> =

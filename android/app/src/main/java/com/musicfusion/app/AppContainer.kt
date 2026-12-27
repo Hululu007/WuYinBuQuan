@@ -551,9 +551,12 @@ class AppContainer(context: Context) {
         // fix155 插件恢复与服务端配置并行：旧口径串行等下载回收/
         // 服务端/NAS 健康检查全完才恢复插件，开屏缓冲被无关
         // 初始化拉长；插件先行、发现页三段后台加载
-        appScope.launch {
+        // fix198 恢复整体后台线程，完成后回主线程刷新发现页
+        appScope.launch(Dispatchers.Default) {
             pluginManager.restoreEnabled()
-            discoverViewModel.refreshSources()
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                discoverViewModel.refreshSources()
+            }
         }
         appScope.launch {
             // 回收进程被杀留下的僵尸下载任务（标 failed 可重试）

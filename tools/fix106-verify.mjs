@@ -15,8 +15,8 @@ const gradle = read("android/app/build.gradle.kts");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.17"') && gradle.includes("?: 517000"),
-  "version 0.5.6/517000");
+ok(gradle.includes('?: "0.5.18"') && gradle.includes("?: 518000"),
+  "version 0.5.6/518000");
 
 const priority = read(base + "settings/SearchPriority.kt");
 ok(priority.includes('"网易云", "QQ", "酷狗", "汽水"'),
@@ -60,7 +60,7 @@ ok(adapters.includes("const val DETAIL = 9") &&
   (adapters.match(/EvalPriority\.DETAIL/g) || []).length === 2,
   "歌单/榜单详情最高优先级 DETAIL");
 ok(vm.includes("detailCache") && vm.includes("onlineJob?.cancel") &&
-  vm.includes("onlineGate = Semaphore(6)"),
+  vm.includes("onlineGate = Semaphore(3)"),
   "详情缓存先显+后台让路+后台限流");
 ok(read(base + "ui/CollectionDetailScreen.kt").includes("重试加载"),
   "详情失败明示重试");

@@ -140,11 +140,10 @@ class DiscoverViewModel(
         // 一次，两路并发重复 eval 同一插件队列（fix66 去重）。
         refreshSources()
         observeLocalRecommendations()
-        // fix190 后台恢复进度轮询：常用先可用、计数渐进上屏，
-        // 不阻塞滑动/切页；恢复完正式刷新一次（缓存新鲜不重拉）
+        // fix198 恢复期间不轮询写 state（旧口径 500ms 一写整页
+        // 重组堵滑动）；缓存先显，恢复完正式刷新一次启动聚合
         viewModelScope.launch {
             while (!pluginManager.pluginsRestored) {
-                refreshSources(reloadOnline = false)
                 kotlinx.coroutines.delay(500)
             }
             refreshSources()
@@ -551,6 +550,9 @@ class DiscoverViewModel(
     private var onlineKey: String? = null
 
     fun loadOnlineSection() {
+        // fix198 恢复未完成不启动在线聚合（缓存先显），避免与
+        // 恢复 4 路抢 CPU；恢复完 refreshSources 再进来启动
+        if (!pluginManager.pluginsRestored) return
         val plugins = pluginManager.searchPlugins()
         val selectedName = _state.value.selectedOnlinePlugin
         val selected = plugins.firstOrNull { it.manifest.name == selectedName }
@@ -622,12 +624,27 @@ class DiscoverViewModel(
                 mvsLoading = true,
             )
         }
+        // fix198 常用梯队名单：梯队到齐即发布一次（6个常用先
+        // 上屏），其余后台静默、全部完成再刷新一次，不逐个跳版
+        val chartTier1 = com.musicfusion.app.settings.ChartPriority
+            .effectiveFavorites(
+                plugins.map { it.manifest.name },
+                sourceSettings.chartFavoritePlugins,
+                sourceSettings.chartFavoritesCustomized,
+            ).toSet()
+        val commonTier1 = com.musicfusion.app.settings.SearchPriority
+            .effectiveFavorites(
+                plugins.map { it.manifest.name },
+                sourceSettings.favoritePlugins,
+                sourceSettings.favoritesCustomized,
+            ).toSet()
         // fix66 分段上屏：三段并发、哪段先回哪段先显示。旧口径
         // charts->playlists->mvs 三阶段串行 awaitAll 且最后才
         // 一次性更新 UI，任一插件慢/超时整页等满三段超时叠加。
         onlineJob = viewModelScope.launch {
             // fix106 后台聚合限流 6 路，83 插件三段不再全并发
-            val onlineGate = Semaphore(6)
+            // fix198 聚合降并发 6→3，给界面与播放让 CPU
+            val onlineGate = Semaphore(3)
             coroutineScope {
                 if (selected == null) {
                     // fix104 逐插件到达即上屏：旧口径每段 awaitAll
@@ -639,10 +656,7 @@ class DiscoverViewModel(
                             List<com.musicfusion.app.plugin.PluginChart>>>()
                         val arrival = mutableListOf<String>()
                         val lock = kotlinx.coroutines.sync.Mutex()
-                        // fix169 进度计数节流：83 插件逐个到达都写
-                        // state 会整页重组、转圈掉帧；计数至多
-                        // 250ms 写一次（末值由段尾全量更新兜底）
-                        var lastProgressAtMs = 0L
+                        var tier1Published = false
                         coroutineScope {
                             chartLaunchOrder.forEach { plugin ->
                                 launch {
@@ -652,27 +666,23 @@ class DiscoverViewModel(
                                             plugin to charts
                                         arrival += plugin.manifest.id
                                         if (onlineKey != key) return@withLock
-                                        // fix145 开：等全部插件加载完成
-                                        // 才统一刷新（期间保缓存+计数）；
-                                        // 关：按加载成功先后立即上屏
+                                        // fix198 常用梯队到齐发布一次，
+                                        // 其余静默到全部完成再刷新；
+                                        // 期间不写计数 state 堵界面。
+                                        // 关常用优先：到达即上屏（旧口径）
                                         if (commonFirst &&
                                             acc.size < plugins.size) {
-                                            val nowMs =
-                                                System.currentTimeMillis()
-                                            if (nowMs - lastProgressAtMs >=
-                                                250L) {
-                                                lastProgressAtMs = nowMs
-                                                _state.update {
-                                                    it.copy(
-                                                        chartsLoading = true,
-                                                        chartLoadedPluginCount =
-                                                            acc.size,
-                                                        chartTotalPluginCount =
-                                                            plugins.size,
-                                                    )
+                                            val tier1Done = chartTier1
+                                                .all { name ->
+                                                    acc.values.any {
+                                                        it.first.manifest
+                                                            .name == name
+                                                    }
                                                 }
-                                            }
-                                            return@withLock
+                                            if (!tier1Done ||
+                                                tier1Published)
+                                                return@withLock
+                                            tier1Published = true
                                         }
                                         val ordered = if (commonFirst)
                                             plugins.mapNotNull {
@@ -804,6 +814,7 @@ class DiscoverViewModel(
                             List<com.musicfusion.app.plugin.PluginPlaylist>>>()
                         val arrival = mutableListOf<String>()
                         val lock = kotlinx.coroutines.sync.Mutex()
+                        var tier1Published = false
                         coroutineScope {
                             priorityPlugins.forEach { plugin ->
                                 launch {
@@ -814,13 +825,21 @@ class DiscoverViewModel(
                                             plugin to sheets
                                         arrival += plugin.manifest.id
                                         if (onlineKey != key) return@withLock
+                                        // fix198 常用梯队到齐发布一次，
+                                        // 其余静默到全部完成再刷新
                                         if (commonFirst &&
                                             acc.size < plugins.size) {
-                                            _state.update {
-                                                it.copy(
-                                                    playlistsLoading = true)
-                                            }
-                                            return@withLock
+                                            val tier1Done = commonTier1
+                                                .all { name ->
+                                                    acc.values.any {
+                                                        it.first.manifest
+                                                            .name == name
+                                                    }
+                                                }
+                                            if (!tier1Done ||
+                                                tier1Published)
+                                                return@withLock
+                                            tier1Published = true
                                         }
                                         val ordered = if (commonFirst)
                                             priorityPlugins.mapNotNull {
@@ -873,6 +892,7 @@ class DiscoverViewModel(
                             List<com.musicfusion.app.plugin.MvCandidate>>>()
                         val arrival = mutableListOf<String>()
                         val lock = kotlinx.coroutines.sync.Mutex()
+                        var tier1Published = false
                         coroutineScope {
                             priorityPlugins.forEach { plugin ->
                                 launch {
@@ -882,12 +902,21 @@ class DiscoverViewModel(
                                             plugin to mvs
                                         arrival += plugin.manifest.id
                                         if (onlineKey != key) return@withLock
+                                        // fix198 常用梯队到齐发布一次，
+                                        // 其余静默到全部完成再刷新
                                         if (commonFirst &&
                                             acc.size < plugins.size) {
-                                            _state.update {
-                                                it.copy(mvsLoading = true)
-                                            }
-                                            return@withLock
+                                            val tier1Done = commonTier1
+                                                .all { name ->
+                                                    acc.values.any {
+                                                        it.first.manifest
+                                                            .name == name
+                                                    }
+                                                }
+                                            if (!tier1Done ||
+                                                tier1Published)
+                                                return@withLock
+                                            tier1Published = true
                                         }
                                         val ordered = if (commonFirst)
                                             priorityPlugins.mapNotNull {
@@ -1576,6 +1605,10 @@ class DiscoverViewModel(
                 pluginsLoading = !pluginManager.pluginsRestored,
                 pluginLoadedCount = pluginManager.pluginRestoreLoaded,
                 pluginTotalCount = pluginManager.pluginRestoreTotal,
+                pluginSuccessCount =
+                    if (pluginManager.pluginsRestored)
+                        pluginManager.loadedPluginCount()
+                    else it.pluginSuccessCount,
                 sourceNames = names,
                 // 保留用户已取消勾选的来源，仅新出现的来源默认勾选
                 selectedSources = (it.selectedSources intersect names.toSet()) +

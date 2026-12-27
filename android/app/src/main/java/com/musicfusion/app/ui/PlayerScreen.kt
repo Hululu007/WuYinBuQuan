@@ -1716,6 +1716,7 @@ private fun CustomizePanel(
                     tokens, "音频可视化",
                     if (!visualizerEnabled) "关闭" else when (visualizerParams.effect) {
                         VisualizerEffect.BARS -> "频谱柱"
+                        VisualizerEffect.MIRROR_BARS -> "镜像柱"
                         VisualizerEffect.WAVE -> "波形"
                         VisualizerEffect.CIRCULAR -> "声波圈"
                     },
@@ -1724,6 +1725,7 @@ private fun CustomizePanel(
                     Arrangement.spacedBy(tokens.chipSpacing)) {
                     listOf(
                         VisualizerEffect.BARS to "频谱柱",
+                        VisualizerEffect.MIRROR_BARS to "镜像柱",
                         VisualizerEffect.WAVE to "波形",
                         VisualizerEffect.CIRCULAR to "声波圈",
                     ).forEach { (effect, label) ->
@@ -2006,6 +2008,22 @@ private fun VisualizerPreview(
                     val x = w * (0.14f + i * 0.145f)
                     drawLine(tokens.primary, Offset(x, h * 0.85f),
                         Offset(x, h * (0.85f - frac * 0.65f)),
+                        strokeWidth = 6f,
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                }
+            }
+            VisualizerEffect.MIRROR_BARS -> {
+                // fix198 镜像柱预览：上下镜像的频谱柱（与绘制层同义）
+                val heights = listOf(0.35f, 0.7f, 1f, 0.55f, 0.85f, 0.45f)
+                heights.forEachIndexed { i, frac ->
+                    val x = w * (0.14f + i * 0.145f)
+                    drawLine(tokens.primary, Offset(x, h * 0.5f),
+                        Offset(x, h * (0.5f - frac * 0.38f)),
+                        strokeWidth = 6f,
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(tokens.primary.copy(alpha = 0.55f),
+                        Offset(x, h * 0.5f),
+                        Offset(x, h * (0.5f + frac * 0.38f)),
                         strokeWidth = 6f,
                         cap = androidx.compose.ui.graphics.StrokeCap.Round)
                 }

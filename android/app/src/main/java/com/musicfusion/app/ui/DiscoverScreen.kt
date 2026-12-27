@@ -116,9 +116,11 @@ data class DiscoverUiState(
      * 不误报无插件；恢复完成且真无可搜索插件才提示导入。
      */
     val pluginsLoading: Boolean = true,
-    /** fix190 插件恢复进度（榜单按钮括号显示）。 */
+    /** fix190 插件恢复进度计数（fix198 起括号不再动态显示）。 */
     val pluginLoadedCount: Int = 0,
     val pluginTotalCount: Int = 0,
+    /** fix198 已加载成功总插件数（榜单完成出「还有N个」=总数-6）。 */
+    val pluginSuccessCount: Int = 0,
     val selectedSources: Set<String> = emptySet(),
     /** 上次刷新见过的来源名（区分新来源与用户主动取消勾选）。 */
     val knownSources: Set<String> = emptySet(),
@@ -934,33 +936,24 @@ fun DiscoverScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                // fix190 加载中括号报进度+三点跑马灯，
-                                // 完成后刷新为总数（74个样式）
-                                var dots by remember { mutableStateOf(1) }
-                                LaunchedEffect(state.pluginsLoading,
-                                    state.chartsLoading) {
-                                    while (state.pluginsLoading ||
-                                        state.chartsLoading) {
-                                        kotlinx.coroutines.delay(400)
-                                        dots = dots % 3 + 1
-                                    }
-                                }
+                                // fix198 括号去动态：加载期间不显示
+                                // 数字/跑马灯堵界面；全部静默加载
+                                // 完成后只出一次「还有N个」
+                                // （N=已加载成功总插件数-6，N≤0不显）
+                                val moreCount =
+                                    state.pluginSuccessCount - 6
                                 Text(
                                     when {
                                         chartsExpanded ->
                                             "收起更多在线音乐平台榜单"
                                         state.pluginsLoading ||
                                             state.chartsLoading ->
+                                            "更多在线音乐平台榜单›"
+                                        moreCount > 0 ->
                                             "更多在线音乐平台榜单" +
-                                                "（已加载" +
-                                                "${state.pluginLoadedCount}/" +
-                                                "${state.pluginTotalCount}" +
-                                                "插件" +
-                                                ".".repeat(dots) + "）›"
+                                                "（还有${moreCount}个）›"
                                         else ->
-                                            "更多在线音乐平台榜单" +
-                                                "（已成功${state.chartCards.size}" +
-                                                "个）›"
+                                            "更多在线音乐平台榜单›"
                                     },
                                 )
                             }
