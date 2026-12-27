@@ -1,10 +1,10 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.11"')&&read("android/app/build.gradle.kts").includes("?: 511000"),"version 0.5.6/511000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.12"')&&read("android/app/build.gradle.kts").includes("?: 512000"),"version 0.5.6/512000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
-ok(sp.includes('"搜听歌曲/电台、看MV、K歌、演奏、写歌、NAS存储\\n一款软件全都有"'),"简介演奏在电台前");
+ok(sp.includes('"搜听歌曲/电台、看MV、K歌、演奏、\\n写歌、NAS存储\\n一款软件让你享受音乐的自由"'),"简介演奏在电台前");
 ok(!sp.includes("K歌、电台、演奏"),"简介旧顺序已去除");
 ok(sp.includes('listOf("发现", "MV", "K歌", "演奏", "写歌", "电台")'),"功能胶囊行演奏在电台前");
-ok(sp.includes("label, fontSize = 44.sp")&&sp.includes('"十项全能", fontSize = 30.sp')&&sp.includes("capsuleBottomPx")&&sp.includes("MIN_MS = 3_600"),"开屏字号对换背景对齐后台加载不变");
+ok(sp.includes("label, fontSize = 44.sp")&&sp.includes('"十项全能", fontSize = 30.sp')&&sp.includes("capsuleBottomPx")&&sp.includes("MIN_MS = 10_000"),"开屏字号对换背景对齐后台加载不变");
 ok(read("docs/decisions.md").includes("fix165"),"decisions fix165");
 console.log(`fix165 verify ${n} checks passed`);

@@ -8,7 +8,7 @@ const r = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const g = read("android/app/build.gradle.kts");
-ok(g.includes('?: "0.5.11"') && g.includes("?: 511000"), "version 0.5.6/511000");
+ok(g.includes('?: "0.5.12"') && g.includes("?: 512000"), "version 0.5.6/512000");
 const s = read("android/app/src/main/java/com/musicfusion/app/ui/RecognitionScreen.kt");
 ok(s.includes("NOT_CONNECTED") && s.includes("未连接服务端"), "未连明示");
 ok(s.includes("UNCONFIGURED") && s.includes("服务端识曲未配置"), "未配明示");

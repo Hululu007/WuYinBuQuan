@@ -138,9 +138,8 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                         scaleX = sc; scaleY = sc
                         translationY = 24f * (1f - a)
                     }
-                    .clip(RoundedCornerShape(24.dp))
-                    // 主 Logo 绿色加粗描边突出
-                    .border(3.dp, Color(0xFF2FD6A3), RoundedCornerShape(24.dp)),
+                    // fix192 光盘外围背景透明用整屏底色，
+                    // 不再方框缩小版 Logo+描边
             )
             Spacer(Modifier.height(18.dp))
             // 第一段：宫商角徵羽逐字出现，每字上方音柱高低不同固定不动（fix188 去律动动画）
@@ -230,7 +229,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                "搜听歌曲/电台、看MV、K歌、演奏、写歌、NAS存储\n一款软件全都有",
+                "搜听歌曲/电台、看MV、K歌、演奏、\n写歌、NAS存储\n一款软件让你享受音乐的自由",
                 fontSize = 15.sp, lineHeight = 24.sp, color = Color(0xFF7FE3C3),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.graphicsLayer {
@@ -280,19 +279,20 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                     }
             }
             Spacer(Modifier.height(22.dp))
-            // 状态行预留高度防跳版；fix191「正在加载插件…」
-            // 三点跑马灯逐点循环，避免用户以为开屏卡死。
+            // 状态行预留高度防跳版；fix192「正在加载插件」
+            // 后中文省略号六个点跑马灯逐点循环（600ms一步、
+            // 一轮3.6s拉长），避免用户以为开屏卡死。
             var dots by remember { mutableStateOf(1) }
             LaunchedEffect(status) {
                 dots = 1
                 while (status.endsWith("…")) {
-                    kotlinx.coroutines.delay(400)
-                    dots = dots % 3 + 1
+                    kotlinx.coroutines.delay(600)
+                    dots = dots % 6 + 1
                 }
             }
             val statusText = if (status.endsWith("…")) {
-                status.removeSuffix("…") + ".".repeat(dots) +
-                    " ".repeat(3 - dots)
+                status.removeSuffix("…") + "·".repeat(dots) +
+                    "　".repeat(6 - dots)
             } else status
             Box(
                 modifier = Modifier.height(20.dp),
@@ -312,7 +312,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
 
 /** fix155 开屏就绪判定（纯逻辑，单测/verify 同口径）。 */
 object SplashGate {
-    const val MIN_MS = 3_600L
+    const val MIN_MS = 10_000L // fix192 固定停留10s看完简介等插件
     // fix169 揭开口径与用户预期对齐：旧口径 12s 一到无条件
     // 揭开，83 插件恢复+三段（恢复完才启动三段）冷启动常超
     // 12s，进发现页插件还没加载完、转圈继续。新口径：插件
@@ -333,9 +333,9 @@ object SplashGate {
         chartsLoading: Boolean,
         mvsLoading: Boolean,
     ): Boolean {
-        // fix190 零等待Z1：动画播完即揭开，不等83插件全恢复
-        // 也不等三段；常用缓存先上屏可滑可切，其余后台补齐，
-        // 进度只在榜单按钮括号显示。参数保留供状态文案/单测。
+        // fix192 用户定版固定停留10s：看完简介、等插件
+        // 跑马灯走完再进主页，避免进发现页滑动卡；10s到
+        // 即揭开（插件未完后台继续，榜单括号报进度）。
         return elapsedMs >= MIN_MS
     }
 

@@ -323,7 +323,7 @@ fun MvDetailScreen(
             if (detail.related.isNotEmpty()) {
                 Spacer(Modifier.height(tokens.sectionSpacing))
                 Text(
-                    "相关推荐",
+                    "同歌名相关推荐",
                     fontSize = tokens.sectionTitleSize,
                     fontWeight = FontWeight.Bold,
                     color = tokens.onBackground,
@@ -509,6 +509,35 @@ private fun MvDetailActionRow(
                     )
                 }
             }
+        }
+        // fix192 分享按钮：系统分享面板发歌名/歌手/来源
+        val shareContext = androidx.compose.ui.platform
+            .LocalContext.current
+        IconButton(onClick = {
+            val text = listOf(
+                detail.title.ifBlank { state.title },
+                detail.artistText,
+                detail.pluginName.takeIf { it.isNotBlank() }
+                    ?.let { "来源：$it" },
+                "——来自五音不全",
+            ).filter { !it.isNullOrBlank() }.joinToString("\n")
+            val intent = android.content.Intent(
+                android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_TEXT, text)
+            }
+            runCatching {
+                shareContext.startActivity(
+                    android.content.Intent.createChooser(
+                        intent, "分享 MV"))
+            }
+        }) {
+            Icon(
+                painterResource(R.drawable.ic_share),
+                contentDescription = "分享",
+                tint = tokens.onSurface,
+                modifier = Modifier.size(24.dp),
+            )
         }
         if (detail.canFavorite) {
             IconButton(onClick = onToggleFavorite) {

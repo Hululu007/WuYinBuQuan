@@ -165,6 +165,15 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     /** 歌单详情子页面：非空时曲库页内容区显示详情（返回键回列表）。 */
     var openPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     val discoverState by container.discoverViewModel.state.collectAsState()
+    // fix192 推荐歌单/榜单详情打开即预取首曲直链，
+    // 点播放全部/首曲秒起播（失败不阻塞点播前台取链）
+    val detailFirstLocator = discoverState.detail?.tracks
+        ?.firstOrNull()?.sources?.firstOrNull()?.locator
+    LaunchedEffect(detailFirstLocator) {
+        discoverState.detail?.tracks?.firstOrNull()?.let {
+            container.playerViewModel.prefetchTrack(it)
+        }
+    }
     val mvChannelState by container.mvChannelViewModel.state.collectAsState()
     val karaokeState by container.karaokeViewModel.state.collectAsState()
     val playerState by container.playerViewModel.state.collectAsState()
@@ -2167,6 +2176,18 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             onPlayTrack = { track ->
                                 detailViewModel.playTrack(track) { started ->
                                     if (started) playerExpanded = true
+                                }
+                            },
+                            onRenamePlaylist = { playlist, name ->
+                                scope.launch {
+                                    libraryMessage = runCatching {
+                                        val ok = container
+                                            .renamePlaylist(playlist.id, name)
+                                        if (ok) "已改名为歌单「$name」"
+                                        else "改名失败：歌单不存在"
+                                    }.getOrElse {
+                                        "改名失败：${it.message ?: "未知错误"}"
+                                    }
                                 }
                             },
                             onDownloadTrack = openDownloadForRecording,

@@ -1,12 +1,12 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.11"')&&read("android/app/build.gradle.kts").includes("?: 511000"),"version 0.5.6/511000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.12"')&&read("android/app/build.gradle.kts").includes("?: 512000"),"version 0.5.6/512000");
 const sync=read("android/app/src/main/java/com/musicfusion/app/sync/SyncManager.kt");
 ok(sync.includes("服务器版本较旧，还不支持删除"),"删除旧服通俗提示");
 ok(sync.includes('msg.contains("no route")'),"no route映射");
 const player=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 ok(!player.includes('Text("歌单", fontSize')&&!player.includes('Text("下载", fontSize')&&!player.includes('Text("队列", fontSize'),"播放页图标去常驻文字");
-ok(player.includes('showControlHint("添加到歌单")')&&player.includes("CONTROL_HINT_DELAY_MS"),"点按3秒提示保留");
+ok(player.includes('showControlHint("playlist", "添加到歌单")')&&player.includes("CONTROL_HINT_DELAY_MS"),"点按3秒提示保留");
 const nav=read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 ok(nav.includes("desktopMvActive")&&nav.includes("desktopKaraokeActive")&&nav.includes("desktopRadioActive"),"桌面歌词跟随会话");
 ok(nav.includes("karaokeState.currentLyric"),"K歌桌面歌词当前行");

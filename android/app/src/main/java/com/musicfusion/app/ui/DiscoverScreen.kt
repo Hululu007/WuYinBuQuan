@@ -959,7 +959,7 @@ fun DiscoverScreen(
                                                 ".".repeat(dots) + "）›"
                                         else ->
                                             "更多在线音乐平台榜单" +
-                                                "（${state.chartCards.size}" +
+                                                "（已成功${state.chartCards.size}" +
                                                 "个）›"
                                     },
                                 )

@@ -10,14 +10,15 @@ class SplashGateTest {
         assertFalse(SplashGate.ready(500, false, false, false, false))
         assertFalse(SplashGate.ready(1_000, false, false, false, false))
         assertFalse(SplashGate.ready(3_200, false, false, false, false))
-        assertTrue(SplashGate.ready(3_600, false, false, false, false))
+        assertFalse(SplashGate.ready(9_999, false, false, false, false))
+        assertTrue(SplashGate.ready(10_000, false, false, false, false))
     }
 
     @Test fun revealsAfterAnimationEvenWhileLoading() {
-        assertTrue(SplashGate.ready(4_000, true, false, false, false))
-        assertTrue(SplashGate.ready(4_000, false, true, false, false))
-        assertTrue(SplashGate.ready(4_000, false, false, true, false))
-        assertTrue(SplashGate.ready(4_000, false, false, false, true))
+        assertTrue(SplashGate.ready(10_000, true, false, false, false))
+        assertTrue(SplashGate.ready(10_000, false, true, false, false))
+        assertTrue(SplashGate.ready(10_000, false, false, true, false))
+        assertTrue(SplashGate.ready(10_000, false, false, false, true))
     }
 
     // fix169 插件未恢复完 12s 不再无条件揭开（旧口径进发现页

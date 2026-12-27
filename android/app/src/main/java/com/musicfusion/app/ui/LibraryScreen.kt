@@ -101,6 +101,8 @@ fun LibraryScreen(
     onScanLocal: () -> Unit = {},
     onCreatePlaylist: (String) -> Unit = {},
     onDeletePlaylist: (PlaylistRow) -> Unit = {},
+    /** fix192 歌单卡编辑改名。 */
+    onRenamePlaylist: (PlaylistRow, String) -> Unit = { _, _ -> },
     /** fix120 收藏行直接下载（在线来源取链存本机/NAS）。 */
     onDownloadTrack: (RecordingRow) -> Unit = {},
     onAddFavoriteToPlaylist: (RecordingRow) -> Unit = {},
@@ -125,6 +127,7 @@ fun LibraryScreen(
 ) {
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var pendingDeletePlaylist by remember { mutableStateOf<PlaylistRow?>(null) }
+    var pendingRenamePlaylist by remember { mutableStateOf<PlaylistRow?>(null) }
     var pendingDeleteDownload by remember { mutableStateOf<DownloadTaskRow?>(null) }
     // fix170 待删自有文件（曲目 + 位置说明，二次确认）
     var pendingDeleteTrack by remember {
@@ -311,6 +314,9 @@ fun LibraryScreen(
                                 onOpen = { onOpenPlaylist(playlist) },
                                 onDelete = {
                                     pendingDeletePlaylist = playlist
+                                },
+                                onRename = {
+                                    pendingRenamePlaylist = playlist
                                 },
                             )
                         }
@@ -560,6 +566,36 @@ fun LibraryScreen(
             },
         )
     }
+    pendingRenamePlaylist?.let { playlist ->
+        var name by remember(playlist.id) {
+            mutableStateOf(playlist.name)
+        }
+        AlertDialog(
+            onDismissRequest = { pendingRenamePlaylist = null },
+            title = { Text("编辑歌单名称") },
+            text = {
+                OutlinedTextField(
+                    name, { name = it }, label = { Text("歌单名") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank() &&
+                        name.trim() != playlist.name,
+                    onClick = {
+                        onRenamePlaylist(playlist, name.trim())
+                        pendingRenamePlaylist = null
+                    },
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingRenamePlaylist = null },
+                ) { Text("取消") }
+            },
+        )
+    }
     pendingDeletePlaylist?.let { playlist ->
         AlertDialog(
             onDismissRequest = { pendingDeletePlaylist = null },
@@ -654,6 +690,7 @@ private fun PlaylistCard(
     count: Int,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
+    onRename: () -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     Card(
@@ -671,7 +708,11 @@ private fun PlaylistCard(
                 TextButton(onClick = onOpen) {
                     Text(playlist.name, fontSize = tokens.itemTitleSize)
                 }
-                TextButton(onClick = onDelete) { Text("删除") }
+                Row {
+                    // fix192 编辑改名与删除并列可见
+                    TextButton(onClick = onRename) { Text("编辑") }
+                    TextButton(onClick = onDelete) { Text("删除") }
+                }
             }
             Text(
                 "$count 首", fontSize = tokens.captionSize,

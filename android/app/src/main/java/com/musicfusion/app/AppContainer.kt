@@ -715,6 +715,16 @@ class AppContainer(context: Context) {
         return addRecordingToPlaylist(playlistId, recordingId)
     }
 
+    /** fix192 歌单改名（歌单卡编辑入口，详情页重命名同口径）。 */
+    suspend fun renamePlaylist(playlistId: String, name: String): Boolean {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return false
+        if (database.playlists().byId(playlistId) == null) return false
+        database.playlists().rename(
+            playlistId, trimmed, java.time.Instant.now().toString())
+        return true
+    }
+
     /** 删除歌单：条目经 FK 级联删除，本地文件/曲库记录不受影响。 */
     suspend fun deletePlaylist(playlistId: String) {
         database.playlists().deleteById(playlistId)

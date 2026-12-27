@@ -77,6 +77,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -2139,51 +2141,61 @@ private fun LyricBlock(
 }
 
 /**
- * fix82 控制按钮文字提示位（固定高度，锚定被点按钮位置）。
- * 必须独立成 composable：原内联在 PlayerControls 的 Column
- * 内的 Box 里时，外层 ColumnScope 仍在隐式接收者链上，
- * AnimatedVisibility 被误选为 ColumnScope 扩展重载，CI 报
- * 「ColumnScope.AnimatedVisibility cannot be called with an
- * implicit receiver」；独立函数无 ColumnScope 接收者，
- * 走普通 AnimatedVisibility，3 秒后淡出行为不变。
+ * fix192 控制按钮功能说明提示浮层：锚定被点按钮正上方
+ * 紧挨显示 3 秒后 600ms 淡出。旧实现把提示塞进进度条
+ * 下方 4dp 高盒再 offset 上移，被裁剪只剩深色横线压在
+ * 波形上、文字不见（真机黑横线根因）。新实现全区浮层
+ * （父 Box 不裁剪）+ 按按钮横向位置对齐：操作行五钮
+ * （收藏/歌单/顺序/下载/队列）提示在操作行正上方，
+ * 播放行三钮（上一首/播放/下一首）在播放行正上方。
  */
 @Composable
-private fun ControlHintBox(
+private fun ControlHintOverlay(
     visible: Boolean,
-    hint: String?,
-    lastHint: String,
-    tokens: MusicFusionTokens,
-    content: Color,
+    hintId: String,
+    hint: String,
+    showActions: Boolean,
 ) {
+    // 横向偏置：SpaceEvenly 五钮约 -0.8/-0.4/0/0.4/0.8，
+    // 三钮约 -0.66/0/0.66
+    val biasX = when (hintId) {
+        "favorite" -> -0.8f
+        "playlist" -> -0.4f
+        "order", "play" -> 0f
+        "download" -> 0.4f
+        "queue" -> 0.8f
+        "prev" -> -0.66f
+        "next" -> 0.66f
+        else -> 0f
+    }
+    // 距控制区底边：播放行64dp；操作行在其上
+    // 64+4(行距)+52(操作行高)=120dp，提示紧挨其上
+    val bottomPad = when {
+        hintId in listOf("prev", "play", "next") -> 66.dp
+        showActions -> 122.dp
+        else -> 66.dp
+    }
     Box(
-        modifier = Modifier.fillMaxWidth().height(28.dp),
-        contentAlignment = when (hint ?: lastHint) {
-            "上一首", "收藏", "已收藏" -> Alignment.CenterStart
-            "下一首", "队列" -> Alignment.CenterEnd
-            else -> Alignment.Center
-        },
+        modifier = Modifier.fillMaxSize().zIndex(10f),
+        contentAlignment = BiasAlignment(biasX, 1f),
     ) {
         AnimatedVisibility(
-            visible = visible,
+            visible = visible && hint.isNotBlank(),
             enter = fadeIn(tween(200)),
             exit = fadeOut(tween(CONTROL_HINT_FADE_MS)),
+            modifier = Modifier.padding(bottom = bottomPad),
         ) {
-            // fix128 提示对比度：原底色 tokens.card + 字色
-            // onBackground 在部分主题下白底白字看不清；改与
-            // TransientNotice 同口径固定深底纯白加粗，全部
-            // 按钮提示（收藏/换源/下载/队列/上一首/播放/
-            // 暂停/下一首）共用本组件一处修复
             Text(
-                hint ?: lastHint,
-                fontSize = tokens.captionSize,
+                hint,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
+                maxLines = 1,
                 modifier = Modifier
-                    .padding(horizontal = 24.dp)
                     .background(
                         Color(0xF2080C14),
                         RoundedCornerShape(50),
-                    ).padding(horizontal = 12.dp, vertical = 4.dp),
+                    ).padding(horizontal = 12.dp, vertical = 5.dp),
             )
         }
     }
@@ -2224,11 +2236,15 @@ private fun PlayerControls(
     // fix82 图标按钮文字提示统一：3 秒后逐渐淡出（600ms），
     // 同文案连点靠 seq 重新计时，淡出期间保留最后一句不闪空
     var controlHint by remember { mutableStateOf<String?>(null) }
+    var controlHintId by remember { mutableStateOf("") }
     var lastControlHint by remember { mutableStateOf("") }
+    var lastControlHintId by remember { mutableStateOf("") }
     var controlHintSeq by remember { mutableStateOf(0) }
-    fun showControlHint(text: String) {
+    fun showControlHint(id: String, text: String) {
         controlHint = text
+        controlHintId = id
         lastControlHint = text
+        lastControlHintId = id
         controlHintSeq++
     }
     LaunchedEffect(controlHintSeq) {
@@ -2250,6 +2266,7 @@ private fun PlayerControls(
     // fix131 行间距统一：进度↔收藏 与 收藏↔播放 同值
     val controlRowGap = 4.dp
     // fix74 控制功能区保持原样，只定制进度条形状/动态
+    Box(modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.fillMaxWidth()) {
         when {
             state.playbackError != null -> Text(
@@ -2441,19 +2458,10 @@ private fun PlayerControls(
         // 下方，不再占 28dp 固定高——腾出的高度归歌词区，
         // 可视化与进度条整体下移、歌词多显几行。提示仍
         // 锚定被点按钮位置：上一首靠左、播放居中、下一首靠右
-        Box(modifier = Modifier.fillMaxWidth().height(controlRowGap)) {
-            // fix190 提示浮层上移至波形上方，不再压进度条成黑段
-            Box(modifier = Modifier.offset(y = (-54).dp)) {
-                ControlHintBox(
-                    visible = controlSettings.controlHintEnabled &&
-                        controlHint != null,
-                    hint = controlHint,
-                    lastHint = lastControlHint,
-                    tokens = tokens,
-                    content = content,
-                )
-            }
-        }
+        // fix192 提示改全区浮层锚定按钮正上方（见列尾
+        // ControlHintOverlay）；旧 4dp 高盒+offset 浮层被
+        // 裁剪只剩深色横线压波形，根治移除。
+        Spacer(Modifier.height(controlRowGap))
         // fix176 收藏/歌单/顺序/下载/队列只留图标去常驻文字，
         // 点按统一 3 秒功能说明提示（播放方式提示含切换后模式，
         // 图标形态+强调色辨当前模式）。原 fix82 纯图标行（原型位置：播放行
@@ -2466,7 +2474,7 @@ private fun PlayerControls(
         ) {
             IconButton(
                 onClick = {
-                    showControlHint(if (state.favorite) "已取消收藏" else "已收藏到我的收藏")
+                    showControlHint("favorite", if (state.favorite) "已取消收藏" else "已收藏到我的收藏")
                     onToggleFavorite()
                 },
                 modifier = Modifier.size(width = 56.dp, height = 52.dp),
@@ -2487,7 +2495,7 @@ private fun PlayerControls(
             }
             IconButton(
                 onClick = {
-                    showControlHint("添加到歌单")
+                    showControlHint("playlist", "添加到歌单")
                     onAddToPlaylist()
                 },
                 modifier = Modifier.size(width = 56.dp, height = 52.dp),
@@ -2506,7 +2514,7 @@ private fun PlayerControls(
                     // fix138 播放方式：顺序→随机→单曲循环，提示文案
                     // 用切换后的方式（宿主同步 state 后图标随之变）
                     onCyclePlayOrder()
-                    showControlHint(
+                    showControlHint("order",
                         when (state.playOrderLabel) {
                             "顺序播放" -> "随机播放"
                             "随机播放" -> "单曲循环"
@@ -2532,7 +2540,7 @@ private fun PlayerControls(
             }
             IconButton(
                 onClick = {
-                    showControlHint("下载：选音质存到本机/NAS")
+                    showControlHint("download", "下载：选音质存到本机/NAS")
                     onDownload()
                 },
                 modifier = Modifier.size(width = 56.dp, height = 52.dp),
@@ -2548,7 +2556,7 @@ private fun PlayerControls(
             }
             IconButton(
                 onClick = {
-                    showControlHint("播放列表：点选跳播")
+                    showControlHint("queue", "播放列表：点选跳播")
                     onOpenQueue()
                 },
                 modifier = Modifier.size(width = 56.dp, height = 52.dp),
@@ -2571,7 +2579,7 @@ private fun PlayerControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = {
-                showControlHint("上一首")
+                showControlHint("prev", "上一首")
                 onPrevious()
             }) {
                 Icon(
@@ -2583,7 +2591,7 @@ private fun PlayerControls(
             }
             IconButton(
                 onClick = {
-                    showControlHint(if (state.isPlaying) "暂停" else "播放")
+                    showControlHint("play", if (state.isPlaying) "暂停" else "播放")
                     onTogglePlay()
                 },
                 modifier = Modifier.size(64.dp).background(
@@ -2601,7 +2609,7 @@ private fun PlayerControls(
                 )
             }
             IconButton(onClick = {
-                showControlHint("下一首")
+                showControlHint("next", "下一首")
                 onNext()
             }) {
                 Icon(
@@ -2612,6 +2620,17 @@ private fun PlayerControls(
                 )
             }
         }
+    }
+    // fix192 功能说明提示：按钮正上方紧挨显示3秒淡出，
+    // 全区浮层不裁剪、文字完整可见（根治黑横线）。
+    ControlHintOverlay(
+        visible = controlSettings.controlHintEnabled &&
+            controlHint != null,
+        hintId = if (controlHint != null) controlHintId
+            else lastControlHintId,
+        hint = controlHint ?: lastControlHint,
+        showActions = showActions,
+    )
     }
 }
 

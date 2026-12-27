@@ -8,7 +8,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.11"') && gradle.includes("?: 511000"), "version 0.5.6/511000");
+ok(gradle.includes('?: "0.5.12"') && gradle.includes("?: 512000"), "version 0.5.6/512000");
 ok(gradle.includes('archivesName.set("wuyinbuquan-v$appVersionName")'), "APK名带v wuyinbuquan-v0.5.6-debug.apk");
 const nav = read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 ok(nav.includes("fix141 向导完成/跳过落「设置」页") && nav.includes("current = Tab.MINE"), "向导完成落设置看导入进度");
@@ -28,7 +28,7 @@ ok(mvvm.includes("fun loadRecommended()") && mvvm.includes("recommendedMvs()"), 
 const mvui = read("android/app/src/main/java/com/musicfusion/app/ui/MvChannelScreen.kt");
 ok(mvui.includes("MV推荐（${state.recommended.size}）"), "MV推荐区块上屏");
 const player = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
-ok(player.includes('contentDescription = "换源"') && !player.includes('Text("队列", fontSize') && player.includes('showControlHint("添加到歌单")'), "播放行图标去文字3秒提示+换源图标在音源名前(fix176)");
+ok(player.includes('contentDescription = "换源"') && !player.includes('Text("队列", fontSize') && player.includes('showControlHint("playlist", "添加到歌单")'), "播放行图标去文字3秒提示+换源图标在音源名前(fix176)");
 ok(player.includes("详情页歌词加载成功不显示搜索行"), "歌词胶囊纠正见fix142");
 const pvm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 ok(pvm.includes("只有一个来源"), "单来源换源明示不无变化");

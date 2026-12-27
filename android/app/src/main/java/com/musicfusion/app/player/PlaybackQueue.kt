@@ -236,6 +236,28 @@ class PlaybackQueue(
     /** 下一首曲目（歌词/封面预取用），无下一首 null。 */
     fun peekNextTrack(): MergedTrackUi? = queue.getOrNull(index + 1)
 
+    /**
+     * fix192 歌单详情首曲预取：详情打开即后台为首曲取链
+     * 入直链缓存，点播放全部/首曲直接用缓存秒起播，不再
+     * 点击后才串行取链等待。失败吞掉不阻塞，点播时前台
+     * 取链照常；已缓存新鲜直链不重复取。
+     */
+    fun prefetchTrack(track: MergedTrackUi) {
+        val badge = track.sources.firstOrNull {
+            it.kind == BadgeKind.ONLINE
+        } ?: return
+        val cached = urlCache[badge.locator + "|" + playQuality()]
+        if (cached != null &&
+            System.currentTimeMillis() - cached.atMs < 600_000L) return
+        scope.launch {
+            runCatching {
+                withTimeoutOrNull(PREFETCH_TIMEOUT_MS) {
+                    resolveUrl(track, badge, forPrefetch = true)
+                }
+            }
+        }
+    }
+
     private fun prefetchNext() {
         val next = queue.getOrNull(index + 1) ?: return
         val badge = next.sources.firstOrNull() ?: return

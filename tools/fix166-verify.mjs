@@ -1,10 +1,10 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.11"')&&read("android/app/build.gradle.kts").includes("?: 511000"),"version 0.5.6/511000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.12"')&&read("android/app/build.gradle.kts").includes("?: 512000"),"version 0.5.6/512000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(sp.includes('listOf("发现", "MV", "K歌", "演奏", "写歌", "电台")'),"功能胶囊演奏在电台前");
 ok(!sp.includes('listOf("听歌", "MV", "K歌", "电台", "演奏")'),"胶囊旧顺序已去除");
-ok(sp.includes('"搜听歌曲/电台、看MV、K歌、演奏、写歌、NAS存储\\n一款软件全都有"'),"简介顺序与胶囊一致");
+ok(sp.includes('"搜听歌曲/电台、看MV、K歌、演奏、\\n写歌、NAS存储\\n一款软件让你享受音乐的自由"'),"简介顺序与胶囊一致");
 const nav=read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 ok(nav.indexOf('PERFORMANCE("演奏"')<nav.indexOf('RADIO("电台"'),"底部菜单演奏在电台前顺序不换");
 ok(read("docs/decisions.md").includes("fix166"),"decisions fix166");

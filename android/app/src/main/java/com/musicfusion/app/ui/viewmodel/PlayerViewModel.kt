@@ -796,9 +796,43 @@ class PlayerViewModel(
                     }.getOrDefault(emptyList())
                 } ?: emptyList()
             }
-            val related = relatedDeferred.await()
+            var related = relatedDeferred.await()
                 .filter { it.platformMvId != candidate.platformMvId }
                 .take(12).map { mvCandidateUiOf(plugin, it) }
+            // fix192 同歌名相关推荐兜底：插件无 getRelatedMv
+            // 时跨 MV 插件按歌名搜 MV，列其余人演唱/制作的
+            // 同歌 MV（标题含歌名核心词才入选，不冒充）
+            if (related.isEmpty()) {
+                val core = title.substringBefore("(")
+                    .substringBefore("（").trim()
+                if (core.isNotBlank()) {
+                    val synthetic = PluginTrack(
+                        platformSongId = "", title = title,
+                        artists = candidate.artists,
+                    )
+                    related = pluginManager.mvPlugins()
+                        .map { p ->
+                            async {
+                                withTimeoutOrNull(
+                                    MV_SEARCH_TIMEOUT_MS) {
+                                    runCatching {
+                                        p.mvSearch(
+                                            synthetic, "$core MV")
+                                    }.getOrDefault(emptyList())
+                                } ?: emptyList()
+                            }.let { p to it }
+                        }
+                        .map { (p, d) -> p to d.await() }
+                        .flatMap { (p, list) ->
+                            list.filter {
+                                it.platformMvId !=
+                                    candidate.platformMvId &&
+                                    it.title.contains(core)
+                            }.map { mvCandidateUiOf(p, it) }
+                        }
+                        .distinctBy { it.key }.take(12)
+                }
+            }
             val relatedKeys = related.map { it.key }.toSet()
             val more = moreDeferred.await()
                 .filter { it.platformMvId != candidate.platformMvId }
@@ -1597,6 +1631,9 @@ class PlayerViewModel(
     /** fix138 播放列表快照与点选跳播。 */
     fun queueSnapshot() = queue.queueSnapshot()
     fun playQueueIndex(index: Int) = queue.playIndex(index)
+
+    /** fix192 歌单详情首曲预取直链（点播秒起）。 */
+    fun prefetchTrack(track: MergedTrackUi) = queue.prefetchTrack(track)
 
     fun switchSource() {
         val track = current ?: return

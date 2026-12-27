@@ -112,9 +112,9 @@ for (const icon of ["ic_player_favorite", "ic_player_favorite_filled",
     `android/app/src/main/res/drawable/${icon}.xml`)), `drawable ${icon}`);
   ok(player.includes(`R.drawable.${icon}`), `player uses ${icon}`);
 }
-ok(player.includes('contentDescription = "换源"') && !player.includes('Text("队列", fontSize') && player.includes('showControlHint("播放列表：点选跳播")'), "fix176 labels removed icon+3s hint");
+ok(player.includes('contentDescription = "换源"') && !player.includes('Text("队列", fontSize') && player.includes('showControlHint("queue", "播放列表：点选跳播")'), "fix176 labels removed icon+3s hint");
 const actionsAt = player.indexOf("ic_player_favorite");
-const playAt = player.indexOf('showControlHint("上一首")');
+const playAt = player.indexOf('showControlHint("prev", "上一首")');
 ok(actionsAt > 0 && playAt > actionsAt, "icon row above play row");
 ok(player.includes("BoxWithConstraints") &&
   player.includes("maxHeight < 760.dp") &&
@@ -132,7 +132,7 @@ ok(!player.includes("delay(5_000)") && !player.includes("delay(3_000)"),
   "no hardcoded hint delays left");
 // CI 编译修复防回归：SubscriptionKind 必须在类级（companion
 // 之前），否则外部 PluginManager.SubscriptionKind 未解析；
-// 提示 AnimatedVisibility 必须在独立 ControlHintBox 内，
+// 提示 AnimatedVisibility 必须在独立 ControlHintOverlay 内，
 // 否则 Column 内 Box 误选 ColumnScope 扩展重载编译失败
 ok(store.indexOf("enum class SubscriptionKind") > 0 &&
   store.indexOf("enum class SubscriptionKind") <
@@ -142,8 +142,8 @@ ok(mine.includes("SubscriptionKind.GITHUB") &&
   mine.includes("SubscriptionKind.GITEE") &&
   mine.includes("SubscriptionKind.GENERIC"),
   "mine when covers all subscription kinds");
-ok(player.includes("private fun ControlHintBox(") &&
-  player.includes("ControlHintBox("),
+ok(player.includes("private fun ControlHintOverlay(") &&
+  player.includes("ControlHintOverlay("),
   "control hint extracted from ColumnScope");
 
 console.log(`fix82 verify ${n} checks passed`);

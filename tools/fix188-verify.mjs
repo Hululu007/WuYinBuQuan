@@ -1,13 +1,13 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.11"')&&read("android/app/build.gradle.kts").includes("?: 511000"),"v0.5.11/511000 包名 wuyinbuquan-v0.5.11-debug.apk");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.12"')&&read("android/app/build.gradle.kts").includes("?: 512000"),"v0.5.12/512000 包名 wuyinbuquan-v0.5.12-debug.apk");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
-ok(sp.includes('"搜听歌曲/电台、看MV、K歌、演奏、写歌、NAS存储\\n一款软件全都有"'),"简介呼应七字真诀");
+ok(sp.includes('"搜听歌曲/电台、看MV、K歌、演奏、\\n写歌、NAS存储\\n一款软件让你享受音乐的自由"'),"简介呼应七字真诀");
 ok(!sp.includes("听歌、看 MV、K歌、演奏、写歌、电台"),"旧简介已去");
 ok(sp.includes('listOf("发现", "MV", "K歌", "演奏", "写歌", "电台")'),"胶囊与底部菜单名序对应无设置");
 ok(sp.includes("搜 · 听 · 看 · 唱 · 演 · 写 · 存"),"七字真诀不变");
 ok(sp.includes("listOf(18f, 30f, 40f,")&&!sp.includes("rememberInfiniteTransition")&&!sp.includes("phaseState"),"音柱高低不同固定不动去律动");
 ok(sp.includes("val tilts = listOf(-14f, 10f, -8f, 16f)")&&sp.includes("val settle = seg(0.62f, 0.72f)")&&sp.includes("rotationZ = tilts[i] * (1f - settle)"),"五音不全东倒西歪逐字走出再立正固定");
-ok(read("server/src/version.ts").includes('"0.5.11"')&&read("server/src/version.ts").includes('"fix191"'),"期望服务器版本 v0.5.11");
+ok(read("server/src/version.ts").includes('"0.5.12"')&&read("server/src/version.ts").includes('"fix192"'),"期望服务器版本 v0.5.12");
 ok(read("docs/decisions.md").includes("fix188（v0.5.8"),"decisions 记录");
 console.log(`fix188-verify ${n} 项全过`);
