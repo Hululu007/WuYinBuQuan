@@ -1,7 +1,7 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.4.89"')&&g.includes("?: 489000"),"version 0.4.89/489000");
-ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.4.89-debug.apk");
+const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.4.90"')&&g.includes("?: 490000"),"version 0.4.90/490000");
+ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.4.90-debug.apk");
 const p=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 ok(p.includes("if (!fullscreen && state.lyricStatus != LyricStatus.NONE) return"),"详情成功/加载中隐藏胶囊失败显示");
 ok(p.includes("fullscreen = true"),"全屏页显示胶囊");

@@ -1,7 +1,7 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.4.89"')&&g.includes("?: 489000"),"version 0.4.89/489000");
-ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.4.89-debug.apk");
+const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.4.90"')&&g.includes("?: 490000"),"version 0.4.90/490000");
+ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.4.90-debug.apk");
 const mv=read("android/app/src/main/java/com/musicfusion/app/ui/MvDetailScreen.kt");
 ok(mv.includes("WindowInsets.statusBars.getTop")&&mv.includes(".padding(top = statusBarTop)")&&mv.includes(".height(56.dp)"),"MV顶栏状态栏下方56dp实底安全区(fix156原始insets)");
 ok(mv.includes("applyStatusBarsPadding = false"),"MV顶栏不双重状态栏内边距");

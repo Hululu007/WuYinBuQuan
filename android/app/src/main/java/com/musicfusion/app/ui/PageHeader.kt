@@ -139,6 +139,12 @@ fun PageHeader(
                                 )
                             }
                         }
+                        // fix177 各底部菜单页搜索框统一语音输入：
+                        // 识别文字填入并触发本页搜索，取消不清空
+                        VoiceSearchButton(prompt = searchPlaceholder) { text ->
+                            onSearchValueChange(text)
+                            onSearch()
+                        }
                         TextButton(onClick = onSearch) {
                             Text(searchActionLabel)
                         }

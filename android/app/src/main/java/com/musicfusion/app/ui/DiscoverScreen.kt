@@ -6,11 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import android.app.Activity
 import android.content.Intent
-import android.speech.RecognizerIntent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -356,28 +352,6 @@ private fun RecognitionEntryIcon(color: Color) {
     }
 }
 
-/** 语音输入话筒（原型 i-mic 线描）：rect 9,3,6x11 rx3 + 托弧 + 支杆，19dp。 */
-@Composable
-private fun VoiceMicIcon(color: Color) {
-    Canvas(modifier = Modifier.size(19.dp)
-        .semantics { contentDescription = "语音输入" }) {
-        val scale = size.width / 24f
-        fun x(v: Float) = v * scale
-        fun y(v: Float) = v * scale
-        val stroke = Stroke(width = 1.8f * scale, cap = StrokeCap.Round)
-        drawRoundRect(color = color,
-            topLeft = Offset(x(9f), y(3f)),
-            size = Size(x(6f), y(11f)),
-            cornerRadius = CornerRadius(x(3f), x(3f)), style = stroke)
-        val cradle = Path().apply {
-            moveTo(x(5.5f), y(11f))
-            arcTo(Rect(x(5.5f), y(4.5f), x(18.5f), y(17.5f)), 180f, -180f, false)
-        }
-        drawPath(cradle, color, style = stroke)
-        drawLine(color, Offset(x(12f), y(17.5f)), Offset(x(12f), y(21f)),
-            strokeWidth = stroke.width, cap = StrokeCap.Round)
-    }
-}
 
 @Composable
 fun DiscoverScreen(
@@ -490,14 +464,6 @@ fun DiscoverScreen(
                 }
             },
         )
-        val voiceLauncher = rememberLauncherForActivityResult(
-            ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == Activity.RESULT_OK) {
-                val text = result.data?.getStringArrayListExtra(
-                    RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-                if (!text.isNullOrBlank()) { onKeywordChange(text); onSearch() }
-            }
-        }
         OutlinedTextField(
             value = state.keyword,
             onValueChange = onKeywordChange,
@@ -519,14 +485,9 @@ fun DiscoverScreen(
                                 color = tokens.onSurfaceMuted)
                         }
                     }
-                    TextButton(onClick = {
-                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            putExtra(RecognizerIntent.EXTRA_PROMPT, "说出歌名或歌手")
-                        }
-                        runCatching { voiceLauncher.launch(intent) }
-                    }) { VoiceMicIcon(color = tokens.primary) }
+                    VoiceSearchButton(prompt = "说出歌名或歌手") { text ->
+                        onKeywordChange(text); onSearch()
+                    }
                     TextButton(onClick = onSearch) { Text("搜索") }
                 }
             },
@@ -2022,14 +1983,6 @@ private fun SearchResultsPage(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        val voiceLauncher = rememberLauncherForActivityResult(
-            ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == Activity.RESULT_OK) {
-                val text = result.data?.getStringArrayListExtra(
-                    RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-                if (!text.isNullOrBlank()) { onKeywordChange(text); onSearch() }
-            }
-        }
         OutlinedTextField(
             value = state.keyword,
             onValueChange = onKeywordChange,
@@ -2049,14 +2002,9 @@ private fun SearchResultsPage(
                 ),
             trailingIcon = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            putExtra(RecognizerIntent.EXTRA_PROMPT, "说出歌名或歌手")
-                        }
-                        runCatching { voiceLauncher.launch(intent) }
-                    }) { VoiceMicIcon(color = tokens.primary) }
+                    VoiceSearchButton(prompt = "说出歌名或歌手") { text ->
+                        onKeywordChange(text); onSearch()
+                    }
                     TextButton(onClick = onSearch) { Text("搜索") }
                 }
             },

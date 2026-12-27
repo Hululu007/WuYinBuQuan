@@ -605,6 +605,14 @@ fun MvCandidatePage(
                         if (!state.searching && state.keyword.isNotBlank() &&
                             state.resolvingKey == null) onResearch()
                     }),
+                    trailingIcon = {
+                        // fix177 MV 重搜框同加语音输入
+                        VoiceSearchButton(prompt = "说出歌名或歌手") { text ->
+                            onKeywordChange(text)
+                            if (!state.searching &&
+                                state.resolvingKey == null) onResearch()
+                        }
+                    },
                 )
                 TextButton(
                     onClick = onResearch,

@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.89"')&&read("android/app/build.gradle.kts").includes("?: 489000"),"version 0.4.89/489000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.90"')&&read("android/app/build.gradle.kts").includes("?: 490000"),"version 0.4.90/490000");
 const sync=read("android/app/src/main/java/com/musicfusion/app/sync/SyncManager.kt");
 ok(sync.includes("服务器版本较旧，还不支持删除"),"删除旧服通俗提示");
 ok(sync.includes('msg.contains("no route")'),"no route映射");
@@ -26,5 +26,5 @@ ok(read("android/app/src/main/java/com/musicfusion/app/ui/RecognitionScreen.kt")
 ok(read("server/tools/shazam-recognize.py").includes("loudnorm")&&read("server/tools/shazam-recognize.py").includes("silenceremove"),"Shazam包装预处理入仓");
 ok(read("server/Dockerfile").includes("shazamio")&&read("server/Dockerfile").includes("chromaprint"),"Docker正式装识曲依赖");
 ok(read("server/src/recognition.ts").includes("rmsDb"),"服务端识曲日志RMS");
-ok(read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt").includes("VoiceMicIcon(color = tokens.primary)"),"语音图标与搜索同绿色");
+ok(read("android/app/src/main/java/com/musicfusion/app/ui/VoiceSearchButton.kt").includes("VoiceMicIcon(color = tokens.primary)"),"语音图标与搜索同绿色");
 console.log(`fix176 verify ${n} checks passed`);
