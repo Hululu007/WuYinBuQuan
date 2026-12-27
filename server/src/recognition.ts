@@ -58,6 +58,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { createNeteaseRecognitionEngine } from "./recognition-netease.ts";
 
 export const RECOGNITION_SOURCES = ["mic", "radio", "file"] as const;
 export type RecognitionSource = (typeof RECOGNITION_SOURCES)[number];
@@ -1422,52 +1423,83 @@ export function resolveRecognitionEngine(
     message: r.configured
       ? "密钥已在服务端配置，适配器后续接入"
       : "未配置（密钥只存服务端，不进 App）" }));
-  if (!shazamCommand || env.RECOGNITION_MOCK_ENGINE === "1") {
-    return { engine: fallback.engine,
-      engines: { auto: fallback.engine, shazam: null,
-        acoustid: fallback.engine },
-      status: { ...fallback.status, providers: [
-        { id: "shazam", label: "Shazam（实验）", configured: false,
-          available: false, experimental: true,
-          message: "未配置：服务端设 SHAZAM_RECOGNITION_COMMAND" +
-            "（SongRec/ShazamIO 包装命令）后启用，免费非官方" +
-            "接口可能失效" },
-        { id: "acoustid", label: "AcoustID",
-          configured: fallback.status.configured,
-          available: fallback.status.available,
-          message: fallback.status.message },
-        ...reserved,
-      ] } };
-  }
   const timeoutMs = recognitionEngineTimeoutMsFromEnv(env);
-  const shazamEngine = createCommandRecognitionEngine({
-    command: shazamCommand, timeoutMs });
-  const parts = [{ id: "shazam", label: "Shazam（实验）",
-    engine: shazamEngine }];
+  // fix178 网易云通道默认开（中文库最优、无需 key/登录），
+  // NETEASE_RECOGNITION=0 可关；mock 时不启用。
+  const neteaseEnabled =
+    env.NETEASE_RECOGNITION !== "0" &&
+    env.RECOGNITION_MOCK_ENGINE !== "1";
+  const neteaseEngine = neteaseEnabled
+    ? createNeteaseRecognitionEngine({ timeoutMs })
+    : null;
+  const shazamEngine = shazamCommand &&
+      env.RECOGNITION_MOCK_ENGINE !== "1"
+    ? createCommandRecognitionEngine({ command: shazamCommand, timeoutMs })
+    : null;
+  const parts: { id: string; label: string;
+    engine: RecognitionEngineAdapter }[] = [];
+  if (neteaseEngine) {
+    parts.push({ id: "netease", label: "网易云音乐",
+      engine: neteaseEngine });
+  }
+  if (shazamEngine) {
+    parts.push({ id: "shazam", label: "Shazam（实验）",
+      engine: shazamEngine });
+  }
   if (fallback.engine) {
     parts.push({ id: "acoustid", label: "AcoustID",
       engine: fallback.engine });
   }
-  const auto = createChainRecognitionEngine(parts);
+  const providers: RecognitionProviderStatus[] = [
+    { id: "netease", label: "网易云音乐",
+      configured: neteaseEnabled, available: neteaseEnabled,
+      experimental: true,
+      message: neteaseEnabled
+        ? "已启用（平台自带识曲接口，无需登录；非官方接口可能失效）"
+        : "已关闭（服务端 NETEASE_RECOGNITION=0）" },
+    { id: "shazam", label: "Shazam（实验）",
+      configured: !!shazamEngine, available: !!shazamEngine,
+      experimental: true,
+      message: shazamEngine
+        ? "已配置（免费非官方接口，可能失效）"
+        : "未配置：服务端设 SHAZAM_RECOGNITION_COMMAND 后启用" },
+    { id: "acoustid", label: "AcoustID",
+      configured: fallback.status.configured,
+      available: fallback.status.available,
+      message: fallback.status.message },
+    ...reserved,
+  ];
+  if (parts.length === 0) {
+    return { engine: null,
+      engines: { auto: null, netease: null, shazam: null,
+        acoustid: null, autoNoExperimental: null },
+      status: { ...fallback.status, providers } };
+  }
+  const auto = parts.length === 1
+    ? parts[0].engine
+    : createChainRecognitionEngine(parts);
+  const noExpParts = parts.filter((part) => part.id !== "shazam");
+  const autoNoExperimental = noExpParts.length === 0
+    ? null
+    : noExpParts.length === 1
+      ? noExpParts[0].engine
+      : createChainRecognitionEngine(noExpParts);
   return { engine: auto,
-    engines: { auto, shazam: shazamEngine,
-      acoustid: fallback.engine },
-    status: { configured: true, available: true, name: auto.name,
-      mock: false,
-      message: "多平台识曲已启用：Shazam 实验通道主力" +
-        (fallback.engine ? "，未识别自动切 AcoustID 兜底" : "") +
-        "；Shazam 为免费非官方接口，可能失效，结果标注来源",
+    engines: { auto, netease: neteaseEngine, shazam: shazamEngine,
+      acoustid: fallback.engine, autoNoExperimental },
+    status: { configured: true,
+      available: parts.some((part) => part.id === "acoustid"
+        ? fallback.status.available : true),
+      name: auto.name,
+      mock: env.RECOGNITION_MOCK_ENGINE === "1",
+      message: env.RECOGNITION_MOCK_ENGINE === "1"
+        ? fallback.status.message
+        : "多平台识曲已启用：自动顺序 " +
+        parts.map((part) => part.label).join(" → ") +
+        "；网易云/Shazam 为非官方接口，可能失效，结果标注来源" +
+        (fallback.engine ? "；" + fallback.status.message : ""),
       maxBytes, formats: [...RECOGNITION_FORMATS],
-      providers: [
-        { id: "shazam", label: "Shazam（实验）", configured: true,
-          available: true, experimental: true,
-          message: "已配置（免费非官方接口，可能失效）" },
-        { id: "acoustid", label: "AcoustID",
-          configured: fallback.status.configured,
-          available: fallback.status.available,
-          message: fallback.status.message },
-        ...reserved,
-      ] } };
+      providers } };
 }
 
 // ---------------------------------------------------------------------------
@@ -1531,9 +1563,9 @@ export function parseRecognitionUploadMeta(
   const radioRecordingId = optionalText("radioRecordingId", 256);
   const providerRaw = (query.get("provider") ?? "auto")
     .trim().toLowerCase();
-  if (!["auto", "shazam", "acoustid"].includes(providerRaw)) {
+  if (!["auto", "netease", "shazam", "acoustid"].includes(providerRaw)) {
     return { ok: false,
-      message: "provider must be one of auto/shazam/acoustid" };
+      message: "provider must be one of auto/netease/shazam/acoustid" };
   }
   const experimental = query.get("experimental") !== "0";
   if (
@@ -1753,12 +1785,12 @@ export async function runRecognitionTask(
   if (!row || String(row.status) !== "queued") return;
   const ts = ctx.nowIso();
   // fix172 按任务 provider/实验开关选引擎
-  const selection = /^provider:(auto|shazam|acoustid):(exp0|exp1)$/
+  const selection = /^provider:(auto|netease|shazam|acoustid):(exp0|exp1)$/
     .exec(String(row.engine ?? ""));
   const provider = selection?.[1] ?? "auto";
   const experimental = selection?.[2] !== "exp0";
-  const selectedEngine = !experimental && provider !== "acoustid"
-    ? (ctx.engines?.acoustid ?? ctx.engine)
+  const selectedEngine = !experimental && provider === "auto"
+    ? (ctx.engines?.autoNoExperimental ?? ctx.engine)
     : (ctx.engines?.[provider] ?? ctx.engine);
   if (!selectedEngine) {
     ctx.db

@@ -130,3 +130,12 @@ Node ≥ 22.6（推荐 24）可直接跑：`cd server && MUSIC_DIR=/path/to/musi
 - 自动模式先 Shazam、未识别切 AcoustID；App 设置›播放「识曲服务」可指定平台/关实验通道。
 - ACRCloud/AudD 预留 `ACRCLOUD_ACCESS_KEY`/`AUDD_API_TOKEN` 服务端 env，适配器后续接入，密钥不进 App。
 - 更新服务端后重启生效；旧服务端无多平台时 App 会提示更新服务器。
+
+## 听歌识曲通道（fix178）
+
+自动顺序：网易云音乐（平台自带识曲接口，默认开，无需登录/key，
+`NETEASE_RECOGNITION=0` 可关）→ Shazam 实验 → AcoustID。
+网易云/Shazam 为非官方接口，可能随上游改版失效；ACRCloud/AudD
+密钥只存服务端 env（`ACRCLOUD_ACCESS_KEY`/`AUDD_API_TOKEN`），
+不进 App。服务端更新后自动部署，识曲状态在 App
+设置›播放›识曲服务查看。

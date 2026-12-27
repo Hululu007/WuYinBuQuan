@@ -354,6 +354,7 @@ fun RecognitionScreen(
                                         " · 匹配 ${(c.confidence * 100).toInt()}%" +
                                         (c.provider?.let {
                                             " · 来源 " + when (it) {
+                                                "netease" -> "网易云音乐"
                                                 "shazam" -> "Shazam（实验）"
                                                 "acoustid" -> "AcoustID"
                                                 else -> it

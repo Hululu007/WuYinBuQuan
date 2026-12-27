@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.90"')&&read("android/app/build.gradle.kts").includes("?: 490000"),"version 0.4.90/490000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.91"')&&read("android/app/build.gradle.kts").includes("?: 491000"),"version 0.4.91/491000");
 // 胶囊通用会话
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 ok(ps.includes("data class NowPlayingSession")&&ps.includes("enum class NowPlayingMode"),"通用NowPlaying会话");
@@ -17,7 +17,7 @@ ok(srv.includes("createChainRecognitionEngine")&&srv.includes("SHAZAM_RECOGNITIO
 ok(srv.includes("识别来源：")&&srv.includes("provider: c.provider ?? part.id"),"结果标注来源");
 ok(srv.includes("providers?: RecognitionProviderStatus[]"),"平台状态接口");
 ok(srv.includes("ACRCLOUD_ACCESS_KEY")&&srv.includes("AUDD_API_TOKEN"),"密钥类预留服务端配置");
-ok(srv.includes('provider must be one of auto/shazam/acoustid'),"指定平台校验");
+ok(srv.includes('provider must be one of auto/netease/shazam/acoustid'),"指定平台校验");
 ok(read("server/src/index.ts").includes("engines: recognitionEngine.engines"),"服务端引擎接线");
 ok(read("docs/deploy.md").includes("ShazamIO 为 MIT")&&read("docs/deploy.md").includes("SongRec 为 GPL-3.0"),"许可证与部署说明");
 // 客户端
@@ -26,7 +26,7 @@ ok(rec.includes("recordWavClip(seconds = 9)")&&rec.includes("durationMs = 9_000"
 ok(rec.includes("服务端还是旧版识曲"),"旧服务端提示更新");
 ok(rec.includes("Shazam（实验）"),"来源标注Shazam实验");
 const mine=read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
-ok(mine.includes("识曲服务（听歌识曲用哪个平台识别）")&&mine.includes("实验通道（Shazam 免费非官方接口"),"设置识曲服务+实验开关");
+ok(mine.includes("识曲服务（听歌识曲用哪个平台识别）")&&mine.includes("实验通道（网易云/Shazam 非官方接口"),"设置识曲服务+实验开关");
 ok(mine.includes("查看各平台状态"),"各平台状态查询");
 ok(read("android/app/src/main/java/com/musicfusion/app/settings/RecognitionSettingsStore.kt").includes("experimentalEnabled: Boolean = true"),"实验通道默认开");
 ok(read("docs/decisions.md").includes("fix172"),"decisions fix172");

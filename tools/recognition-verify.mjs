@@ -98,7 +98,7 @@ function startServer(extraEnv = {}) {
   return new Promise((resolvePromise, reject) => {
     const env = {
       ...process.env, PORT: "0", DATA_DIR: dataDir, MUSIC_DIR: musicDir,
-      RECOGNITION_MAX_BYTES: "65536", ...extraEnv,
+      RECOGNITION_MAX_BYTES: "65536", NETEASE_RECOGNITION: "0", ...extraEnv,
     };
     for (const key of [
       "SUBSONIC_USER", "SUBSONIC_PASSWORD", "RECOGNITION_MOCK_ENGINE",

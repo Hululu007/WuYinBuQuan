@@ -3,6 +3,7 @@ package com.musicfusion.app.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -111,13 +112,13 @@ fun PerformanceScreen(
     val cardColors = CardDefaults.cardColors(
         containerColor = tokens.card, contentColor = tokens.onSurface,
     )
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth()
+    // fix178 页眉/搜索/分类行固定顶部不随内容多少移位，
+    // 内容区独立滚动占剩余空间（与 MV/电台/我的页同构）
+    androidx.compose.foundation.layout.Column(
+        modifier = Modifier.fillMaxSize()
             .padding(horizontal = tokens.screenPadding),
-        contentPadding = PaddingValues(bottom = tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
     ) {
-        item {
             PageHeader(
                 nasState = nasState,
                 onNasStatusClick = onNasStatusClick,
@@ -127,8 +128,6 @@ fun PerformanceScreen(
                 searchValue = query,
                 onSearchValueChange = { query = it },
             )
-        }
-        item {
             Row(
                 horizontalArrangement =
                     Arrangement.spacedBy(tokens.chipSpacing),
@@ -152,7 +151,11 @@ fun PerformanceScreen(
                     color = tokens.onSurfaceMuted,
                 )
             }
-        }
+    LazyColumn(
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+        contentPadding = PaddingValues(bottom = tokens.screenPadding),
+        verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+    ) {
         notice?.let { text ->
             item {
                 Card(
@@ -237,5 +240,6 @@ fun PerformanceScreen(
                 color = tokens.onSurfaceMuted,
             )
         }
+    }
     }
 }

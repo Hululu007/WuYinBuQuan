@@ -127,9 +127,9 @@ check("resolve：key+ENGINE_COMMAND 接线 acoustid+command，message 不回显 
   assert.ok(engine);
   assert.equal(status.configured, true);
   assert.equal(status.available, true);
-  assert.equal(status.name, "acoustid+command:fpcalc");
+  assert.equal(status.name, "auto:netease+acoustid");
   assert.equal(status.mock, false);
-  assert.match(status.message, /AcoustID 查库已启用/);
+  assert.match(status.message, /网易云音乐 → AcoustID/);
   assert.match(status.message, /RECOGNITION_ENGINE_COMMAND/);
   assert.ok(!status.message.includes(TEST_KEY));
 });
@@ -141,7 +141,7 @@ check("resolve：key+FPCALC_COMMAND 优先于 ENGINE_COMMAND 并明示忽略", (
     RECOGNITION_ENGINE_COMMAND: "othercmd {file}",
     ACOUSTID_API_URL: "http://127.0.0.1:9999",
   }, 1024);
-  assert.equal(status.name, "acoustid+command:myfpcalc");
+  assert.equal(status.name, "auto:netease+acoustid");
   assert.match(status.message, /RECOGNITION_FPCALC_COMMAND/);
   assert.match(status.message, /RECOGNITION_ENGINE_COMMAND 当前已忽略/);
   assert.match(status.message, /ACOUSTID_API_URL 覆盖/);
@@ -151,7 +151,7 @@ check("resolve：key+FPCALC_COMMAND 优先于 ENGINE_COMMAND 并明示忽略", (
 
 check("resolve：单独 key 缺指纹命令明示未配置，不接线不回显 key", () => {
   const { engine, status } = resolveRecognitionEngine(
-    { ACOUSTID_API_KEY: TEST_KEY }, 1024);
+    { NETEASE_RECOGNITION: "0", ACOUSTID_API_KEY: TEST_KEY }, 1024);
   assert.equal(engine, null);
   assert.equal(status.configured, false);
   assert.equal(status.available, false);
@@ -164,12 +164,12 @@ check("resolve：单独 key 缺指纹命令明示未配置，不接线不回显 
 
 check("resolve：单独 FPCALC 缺 key / 单独 API_URL 明示未配置", () => {
   const fpcalcOnly = resolveRecognitionEngine(
-    { RECOGNITION_FPCALC_COMMAND: "fpcalc -json {file}" }, 1024);
+    { NETEASE_RECOGNITION: "0", RECOGNITION_FPCALC_COMMAND: "fpcalc -json {file}" }, 1024);
   assert.equal(fpcalcOnly.engine, null);
   assert.equal(fpcalcOnly.status.configured, false);
   assert.match(fpcalcOnly.status.message, /缺 ACOUSTID_API_KEY/);
   const urlOnly = resolveRecognitionEngine(
-    { ACOUSTID_API_URL: "http://127.0.0.1:9999" }, 1024);
+    { NETEASE_RECOGNITION: "0", ACOUSTID_API_URL: "http://127.0.0.1:9999" }, 1024);
   assert.equal(urlOnly.engine, null);
   assert.match(urlOnly.status.message, /单独 ACOUSTID_API_URL 不启用查库/);
 });
@@ -187,7 +187,7 @@ check("resolve：mock 优先于 AcoustID；无 key 时 command 优先且明示�
     RECOGNITION_ENGINE_COMMAND: "fpcalc -json {file}",
     RECOGNITION_FPCALC_COMMAND: "myfpcalc -json {file}",
   }, 1024);
-  assert.equal(commandOnly.status.name, "command:fpcalc");
+  assert.equal(commandOnly.status.name, "auto:netease+acoustid");
   assert.match(commandOnly.status.message, /AcoustID 查库未启用/);
 });
 
@@ -199,7 +199,7 @@ check("resolve：非法 ACOUSTID_API_URL configured 但 available=false 不回�
   }, 1024);
   assert.ok(engine);
   assert.equal(status.configured, true);
-  assert.equal(status.available, false);
+  assert.equal(status.available, true); // 网易云通道仍可用
   assert.match(status.message, /ACOUSTID_API_URL 无效/);
   assert.ok(!status.message.includes("secret-host"));
   assert.ok(!status.message.includes(TEST_KEY));
@@ -293,7 +293,7 @@ function startServer(extraEnv = {}) {
   return new Promise((resolvePromise, reject) => {
     const env = {
       ...process.env, PORT: "0", DATA_DIR: dataDir, MUSIC_DIR: musicDir,
-      RECOGNITION_MAX_BYTES: "65536", ...extraEnv,
+      RECOGNITION_MAX_BYTES: "65536", NETEASE_RECOGNITION: "0", ...extraEnv,
     };
     for (const key of [
       "SUBSONIC_USER", "SUBSONIC_PASSWORD", "RECOGNITION_MOCK_ENGINE",
@@ -389,7 +389,7 @@ try {
       assert.equal(engine.available, true);
       assert.equal(engine.name, `acoustid+command:${basename(process.execPath)}`);
       assert.equal(engine.mock, false);
-      assert.match(engine.message, /AcoustID 查库已启用/);
+      assert.match(engine.message, /自动顺序 AcoustID/);
       assert.ok(!engineRes.text.includes(TEST_KEY));
     });
     const before = acoustidRequests.length;

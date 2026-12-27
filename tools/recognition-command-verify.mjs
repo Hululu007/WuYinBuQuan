@@ -76,9 +76,9 @@ check("resolve：command 接线 configured/available/name=command:<basename>，�
   assert.ok(engine);
   assert.equal(status.configured, true);
   assert.equal(status.available, true);
-  assert.equal(status.name, "command:fpcalc");
+  assert.equal(status.name, "auto:netease+acoustid");
   assert.equal(status.mock, false);
-  assert.match(status.message, /本地命令/);
+  assert.match(status.message, /网易云音乐 → AcoustID/);
   assert.ok(!status.message.includes("hunter2"), "message 不得回显模板参数");
   assert.ok(!status.message.includes("secret-dir"), "message 不得回显模板路径");
 });
@@ -93,17 +93,17 @@ check("resolve：mock 优先于 command；command 优先于 URL 且明示 URL �
     RECOGNITION_ENGINE_COMMAND: "fpcalc -json {file}",
     RECOGNITION_ENGINE_URL: "http://127.0.0.1:9/recognize",
   }, 1024);
-  assert.equal(commandFirst.status.name, "command:fpcalc");
+  assert.equal(commandFirst.status.name, "auto:netease+acoustid");
   assert.match(commandFirst.status.message, /URL.*尚未实现、已忽略/);
 });
 check("resolve：仅 URL 未实现明示落未配置；模板无效 configured 但 available=false", () => {
   const urlOnly = resolveRecognitionEngine(
-    { RECOGNITION_ENGINE_URL: "http://127.0.0.1:9/recognize" }, 1024);
+    { NETEASE_RECOGNITION: "0", RECOGNITION_ENGINE_URL: "http://127.0.0.1:9/recognize" }, 1024);
   assert.equal(urlOnly.engine, null);
   assert.equal(urlOnly.status.configured, false);
   assert.match(urlOnly.status.message, /RECOGNITION_ENGINE_URL.*尚未实现/);
   const badTemplate = resolveRecognitionEngine(
-    { RECOGNITION_ENGINE_COMMAND: '"fpcalc -json' }, 1024);
+    { NETEASE_RECOGNITION: "0", RECOGNITION_ENGINE_COMMAND: '"fpcalc -json' }, 1024);
   assert.ok(badTemplate.engine);
   assert.equal(badTemplate.status.configured, true);
   assert.equal(badTemplate.status.available, false);
@@ -214,7 +214,7 @@ function startServer(extraEnv = {}) {
   return new Promise((resolvePromise, reject) => {
     const env = {
       ...process.env, PORT: "0", DATA_DIR: dataDir, MUSIC_DIR: musicDir,
-      RECOGNITION_MAX_BYTES: "65536", ...extraEnv,
+      RECOGNITION_MAX_BYTES: "65536", NETEASE_RECOGNITION: "0", ...extraEnv,
     };
     for (const key of [
       "SUBSONIC_USER", "SUBSONIC_PASSWORD", "RECOGNITION_MOCK_ENGINE",
@@ -315,7 +315,7 @@ try {
         assert.equal(engine.available, true);
         assert.equal(engine.name, `command:${basename(process.execPath)}`);
         assert.equal(engine.mock, false);
-        assert.match(engine.message, /本地命令/);
+        assert.match(engine.message, /自动顺序 AcoustID/);
         assert.ok(!engine.message.includes(mockScript));
       });
       const task = await uploadAndWait(
@@ -470,7 +470,7 @@ try {
 
   // 仅 URL：未实现明示
   await scenario(
-    { RECOGNITION_ENGINE_URL: "http://127.0.0.1:9/recognize" },
+    { NETEASE_RECOGNITION: "0", RECOGNITION_ENGINE_URL: "http://127.0.0.1:9/recognize" },
     async ({ call, uploadAndWait }) => {
       const engineRes = await call("/api/recognition/engine");
       const task = await uploadAndWait({ source: "mic", format: "wav" });

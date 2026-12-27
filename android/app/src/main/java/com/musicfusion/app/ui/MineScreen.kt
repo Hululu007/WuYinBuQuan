@@ -418,6 +418,11 @@ fun MineScreen(
             "新手向导 首次使用 场景模式 全功能 听歌模式 MV模式 " +
                 "K歌模式 演奏模式 收音机模式 欢迎 配置摘要 重跑",
             SettingsPage.HOME, sectionBase + 1),
+        // fix178 场景预设独立设置入口尚未开发，搜索命中明示
+        // 经新手向导场景步选择，不假装有独立设置页
+        SettingsEntry("场景模式", "设置 › 新手向导 › 场景模式（独立入口开发中）",
+            "场景模式 场景 模式选择 选择模式 全功能 听歌模式 MV模式 K歌模式 演奏模式 收音机模式",
+            SettingsPage.HOME, sectionBase + 1),
         SettingsEntry("备份与还原", "设置 › 备份与还原",
             "备份 还原 一键备份 一键还原 加密备份 服务器同步 冲突 合并",
             SettingsPage.BACKUP, sectionBase + 1),
@@ -454,7 +459,7 @@ fun MineScreen(
             "音质 下载音质 默认音质 下载默认音质 默认去向 自动换档 自动降档",
             SettingsPage.LIBRARY, sectionBase + 3),
         SettingsEntry("识曲服务", "设置 › 播放 › 识曲服务",
-            "识曲 听歌识曲 Shazam AcoustID 识别歌曲 平台状态",
+            "识曲 听歌识曲 听歌识别 Shazam AcoustID 网易云 识别歌曲 平台状态",
             SettingsPage.PLAYBACK, sectionBase + 1),
         SettingsEntry("在线播放默认音质", "设置 › 播放",
             "音质 播放音质 默认音质 在线播放",
@@ -478,10 +483,38 @@ fun MineScreen(
     val settingsResults = settingsQuery.trim().takeIf {
         it.isNotEmpty()
     }?.let { q ->
-        val normalized = q.replace(" ", "")
-        settingsEntries.filter {
-            (it.label + it.path + it.keywords).replace(" ", "")
-                .contains(normalized, ignoreCase = true)
+        // fix178 模糊匹配：去「的设置/设置」后缀、同义词展开、
+        // 分词任一命中（「听歌识曲的设置」应直达识曲服务）
+        var normalized = q.replace(" ", "")
+        for (suffix in listOf("的设置项", "的设置", "设置项", "设置", "的")) {
+            if (normalized.length > suffix.length &&
+                normalized.endsWith(suffix)) {
+                normalized = normalized.dropLast(suffix.length)
+                break
+            }
+        }
+        val synonyms = mapOf(
+            "听歌识曲" to listOf("识曲", "识别歌曲"),
+            "识曲" to listOf("听歌识曲", "识别歌曲"),
+            "识别歌曲" to listOf("识曲", "听歌识曲"),
+            "听歌识别" to listOf("识曲", "听歌识曲"),
+            "场景模式选择" to listOf("场景模式", "场景"),
+            "模式选择" to listOf("场景模式", "场景"),
+            "选择模式" to listOf("场景模式", "场景"),
+        )
+        val terms = (listOf(normalized) +
+            synonyms.entries.filter { normalized.contains(it.key) }
+                .flatMap { it.value } +
+            normalized.split("的", "，", ",", "、", "/")
+                .filter { it.length >= 2 })
+            .distinct().filter { it.isNotBlank() }
+        settingsEntries.filter { entry ->
+            val text = (entry.label + entry.path + entry.keywords)
+                .replace(" ", "")
+            terms.any { term ->
+                text.contains(term, ignoreCase = true) ||
+                    term.contains(entry.label)
+            }
         }
     }.orEmpty()
     LazyColumn(
@@ -531,7 +564,7 @@ fun MineScreen(
                                 settingsQuery = ""
                                 if (entry.label == "备份与还原") {
                                     highlightItem(entry.index)
-                                } else if (entry.label == "新手向导") {
+                                } else if (entry.label == "新手向导" || entry.label == "场景模式") {
                                     onOpenWizard()
                                 } else {
                                     highlightItem(entry.index)
@@ -2554,6 +2587,7 @@ fun MineScreen(
                     ) {
                         listOf(
                             "auto" to "自动切换",
+                            "netease" to "网易云音乐",
                             "shazam" to "Shazam（实验）",
                             "acoustid" to "AcoustID",
                         ).forEach { (id, label) ->
@@ -2572,8 +2606,8 @@ fun MineScreen(
                             androidx.compose.ui.Alignment.CenterVertically,
                     ) {
                         Text(
-                            "实验通道（Shazam 免费非官方接口，" +
-                                "可能失效；关掉后自动回落 AcoustID）",
+                            "实验通道（网易云/Shazam 非官方接口，" +
+                                "可能失效；关掉后自动只用网易云+AcoustID）",
                             fontSize = tokens.captionSize,
                             color = tokens.onSurfaceMuted,
                             modifier = Modifier.weight(1f),
