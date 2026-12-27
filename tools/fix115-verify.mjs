@@ -11,8 +11,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.14"') && gradle.includes("?: 514000"),
-  "version 0.5.6/514000");
+ok(gradle.includes('?: "0.5.15"') && gradle.includes("?: 515000"),
+  "version 0.5.6/515000");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 ok(vm.includes("private fun resetMvForNewTrack()") &&
    vm.includes("_mvDetail.value = MvDetailUiState()") &&
@@ -24,7 +24,7 @@ ok(pq.indexOf("resetMvForNewTrack()") > -1 &&
   "playQueue点击即重置，先于入队取链");
 const otl = vm.slice(vm.indexOf("fun onTrackLoading("));
 ok(otl.indexOf("resetMvForNewTrack()") <
-   otl.indexOf("if (current === track && _state.value.isLoading) return"),
+   otl.indexOf("if (current === track && _state.value.isLoading) {"),
   "onTrackLoading重置在乐观早退之前");
 ok(vm.slice(vm.indexOf("fun onTrackChanged(")).includes("resetMvForNewTrack()"),
   "onTrackChanged同口径清mvDetail");

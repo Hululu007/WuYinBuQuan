@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.14"')&&read("android/app/build.gradle.kts").includes("?: 514000"),"v0.5.6/514000 包名 wuyinbuquan-v0.5.6-debug.apk");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.15"')&&read("android/app/build.gradle.kts").includes("?: 515000"),"v0.5.6/515000 包名 wuyinbuquan-v0.5.6-debug.apk");
 const k=read("android/app/src/main/res/drawable/ic_tab_karaoke.xml");
 ok(k.includes('android:rotation="-42"')&&k.includes("M32,8")&&k.includes("A6.24,6.24"),"K歌话筒逆时针42镜面+波纹");
 const w=read("android/app/src/main/res/drawable/ic_tab_writesong.xml");
@@ -9,7 +9,7 @@ const mine=read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt"
 ok(mine.includes("当前场景：")&&mine.includes("保存当前组合为自定义"),"场景当前显示+自定义保存");
 ok(mine.includes("备份到云端")&&mine.includes("从云端还原")&&mine.includes("云端加密不见明文"),"云端加密备份入口");
 ok(read("server/src/index.ts").includes("/api/cloud-backup")&&read("server/src/index.ts").includes("cloud_backups"),"服务端云备份密文接口");
-ok(read("server/src/version.ts").includes('"0.5.14"')&&read("server/src/version.ts").includes('"fix194"'),"期望服务器版本 v0.5.6");
+ok(read("server/src/version.ts").includes('"0.5.15"')&&read("server/src/version.ts").includes('"fix195"'),"期望服务器版本 v0.5.6");
 ok(read("docs/decisions.md").includes("fix183（v0.5.3"),"decisions 记录");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt").includes('"场景模式", "导入插件 / 订阅地址", "外观主题"'),"向导序场景→插件→主题");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt").includes("经典深黑")&&read("android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt").includes("NAS / 备份还原（可选）"),"向导主题六款+NAS备份可选在后");

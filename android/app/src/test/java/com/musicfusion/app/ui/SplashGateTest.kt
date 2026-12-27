@@ -11,23 +11,25 @@ class SplashGateTest {
         assertFalse(SplashGate.ready(1_000, false, false, false, false))
         assertFalse(SplashGate.ready(3_200, false, false, false, false))
         assertFalse(SplashGate.ready(9_999, false, false, false, false))
-        assertTrue(SplashGate.ready(10_000, false, false, false, false))
+        // fix195 固定停留改15s：10s/14.999s 仍不揭开
+        assertFalse(SplashGate.ready(10_000, false, false, false, false))
+        assertFalse(SplashGate.ready(14_999, false, false, false, false))
+        assertTrue(SplashGate.ready(15_000, false, false, false, false))
     }
 
     @Test fun revealsAfterAnimationEvenWhileLoading() {
-        assertTrue(SplashGate.ready(10_000, true, false, false, false))
-        assertTrue(SplashGate.ready(10_000, false, true, false, false))
-        assertTrue(SplashGate.ready(10_000, false, false, true, false))
-        assertTrue(SplashGate.ready(10_000, false, false, false, true))
+        assertTrue(SplashGate.ready(15_000, true, false, false, false))
+        assertTrue(SplashGate.ready(15_000, false, true, false, false))
+        assertTrue(SplashGate.ready(15_000, false, false, true, false))
+        assertTrue(SplashGate.ready(15_000, false, false, false, true))
     }
 
-    // fix169 插件未恢复完 12s 不再无条件揭开（旧口径进发现页
-    // 插件还没加载完）；插件已完、三段长尾超 12s 先揭开后台
-    // 继续；插件恢复卡死 25s 硬兜底防困住。
+    // fix195 固定停留15s：15s到即揭开（插件未完后台继续，
+    // 榜单括号报进度），不再等三段/插件全就绪。
     @Test fun zeroWaitReveal() {
-        assertTrue(SplashGate.ready(12_000, true, true, true, true))
+        assertFalse(SplashGate.ready(12_000, true, true, true, true))
+        assertTrue(SplashGate.ready(15_000, true, true, true, true))
         assertTrue(SplashGate.ready(20_000, true, false, false, false))
-        assertTrue(SplashGate.ready(12_000, false, true, true, true))
         assertTrue(SplashGate.ready(25_000, true, true, true, true))
     }
 

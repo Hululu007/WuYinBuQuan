@@ -15,8 +15,8 @@ const gradle = read("android/app/build.gradle.kts");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.14"') && gradle.includes("?: 514000"),
-  "version 0.5.6/514000");
+ok(gradle.includes('?: "0.5.15"') && gradle.includes("?: 515000"),
+  "version 0.5.6/515000");
 
 const priority = read(base + "settings/SearchPriority.kt");
 ok(priority.includes('"网易云", "QQ", "酷狗", "汽水"'),

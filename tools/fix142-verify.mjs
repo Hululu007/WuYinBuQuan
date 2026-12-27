@@ -1,9 +1,9 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.14"')&&g.includes("?: 514000"),"version 0.5.6/514000");
+const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.15"')&&g.includes("?: 515000"),"version 0.5.6/515000");
 ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.5.6-debug.apk");
 const p=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
-ok(p.includes("if (!fullscreen && state.lyricStatus != LyricStatus.NONE) return"),"详情成功/加载中隐藏胶囊失败显示");
+ok(p.includes("if (!fullscreen && state.lyricStatus != LyricStatus.NONE &&"),"详情成功/加载中隐藏胶囊失败显示");
 ok(p.includes("fullscreen = true"),"全屏页显示胶囊");
 ok((p.match(/LyricFallbackActions\(state/g)||[]).length===3,"三处调用枚举经典舞台全屏");
 ok(p.includes('"暂无歌词？"')&&p.includes('"歌词不对？"'),"失败与全屏胶囊文案");

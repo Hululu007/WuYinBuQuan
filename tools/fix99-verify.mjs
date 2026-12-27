@@ -12,11 +12,11 @@ const mvDetail = read("android/app/src/main/java/com/musicfusion/app/ui/MvDetail
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.14"') && gradle.includes("?: 514000"),
-  "version 0.5.6/514000");
+ok(gradle.includes('?: "0.5.15"') && gradle.includes("?: 515000"),
+  "version 0.5.6/515000");
 
 // 歌词区三处（经典/舞台/全屏）均为 weight 弹性分区 + 裁切
-ok((player.match(/Modifier\.fillMaxWidth\(\)\.weight\(1f\)\s*\n?\s*\.clipToBounds\(\)/g) || []).length >= 2 &&
+ok((player.match(/Modifier\.fillMaxWidth\(\)\.weight\(1f\)\s*\n?\s*(\.heightIn\(min = 96\.dp\)\s*\n?\s*)?\.clipToBounds\(\)/g) || []).length >= 2 &&
   player.includes("Modifier.weight(1f).fillMaxSize()"),
   "经典/舞台/歌词全屏歌词区 weight(1f)+clipToBounds 固定分区");
 ok(!player.includes("minHeightDp") && !player.includes("Spacer(Modifier.weight(1f))"),

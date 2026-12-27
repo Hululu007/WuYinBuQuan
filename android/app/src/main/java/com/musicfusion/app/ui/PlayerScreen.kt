@@ -537,8 +537,11 @@ private fun ClassicPlayer(
         // 点歌词进入独立全屏歌词页（与带封面详情页区分）
         // fix99 歌词区弹性占满剩余高度并内部裁切：长行换行只在
         // 区内增高，下方功能框/可视化/控制行固定底部不被挤出
+        // fix195 歌词区最小预留96dp：当前行+前后行/加载暂无
+        // 状态必有处显示，可视化叠放区高度不为零，封面不挤没
         Box(
             modifier = Modifier.fillMaxWidth().weight(1f)
+                .heightIn(min = 96.dp)
                 .clipToBounds().clickable { onOpenLyrics() },
         ) {
             LyricBlock(state, tokens, centered = true,
@@ -683,8 +686,10 @@ private fun StagePlayer(
             }
             // fix77 歌词顶部锚定：去掉封面与歌词间 weight，固定间距
             Spacer(Modifier.height(tokens.sectionSpacing))
+            // fix195 舞台同经典：歌词区最小预留96dp
             Box(
                 modifier = Modifier.fillMaxWidth().weight(1f)
+                    .heightIn(min = 96.dp)
                     .clipToBounds().clickable { onOpenLyrics() },
             ) {
                 LyricBlock(
@@ -1329,7 +1334,10 @@ private fun LyricFallbackActions(
     // fix142 用户纠正：详情页歌词加载成功不显示搜索行，多露歌词；
     // 仅加载失败（NONE）与歌词全屏页显示搜索/上传胶囊行。
     // 加载中不显示，避免闪现占高。
-    if (!fullscreen && state.lyricStatus != LyricStatus.NONE) return
+    // fix195 LOADED 空行同 NONE 显示搜索/上传行，不留空白
+    if (!fullscreen && state.lyricStatus != LyricStatus.NONE &&
+        !(state.lyricStatus == LyricStatus.LOADED &&
+            state.lyricLines.isEmpty())) return
     Spacer(Modifier.height(tokens.itemSpacing))
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -2027,7 +2035,8 @@ private fun LyricBlock(
                 when (state.lyricStatus) {
                     LyricStatus.LOADING -> "歌词加载中…"
                     LyricStatus.NONE -> "暂无歌词"
-                    LyricStatus.LOADED -> ""
+                    // fix195 LOADED 但空行不得空白，按暂无处理
+                    LyricStatus.LOADED -> "暂无歌词"
                 },
                 fontSize = tokens.lyricNextSize,
                 color = inactiveColor,
@@ -2175,8 +2184,13 @@ private fun ControlHintOverlay(
         showActions -> 122.dp
         else -> 66.dp
     }
+    // fix195 必须 matchParentSize：旧 fillMaxSize 把控制区
+    // Box 撑到剩余屏高，歌词区 weight 被挤成 0 高整块空白、
+    // 提示锚到屏底远离按钮（真机双症状同根）。matchParentSize
+    // 不参与父级尺寸，浮层底边=播放行底边，bottomPad 几何成立：
+    // 播放行64dp→提示底66dp=行顶上方2dp；操作行顶120dp→122dp。
     Box(
-        modifier = Modifier.fillMaxSize().zIndex(10f),
+        modifier = Modifier.matchParentSize().zIndex(10f),
         contentAlignment = BiasAlignment(biasX, 1f),
     ) {
         AnimatedVisibility(

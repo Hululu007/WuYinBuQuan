@@ -1,9 +1,9 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.14"')&&read("android/app/build.gradle.kts").includes("?: 514000"),"v0.5.14/514000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.15"')&&read("android/app/build.gradle.kts").includes("?: 515000"),"v0.5.15/515000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(!sp.includes(".border(3.dp"),"开屏去方框描边透明盘面");
-ok(sp.includes("const val MIN_MS = 10_000L"),"开屏固定10s");
+ok(sp.includes("const val MIN_MS = 15_000L"),"开屏固定15s");
 ok(sp.includes("写歌、NAS存储\\n一款软件让你享受音乐的自由"),"简介单独一行+新文案");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt").includes("已成功${state.chartCards.size}"),"榜单已成功N个");
 ok(read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt").includes("fun prefetchTrack"),"首曲预取");
@@ -17,6 +17,6 @@ const mv=read("android/app/src/main/java/com/musicfusion/app/ui/MvDetailScreen.k
 ok(mv.includes("ic_share")&&mv.includes("分享 MV"),"MV分享按钮");
 ok(mv.includes("同歌名相关推荐"),"同歌名相关推荐板块");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt").includes("同歌名相关推荐兜底"),"同歌名跨插件兜底");
-ok(read("server/src/version.ts").includes('"0.5.14"')&&read("server/src/version.ts").includes('"fix194"'),"期望服务器 v0.5.14");
+ok(read("server/src/version.ts").includes('"0.5.15"')&&read("server/src/version.ts").includes('"fix195"'),"期望服务器 v0.5.15");
 ok(read("docs/decisions.md").includes("fix192（v0.5.12"),"decisions 记录");
 console.log(`fix192-verify ${n} 项全过`);

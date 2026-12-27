@@ -282,6 +282,10 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             // 状态行预留高度防跳版；fix192「正在加载插件」
             // 后中文省略号六个点跑马灯逐点循环（600ms一步、
             // 一轮3.6s拉长），避免用户以为开屏卡死。
+            // fix195 汉字固定原位置不动：汉字与省略号拆开，
+            // 省略号在固定宽度区内逐点出现，点数变化不再
+            // 改变整行宽度把汉字挤得左右移位（旧全角空格
+            // 补位与「·」不等宽，居中整行仍移位）。
             var dots by remember { mutableStateOf(1) }
             LaunchedEffect(status) {
                 dots = 1
@@ -290,21 +294,30 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                     dots = dots % 6 + 1
                 }
             }
-            val statusText = if (status.endsWith("…")) {
-                status.removeSuffix("…") + "·".repeat(dots) +
-                    "　".repeat(6 - dots)
-            } else status
             Box(
                 modifier = Modifier.height(20.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    statusText, fontSize = 13.sp,
-                    color = Color(0xFF8FA6BE),
+                Row(
                     modifier = Modifier.graphicsLayer {
                         alpha = seg(0.92f, 1f)
                     },
-                )
+                ) {
+                    Text(
+                        status.removeSuffix("…"),
+                        fontSize = 13.sp,
+                        color = Color(0xFF8FA6BE),
+                    )
+                    if (status.endsWith("…")) {
+                        Box(modifier = Modifier.width(42.dp)) {
+                            Text(
+                                "·".repeat(dots),
+                                fontSize = 13.sp,
+                                color = Color(0xFF8FA6BE),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -312,7 +325,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
 
 /** fix155 开屏就绪判定（纯逻辑，单测/verify 同口径）。 */
 object SplashGate {
-    const val MIN_MS = 10_000L // fix192 固定停留10s看完简介等插件
+    const val MIN_MS = 15_000L // fix195 固定停留15s（10s太短进发现页滑动卡、插件没加载完）
     // fix169 揭开口径与用户预期对齐：旧口径 12s 一到无条件
     // 揭开，83 插件恢复+三段（恢复完才启动三段）冷启动常超
     // 12s，进发现页插件还没加载完、转圈继续。新口径：插件
@@ -333,9 +346,9 @@ object SplashGate {
         chartsLoading: Boolean,
         mvsLoading: Boolean,
     ): Boolean {
-        // fix192 用户定版固定停留10s：看完简介、等插件
-        // 跑马灯走完再进主页，避免进发现页滑动卡；10s到
-        // 即揭开（插件未完后台继续，榜单括号报进度）。
+        // fix192 用户定版固定停留、fix195 改15s：看完简介、
+        // 等插件跑马灯走完再进主页，避免进发现页滑动卡；
+        // 15s到即揭开（插件未完后台继续，榜单括号报进度）。
         return elapsedMs >= MIN_MS
     }
 

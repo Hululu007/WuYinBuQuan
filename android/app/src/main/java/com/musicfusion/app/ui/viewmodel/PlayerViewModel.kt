@@ -167,6 +167,25 @@ class PlayerViewModel(
      */
     private var lyricJob: Job? = null
 
+    /** fix195 在途/已完成歌词加载的来源 locator，防提前触发与
+     *  起播后重复拉取；来源变化（换源回退）才重新加载。 */
+    private var lyricJobLocator: String? = null
+
+    /**
+     * fix195 进详情/取链阶段即触发歌词加载，不等取链起播：
+     * 手动绑定/缓存/预取立即命中，插件拉取与取链并行（失败
+     * 起播后 onTrackChanged 再重试一次）。同来源在途或已加载
+     * 不重复拉。
+     */
+    private fun startLyricLoad(track: MergedTrackUi, badge: SourceBadgeUi) {
+        if (lyricJobLocator == badge.locator &&
+            (lyricJob?.isActive == true ||
+                _state.value.lyricLines.isNotEmpty())) return
+        lyricJob?.cancel()
+        lyricJobLocator = badge.locator
+        lyricJob = viewModelScope.launch { loadLyric(track, badge) }
+    }
+
     private val _sleepTimer = MutableStateFlow<SleepTimerState?>(null)
     /** 歌曲睡眠定时（null = 未设定），Mine 页播放设置区收集展示。 */
     val sleepTimer: StateFlow<SleepTimerState?> = _sleepTimer
@@ -214,9 +233,17 @@ class PlayerViewModel(
         track: MergedTrackUi, badge: SourceBadgeUi,
         actualQuality: QualityTier? = null,
     ) {
-        // fix77：先取消上一首的歌词 Job 再起新一轮（下方赋值）
-        lyricJob?.cancel()
-        lyricJob = null
+        // fix77：先取消上一首的歌词 Job 再起新一轮（下方赋值）；
+        // fix195 同来源提前加载在途/已完成不取消、不清已加载歌词
+        val keepLyric = lyricJobLocator == badge.locator &&
+            _state.value.lyricLines.isNotEmpty()
+        val keptLines = if (keepLyric) _state.value.lyricLines
+            else emptyList()
+        if (lyricJobLocator != badge.locator) {
+            lyricJob?.cancel()
+            lyricJob = null
+            lyricJobLocator = null
+        }
         current = track
         currentBadge = badge
         // 切歌候选失效：关多候选弹层并取消在途搜索/取链
@@ -257,20 +284,25 @@ class PlayerViewModel(
                 qualityAdjustable =
                     badge.kind == BadgeKind.ONLINE,
                 isPlaying = true,
-                durationMs = track.durationMs ?: 0, lyricLines = emptyList(),
+                durationMs = track.durationMs ?: 0,
+                lyricLines = keptLines,
                 coverSource = coverResolver(coverTrack, badge),
                 // MV 入口可用：曲目声明 / NAS MV 来源 / 有 MV 插件可搜候选
                 hasMv = track.hasMv ||
                     track.sources.any { it.kind == BadgeKind.MV } ||
                     pluginManager.mvPlugins().isNotEmpty(),
-                lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADING,
-                lyricSourceLabel = null,
+                lyricStatus = if (keptLines.isNotEmpty())
+                    com.musicfusion.app.ui.LyricStatus.LOADED
+                else com.musicfusion.app.ui.LyricStatus.LOADING,
+                lyricSourceLabel = if (keptLines.isNotEmpty())
+                    it.lyricSourceLabel else null,
                 isLoading = false, playbackError = null)
         }
         startProgressPolling()
         prefetchNextAssets()
-        // fix77：保存为 lyricJob，切歌时可取消（见字段注释）
-        lyricJob = viewModelScope.launch {
+        // fix195 历史/收藏/偏移独立 launch，不再占用 lyricJob
+        // （歌词提前加载在途时不被覆盖丢失引用）
+        viewModelScope.launch {
             runCatching { historyRecorder(track) } // 历史失败不影响播放
             // suspend 调用不能放进 update 的 transform（CAS 竞争时可能重复执行）
             val favorite = favoriteStore.isFavorite(track)
@@ -285,8 +317,9 @@ class PlayerViewModel(
                     lyricOffsetSavedMs = savedOffset)
             }
             loadManualCover(track)
-            loadLyric(track, badge)
         }
+        // fix195 起播后确保歌词加载已触发（提前加载失败在此重试）
+        startLyricLoad(track, badge)
     }
 
     /** fix154 手动封面优先于插件/NAS/本地自动封面。 */
@@ -1479,6 +1512,8 @@ class PlayerViewModel(
                 )
             }
         }
+        // fix195 点歌进详情即触发歌词加载，不等取链起播
+        track?.sources?.firstOrNull()?.let { startLyricLoad(track, it) }
         queue.setQueue(tracks, startIndex)
     }
 
@@ -1489,12 +1524,20 @@ class PlayerViewModel(
         // fix77：取消上一首歌词 Job + 关歌词搜索弹层。放在
         // 乐观更新早退之前——playQueue 已先行切 UI 时本回调会
         // 早退，但旧歌词 Job/弹层仍须失效，不能漏。
-        lyricJob?.cancel()
-        lyricJob = null
+        // fix195 同来源提前加载不取消（playQueue 已触发本曲歌词）
+        if (lyricJobLocator != track.sources.firstOrNull()?.locator) {
+            lyricJob?.cancel()
+            lyricJob = null
+            lyricJobLocator = null
+        }
         closeLyricPicker()
         closeCoverPicker()
         resetMvForNewTrack()
-        if (current === track && _state.value.isLoading) return
+        if (current === track && _state.value.isLoading) {
+            // fix195 取链阶段即触发歌词加载，不等起播
+            track.sources.firstOrNull()?.let { startLyricLoad(track, it) }
+            return
+        }
         current = track
         currentBadge = track.sources.firstOrNull()
         closeMvPicker()
@@ -1528,6 +1571,8 @@ class PlayerViewModel(
                 isLoading = true, playbackError = null,
             )
         }
+        // fix195 取链阶段即触发歌词加载，详情歌词区显示加载中
+        track.sources.firstOrNull()?.let { startLyricLoad(track, it) }
     }
 
     /** fix100 本地文件不可播回退在线：明示原因，起播成功后清除。 */

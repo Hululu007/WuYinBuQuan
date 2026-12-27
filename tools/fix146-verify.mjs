@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.14"')&&g.includes("?: 514000"),"version 0.5.6/514000");
+const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.15"')&&g.includes("?: 515000"),"version 0.5.6/515000");
 ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.5.6-debug.apk");
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 ok(vm.includes("fix146：loadLyric 只在取链成功")&&!vm.includes("延迟 1.5s 再拉"),"歌词去1.5s延迟不被预取抢锁");

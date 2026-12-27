@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.14"')&&read("android/app/build.gradle.kts").includes("?: 514000"),"v0.5.14/514000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.15"')&&read("android/app/build.gradle.kts").includes("?: 515000"),"v0.5.15/515000");
 const nav=read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 const libCall=nav.indexOf("LibraryScreen(");const renameArg=nav.indexOf("onRenamePlaylist =");
 ok(renameArg>libCall&&nav.indexOf("onRenamePlaylist =",renameArg+1)<0,"onRenamePlaylist 只在 LibraryScreen 调用接线一次");
@@ -13,7 +13,7 @@ const ds=read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.k
 ok(ds.includes('".".repeat(dots)')&&ds.includes("已成功${state.chartCards.size}"),"榜单括号加载三点+完成已成功N个");
 ok(read("tools/fix190-verify.mjs").includes('\'".".repeat(dots)\'')&&!read("tools/fix190-verify.mjs").includes('"·".repeat(dots)'),"fix190旧断言已同步新实现");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
-ok(sp.includes("const val MIN_MS = 10_000L")&&sp.includes("dots = dots % 6 + 1")&&sp.includes("写歌、NAS存储\\n一款软件让你享受音乐的自由"),"fix192开屏10s/六点/简介不变");
-ok(read("server/src/version.ts").includes('"0.5.14"')&&read("server/src/version.ts").includes('"fix194"'),"期望服务器 v0.5.14");
+ok(sp.includes("const val MIN_MS = 15_000L")&&sp.includes("dots = dots % 6 + 1")&&sp.includes("写歌、NAS存储\\n一款软件让你享受音乐的自由"),"fix195开屏15s/六点/简介不变");
+ok(read("server/src/version.ts").includes('"0.5.15"')&&read("server/src/version.ts").includes('"fix195"'),"期望服务器 v0.5.15");
 ok(read("docs/decisions.md").includes("fix193（v0.5.13"),"decisions 记录");
 console.log(`fix193-verify ${n} 项全过`);
