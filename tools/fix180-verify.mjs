@@ -1,10 +1,10 @@
 import assert from "node:assert";import{readFileSync,readdirSync,statSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
 const g=read("android/app/build.gradle.kts");
-ok(g.includes('?: "0.5.0"')&&g.includes("?: 500000"),"v0.5.0/500000 里程碑版");
+ok(g.includes('?: "0.5.1"')&&g.includes("?: 501000"),"v0.5.1/501000 里程碑版");
 ok(!g.includes("0.4."+"92")&&!g.includes("492"+"000"),"旧 v0.4.92 已清");
 for(const p of ["README.md","docs/decisions.md"]){const t=read(p);
- ok(t.includes("v0.5.0")&&t.includes("v0.6 MV")&&t.includes("v0.10 电台")&&t.includes("v1.0 全模块齐"),p+" 里程碑路线");
+ ok(t.includes("v0.5")&&t.includes("v0.6 MV")&&t.includes("v0.10 电台")&&t.includes("v1.0 全模块齐"),p+" 里程碑路线");
  ok(t.includes("贯穿式修改")&&t.includes("主骨架功能优先"),p+" 排期原则");}
 ok(read("docs/decisions.md").includes("fix178（v0.4.91"),"fix178 版本号纠正");
 // 拦截同类：单测引用的 WizardScene 枚举成员必须在主源码存在（fix179 compileDebugUnitTestKotlin 根因）

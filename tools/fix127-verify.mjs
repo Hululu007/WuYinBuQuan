@@ -9,8 +9,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.0"') && gradle.includes("?: 500000"),
-  "version 0.5.0/500000");
+ok(gradle.includes('?: "0.5.1"') && gradle.includes("?: 501000"),
+  "version 0.5.1/501000");
 const icon = read("android/app/src/main/res/drawable/ic_tab_performance.xml");
 ok(icon.includes('android:viewportWidth="64"') &&
   icon.includes('android:rotation="42"') &&

@@ -109,6 +109,8 @@ data class MineUiState(
     /** fix76 Jellyfin/Navidrome 已连接配置（null 未连接）。 */
     val jellyfinConfig: JellyfinConfig? = null,
     val syncLabel: String? = null,
+    /** fix181 服务器实际版本文案。 */
+    val serverVersionLabel: String? = null,
     /** 操作结果回显：插件导入成功/失败、连接/同步结果等。 */
     val message: String? = null,
     /** 全局界面风格（经典/圆角/歌词舞台）。 */
@@ -2470,6 +2472,7 @@ fun MineScreen(
                     }
                     if (state.serverConnected) {
                         Text("已连接：${state.serverUrl}")
+                        state.serverVersionLabel?.let { Text(it) }
                         state.syncLabel?.let { Text(it) }
                         Row {
                             TextButton(onClick = onSyncNow) { Text("立即同步") }
@@ -3480,11 +3483,12 @@ private data class ThemePreset(
 )
 
 private val themePresets = listOf(
-    // 真正的原型主题与当前版圆角暗黑并列，方便切换对比
-    ThemePreset("原型主题", "原型 · 背景光晕", ThemeStyle.PROTOTYPE, ThemeMode.DARK),
-    ThemePreset("圆角暗黑", "当前版 · 圆角黑夜", ThemeStyle.ROUNDED, ThemeMode.DARK),
-    ThemePreset("清新白天", "圆角 · 白天", ThemeStyle.ROUNDED, ThemeMode.LIGHT),
-    ThemePreset("经典浅色", "经典 · 白天", ThemeStyle.CLASSIC, ThemeMode.LIGHT),
+    // fix181 用户定版命名；风格/模式 id 不变，存量已选主题不丢
+    ThemePreset("原型推荐", "圆角•背景光晕", ThemeStyle.PROTOTYPE, ThemeMode.DARK),
+    ThemePreset("魔幻暗黑", "圆角•暗黑色系", ThemeStyle.ROUNDED, ThemeMode.DARK),
+    ThemePreset("清新明亮", "圆角•明亮白色", ThemeStyle.ROUNDED, ThemeMode.LIGHT),
+    ThemePreset("经典浅白", "方角•明亮白色", ThemeStyle.CLASSIC, ThemeMode.LIGHT),
+    ThemePreset("经典深黑", "方角•深黑色系", ThemeStyle.CLASSIC, ThemeMode.DARK),
     ThemePreset("舞台沉浸", "歌词舞台 · 黑夜", ThemeStyle.STAGE, ThemeMode.DARK),
 )
 

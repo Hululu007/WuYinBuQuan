@@ -46,8 +46,9 @@ check("模式持久化", theme.includes('"theme.mode"') &&
 check("设置页模式 chips", mine.includes("ThemeModeChips") &&
   mine.includes('"颜色"') && mine.includes("onThemeModeChange"));
 check("推荐主题预设一键搭配", mine.includes("RecommendedThemes") &&
-  mine.includes('"原型主题"') && mine.includes('"圆角暗黑"') &&
-  mine.includes('"清新白天"') && mine.includes('"经典浅色"') &&
+  mine.includes('"原型推荐"') && mine.includes('"魔幻暗黑"') &&
+  mine.includes('"清新明亮"') && mine.includes('"经典浅白"') &&
+  mine.includes('"经典深黑"') &&
   mine.includes('"舞台沉浸"') && !mine.includes('"原型暗黑"') &&
   mine.includes("themePresets.chunked(2)"));
 check("主题区统一分项", mine.includes('"推荐主题一键搭配') &&

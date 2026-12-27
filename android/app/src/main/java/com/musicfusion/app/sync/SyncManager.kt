@@ -64,6 +64,10 @@ class SyncManager(
 
     val isConnected: Boolean get() = configStore.isConnected
 
+    private val _serverVersionLabel = MutableStateFlow<String?>(null)
+    /** fix181 服务器实际版本文案（NAS 卡显示，未更新明示先别测）。 */
+    val serverVersionLabel: StateFlow<String?> = _serverVersionLabel
+
     private val _nasState =
         MutableStateFlow(NasConnectionState.UNCONFIGURED)
     /** NAS 三态（未配置灰/已连接绿/已断开红），UI 状态行据此渲染。 */
@@ -75,11 +79,42 @@ class SyncManager(
      */
     suspend fun refreshNasState() {
         val config = configStore.current
-        _nasState.value = when {
-            config == null -> NasConnectionState.UNCONFIGURED
-            ServerClient(config.serverUrl, config.token).health() ->
-                NasConnectionState.CONNECTED
-            else -> NasConnectionState.DISCONNECTED
+        if (config == null) {
+            _nasState.value = NasConnectionState.UNCONFIGURED
+            _serverVersionLabel.value = null
+            return
+        }
+        val info = ServerClient(config.serverUrl, config.token).healthInfo()
+        _nasState.value = if (info != null) {
+            NasConnectionState.CONNECTED
+        } else {
+            NasConnectionState.DISCONNECTED
+        }
+        _serverVersionLabel.value = info?.let { serverVersionLabel(it) }
+    }
+
+    /** 期望服务器版本与本版同号；低于/无字段明示还没更新先别测。 */
+    private fun serverVersionLabel(info: ServerHealthInfo): String {
+        val expected = "0.5.1"
+        fun parts(v: String) = v.removePrefix("v").split(".")
+            .map { it.toIntOrNull() ?: 0 }
+        val actual = parts(info.version)
+        val want = parts(expected)
+        val outdated = info.version.isBlank() ||
+            (0 until maxOf(actual.size, want.size)).any { i ->
+                (actual.getOrElse(i) { 0 }) < (want.getOrElse(i) { 0 }) &&
+                    (0 until i).all { j ->
+                        actual.getOrElse(j) { 0 } == want.getOrElse(j) { 0 }
+                    }
+            }
+        val shown = if (info.version.isBlank()) "旧版（未自报版本）"
+            else "v${info.version}" +
+                if (info.fix.isNotBlank()) "（${info.fix}）" else ""
+        return if (outdated) {
+            "服务器版本 $shown，还没更新到 v$expected，" +
+                "识曲/删除等新功能先别测，等自动更新后再测"
+        } else {
+            "服务器版本 $shown，已是本版要求"
         }
     }
 
@@ -118,6 +153,7 @@ class SyncManager(
         )
         _status.value = "已连接，正在同步…"
         _nasState.value = NasConnectionState.CONNECTED
+        refreshNasState()
         return syncNow()
     }
 

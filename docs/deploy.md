@@ -67,7 +67,7 @@ docker compose -f server/docker-compose.yml logs -f         # 看日志（启动
 
 1. **改曲库路径**：确认 `server/.env` 的 `MUSIC_DIR_HOST` 指向真实曲库目录且可写（见上）。
 2. **启动**：`docker compose -f server/docker-compose.yml up -d --build`（或图形界面启动项目）。服务端启动时先全量扫描曲库再开始监听，曲库大（上万首）时几十秒到几分钟内端口打不开属正常，看日志进度；健康检查有 60 秒启动宽限期。
-3. **打开管理后台**：浏览器访问 `http://NAS_IP:8787/`（`NAS_IP` 换成 NAS 的局域网 IP，端口换成你设的 `MUSIC_FUSION_PORT`；`/admin` 是同一页面）。能看到曲目数即扫描成功；`http://NAS_IP:8787/health` 返回 JSON（含 `trackCount`）可作快速探活。
+3. **打开管理后台**：浏览器访问 `http://NAS_IP:8787/`（`NAS_IP` 换成 NAS 的局域网 IP，端口换成你设的 `MUSIC_FUSION_PORT`；`/admin` 是同一页面）。能看到曲目数即扫描成功；`http://NAS_IP:8787/health` 返回 JSON（含 `version`/`fix`/`commit`/`buildTime`/`trackCount`，fix181 起）可作快速探活并确认服务器已更新到哪一版；构建时传 `SERVER_COMMIT`/`SERVER_BUILD_TIME` 环境变量即自动注入提交号与构建时间。
 4. **建首个管理员（二选一，务必做）**：
    - **env 引导（推荐）**：启动前在 `server/.env` 设 `SUBSONIC_USER`（不设默认 `admin`）与 `SUBSONIC_PASSWORD`（强密码），启动后该账号即管理员，在后台用它登录。之后在后台改密不会被 env 覆盖。
    - **开放模式自助创建**：没设 env 密码且库里还没有密码账号时是开放模式，后台「用户管理」区可直接创建首个管理员（强制管理员角色），创建后鉴权自动开启，刷新页面用新账号登录。

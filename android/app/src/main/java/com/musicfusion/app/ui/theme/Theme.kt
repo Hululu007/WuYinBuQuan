@@ -105,9 +105,9 @@ data class MusicFusionTokens(
     val onPrimary: Color,
     val secondary: Color,
     val outline: Color,
-    /** 背景右上光晕（原型主题蓝光，其余透明）。 */
+    /** 背景右上光晕（原型推荐蓝光，其余透明）。 */
     val backgroundGlowTop: Color = Color.Transparent,
-    /** 背景左下光晕（原型主题青绿光，其余透明）。 */
+    /** 背景左下光晕（原型推荐青绿光，其余透明）。 */
     val backgroundGlowBottom: Color = Color.Transparent,
     /** 底部菜单底色，null = 用 surface。 */
     val navigationBar: Color? = null,
@@ -267,7 +267,7 @@ val RoundedTokens = ClassicTokens.copy(
     miniPlayerRadius = 24.dp,
 )
 
-/** 圆角黑夜：当前版暗黑搭配（底 #0D1119、强调 #7EE0C3），保留与原型主题对比。 */
+/** 圆角黑夜：当前版暗黑搭配（底 #0D1119、强调 #7EE0C3），保留与原型推荐对比。 */
 val RoundedDarkTokens = RoundedTokens.copy(
     isDark = true,
     background = Color(0xFF0D1119),
@@ -406,7 +406,7 @@ fun Modifier.themeGlowBackground(tokens: MusicFusionTokens): Modifier =
     }
 
 /**
- * fix78 弹窗/菜单/底部弹层实底（不透明）：原型主题 surface/card
+ * fix78 弹窗/菜单/底部弹层实底（不透明）：原型推荐 surface/card
  * 是半透明色（黑夜白 5.5%、白天白 72%），直接当 AlertDialog
  * 底色会透出底层页面文字看不清（新建歌单弹窗真机反馈）。
  * 弹窗底一律实色：原型黑夜照原型稿 #1B2436、白天纯白，

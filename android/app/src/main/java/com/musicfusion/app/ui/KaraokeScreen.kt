@@ -51,7 +51,7 @@ import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
  * 音高线点、逐句/总分）；本页只收 UiState 与回调，不持有播放/麦克风逻辑，
  * 麦克风步由 KaraokeViewModel 把 estimatePitchHz 同语义的 Kotlin 镜像
  * 产出的音高点与打分喂进来。间距/圆角/字号/颜色全读双主题令牌：
- * 经典浅色高密度、歌词舞台深色大字，布局共用。
+ * 经典浅白高密度、歌词舞台深色大字，布局共用。
  */
 
 /** 原唱/伴唱模式，与 protocol VocalMode 对齐（mix=双轨混音跟唱）。 */

@@ -181,6 +181,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val coverPickerState by container.playerViewModel.coverPicker.collectAsState()
     val serverConfig by container.serverConfigStore.state.collectAsState()
     val syncStatus by container.syncManager.status.collectAsState()
+    val serverVersionLabel by container.syncManager.serverVersionLabel.collectAsState()
     val syncNasState by container.syncManager.nasState.collectAsState()
     // fix76 Jellyfin/Navidrome 状态与自研服务端合并三态
     val jellyfinConfig by container.jellyfinManager.config
@@ -2772,6 +2773,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             nasState = nasState,
                             serverUrl = serverConfig?.serverUrl ?: "",
                             jellyfinConfig = jellyfinConfig,
+                            serverVersionLabel = serverVersionLabel,
                             syncLabel = syncStatus
                                 ?: serverConfig?.lastSyncAt?.let { "上次同步 $it" },
                             message = mineMessage,

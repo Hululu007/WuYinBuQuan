@@ -242,6 +242,13 @@ data class RecognitionTaskInfo(
     val message: String? = null, val error: String? = null,
 )
 
+/** fix181 /health 自报服务器版本（旧服务端无此字段为空串）。 */
+data class ServerHealthInfo(
+    val version: String = "",
+    val fix: String = "",
+    val commit: String = "",
+)
+
 class ServerClient(
     baseUrl: String,
     private val token: String? = null,
@@ -249,10 +256,20 @@ class ServerClient(
     private val base = baseUrl.trim().trimEnd('/')
 
     /** 连接测试：GET /health，2xx 即通；不可达返回 false 不抛错。 */
-    suspend fun health(): Boolean = runCatching {
-        request("GET", "/health", body = null, auth = false, readTimeoutMs = 5_000)
-        true
-    }.getOrDefault(false)
+    suspend fun health(): Boolean = healthInfo() != null
+
+    /** fix181 服务器版本门禁：读 /health 自报版本，旧版无字段返回空串。 */
+    suspend fun healthInfo(): ServerHealthInfo? = runCatching {
+        val json = request(
+            "GET", "/health", body = null, auth = false,
+            readTimeoutMs = 5_000,
+        )
+        ServerHealthInfo(
+            version = json.optString("version"),
+            fix = json.optString("fix"),
+            commit = json.optString("commit"),
+        )
+    }.getOrNull()
 
     suspend fun login(username: String, password: String): LoginResult {
         val body = JSONObject()

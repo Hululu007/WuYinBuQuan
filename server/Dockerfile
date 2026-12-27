@@ -10,6 +10,9 @@ FROM node:24-alpine
 # MIT）+ chromaprint（fpcalc，AcoustID 指纹），不再启动时重装
 RUN apk add --no-cache ffmpeg tzdata python3 py3-pip chromaprint \
  && pip3 install --no-cache-dir --break-system-packages shazamio
+ARG SERVER_COMMIT=unknown
+ARG SERVER_BUILD_TIME=unknown
+ENV SERVER_COMMIT=$SERVER_COMMIT SERVER_BUILD_TIME=$SERVER_BUILD_TIME
 WORKDIR /app
 ENV NODE_ENV=production PORT=8787 DATA_DIR=/data MUSIC_DIR=/music
 COPY server/src ./src
