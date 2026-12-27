@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.81"')&&read("android/app/build.gradle.kts").includes("?: 481000"),"version 0.4.81/481000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.82"')&&read("android/app/build.gradle.kts").includes("?: 482000"),"version 0.4.82/482000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(sp.includes('"十项全能"'),"开屏十项全能趣味文案");
 ok(sp.includes("听歌、看 MV、K歌、演奏、电台"),"开屏功能简介");
@@ -8,7 +8,7 @@ ok(sp.includes("在线插件 · 本地音乐 · NAS 曲库"),"开屏来源简介
 ok(sp.includes('listOf("听歌", "MV", "K歌", "演奏", "电台")'),"五类功能胶囊");
 ok(sp.includes("Animatable")&&sp.includes("seg(0.06f + i * 0.08f")&&sp.includes("seg(0.74f, 0.84f)"),"入场依次浮现动态");
 ok(sp.includes("size(420.dp)")&&sp.includes("alpha = 0.10f"),"图标淡水印作背景");
-ok(sp.includes("MIN_MS = 3_600")&&sp.includes("MAX_MS = 12_000"),"开屏缓冲最短3.6s最长12s兜底");
+ok(sp.includes("MIN_MS = 3_600")&&sp.includes("SECTION_MAX_MS = 12_000")&&sp.includes("HARD_MAX_MS = 25_000"),"开屏缓冲最短3.6s最长12s兜底");
 ok(sp.includes("R.drawable.ic_launcher_foreground")&&!sp.includes("R.mipmap.ic_launcher"),"开屏仍用前景PNG不崩");
 ok(read("docs/decisions.md").includes("fix161"),"decisions fix161");
 console.log(`fix161 verify ${n} checks passed`);

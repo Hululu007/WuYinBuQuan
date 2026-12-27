@@ -188,6 +188,27 @@ private fun parseHeaders(obj: JSONObject?): Map<String, String> {
  * 时长 durationMs/duration（秒，兼容字符串），播放量
  * playCount/playcount/viewCount/views，封面走 coverUrlOrNull。
  */
+/**
+ * fix169 MV 候选可播性：插件有 mvUrl 取链方法，或候选自带
+ * 视频地址字段（url/videoUrl/playUrl/mvUrl/streamUrl/
+ * video_url/play_url/qualities[].url）。两者皆无的候选点按
+ * 必然取不到地址（2026-12-27 全插件审计：ytmusic/audius/
+ * ximalaya 无 MV 声明无取链方法，search 不校验 type 把普通
+ * 歌曲/专辑当 MV 候选出卡），展示前过滤，不让用户点了才报错。
+ */
+internal fun mvCandidatePlayable(o: JSONObject, hasMvUrl: Boolean): Boolean {
+    if (hasMvUrl) return true
+    val urlKeys = listOf(
+        "url", "videoUrl", "playUrl", "mvUrl", "streamUrl",
+        "video_url", "play_url",
+    )
+    if (urlKeys.any { o.optStringOrNull(it) != null }) return true
+    val qualities = o.optJSONArray("qualities") ?: return false
+    return (0 until qualities.length()).any { i ->
+        qualities.optJSONObject(i)?.optStringOrNull("url") != null
+    }
+}
+
 internal fun parseMvCandidate(o: JSONObject, platform: String): MvCandidate? {
     val id = o.optString("id", o.optString("platformMvId"))
         .ifBlank { o.mvIdOrNull().orEmpty() }
@@ -380,6 +401,13 @@ class MusicFreeAdapter(
         // 逐级尝试（扩展方法 -> search video/mv -> mvId 合成候选）。
         val kw = JSONObject.quote(keyword ?: "${track.title} ${track.artists.joinToString(" ")} MV")
         val mvIdJson = JSONObject.quote(track.mvId ?: "")
+        // fix169 search video/mv 兜底只对声明 mv/video 类型或
+        // 有 mvUrl 取链方法的插件开放：无 MV 能力的插件 search
+        // 不校验 type，返回普通歌曲冒充 MV 候选、点按必失败
+        // （审计实测 ytmusic/audius/ximalaya）。酷我/B站等有
+        // mvUrl 未声明类型的真通道保留。
+        val searchMvAllowed = manifest.hasMvUrl ||
+            manifest.supportedSearchTypes.any { it == "mv" || it == "video" }
         val json = runtime.evalJson(
             """
             const p = globalThis.__mfPlugin;
@@ -394,7 +422,7 @@ class MusicFreeAdapter(
               const list = Array.isArray(r) ? r : (r && r.data) || [];
               if (list.length) return list;
             }
-            if (typeof p.search === "function") {
+            if ($searchMvAllowed && typeof p.search === "function") {
               for (const type of ["video", "mv"]) {
                 try {
                   const r = await p.search($kw, 1, type);
@@ -403,8 +431,10 @@ class MusicFreeAdapter(
                 } catch (e) { /* 类型不支持则试下一种 */ }
               }
             }
-            const mvId = $mvIdJson || item.mvId || item.mvid || item.mv_id ||
-              item.videoId || (item.mv && item.mv.id);
+            const mvId = ${if (manifest.hasMvUrl) mvIdJson else "\"\""} ||
+              (${manifest.hasMvUrl} &&
+                (item.mvId || item.mvid || item.mv_id ||
+                  item.videoId || (item.mv && item.mv.id)));
             if (mvId && String(mvId) !== "0") {
               return [{ id: String(mvId), title: item.title || "",
                 artist: item.artist || "", artwork: item.artwork || item.picUrl || "",
@@ -416,7 +446,9 @@ class MusicFreeAdapter(
         )
         val arr = org.json.JSONArray(json)
         return (0 until arr.length()).mapNotNull { i ->
-            arr.optJSONObject(i)?.let { parseMvCandidate(it, manifest.name) }
+            arr.optJSONObject(i)
+                ?.takeIf { mvCandidatePlayable(it, manifest.hasMvUrl) }
+                ?.let { parseMvCandidate(it, manifest.name) }
         }
     }
 
@@ -509,7 +541,9 @@ class MusicFreeAdapter(
         val arr = runCatching { org.json.JSONArray(json) }.getOrNull()
             ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
-            arr.optJSONObject(i)?.let { parseMvCandidate(it, manifest.name) }
+            arr.optJSONObject(i)
+                ?.takeIf { mvCandidatePlayable(it, manifest.hasMvUrl) }
+                ?.let { parseMvCandidate(it, manifest.name) }
         }.filter { it.platformMvId != candidate.platformMvId }
     }
 
@@ -966,17 +1000,11 @@ class MusicFreeAdapter(
                       if (list.length) return list;
                     } catch (e) { /* 换词再试 */ }
                   }
-                  return [];
                 }
-                if (typeof p.search === "function") {
-                  for (const type of ["mv", "video"]) {
-                    try {
-                      const list = pick(
-                        await p.search("热门MV", 1, type));
-                      if (list.length) return list;
-                    } catch (e) { /* 类型不支持则试下一种 */ }
-                  }
-                }
+                // fix169 无 MV 声明/方法的插件不再用 search
+                // mv/video 兜底出卡：其 search 不校验 type，
+                // 普通歌曲/专辑冒充 MV 推荐、点按必取不到地址
+                // （2026-12-27 审计 ytmusic/audius/ximalaya）。
                 return [];
                 """.trimIndent(),
                 timeoutMs = 30_000, priority = EvalPriority.USER,
@@ -985,9 +1013,9 @@ class MusicFreeAdapter(
         val arr = runCatching { JSONArray(json) }.getOrNull()
             ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
-            arr.optJSONObject(i)?.let {
-                parseMvCandidate(it, manifest.name)
-            }
+            arr.optJSONObject(i)
+                ?.takeIf { mvCandidatePlayable(it, manifest.hasMvUrl) }
+                ?.let { parseMvCandidate(it, manifest.name) }
         }
     }
 

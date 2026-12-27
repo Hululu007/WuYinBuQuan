@@ -1,12 +1,12 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.81"')&&read("android/app/build.gradle.kts").includes("?: 481000"),"version 0.4.81/481000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.82"')&&read("android/app/build.gradle.kts").includes("?: 482000"),"version 0.4.82/482000");
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
 ok(vm.includes("ONLINE_CACHE_TTL_MS")&&vm.includes("tryApplyDiskCache"),"发现缓存时效+套用");
 ok(vm.includes('.put("savedAt"')&&vm.includes('.put("sig"')&&vm.includes('.put("raw", sh.rawJson)'),"落盘带时间签名源对象");
 ok(vm.includes("if (st.playlistsLoading || st.chartsLoading || st.mvsLoading) return"),"三段未完不落盘");
 ok(vm.includes("plugins.isEmpty() && !pluginManager.pluginsRestored"),"恢复前不空跑");
 const ps=read("android/app/src/main/java/com/musicfusion/app/plugin/PluginStore.kt");
-ok(ps.includes("fix151 插件恢复并行化")&&ps.includes("Semaphore(6)"),"插件恢复6路并行");
+ok(ps.includes("fix151 插件恢复并行化")&&ps.includes("Semaphore(4)"),"插件恢复4路并行(fix169与开屏动画错峰)");
 ok(read("docs/decisions.md").includes("fix151"),"decisions fix151");
 console.log(`fix151 verify ${n} checks passed`);

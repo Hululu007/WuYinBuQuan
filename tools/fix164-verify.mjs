@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.81"')&&read("android/app/build.gradle.kts").includes("?: 481000"),"version 0.4.81/481000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.82"')&&read("android/app/build.gradle.kts").includes("?: 482000"),"version 0.4.82/482000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 const idx=x=>sp.indexOf(x);
 ok(idx("ic_launcher_foreground")<idx('listOf("宫"')&&idx('listOf("宫"')<idx('listOf("五", "音", "不", "全")')&&idx('listOf("五", "音", "不", "全")')<idx('"十项全能", fontSize')&&idx('"十项全能", fontSize')<idx('listOf("听歌", "MV"'),"按上下顺序Logo五音不全逐字十项全能胶囊依次加载");
@@ -8,7 +8,7 @@ ok(sp.includes("label, fontSize = 44.sp")&&sp.includes("color = Color(0xFF2FD6A3
 ok(sp.includes('"十项全能", fontSize = 30.sp'),"十项全能30sp小字");
 ok(!sp.includes("width(248.dp)")&&!sp.includes("0xFFFF6B6B"),"删除横线已去掉");
 ok(sp.includes("capsuleBottomPx")&&sp.includes("positionInRoot().y + it.size.height")&&sp.includes("capsuleBottomPx - rootTopPx")&&sp.includes("seg(0.88f, 1f)"),"背景Logo底边与功能胶囊底对齐");
-ok(sp.includes("MIN_MS = 3_600")&&sp.includes("MAX_MS = 12_000")&&sp.includes("pluginsLoading"),"后台加载插件动态完就绪揭开");
+ok(sp.includes("MIN_MS = 3_600")&&sp.includes("SECTION_MAX_MS = 12_000")&&sp.includes("HARD_MAX_MS = 25_000")&&sp.includes("pluginsLoading"),"后台加载插件动态完就绪揭开");
 ok(sp.includes("R.drawable.ic_launcher_foreground")&&!sp.includes("R.mipmap.ic_launcher"),"开屏仍用前景PNG不崩");
 ok(read("docs/decisions.md").includes("fix164"),"decisions fix164");
 console.log(`fix164 verify ${n} checks passed`);

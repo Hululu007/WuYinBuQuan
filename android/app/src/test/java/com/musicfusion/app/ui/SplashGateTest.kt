@@ -20,14 +20,21 @@ class SplashGateTest {
         assertFalse(SplashGate.ready(4_000, false, false, false, true))
     }
 
-    @Test fun timeoutFallbackEnters() {
-        assertTrue(SplashGate.ready(12_000, true, true, true, true))
+    // fix169 插件未恢复完 12s 不再无条件揭开（旧口径进发现页
+    // 插件还没加载完）；插件已完、三段长尾超 12s 先揭开后台
+    // 继续；插件恢复卡死 25s 硬兜底防困住。
+    @Test fun pluginsGateBeforeSectionFallback() {
+        assertFalse(SplashGate.ready(12_000, true, true, true, true))
+        assertFalse(SplashGate.ready(20_000, true, false, false, false))
+        assertTrue(SplashGate.ready(12_000, false, true, true, true))
+        assertTrue(SplashGate.ready(25_000, true, true, true, true))
     }
 
     @Test fun statusText() {
-        assertEquals("",
+        assertEquals("正在加载插件…",
             SplashGate.status(true, false, false, false, 0, 0))
-        assertEquals("已加载 3/83 个插件",
+        // chartLoaded 是榜单已返回平台数，不冒充插件恢复计数
+        assertEquals("正在加载插件…",
             SplashGate.status(true, false, false, false, 3, 83))
         assertEquals("准备就绪",
             SplashGate.status(false, false, false, false, 0, 0))

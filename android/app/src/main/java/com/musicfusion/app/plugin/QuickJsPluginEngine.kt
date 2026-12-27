@@ -210,6 +210,7 @@ class QuickJsPluginEngine(
                   ? p.supportedSearchType.map(function (t) {
                       return String(t).toLowerCase(); })
                   : [], []),
+              hasMvUrl: hasFn("mvUrl"),
               hasMvRecommend:
                 hasFn("recommendedMvs") || hasFn("mvSearch") ||
                 hasFn("getMvList") ||
@@ -273,6 +274,7 @@ class QuickJsPluginEngine(
                 }
             },
             hasMvRecommend = m.optBoolean("hasMvRecommend"),
+            hasMvUrl = m.optBoolean("hasMvUrl"),
         )
         // fix89 导入时 id 未知：manifest 确定后按真实 id 读本地
         // userVariables 更新 env（getter/getUserVariables 同源）。
@@ -1161,6 +1163,79 @@ selfJob?.let { preemptedJobs.remove(it) } == true -> 500
                 return this.href;
               };
             }
+            // fix169 AbortController/AbortSignal 垫片：QuickJS 无
+            // 此 API，番茄畅听·有声书等插件 search 直接抛
+            // AbortSignal is not defined（2026-12-27 全插件审计
+            // 实测）。最小实现：signal.aborted/reason/onabort/
+            // addEventListener/throwIfAborted，AbortSignal.timeout
+            // 与 abort 静态法；fetch 认 signal（已中止/中途中止
+            // 即 reject，底层宿主请求不真取消、结果丢弃）。
+            if (typeof globalThis.AbortController !== "function") {
+              var __mfAbortError = function (reason) {
+                var e = reason ||
+                  new Error("The operation was aborted");
+                if (!e.name) e.name = "AbortError";
+                return e;
+              };
+              var __mfMakeSignal = function () {
+                var listeners = [];
+                var signal = {
+                  aborted: false,
+                  reason: undefined,
+                  onabort: null,
+                  addEventListener: function (type, fn) {
+                    if (type === "abort" &&
+                        typeof fn === "function") {
+                      listeners.push(fn);
+                    }
+                  },
+                  removeEventListener: function (type, fn) {
+                    listeners = listeners.filter(
+                      function (f) { return f !== fn; });
+                  },
+                  throwIfAborted: function () {
+                    if (signal.aborted) {
+                      throw __mfAbortError(signal.reason);
+                    }
+                  },
+                };
+                signal.__fire = function (reason) {
+                  if (signal.aborted) return;
+                  signal.aborted = true;
+                  signal.reason = __mfAbortError(reason);
+                  if (typeof signal.onabort === "function") {
+                    try { signal.onabort(); } catch (e) {}
+                  }
+                  listeners.slice().forEach(function (fn) {
+                    try { fn(); } catch (e) {}
+                  });
+                  listeners = [];
+                };
+                return signal;
+              };
+              globalThis.AbortSignal = function () {};
+              globalThis.AbortSignal.timeout = function (ms) {
+                var s = __mfMakeSignal();
+                globalThis.setTimeout(function () {
+                  var e = new Error(
+                    "The operation was aborted due to timeout");
+                  e.name = "TimeoutError";
+                  s.__fire(e);
+                }, ms || 0);
+                return s;
+              };
+              globalThis.AbortSignal.abort = function (reason) {
+                var s = __mfMakeSignal();
+                s.__fire(reason);
+                return s;
+              };
+              globalThis.AbortController = function () {
+                this.signal = __mfMakeSignal();
+              };
+              globalThis.AbortController.prototype.abort =
+                function (reason) { this.signal.__fire(reason); };
+              globalThis.__mfAbortError = __mfAbortError;
+            }
             // fix89 fetch 转宿主 network（最小 Response：
             // ok/status/statusText/headers.get/json/text）
             if (typeof globalThis.fetch !== "function") {
@@ -1197,12 +1272,30 @@ selfJob?.let { preemptedJobs.remove(it) } == true -> 500
                       "application/x-www-form-urlencoded";
                   }
                 }
-                return __musicFusionHost.network({
+                var signal = init.signal;
+                if (signal && signal.aborted) {
+                  return Promise.reject(
+                    globalThis.__mfAbortError(signal.reason));
+                }
+                var request = __musicFusionHost.network({
                   url: url,
                   method: (init.method || "GET").toUpperCase(),
                   headers: headers,
                   body: body != null ? String(body) : null,
-                }).then(function (res) {
+                });
+                if (signal &&
+                    typeof signal.addEventListener === "function") {
+                  request = Promise.race([
+                    request,
+                    new Promise(function (_, reject) {
+                      signal.addEventListener("abort", function () {
+                        reject(globalThis.__mfAbortError(
+                          signal.reason));
+                      });
+                    }),
+                  ]);
+                }
+                return request.then(function (res) {
                   var respHeaders = res.headers || {};
                   var lower = {};
                   Object.keys(respHeaders).forEach(function (k) {

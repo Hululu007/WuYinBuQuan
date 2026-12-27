@@ -9,8 +9,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.4.81"') && gradle.includes("?: 481000"),
-  "version 0.4.81/481000");
+ok(gradle.includes('?: "0.4.82"') && gradle.includes("?: 482000"),
+  "version 0.4.82/482000");
 const nav = read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 ok(nav.includes(".installedPlugins().observeAll()\n        .map { it.size }"),
   "插件计数 map 成数量（fix116 类型不匹配根因）");

@@ -1317,8 +1317,10 @@ class PluginManager(
             // fix151 插件恢复并行化：旧口径 83 个插件逐个串行
             // eval 脚本，每次冷启动「正在加载插件…」等齐全部；
             // 每插件独立 QuickJS 上下文、登记表并发安全，6 路
-            // 并行恢复，单个失败不阻塞其余
-            val gate = Semaphore(6)
+            // 并行恢复，单个失败不阻塞其余；fix169 降为 4 路：
+            // 开屏动画同期 83 插件 eval 抢 CPU 是卡顿主因之一，
+            // 限并发与动画错峰，仍打开即后台加载、最长 12s 揭开
+            val gate = Semaphore(4)
             coroutineScope {
                 all.filter { it.enabled }.map { record ->
                     async {

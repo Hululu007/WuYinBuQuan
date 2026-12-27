@@ -67,7 +67,10 @@ import kotlin.math.sin
 @Composable
 fun SplashScreen(status: String, modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "splash")
-    val phase by transition.animateFloat(
+    // fix169 性能：phase/enter 只在 graphicsLayer/offset 的绘制/
+    // 布局阶段读取，不在组合阶段读——旧写法每帧整屏重组，
+    // 中低端机（OPPO A56）开屏肉眼可见卡顿
+    val phaseState = transition.animateFloat(
         initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
         animationSpec = infiniteRepeatable(
             tween(1400, easing = LinearEasing), RepeatMode.Restart,
@@ -91,10 +94,12 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier.fillMaxSize()
             .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF0B1220), Color(0xFF10233B),
-                        Color(0xFF0B1220)),
-                ),
+                remember {
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF0B1220), Color(0xFF10233B),
+                            Color(0xFF0B1220)),
+                    )
+                },
             )
             // 开屏期间吞掉点按/滑动，不让用户在未就绪的主界面上操作
             .clickable(
@@ -102,8 +107,12 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                 indication = null,
             ) {}
             .onGloballyPositioned {
-                rootTopPx = it.positionInRoot().y
-                rootHeightPx = it.size.height
+                // fix169 只在数值变化时写，避免布局回调反复触发重组
+                val top = it.positionInRoot().y
+                if (kotlin.math.abs(top - rootTopPx) > 0.5f) rootTopPx = top
+                if (it.size.height != rootHeightPx) {
+                    rootHeightPx = it.size.height
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -160,22 +169,34 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             ) {
                 listOf("宫", "商", "角", "徵", "羽")
                     .forEachIndexed { i, label ->
-                        val a = seg(0.06f + i * 0.08f, 0.16f + i * 0.08f)
-                        val h = 14f + 26f *
-                            ((sin(phase + i * 1.1f) + 1f) / 2f)
                         Column(
                             horizontalAlignment =
                                 Alignment.CenterHorizontally,
                             modifier = Modifier.graphicsLayer {
+                                val a = seg(0.06f + i * 0.08f,
+                                    0.16f + i * 0.08f)
                                 alpha = a
                                 translationY = 18f * (1f - a)
                                 val sc = 0.7f + 0.3f * a
                                 scaleX = sc; scaleY = sc
                             },
                         ) {
+                            // fix169 律动条固定 40dp 高度容器 +
+                            // scaleY（底边为原点）代替每帧改
+                            // height 触发整列重新布局；视觉高度
+                            // 仍为 14..40dp 起伏
                             Box(
                                 modifier = Modifier.width(10.dp)
-                                    .height(h.dp)
+                                    .height(40.dp)
+                                    .graphicsLayer {
+                                        val h = 14f + 26f *
+                                            ((sin(phaseState.value +
+                                                i * 1.1f) + 1f) / 2f)
+                                        scaleY = h / 40f
+                                        transformOrigin =
+                                            androidx.compose.ui.graphics
+                                                .TransformOrigin(0.5f, 1f)
+                                    }
                                     .clip(RoundedCornerShape(5.dp))
                                     .background(Color(0xFF2FD6A3)),
                             )
@@ -254,18 +275,22 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.onGloballyPositioned {
-                    capsuleBottomPx =
+                    val bottom =
                         it.positionInRoot().y + it.size.height
+                    if (kotlin.math.abs(bottom - capsuleBottomPx) > 0.5f) {
+                        capsuleBottomPx = bottom
+                    }
                 },
             ) {
                 listOf("听歌", "MV", "K歌", "演奏", "电台")
                     .forEachIndexed { i, label ->
-                        val a = seg(0.88f + i * 0.015f, 0.93f + i * 0.015f)
                         Text(
                             label, fontSize = 13.sp,
                             color = Color(0xFFD9FFF2),
                             modifier = Modifier
                                 .graphicsLayer {
+                                    val a = seg(0.88f + i * 0.015f,
+                                        0.93f + i * 0.015f)
                                     alpha = a
                                     translationY = 16f * (1f - a)
                                 }
@@ -295,7 +320,18 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
 /** fix155 开屏就绪判定（纯逻辑，单测/verify 同口径）。 */
 object SplashGate {
     const val MIN_MS = 3_600L
-    const val MAX_MS = 12_000L
+    // fix169 揭开口径与用户预期对齐：旧口径 12s 一到无条件
+    // 揭开，83 插件恢复+三段（恢复完才启动三段）冷启动常超
+    // 12s，进发现页插件还没加载完、转圈继续。新口径：插件
+    // 恢复完成是揭开前提；三段全就绪立即揭开；插件已完但
+    // 三段长尾超过 SECTION_MAX_MS 先揭开、剩余后台继续（发现
+    // 页就近进度提示）；插件恢复本身卡死超过 HARD_MAX_MS
+    // 才兜底揭开防困住。chartLoaded 计数是榜单段已返回平台
+    // 数（分母为可搜索插件数），不是插件恢复计数，文案如实
+    // 标注「榜单」，不再冒充已加载插件数。
+    const val SECTION_MAX_MS = 12_000L
+    const val HARD_MAX_MS = 25_000L
+    const val MAX_MS = HARD_MAX_MS
 
     fun ready(
         elapsedMs: Long,
@@ -305,9 +341,12 @@ object SplashGate {
         mvsLoading: Boolean,
     ): Boolean {
         if (elapsedMs < MIN_MS) return false
-        if (elapsedMs >= MAX_MS) return true
-        return !pluginsLoading && !playlistsLoading &&
-            !chartsLoading && !mvsLoading
+        if (elapsedMs >= HARD_MAX_MS) return true
+        if (pluginsLoading) return false
+        if (!playlistsLoading && !chartsLoading && !mvsLoading) {
+            return true
+        }
+        return elapsedMs >= SECTION_MAX_MS
     }
 
     fun status(
@@ -318,14 +357,11 @@ object SplashGate {
         chartLoaded: Int,
         chartTotal: Int,
     ): String = when {
-        // fix162：「正在加载插件」已换成五音不全动态，只报计数
-        pluginsLoading ->
-            if (chartTotal > 0) "已加载 $chartLoaded/$chartTotal 个插件"
-            else ""
+        pluginsLoading -> "正在加载插件…"
         playlistsLoading || chartsLoading || mvsLoading ->
             if (chartTotal > 0)
                 "正在准备推荐歌单、MV推荐和榜单…" +
-                    "（已加载 $chartLoaded/$chartTotal 个插件）"
+                    "（榜单 $chartLoaded/$chartTotal）"
             else "正在准备推荐歌单、MV推荐和榜单…"
         else -> "准备就绪"
     }
@@ -341,7 +377,31 @@ fun SplashOverlay(
     stateFlow: kotlinx.coroutines.flow.StateFlow<DiscoverUiState>,
     onDone: () -> Unit,
 ) {
-    val st by stateFlow.collectAsState()
+    // fix169 只收集开屏需要的字段并 distinct：发现页状态每次
+    // 进度更新（83 插件逐个出卡）不再整层重组覆盖层
+    val splashStateFlow = remember(stateFlow) {
+        stateFlow
+            .let { flow ->
+                kotlinx.coroutines.flow.flow {
+                    var last: List<Any?>? = null
+                    flow.collect { st ->
+                        val key = listOf<Any?>(
+                            st.pluginsLoading, st.playlistsLoading,
+                            st.chartsLoading, st.mvsLoading,
+                            st.chartLoadedPluginCount,
+                            st.chartTotalPluginCount,
+                        )
+                        if (key != last) {
+                            last = key
+                            emit(st)
+                        }
+                    }
+                }
+            }
+    }
+    val st by splashStateFlow.collectAsState(
+        initial = stateFlow.value,
+    )
     var elapsedMs by remember { mutableStateOf(0L) }
     LaunchedEffect(Unit) {
         val start = System.currentTimeMillis()

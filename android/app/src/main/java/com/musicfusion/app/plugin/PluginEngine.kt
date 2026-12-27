@@ -38,6 +38,8 @@ data class PluginManifest(
     val supportedSearchTypes: List<String> = emptyList(),
     /** fix89 是否有 MV 推荐通道（推荐别名/mvSearch/search mv 类型）。 */
     val hasMvRecommend: Boolean = false,
+    /** fix169 是否有 MV 取链方法（mvUrl 及别名归一后）。 */
+    val hasMvUrl: Boolean = false,
 )
 
 data class PluginTrack(

@@ -624,6 +624,10 @@ class DiscoverViewModel(
                             List<com.musicfusion.app.plugin.PluginChart>>>()
                         val arrival = mutableListOf<String>()
                         val lock = kotlinx.coroutines.sync.Mutex()
+                        // fix169 进度计数节流：83 插件逐个到达都写
+                        // state 会整页重组、转圈掉帧；计数至多
+                        // 250ms 写一次（末值由段尾全量更新兜底）
+                        var lastProgressAtMs = 0L
                         coroutineScope {
                             chartLaunchOrder.forEach { plugin ->
                                 launch {
@@ -638,14 +642,20 @@ class DiscoverViewModel(
                                         // 关：按加载成功先后立即上屏
                                         if (commonFirst &&
                                             acc.size < plugins.size) {
-                                            _state.update {
-                                                it.copy(
-                                                    chartsLoading = true,
-                                                    chartLoadedPluginCount =
-                                                        acc.size,
-                                                    chartTotalPluginCount =
-                                                        plugins.size,
-                                                )
+                                            val nowMs =
+                                                System.currentTimeMillis()
+                                            if (nowMs - lastProgressAtMs >=
+                                                250L) {
+                                                lastProgressAtMs = nowMs
+                                                _state.update {
+                                                    it.copy(
+                                                        chartsLoading = true,
+                                                        chartLoadedPluginCount =
+                                                            acc.size,
+                                                        chartTotalPluginCount =
+                                                            plugins.size,
+                                                    )
+                                                }
                                             }
                                             return@withLock
                                         }

@@ -1764,7 +1764,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 .resolveMvCard(index)
                             if (resolved == null) {
                                 discoverDownloadMessage =
-                                    "这个 MV 没取到播放地址，可能插件不支持 MV 取链"
+                                    "这个 MV 没取到播放地址：可能是插件不支持 MV 取链，或上游失效/需登录，换一个试试"
                             } else {
                                 val (mvPlugin, candidate, result) = resolved
                                 container.playerViewModel.playMvDirect(
