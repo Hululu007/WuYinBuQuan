@@ -2450,7 +2450,9 @@ private fun PlayerControls(
                 )
             }
         }
-        // fix82 收藏/换源/下载/队列纯图标行（原型位置：播放行
+        // fix176 收藏/歌单/顺序/下载/队列只留图标去常驻文字，
+        // 点按统一 3 秒功能说明提示（播放方式提示含切换后模式，
+        // 图标形态+强调色辨当前模式）。原 fix82 纯图标行（原型位置：播放行
         // 上方一行，不再文字行挤在最下面溢出屏外）；点按短暂
         // 文字提示3秒（与播放控制提示统一），已收藏实心+强调色
         if (showActions) Row(
@@ -2477,7 +2479,6 @@ private fun PlayerControls(
                     tint = if (state.favorite) accentColor else content,
                     modifier = Modifier.size(24.dp),
                 )
-                Text(if (state.favorite) "已收藏" else "收藏", fontSize = tokens.captionSize, color = content, maxLines = 1)
                 }
             }
             IconButton(
@@ -2494,7 +2495,6 @@ private fun PlayerControls(
                     tint = content,
                     modifier = Modifier.size(24.dp),
                 )
-                Text("歌单", fontSize = tokens.captionSize, color = content, maxLines = 1)
                 }
             }
             IconButton(
@@ -2524,7 +2524,6 @@ private fun PlayerControls(
                         content else accentColor,
                     modifier = Modifier.size(24.dp),
                 )
-                Text(state.playOrderLabel.removeSuffix("播放"), fontSize = tokens.captionSize, color = content, maxLines = 1)
                 }
             }
             IconButton(
@@ -2541,7 +2540,6 @@ private fun PlayerControls(
                     tint = content,
                     modifier = Modifier.size(24.dp),
                 )
-                Text("下载", fontSize = tokens.captionSize, color = content, maxLines = 1)
                 }
             }
             IconButton(
@@ -2558,7 +2556,6 @@ private fun PlayerControls(
                     tint = content,
                     modifier = Modifier.size(24.dp),
                 )
-                Text("队列", fontSize = tokens.captionSize, color = content, maxLines = 1)
                 }
             }
         }

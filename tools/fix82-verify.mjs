@@ -112,7 +112,7 @@ for (const icon of ["ic_player_favorite", "ic_player_favorite_filled",
     `android/app/src/main/res/drawable/${icon}.xml`)), `drawable ${icon}`);
   ok(player.includes(`R.drawable.${icon}`), `player uses ${icon}`);
 }
-ok(player.includes('contentDescription = "换源"') && player.includes('Text("队列"'), "fix141 labels supersede icon-only");
+ok(player.includes('contentDescription = "换源"') && !player.includes('Text("队列", fontSize') && player.includes('showControlHint("播放列表：点选跳播")'), "fix176 labels removed icon+3s hint");
 const actionsAt = player.indexOf("ic_player_favorite");
 const playAt = player.indexOf('showControlHint("上一首")');
 ok(actionsAt > 0 && playAt > actionsAt, "icon row above play row");

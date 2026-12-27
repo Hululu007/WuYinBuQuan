@@ -339,7 +339,19 @@ class SyncManager(
     suspend fun deleteNasTrack(recordingId: String) {
         val client = client()
             ?: throw IllegalStateException("未连接 NAS 服务器")
-        client.deleteLibraryRecording(recordingId)
+        // fix176 旧服务端无删除接口（no route）时通俗提示，
+        // 不暴露接口路径；不假删，本地镜像不动。
+        runCatching { client.deleteLibraryRecording(recordingId) }
+            .getOrElse { e ->
+                val msg = e.message.orEmpty()
+                if (msg.contains("no route") ||
+                    msg.contains("404")) {
+                    throw IllegalStateException(
+                        "服务器版本较旧，还不支持删除，" +
+                            "请先更新服务器")
+                }
+                throw e
+            }
         val sources = database.sources().ofRecording(recordingId)
         sources.filter { it.kind == "nas_file" || it.kind == "mv" }
             .forEach { database.sources().deleteById(it.id) }

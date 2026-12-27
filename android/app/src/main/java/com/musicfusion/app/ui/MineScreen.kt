@@ -453,12 +453,15 @@ fun MineScreen(
         SettingsEntry("下载设置", "设置 › 曲库与存储 › 下载设置",
             "音质 下载音质 默认音质 下载默认音质 默认去向 自动换档 自动降档",
             SettingsPage.LIBRARY, sectionBase + 3),
+        SettingsEntry("识曲服务", "设置 › 播放 › 识曲服务",
+            "识曲 听歌识曲 Shazam AcoustID 识别歌曲 平台状态",
+            SettingsPage.PLAYBACK, sectionBase + 1),
         SettingsEntry("在线播放默认音质", "设置 › 播放",
             "音质 播放音质 默认音质 在线播放",
-            SettingsPage.PLAYBACK, sectionBase + 1),
+            SettingsPage.PLAYBACK, sectionBase + 2),
         SettingsEntry("播放设置", "设置 › 播放",
             "省流 码率 睡眠定时 转码",
-            SettingsPage.PLAYBACK, sectionBase + 2),
+            SettingsPage.PLAYBACK, sectionBase + 3),
         SettingsEntry("车载蓝牙", "设置 › 设备连接",
             "设备连接 车载 蓝牙 汽车 音响 自动播放 自动暂停 车载歌词",
             SettingsPage.DEVICES, sectionBase + 1),
@@ -636,7 +639,7 @@ fun MineScreen(
                 Triple(SettingsPage.LIBRARY, "曲库与存储",
                     "NAS服务器 · 下载设置 · 存储管理"),
                 Triple(SettingsPage.PLAYBACK, "播放",
-                    "在线播放音质 · 省流 · 码率 · 睡眠定时"),
+                    "识曲服务 · 在线播放音质 · 省流 · 码率 · 睡眠定时"),
                 Triple(SettingsPage.DEVICES, "设备连接",
                     "车载蓝牙 · 耳机音箱 · DLNA投放"),
                 Triple(SettingsPage.ABOUT, "关于",
@@ -2513,6 +2516,8 @@ fun MineScreen(
                 )
             }
         }
+        // fix176 识曲服务置顶独立卡（原埋在播放设置折叠卡内
+        // 用户找不到）；设置搜索「识曲」直达本卡。
         item {
             Card(
                 modifier = Modifier.fillMaxWidth()
@@ -2523,59 +2528,21 @@ fun MineScreen(
                     modifier = Modifier.padding(tokens.cardPadding),
                     verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    CollapsibleTitle(
-                        "在线播放默认音质", expandPlayQualityCard,
-                    ) { expandPlayQualityCard = !expandPlayQualityCard }
-                    if (expandPlayQualityCard) {
-                    QualityChips(
-                        state.qualitySettings.playQuality,
-                        onPlayQualityChange)
                     Text(
-                        "在线播放按这一档向插件取链，该档不可用时自动换档" +
-                            "并在播放页注明实际音质。与下载默认音质" +
-                            "（设置 › 曲库与存储 › 下载设置）分开设置；" +
-                            "与下方 NAS 转码省流/手动码率（只管 NAS 服务器" +
-                            "转码选源）也互不影响，三处各管各的。",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )                    }
-
-                }
-            }
-        }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 2)),
-                shape = cardShape, colors = cardColors,
-            ) {
-                Column(
-                    modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
-                ) {
-                    CollapsibleTitle(
-                        "播放设置", expandPlaybackSettingsCard,
-                    ) { expandPlaybackSettingsCard = !expandPlaybackSettingsCard }
-                    if (expandPlaybackSettingsCard) {
+                        "识曲服务",
+                        fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.onBackground,
+                    )
                     Text(
-                        "省流模式（仅影响 NAS 转码选源；本地音乐直放、在线取链不受影响）",
+                        "在这里选听歌识曲用哪个平台识别。点下方" +
+                            "「查看各平台状态」验证是否可用；" +
+                            "Shazam 实验通道要先把 NAS 服务器更新到" +
+                            "新版并配置后才生效，服务器没更新时" +
+                            "会自动用 AcoustID。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
-                    DataSaverChips(state.dataSaver, onDataSaverChange)
-                    Text(
-                        "手动码率（选定后覆盖省流与网络上限，下首 NAS 曲目起生效）",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    ManualBitrateChips(
-                        state.manualBitrateKbps, onManualBitrateChange)
-                    Text(
-                        "歌曲睡眠定时（到点暂停歌曲播放；电台定时在电台页单独设定）",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    SleepTimerChips(state.sleepTimer, onSleepTimer)
                     Text(
                         "识曲服务（听歌识曲用哪个平台识别）",
                         fontSize = tokens.captionSize,
@@ -2633,7 +2600,74 @@ fun MineScreen(
                             "App 里不填密钥。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
+                    )
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 2)),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    CollapsibleTitle(
+                        "在线播放默认音质", expandPlayQualityCard,
+                    ) { expandPlayQualityCard = !expandPlayQualityCard }
+                    if (expandPlayQualityCard) {
+                    QualityChips(
+                        state.qualitySettings.playQuality,
+                        onPlayQualityChange)
+                    Text(
+                        "在线播放按这一档向插件取链，该档不可用时自动换档" +
+                            "并在播放页注明实际音质。与下载默认音质" +
+                            "（设置 › 曲库与存储 › 下载设置）分开设置；" +
+                            "与下方 NAS 转码省流/手动码率（只管 NAS 服务器" +
+                            "转码选源）也互不影响，三处各管各的。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
                     )                    }
+
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 3)),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    CollapsibleTitle(
+                        "播放设置", expandPlaybackSettingsCard,
+                    ) { expandPlaybackSettingsCard = !expandPlaybackSettingsCard }
+                    if (expandPlaybackSettingsCard) {
+                    Text(
+                        "省流模式（仅影响 NAS 转码选源；本地音乐直放、在线取链不受影响）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    DataSaverChips(state.dataSaver, onDataSaverChange)
+                    Text(
+                        "手动码率（选定后覆盖省流与网络上限，下首 NAS 曲目起生效）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    ManualBitrateChips(
+                        state.manualBitrateKbps, onManualBitrateChange)
+                    Text(
+                        "歌曲睡眠定时（到点暂停歌曲播放；电台定时在电台页单独设定）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    SleepTimerChips(state.sleepTimer, onSleepTimer)
+                    }
 
                 }
             }

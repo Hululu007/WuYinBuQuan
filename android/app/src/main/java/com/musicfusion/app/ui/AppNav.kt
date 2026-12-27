@@ -1141,11 +1141,40 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         .indexOfLast {
             it.startMs <= playerState.positionMs + playerState.lyricOffsetMs
         }
-    val desktopCurrentLine = playerState.lyricLines
-        .getOrNull(currentLyricIndex)?.text
-        ?: playerState.title
-    val desktopNextLine = playerState.lyricLines
-        .getOrNull(currentLyricIndex + 1)?.text ?: ""
+    // fix176 桌面歌词跟随当前播放会话，不串上一首听歌歌词：
+    // MV 显示 MV 歌曲（歌词与 MV 同曲才用歌词行，否则只显
+    // MV 歌名·歌手）；K歌显 K歌当前行；电台显台名+直播；
+    // 切回听歌恢复听歌歌词。
+    val desktopMvActive = playerState.mvState.mode !=
+        com.musicfusion.app.player.MvMode.AUDIO &&
+        mvDetailState.title.isNotBlank()
+    val desktopRadioActive = radioPlayingSession != null &&
+        (radioIsPlayingSession || !playerState.isPlaying)
+    val desktopKaraokeActive = karaokeState.title.isNotBlank() &&
+        (karaokeState.isPlayingAccompaniment || karaokeFullscreen)
+    val desktopCurrentLine = when {
+        desktopMvActive &&
+            playerState.title != mvDetailState.title ->
+            mvDetailState.title + " · MV"
+        desktopRadioActive ->
+            (radioPlayingSession?.name ?: "电台") + " · 直播"
+        desktopKaraokeActive && !desktopMvActive ->
+            karaokeState.currentLyric.ifBlank {
+                karaokeState.title + " · K歌" }
+        else -> playerState.lyricLines
+            .getOrNull(currentLyricIndex)?.text
+            ?: playerState.title
+    }
+    val desktopNextLine = when {
+        desktopMvActive &&
+            playerState.title != mvDetailState.title ->
+            mvDetailState.artistText
+        desktopRadioActive -> ""
+        desktopKaraokeActive && !desktopMvActive ->
+            karaokeState.nextLyric
+        else -> playerState.lyricLines
+            .getOrNull(currentLyricIndex + 1)?.text ?: ""
+    }
     LaunchedEffect(desktopLyricOn, desktopCurrentLine, desktopNextLine) {
         if (!desktopLyricOn) {
             desktopLyricOverlay.hide()

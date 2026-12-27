@@ -43,7 +43,9 @@ docker compose -f server/docker-compose.yml ps              # 看状态与健康
 docker compose -f server/docker-compose.yml logs -f         # 看日志（启动先扫曲库，曲库大时要等一会）
 ```
 
-更新代码后重新部署：`docker compose -f server/docker-compose.yml up -d --build`（数据卷与曲库卷不受影响）。停止：`docker compose -f server/docker-compose.yml down`（不要加 `-v`，且本项目用的是绑定目录，数据在 `DATA_DIR_HOST`/`MUSIC_DIR_HOST` 指向的目录里，删容器不删数据）。
+更新代码后重新部署：`docker compose -f server/docker-compose.yml up -d --build`（数据卷与曲库卷不受影响）。
+
+**更新服务器步骤（删除 NAS 重复、识曲新通道等新功能需要）**：①拉取/同步最新仓库代码到服务器；②按上行命令重新构建启动（或本地直跑重启进程）；③App 设置›播放›识曲服务点「查看各平台状态」确认新通道出现；④NAS 页再删重复应成功。旧服务端没有删除接口时 App 会提示「服务器版本较旧，还不支持删除，请先更新服务器」，不会假删。停止：`docker compose -f server/docker-compose.yml down`（不要加 `-v`，且本项目用的是绑定目录，数据在 `DATA_DIR_HOST`/`MUSIC_DIR_HOST` 指向的目录里，删容器不删数据）。
 
 ## 方式二：群晖 Container Manager（图形界面）
 
