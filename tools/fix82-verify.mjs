@@ -142,7 +142,7 @@ ok(mine.includes("SubscriptionKind.GITHUB") &&
   mine.includes("SubscriptionKind.GITEE") &&
   mine.includes("SubscriptionKind.GENERIC"),
   "mine when covers all subscription kinds");
-ok(player.includes("private fun ControlHintOverlay(") &&
+ok(player.includes("private fun BoxScope.ControlHintOverlay(") &&
   player.includes("ControlHintOverlay("),
   "control hint extracted from ColumnScope");
 

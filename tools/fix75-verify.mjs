@@ -14,7 +14,7 @@ ok(!player.includes("Arrangement.SpaceBetween,\n        ) {\n            Text(\n
 // 2 可视化按钮 K歌最右侧 + 原型圆角律动柱图标 + 面板
 ok(icon.includes("strokeLineCap=\"round\"")&&icon.includes("M3.6,9.5v5"),"prototype rounded bars icon");
 ok(player.includes("「K歌」标签最右侧"),"button rightmost after karaoke");
-ok(player.includes("CustomizePanel")&&player.includes("可视化与界面自定义"),"customize panel");
+ok(player.includes("CustomizePanel")&&player.includes("可视化特效自定义"),"customize panel");
 for(const t of ["音频可视化（播放控制条正上方）","播放封面（原位置不动，只换呈现）","歌词展现特效","进度条样式（形状）","进度条样式（动态）","进度条样式（滑块）"])
   ok(player.includes(t),"panel section "+t);
 ok(!player.includes("onOpenVisualizer"),"no jump-to-settings visualizer");

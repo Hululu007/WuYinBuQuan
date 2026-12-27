@@ -1,8 +1,8 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.15"')&&read("android/app/build.gradle.kts").includes("?: 515000"),"v0.5.15/515000");
-ok(read("server/src/version.ts").includes('"0.5.15"')&&read("server/src/version.ts").includes('"fix195"'),"期望服务器 v0.5.15");
-ok(read("docs/decisions.md").includes("fix195（v0.5.15"),"decisions 记录");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.16"')&&read("android/app/build.gradle.kts").includes("?: 516000"),"v0.5.16/516000");
+ok(read("server/src/version.ts").includes('"0.5.16"')&&read("server/src/version.ts").includes('"fix196"'),"期望服务器 v0.5.16");
+ok(read("docs/decisions.md").includes("fix196（v0.5.16"),"decisions 记录");
 // ① 原生开屏图标透明底：ic_launcher_foreground 须 RGBA（PNG color type 6），
 // 旧版 RGB 不透明方图在 Android12+ 开屏成方形黑框；logo_splash 同样 RGBA
 for(const p of ["android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png","android/app/src/main/res/drawable-nodpi/logo_splash.png"]){
@@ -21,7 +21,7 @@ ok(sp.includes("dots = dots % 6 + 1")&&sp.includes("delay(600)"),"六点600ms跑
 // ③ 开屏固定停留 15s
 ok(sp.includes("const val MIN_MS = 15_000L"),"开屏固定停留15s");
 ok(read("android/app/src/test/java/com/musicfusion/app/ui/SplashGateTest.kt").includes("ready(14_999")&&read("android/app/src/test/java/com/musicfusion/app/ui/SplashGateTest.kt").includes("ready(15_000"),"单测15s边界");
-console.log(`fix195-verify ${n} 项全过`);
+console.log(`fix196-verify ${n} 项全过`);
 // 追加：歌词区空白+提示位置双根因（提示浮层 fillMaxSize 撑满控制区）
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 ok(ps.includes("Modifier.matchParentSize().zIndex(10f)"),"提示浮层matchParentSize不撑控制区（歌词区weight不被挤0）");
@@ -35,8 +35,8 @@ ok(ps.includes("state.lyricLines.isEmpty())) return"),"LOADED空行显示搜索/
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 ok((vm.match(/startLyricLoad\(track, it\)/g)||[]).length>=2&&vm.includes("startLyricLoad(track, badge)"),"取链阶段+起播后触发歌词加载");
 ok(vm.includes("keptLines"),"提前加载歌词起播不被清");
-console.log(`fix195-verify 追加 ${n} 项累计全过`);
+console.log(`fix196-verify 追加 ${n} 项累计全过`);
 // 追加2：歌词区最小预留+可视化占位
 ok((ps.match(/heightIn\(min = 96\.dp\)/g)||[]).length===2,"经典/舞台歌词区最小预留96dp");
 ok(ps.includes("PlayerVisualizerOverlay("),"可视化叠放歌词区下部占位");
-console.log(`fix195-verify 追加2 ${n} 项累计全过`);
+console.log(`fix196-verify 追加2 ${n} 项累计全过`);

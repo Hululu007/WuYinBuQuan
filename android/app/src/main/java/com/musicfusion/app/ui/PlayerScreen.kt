@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -1610,10 +1611,11 @@ private fun LyricSearchDialog(
 
 
 /**
- * fix75 可视化与界面自定义面板：藏在顶部「K歌」最右侧可视化
- * 按钮里（详情页不再单独占行）。首节音频可视化，其后界面
- * 自定义三节：播放封面 / 歌词展现特效 / 进度条样式，与设置
- * 同一套选择、两处同步保存。
+ * fix75 可视化特效自定义面板：藏在顶部「K歌」最右侧可视化
+ * 按钮里（详情页不再单独占行）。fix196 标题改「可视化特效
+ * 自定义」，设置项按播放详情页从上到下归类排序：动态背景
+ * （全页背景）/ 播放封面 / 歌词展现特效 / 音频可视化（控制
+ * 条正上方）/ 进度条样式，与设置同一套选择、两处同步保存。
  */
 /**
  * fix98 可视化设置独立浮层：半透明遮罩 + 底部抽屉，覆盖在
@@ -1710,7 +1712,7 @@ private fun CustomizePanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "可视化与界面自定义",
+                    "可视化特效自定义",
                     fontSize = tokens.bodySize,
                     fontWeight = FontWeight.Bold,
                 )
@@ -1747,28 +1749,6 @@ private fun CustomizePanel(
                     enabled = dynamicAvailable,
                 )
             }
-            Text("音频可视化（播放控制条正上方）",
-                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
-            FlowRow(horizontalArrangement =
-                Arrangement.spacedBy(tokens.chipSpacing)) {
-                listOf(
-                    VisualizerEffect.BARS to "频谱柱",
-                    VisualizerEffect.WAVE to "波形",
-                    VisualizerEffect.CIRCULAR to "声波圈",
-                ).forEach { (effect, label) ->
-                    FilterChip(
-                        selected = visualizerEnabled &&
-                            visualizerParams.effect == effect,
-                        onClick = { onVisualizerEffectChange(effect) },
-                        label = { Text(label, fontSize = tokens.bodySize) },
-                    )
-                }
-                FilterChip(
-                    selected = !visualizerEnabled,
-                    onClick = { onVisualizerEffectChange(null) },
-                    label = { Text("关闭", fontSize = tokens.bodySize) },
-                )
-            }
             Text("播放封面（原位置不动，只换呈现）",
                 fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
             FlowRow(horizontalArrangement =
@@ -1794,6 +1774,29 @@ private fun CustomizePanel(
                             fontSize = tokens.bodySize) },
                     )
                 }
+            }
+            // fix196 按页面从上到下：音频可视化在歌词之后、进度条之前
+            Text("音频可视化（播放控制条正上方）",
+                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+            FlowRow(horizontalArrangement =
+                Arrangement.spacedBy(tokens.chipSpacing)) {
+                listOf(
+                    VisualizerEffect.BARS to "频谱柱",
+                    VisualizerEffect.WAVE to "波形",
+                    VisualizerEffect.CIRCULAR to "声波圈",
+                ).forEach { (effect, label) ->
+                    FilterChip(
+                        selected = visualizerEnabled &&
+                            visualizerParams.effect == effect,
+                        onClick = { onVisualizerEffectChange(effect) },
+                        label = { Text(label, fontSize = tokens.bodySize) },
+                    )
+                }
+                FilterChip(
+                    selected = !visualizerEnabled,
+                    onClick = { onVisualizerEffectChange(null) },
+                    label = { Text("关闭", fontSize = tokens.bodySize) },
+                )
             }
             Text("进度条样式（形状）",
                 fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
@@ -1920,11 +1923,11 @@ internal fun PlayerTopBar(
             }
         }
         // fix75 可视化按钮在顶部「K歌」标签最右侧，点开
-        // 「可视化与界面自定义」面板（藏封面/歌词特效/进度条）
+        // 「可视化特效自定义」面板（藏封面/歌词特效/进度条）
         if (showCustomize) IconButton(onClick = onToggleCustomize) {
             Icon(
                 painterResource(R.drawable.ic_visualizer),
-                contentDescription = "可视化与界面自定义",
+                contentDescription = "可视化特效自定义",
                 tint = if (customizeOpen) tokens.primary else content,
                 modifier = Modifier.size(24.dp),
             )
@@ -2159,7 +2162,7 @@ private fun LyricBlock(
  * 播放行三钮（上一首/播放/下一首）在播放行正上方。
  */
 @Composable
-private fun ControlHintOverlay(
+private fun BoxScope.ControlHintOverlay(
     visible: Boolean,
     hintId: String,
     hint: String,
