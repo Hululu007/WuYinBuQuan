@@ -116,7 +116,7 @@ fun WriteSongScreen(
     )
     Column(
         modifier = Modifier.fillMaxSize()
-            .padding(horizontal = tokens.screenPadding),
+            .padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
     ) {
         PageHeader(

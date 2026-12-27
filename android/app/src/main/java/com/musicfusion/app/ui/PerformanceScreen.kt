@@ -116,7 +116,7 @@ fun PerformanceScreen(
     // 内容区独立滚动占剩余空间（与 MV/电台/我的页同构）
     androidx.compose.foundation.layout.Column(
         modifier = Modifier.fillMaxSize()
-            .padding(horizontal = tokens.screenPadding),
+            .padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
     ) {
             PageHeader(
