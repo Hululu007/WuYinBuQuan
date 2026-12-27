@@ -1,7 +1,7 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.22"')&&read("android/app/build.gradle.kts").includes("?: 522000"),"v0.5.17/522000");
-ok(read("server/src/version.ts").includes('"0.5.22"')&&read("server/src/version.ts").includes('"fix202"'),"期望服务器 v0.5.17");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.23"')&&read("android/app/build.gradle.kts").includes("?: 523000"),"v0.5.17/523000");
+ok(read("server/src/version.ts").includes('"0.5.23"')&&read("server/src/version.ts").includes('"fix203"'),"期望服务器 v0.5.17");
 ok(read("docs/decisions.md").includes("fix197（v0.5.17"),"decisions 记录");
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 const store=read("android/app/src/main/java/com/musicfusion/app/settings/PlayerAppearanceSettingsStore.kt");
@@ -25,11 +25,12 @@ for(const label of order){
 // 现有设置项一个不丢
 for(const token of ["onDynamicBackgroundChange","CoverEffect.entries","LyricEffect.entries","VisualizerEffect.BARS","VisualizerEffect.WAVE","VisualizerEffect.CIRCULAR","onVisualizerEffectChange(null)","ProgressStyle.entries","ProgressDynamic.entries","ProgressThumbStyle.entries"])
   ok(panel.includes(token),`设置项保留 ${token}`);
-// 三特效清零：枚举/渲染/设置页/组合
-for(const bad of ["GRAMOPHONE","CoverEffect.SPEAKER","CoverEffect.DJ","老式留声机","音响振动","复古留声机","清新音响","舞台打碟"])
-  ok(!store.includes(bad)&&!ps.includes(bad)&&!mine.includes(bad),`三特效清零 ${bad}`);
+// fix203 音响振动按用户新要求补回，只禁留声机/打碟
+for(const bad of ["GRAMOPHONE","CoverEffect.DJ","老式留声机","复古留声机","舞台打碟"])
+  ok(!store.includes(bad)&&!ps.includes(bad)&&!mine.includes(bad),`旧特效清零 ${bad}`);
+ok(store.includes('SPEAKER("音响振动")'),"fix203 音响振动补回");
 ok(!mine.includes("留声机")&&!mine.includes("打碟"),"设置搜索关键词清零");
-for(const e of ["ORIGINAL","VINYL","GLOW","HIDDEN"])
+for(const e of ["ORIGINAL","VINYL","GLOW","SPEAKER","HIDDEN"])
   ok(store.includes(`${e}(`),`保留封面效果 ${e}`);
 // 存量回退：读不到枚举回退默认/不绑定
 ok(store.includes("it.name == dao.get(KEY_COVER)")&&store.includes("?: CoverEffect.ORIGINAL"),"存量封面回退原图方形");

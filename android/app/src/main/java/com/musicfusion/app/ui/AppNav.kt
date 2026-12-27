@@ -180,12 +180,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     var openPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     val discoverState by container.discoverViewModel.state.collectAsState()
     // fix192 推荐歌单/榜单详情打开即预取首曲直链，
-    // 点播放全部/首曲秒起播（失败不阻塞点播前台取链）
+    // fix203 扩可见行：首曲直链+预缓冲+歌词封面、其余
+    // 可见行轻量直链，点播放全部/任意可见行少等待
     val detailFirstLocator = discoverState.detail?.tracks
         ?.firstOrNull()?.sources?.firstOrNull()?.locator
-    LaunchedEffect(detailFirstLocator) {
-        discoverState.detail?.tracks?.firstOrNull()?.let {
-            container.playerViewModel.prefetchTrack(it)
+    val detailTrackCount = discoverState.detail?.tracks?.size ?: 0
+    LaunchedEffect(detailFirstLocator, detailTrackCount) {
+        discoverState.detail?.tracks?.take(8)?.let {
+            container.playerViewModel.prefetchDetailTracks(it)
         }
     }
     val mvChannelState by container.mvChannelViewModel.state.collectAsState()
@@ -1693,8 +1695,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 container.playerControlSettingsStore::set,
             sleepTimerRemainingMinutes =
                 sleepTimer?.remainingMinutes,
+            sleepTimerSetMinutes = sleepTimer?.minutes,
             onSleepTimer = { minutes ->
                 container.playerViewModel.setSleepTimer(minutes)
+                // fix203 与设置页一致：设定歌曲定时取消电台定时
+                if (minutes != null)
+                    container.radioPlayer.setSleepTimer(null)
             },
             // fix128 播放音质下拉改档：落盘为在线播放默认音质
             // 并同进度重取链，设置›播放同值同步
@@ -2824,9 +2830,11 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 if (container.radioPlayer.sleepTimer
                                         .value == null
                                 ) {
-                                    container.radioPlayer.setSleepTimer(
-                                        songTimer.remainingMinutes,
-                                    )
+                                    container.radioPlayer
+                                        .setSleepTimerDeadline(
+                                            songTimer.deadlineEpochMs,
+                                            songTimer.minutes,
+                                        )
                                     transferNote = "；歌曲睡眠定时已转移" +
                                         "到电台（约剩 " +
                                         "${songTimer.remainingMinutes} 分钟）"

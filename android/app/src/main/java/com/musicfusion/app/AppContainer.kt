@@ -513,16 +513,21 @@ class AppContainer(context: Context) {
             // 歌曲/MV 开始播放：停电台直播与录制回放，电台睡眠
             // 定时剩余时长转移到歌曲侧（互斥，见 PlayerViewModel）
             onPlaybackStarted = {
-                val remaining = radioPlayer.sleepTimer.value
-                    ?.remainingMinutes
+                // fix203 转移保留原设定分钟数+截止时刻，
+                // 设置页/歌词按钮同源显示不混显剩余
+                val radioTimer = radioPlayer.sleepTimer.value
                 if (radioPlayer.playing.value != null ||
                     radioPlayer.playingRecordingId.value != null
                 ) {
                     radioPlayer.stop()
-                } else if (remaining != null) {
+                } else if (radioTimer != null) {
                     radioPlayer.setSleepTimer(null)
                 }
-                remaining
+                radioTimer?.let {
+                    com.musicfusion.app.ui.viewmodel.SleepTimerState(
+                        it.minutes, it.deadlineEpochMs,
+                        it.remainingMinutes)
+                }
             },
             // fix128 封面预缓存进 Coil 内存/磁盘缓存，切歌即显
             coverPrefetch = { url ->

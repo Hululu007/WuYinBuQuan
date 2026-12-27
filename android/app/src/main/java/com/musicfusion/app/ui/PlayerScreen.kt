@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.res.painterResource
@@ -290,6 +292,7 @@ fun PlayerScreen(
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
     /** 歌词全屏快捷：睡眠定时剩余分钟（null 未设定）与设定/取消。 */
     sleepTimerRemainingMinutes: Int? = null,
+    sleepTimerSetMinutes: Int? = null,
     onSleepTimer: (Int?) -> Unit = {},
     /** fix63 歌词兜底：搜索候选/本地上传，宿主接 PlayerViewModel。 */
     lyricPicker: LyricPickerUiState = LyricPickerUiState(),
@@ -373,6 +376,7 @@ fun PlayerScreen(
                     appearance = appearance,
                     sleepTimerRemainingMinutes =
                         sleepTimerRemainingMinutes,
+                    sleepTimerSetMinutes = sleepTimerSetMinutes,
                     onSleepTimer = onSleepTimer,
                     onOpenLyricSearch = onOpenLyricSearch,
                     onUploadLyric = onUploadLyric,
@@ -531,7 +535,7 @@ private fun ClassicPlayer(
             contentAlignment = Alignment.Center,
         ) {
             CoverEffectView(state, tokens, coverSize, appearance.coverEffect,
-                onOpenCoverSearch)
+                onOpenCoverSearch, visualizerFrameSource)
         }
         // fix77 歌词顶部锚定：紧贴封面下方固定间距，不随行数漂移
         Spacer(Modifier.height(tokens.sectionSpacing))
@@ -683,7 +687,7 @@ private fun StagePlayer(
                 contentAlignment = Alignment.Center,
             ) {
                 CoverEffectView(state, tokens, coverSize, appearance.coverEffect,
-                onOpenCoverSearch)
+                onOpenCoverSearch, visualizerFrameSource)
             }
             // fix77 歌词顶部锚定：去掉封面与歌词间 weight，固定间距
             Spacer(Modifier.height(tokens.sectionSpacing))
@@ -876,6 +880,7 @@ private fun FullscreenLyricPlayer(
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
     appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
     sleepTimerRemainingMinutes: Int? = null,
+    sleepTimerSetMinutes: Int? = null,
     onSleepTimer: (Int?) -> Unit = {},
     onOpenLyricSearch: () -> Unit = {},
     onUploadLyric: (String, String) -> Unit = { _, _ -> },
@@ -976,19 +981,65 @@ private fun FullscreenLyricPlayer(
                         modifier = Modifier.padding(top = 6.dp))
                 }
             }
-            TextButton(onClick = {
-                if (sleepTimerRemainingMinutes != null) onSleepTimer(null)
-                else onSleepTimer(30)
-            }) {
-                Icon(painterResource(R.drawable.ic_sleep_alarm),
-                    contentDescription = "睡眠定时",
-                    tint = if (sleepTimerRemainingMinutes != null)
-                        tokens.primary else tokens.onBackground,
-                    modifier = Modifier.size(26.dp))
-                Text(
-                    sleepTimerRemainingMinutes?.let { " ${it}分" } ?: "",
-                    color = tokens.primary,
-                )
+            // fix203 睡眠定时完整选项与设置页一致：
+            // 15/30/45/60/90 分+取消，当前设定高亮，
+            // 点选即生效并同步设置页显示（同一状态源）
+            Box {
+                var sleepMenuOpen by remember { mutableStateOf(false) }
+                TextButton(onClick = { sleepMenuOpen = true }) {
+                    Icon(painterResource(R.drawable.ic_sleep_alarm),
+                        contentDescription = "睡眠定时",
+                        tint = if (sleepTimerRemainingMinutes != null)
+                            tokens.primary else tokens.onBackground,
+                        modifier = Modifier.size(26.dp))
+                    Text(
+                        sleepTimerRemainingMinutes?.let { " ${it}分" }
+                            ?: "",
+                        color = tokens.primary,
+                    )
+                }
+                DropdownMenu(
+                    expanded = sleepMenuOpen,
+                    onDismissRequest = { sleepMenuOpen = false },
+                ) {
+                    listOf(15, 30, 45, 60, 90).forEach { minutes ->
+                        val selected = sleepTimerSetMinutes == minutes ||
+                            (sleepTimerSetMinutes != null &&
+                                sleepTimerSetMinutes !in
+                                listOf(15, 30, 45, 60, 90) &&
+                                sleepTimerRemainingMinutes == minutes)
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    (if (selected) "✓ " else "") +
+                                        "$minutes 分",
+                                    color = if (selected)
+                                        tokens.primary
+                                    else tokens.onBackground,
+                                )
+                            },
+                            onClick = {
+                                sleepMenuOpen = false
+                                onSleepTimer(minutes)
+                            },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                (if (sleepTimerRemainingMinutes == null)
+                                    "✓ " else "") + "取消",
+                                color = if (
+                                    sleepTimerRemainingMinutes == null
+                                ) tokens.primary else tokens.onBackground,
+                            )
+                        },
+                        onClick = {
+                            sleepMenuOpen = false
+                            onSleepTimer(null)
+                        },
+                    )
+                }
             }
             IconButton(onClick = {
                 val target = state.positionMs + 10_000
@@ -1161,8 +1212,34 @@ private fun CoverEffectView(
     size: Dp,
     effect: CoverEffect,
     onOpenCoverSearch: () -> Unit = {},
+    frameSource: VisualizerFrameSource? = null,
 ) {
     if (effect == CoverEffect.HIDDEN) return
+    // fix203 音响振动电平：真实帧 PCM 的 RMS 驱动封面缩放+
+    // 声波圈扩散；无帧源/无权限时播放中用呼吸脉冲兜底，
+    // 暂停静止。不冒充真实频谱（只是封面律动）。
+    var speakerLevel by remember { mutableStateOf(0f) }
+    LaunchedEffect(effect, frameSource, state.isPlaying) {
+        if (effect != CoverEffect.SPEAKER || !state.isPlaying) {
+            speakerLevel = 0f
+            return@LaunchedEffect
+        }
+        var phase = 0.0
+        while (true) {
+            val pcm = frameSource?.latestFrame()?.pcm
+            val target = if (pcm != null && pcm.isNotEmpty()) {
+                var energy = 0.0
+                for (v in pcm) energy += v.toDouble() * v
+                (kotlin.math.sqrt(energy / pcm.size) * 2.2)
+                    .toFloat().coerceIn(0f, 1f)
+            } else {
+                phase += 0.22
+                (0.35 + 0.30 * kotlin.math.sin(phase)).toFloat()
+            }
+            speakerLevel += (target - speakerLevel) * 0.45f
+            delay(50)
+        }
+    }
     val transition = rememberInfiniteTransition(label = "coverEffect")
     val rotation by transition.animateFloat(
         initialValue = 0f, targetValue = 360f,
@@ -1216,6 +1293,34 @@ private fun CoverEffectView(
                         onPlaceholderClick = onOpenCoverSearch,
                     )
                 }
+            }
+            CoverEffect.SPEAKER -> {
+                // 声波圈：两圈随电平扩散淡出（音响振动）
+                for (ring in 0..1) {
+                    val ringScale = 0.82f + speakerLevel * 0.16f +
+                        ring * 0.09f
+                    Box(
+                        Modifier.size(size * ringScale)
+                            .border(
+                                (2f + speakerLevel * 2f).dp,
+                                tokens.primary.copy(
+                                    alpha = (0.55f - ring * 0.22f) *
+                                        (0.35f + speakerLevel * 0.65f)),
+                                CircleShape,
+                            ),
+                    )
+                }
+                CoverImage(
+                    state.coverSource, state.title, size * 0.78f,
+                    modifier = Modifier.size(size * 0.78f)
+                        .graphicsLayer {
+                            val scale = 1f + speakerLevel * 0.07f
+                            scaleX = scale; scaleY = scale
+                        }
+                        .clip(CircleShape),
+                    corner = size * 0.39f,
+                    onPlaceholderClick = onOpenCoverSearch,
+                )
             }
             CoverEffect.HIDDEN -> Unit
         }
@@ -1932,6 +2037,17 @@ private fun CoverEffectPreview(tokens: MusicFusionTokens, effect: CoverEffect) {
                     topLeft = Offset(w * 0.24f, h * 0.24f),
                     size = androidx.compose.ui.geometry.Size(w * 0.52f, h * 0.52f),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f),
+                )
+            }
+            CoverEffect.SPEAKER -> {
+                drawCircle(tokens.primary.copy(alpha = 0.35f),
+                    w * 0.46f, center, style = Stroke(width = 2.5f))
+                drawCircle(tokens.primary.copy(alpha = 0.65f),
+                    w * 0.37f, center, style = Stroke(width = 2.5f))
+                drawCircle(
+                    brush = Brush.linearGradient(
+                        listOf(tokens.primary, tokens.secondary)),
+                    radius = w * 0.28f, center = center,
                 )
             }
             CoverEffect.HIDDEN -> {

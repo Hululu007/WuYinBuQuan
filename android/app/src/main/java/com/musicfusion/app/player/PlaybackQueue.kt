@@ -1,6 +1,7 @@
 package com.musicfusion.app.player
 
 import android.content.Context
+import android.media.AudioManager
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -26,11 +27,15 @@ import com.musicfusion.app.plugin.PluginTrack
 import com.musicfusion.app.plugin.QualityTier
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -153,6 +158,16 @@ class PlaybackQueue(
         // 切回不管理。蓝牙电话音乐通话属性时仍由路由器管焦点。
         .setAudioAttributes(MEDIA_ATTRIBUTES, duckOnCallNav())
         .build()
+        .also { exo ->
+            // fix203 显式生成并下发音频会话 id：不下发时
+            // player.audioSessionId 可能为 0/未真正挂到输出，
+            // Visualizer 抓不到频谱只剩基线；下发后会话稳定，
+            // 可视化/音响振动挂载点确定
+            val am = appContext.getSystemService(
+                Context.AUDIO_SERVICE) as? AudioManager
+            val sessionId = am?.generateAudioSessionId() ?: 0
+            if (sessionId > 0) exo.setAudioSessionId(sessionId)
+        }
 
     private val _audioSessionIdFlow = MutableStateFlow(player.audioSessionId)
 
@@ -180,7 +195,9 @@ class PlaybackQueue(
         // fix201 模式变了预取目标随之变：清随机预选，按新模式
         // 重新预取下 2 首（播放中才有意义，失败吞掉）
         shufflePlan.clear()
-        if (player.isPlaying) prefetchUpcoming()
+        // fix203 暂停时切到随机也要预选+预取，手动下一首
+        // 用的就是预取好的那首（原仅播放中预取）
+        prefetchUpcoming()
         return playOrder
     }
     /** 队列快照（播放列表弹层）：曲目 + 当前下标。 */
@@ -188,7 +205,8 @@ class PlaybackQueue(
     /** 播放列表点选跳播。 */
     fun playIndex(i: Int) {
         if (i !in queue.indices) return
-        shufflePlan.clear() // fix201 手动跳播后随机预选重抽
+        // fix203 手动跳播保留随机预选（目标仍有效，upcoming
+        // 会滤掉当前曲补抽），不清计划免预取作废
         autoPausedByCarDisconnect = false
         index = i; sourceIndex = 0
         val gen = ++generation
@@ -268,6 +286,11 @@ class PlaybackQueue(
      */
     private val urlCache = mutableMapOf<String, PrefetchedUrl>()
 
+    /** fix203 在途取链共享表（locator|档位 -> Deferred）。 */
+    private val inFlightResolves =
+        mutableMapOf<String, Deferred<Triple<String,
+            Map<String, String>, QualityTier?>?>>()
+
     /**
      * fix201 随机预选计划（零等待 Z2）：随机模式提前抽好下 2 首
      * 并固定，预取才有确定目标；手动/自动下一首按计划消费，
@@ -320,18 +343,73 @@ class PlaybackQueue(
      * 点击后才串行取链等待。失败吞掉不阻塞，点播时前台
      * 取链照常；已缓存新鲜直链不重复取。
      */
+    /** fix203 在途详情预取 locator 集（去重，防可见行重复取链）。 */
+    private val detailPrefetchInFlight = mutableSetOf<String>()
+
     fun prefetchTrack(track: MergedTrackUi) {
+        scope.launch { prefetchDetailOne(track, prebufferAudio = true) }
+    }
+
+    /**
+     * fix203 歌单详情可见行预取：首曲优先取链+预缓冲音频头
+     * （点播放全部只剩出声），其余可见行轻量预取直链，
+     * 并发 2、按切歌预缓冲设置放行（关=只首曲；仅 Wi-Fi=
+     * 蜂窝不预取可见行；总是=都预取），失败吞掉不阻塞滑动。
+     */
+    fun prefetchTracks(tracks: List<MergedTrackUi>) {
+        if (tracks.isEmpty()) return
+        scope.launch {
+            prefetchDetailOne(tracks.first(), prebufferAudio = true)
+        }
+        val rest = tracks.drop(1).take(7)
+        if (rest.isEmpty() || !detailPrefetchAllowed()) return
+        // 并发 2：两条协程分片串行取链，不抢前台点播
+        rest.chunked((rest.size + 1) / 2).forEach { chunk ->
+            scope.launch {
+                for (track in chunk) {
+                    if (!detailPrefetchAllowed()) break
+                    prefetchDetailOne(track, prebufferAudio = false)
+                }
+            }
+        }
+    }
+
+    private fun detailPrefetchAllowed(): Boolean = when (prebufferMode()) {
+        PrebufferMode.OFF -> false
+        PrebufferMode.ALWAYS -> true
+        PrebufferMode.WIFI -> networkKind() == NetworkKind.WIFI ||
+            networkKind() == NetworkKind.ETHERNET
+    }
+
+    private suspend fun prefetchDetailOne(
+        track: MergedTrackUi, prebufferAudio: Boolean,
+    ) {
         val badge = track.sources.firstOrNull {
             it.kind == BadgeKind.ONLINE
         } ?: return
         val cached = urlCache[badge.locator + "|" + playQuality()]
         if (cached != null &&
-            System.currentTimeMillis() - cached.atMs < 600_000L) return
-        scope.launch {
-            runCatching {
+            System.currentTimeMillis() - cached.atMs < 600_000L) {
+            if (prebufferAudio) {
+                prebufferNextAudio(cached.url, cached.headers)
+            }
+            return
+        }
+        synchronized(detailPrefetchInFlight) {
+            if (!detailPrefetchInFlight.add(badge.locator)) return
+        }
+        try {
+            val resolved = runCatching {
                 withTimeoutOrNull(PREFETCH_TIMEOUT_MS) {
                     resolveUrl(track, badge, forPrefetch = true)
                 }
+            }.getOrNull() ?: return
+            if (prebufferAudio) {
+                prebufferNextAudio(resolved.first, resolved.second)
+            }
+        } finally {
+            synchronized(detailPrefetchInFlight) {
+                detailPrefetchInFlight.remove(badge.locator)
             }
         }
     }
@@ -354,14 +432,20 @@ class PlaybackQueue(
         if (targets.isEmpty()) return
         prefetchJob?.cancel()
         prefetchJob = scope.launch {
-            // fix146 让当前曲歌词先占同插件串行锁，预取延后
-            // 4s 不抢锁（旧1s抢在歌词前，歌词等预取整轮）
-            delay(4_000)
+            // fix203 延后 4s 改 700ms：随机手动连续切歌时
+            // 4s 延后还没开始就被下一次切歌取消，预取永远
+            // 完不成；700ms 仍让当前曲歌词先占同插件锁，
+            // 且在途取链共享（resolveUrl）不怕被切歌取消
+            delay(700)
+            // fix203 下 2 首并行预取（同插件由取链门串行，
+            // 缓存命中/预缓冲不互相等）
+            coroutineScope {
             targets.forEachIndexed { order, next ->
+              launch {
                 val badge = next.sources.firstOrNull()
-                    ?: return@forEachIndexed
+                    ?: return@launch
                 if (badge.kind != BadgeKind.ONLINE)
-                    return@forEachIndexed
+                    return@launch
                 val tier = playQuality()
                 val cached = urlCache[badge.locator + "|" + tier]
                 val fresh = cached != null &&
@@ -374,7 +458,7 @@ class PlaybackQueue(
                     withTimeoutOrNull(PREFETCH_TIMEOUT_MS) {
                         resolveUrl(next, badge, forPrefetch = true)
                     }
-                }.getOrNull() ?: return@forEachIndexed
+                }.getOrNull() ?: return@launch
                 if (order == 0) {
                     prefetched = PrefetchedUrl(
                         locator = badge.locator, tier = tier,
@@ -384,6 +468,8 @@ class PlaybackQueue(
                     )
                     prebufferNextAudio(resolved.first, resolved.second)
                 }
+              }
+            }
             }
         }
     }
@@ -703,7 +789,7 @@ class PlaybackQueue(
             return
         }
         queue = queue + tracks.map { SourcePriority.prioritize(it) }
-        shufflePlan.clear() // fix201 队列变长随机预选重抽
+        // fix203 追加队列下标不变，保留随机预选与已预取直链
     }
 
     /** fix94 MV详情倍速：歌曲与视频同速，退出 MV 时宿主复位 1x。 */
@@ -768,6 +854,9 @@ class PlaybackQueue(
             queue.getOrNull(index)?.let(onTrackLoading)
             resetHttpRecovery()
             launchPlay(gen)
+            // fix203 切歌即补抽随机计划并预取再下一首，
+            // 不等本曲起播成功才开始（连续切歌也命中）
+            prefetchUpcoming()
         }
     }
 
@@ -914,13 +1003,102 @@ class PlaybackQueue(
         return true
     }
 
+    /** fix203 取链竞速结果（胜出来源下标+直链，或全败错误）。 */
+    private data class RaceOutcome(
+        val sourceIndex: Int,
+        val resolved: Triple<String, Map<String, String>, QualityTier?>?,
+        val error: String?,
+        val updatedTrack: MergedTrackUi? = null,
+    )
+
+    /**
+     * fix203 点播取链竞速（零等待 Z3 方向）：当前在线来源优先
+     * 立即取链，其余在线来源延迟 1.5s/3s 错峰加入竞速，
+     * 先成功者胜出、其余取消；只有一个在线来源时 3s 未出链
+     * 并行自动补源（跨插件搜同歌）加入竞速。缓存命中直接胜出。
+     * 全败返回最后错误，调用方走原补源/报错口径。
+     */
+    private suspend fun resolveWithRace(
+        track: MergedTrackUi, startIndex: Int,
+    ): RaceOutcome = coroutineScope {
+        val candidates = (startIndex..track.sources.lastIndex)
+            .filter { track.sources[it].kind == BadgeKind.ONLINE }
+        val channel = Channel<RaceOutcome>(Channel.UNLIMITED)
+        val jobs = mutableListOf<Job>()
+        candidates.forEachIndexed { order, idx ->
+            jobs += launch {
+                if (order == 1) delay(1_500)
+                else if (order >= 2) delay(3_000)
+                val badge = track.sources[idx]
+                val outcome = try {
+                    val resolved = withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
+                        resolveUrl(track, badge)
+                    } ?: throw IllegalStateException(
+                        "${badge.label} 取链超时，请重试或换源")
+                    RaceOutcome(idx, resolved, null)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    RaceOutcome(idx, null,
+                        e.message ?: "${badge.label} 取链失败")
+                }
+                channel.trySend(outcome)
+            }
+        }
+        if (candidates.size == 1) {
+            jobs += launch {
+                delay(3_000)
+                val extra = runCatching { rescueSources(track) }
+                    .getOrDefault(emptyList())
+                    .filter { b ->
+                        track.sources.none { it.locator == b.locator }
+                    }
+                val badge = extra.firstOrNull {
+                    it.kind == BadgeKind.ONLINE
+                } ?: run {
+                    channel.trySend(RaceOutcome(startIndex, null,
+                        "补源未找到其他来源"))
+                    return@launch
+                }
+                val updated = track.copy(
+                    sources = track.sources + badge)
+                val outcome = try {
+                    val resolved = withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
+                        resolveUrl(updated, badge)
+                    } ?: throw IllegalStateException(
+                        "${badge.label} 取链超时，请重试或换源")
+                    RaceOutcome(track.sources.size, resolved, null,
+                        updated)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    RaceOutcome(track.sources.size, null,
+                        e.message ?: "${badge.label} 取链失败", updated)
+                }
+                channel.trySend(outcome)
+            }
+        }
+        var remaining = jobs.size
+        var lastError: String? = null
+        var winner: RaceOutcome? = null
+        while (remaining > 0 && winner == null) {
+            val outcome = channel.receive()
+            remaining--
+            if (outcome.resolved != null) winner = outcome
+            else lastError = outcome.error ?: lastError
+        }
+        jobs.forEach { it.cancel() }
+        winner ?: RaceOutcome(
+            track.sources.lastIndex, null, lastError)
+    }
+
     private suspend fun playCurrent(gen: Int, resumeMs: Long = 0) {
         var track = queue.getOrNull(index) ?: return
         var lastError: String? = null
         // 逐个来源尝试：取链成功才交给 ExoPlayer，失败直接下一来源
         while (sourceIndex <= track.sources.lastIndex) {
             if (gen != generation) return // 已有更新的点击，旧取链作废
-            val badge = track.sources[sourceIndex]
+            var badge = track.sources[sourceIndex]
             // fix48：单来源取链总超时封顶，界面不无限停在
             // 「正在取链播放…」0:00；超时按取链失败换源/报错。
             // fix77 保留现有语义：runCatching 会吞掉 playJob 被
@@ -930,11 +1108,30 @@ class PlaybackQueue(
             // ——launchPlay 的每个调用方都先自增代次，故旧轮醒来
             // 必见 gen != generation 直接退出，不推进 sourceIndex。
             val attempt = try {
-                Result.success(
-                    withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
-                        resolveUrl(track, badge)
-                    } ?: throw IllegalStateException(
-                        "${badge.label} 取链超时，请重试或换源"))
+                // fix203 在线来源取链竞速（同插件优先、错峰跨源/
+                // 补源竞速）；本地/NAS 与 HTTP 恢复轮次走原串行
+                if (badge.kind == BadgeKind.ONLINE &&
+                    httpRecoveryPreferred == null) {
+                    val race = resolveWithRace(track, sourceIndex)
+                    race.updatedTrack?.let { updated ->
+                        track = updated
+                        queue = queue.toMutableList()
+                            .also { it[index] = updated }
+                    }
+                    sourceIndex = race.sourceIndex
+                    if (race.resolved != null) {
+                        Result.success(race.resolved)
+                    } else {
+                        Result.failure(IllegalStateException(
+                            race.error ?: "${badge.label} 取链失败"))
+                    }
+                } else {
+                    Result.success(
+                        withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
+                            resolveUrl(track, badge)
+                        } ?: throw IllegalStateException(
+                            "${badge.label} 取链超时，请重试或换源"))
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // fix145 切歌取消不吞：旧轮立即退出释放取链门，
                 // 不再靠代次检查事后丢弃（期间堵塞新曲取链）
@@ -943,6 +1140,9 @@ class PlaybackQueue(
                 Result.failure(e)
             }
             if (gen != generation) return
+            // fix203 竞速胜出来源可能不是起始来源，后续口径
+            // （试听片段判定/起播回调）按胜出来源
+            badge = track.sources[sourceIndex]
             val resolved = attempt.getOrNull()
             if (resolved == null) {
                 lastError = attempt.exceptionOrNull()?.message
@@ -1071,7 +1271,32 @@ class PlaybackQueue(
                     cached.actualQuality)
             }
         }
-        val fresh = resolveUrlFresh(track, badge, forPrefetch)
+        // fix203 在途取链共享：预取正在为这首取链时前台点播
+        // 直接等同一结果，不再经取链门把预取取消后从头取
+        // （随机切歌预取没命中的根因）；预取同理复用前台在途。
+        // HTTP 恢复轮次要新链，不共享。
+        val fresh = if (badge.kind == BadgeKind.ONLINE &&
+            httpRecoveryPreferred == null) {
+            val key = badge.locator + "|" + playQuality()
+            val deferred = synchronized(inFlightResolves) {
+                inFlightResolves.getOrPut(key) {
+                    scope.async {
+                        resolveUrlFresh(track, badge, forPrefetch)
+                    }.also { d ->
+                        d.invokeOnCompletion {
+                            synchronized(inFlightResolves) {
+                                if (inFlightResolves[key] === d) {
+                                    inFlightResolves.remove(key)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            deferred.await()
+        } else {
+            resolveUrlFresh(track, badge, forPrefetch)
+        }
         if (fresh != null && badge.kind == BadgeKind.ONLINE) {
             if (urlCache.size > 64) urlCache.clear()
             urlCache[badge.locator + "|" + playQuality()] =

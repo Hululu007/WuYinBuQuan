@@ -103,7 +103,7 @@ class PlayerViewModel(
      * 歌曲开始播放时回调（AppContainer 装配）：停电台直播/录制回放，
      * 返回电台睡眠定时剩余分钟（无则 null）供转移到歌曲侧。
      */
-    private val onPlaybackStarted: () -> Int? = { null },
+    private val onPlaybackStarted: () -> SleepTimerState? = { null },
     /** NAS 库内歌词读/回存（fix50，AppContainer 注入 SyncManager）。 */
     private val nasLyricStore: NasLyricStore = NoopNasLyricStore,
     /** fix128 封面预缓存（AppContainer 用 Coil 同缓存 enqueue）。 */
@@ -248,14 +248,32 @@ class PlayerViewModel(
      * UI 可格式化为具体时间）。
      */
     fun setSleepTimer(minutes: Int?) {
-        sleepJob?.cancel()
-        sleepJob = null
         if (minutes == null || minutes <= 0) {
+            sleepJob?.cancel()
+            sleepJob = null
             _sleepTimer.value = null
             return
         }
-        val deadline = System.currentTimeMillis() + minutes * 60_000L
-        _sleepTimer.value = SleepTimerState(minutes, deadline, minutes)
+        setSleepTimerDeadline(
+            System.currentTimeMillis() + minutes * 60_000L, minutes)
+    }
+
+    /**
+     * fix203 按截止时刻设定（电台转移用）：保留原设定分钟数
+     * 与截止时刻，设置页 chips/歌词按钮/剩余显示同源一致，
+     * 不再用剩余分钟冒充设定值导致两处显示对不上。
+     */
+    fun setSleepTimerDeadline(deadlineEpochMs: Long, minutes: Int) {
+        sleepJob?.cancel()
+        sleepJob = null
+        val deadline = deadlineEpochMs
+        val remaining0 = ((deadline - System.currentTimeMillis() +
+            59_999) / 60_000).toInt().coerceAtLeast(0)
+        if (remaining0 <= 0) {
+            _sleepTimer.value = null
+            return
+        }
+        _sleepTimer.value = SleepTimerState(minutes, deadline, remaining0)
         sleepJob = viewModelScope.launch {
             while (isActive) {
                 val remainingMs = deadline - System.currentTimeMillis()
@@ -1495,9 +1513,14 @@ class PlayerViewModel(
      * 时长转移过来（本侧已有定时则以本侧为准，不覆盖）。
      */
     private fun takeoverFromRadio() {
-        val radioRemaining = onPlaybackStarted()
-        if (radioRemaining != null && _sleepTimer.value == null) {
-            setSleepTimer(radioRemaining)
+        val radioTimer = onPlaybackStarted()
+        val current = _sleepTimer.value
+        if (radioTimer != null &&
+            (current == null ||
+                radioTimer.deadlineEpochMs < current.deadlineEpochMs)
+        ) {
+            setSleepTimerDeadline(
+                radioTimer.deadlineEpochMs, radioTimer.minutes)
         }
     }
 
@@ -1740,6 +1763,39 @@ class PlayerViewModel(
 
     /** fix192 歌单详情首曲预取直链（点播秒起）。 */
     fun prefetchTrack(track: MergedTrackUi) = queue.prefetchTrack(track)
+
+    /**
+     * fix203 歌单详情可见行预取：首曲直链+预缓冲+歌词封面，
+     * 其余可见行轻量直链（队列内限并发/网络策略），
+     * 点播放全部/任意可见行少等待。
+     */
+    fun prefetchDetailTracks(tracks: List<MergedTrackUi>) {
+        if (tracks.isEmpty()) return
+        queue.prefetchTracks(tracks)
+        val first = tracks.first()
+        val badge = first.sources.firstOrNull() ?: return
+        viewModelScope.launch {
+            val cover = first.coverUrl?.takeIf { it.isNotBlank() }
+                ?: trackOf(badge)?.coverUrl
+            cover?.takeIf { it.startsWith("http") }?.let { url ->
+                runCatching { coverPrefetch(url) }
+            }
+            if (badge.kind != BadgeKind.ONLINE) return@launch
+            if (prefetchedLyrics.containsKey(badge.locator))
+                return@launch
+            val plugin = badge.pluginId?.let { id ->
+                pluginManager.playPlugins()
+                    .firstOrNull { it.manifest.id == id }
+            } ?: return@launch
+            val pluginTrack = trackOf(badge) ?: return@launch
+            val json = runCatching {
+                plugin.lyricJson(pluginTrack)
+            }.getOrNull()
+            if (!json.isNullOrBlank()) {
+                prefetchedLyrics[badge.locator] = json
+            }
+        }
+    }
 
     fun switchSource() {
         val track = current ?: return
@@ -2232,7 +2288,9 @@ class PlayerViewModel(
         if (targets.isEmpty()) return
         prefetchAssetsJob?.cancel()
         prefetchAssetsJob = viewModelScope.launch {
-            delay(8_000)
+            // fix203 歌词/封面预取延后 8s 改 2.5s，随机连续
+            // 切歌也来得及（直链预取在队列 700ms 先行）
+            delay(2_500)
             for (next in targets) {
                 val badge = next.sources.firstOrNull() ?: continue
                 // 封面预缓存：走 Coil 同一缓存（URL 直拉不进

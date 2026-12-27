@@ -326,8 +326,14 @@ fun MineScreen(
     var expandNasCard by rememberPersistedExpand("fix135-expandNasCard")
     var expandStorageCard by rememberPersistedExpand("fix135-expandStorageCard")
     var expandDownloadSettingsCard by rememberPersistedExpand("fix135-expandDownloadSettingsCard")
-    var expandPlayQualityCard by rememberPersistedExpand("fix135-expandPlayQualityCard")
-    var expandPlaybackSettingsCard by rememberPersistedExpand("fix135-expandPlaybackSettingsCard")
+    // fix203 设置›播放页内容不多，三卡默认都展开（新键，
+    // 旧默认收起的持久值不覆盖用户明示口径），仍可手动收起
+    var expandRecognitionCard by rememberPersistedExpand(
+        "fix203-expandRecognitionCard", defaultExpanded = true)
+    var expandPlayQualityCard by rememberPersistedExpand(
+        "fix203-expandPlayQualityCard", defaultExpanded = true)
+    var expandPlaybackSettingsCard by rememberPersistedExpand(
+        "fix203-expandPlaybackSettingsCard", defaultExpanded = true)
     var expandAboutVersion by rememberPersistedExpand("fix135-expandAboutVersion")
     var expandLicenseCard by rememberPersistedExpand("fix135-expandLicenseCard")
     var showImportFileChooser by remember { mutableStateOf(false) }
@@ -2691,12 +2697,11 @@ fun MineScreen(
                     modifier = Modifier.padding(tokens.cardPadding),
                     verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    Text(
-                        "识曲服务",
-                        fontSize = tokens.sectionTitleSize,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.onBackground,
-                    )
+                    // fix203 识曲服务卡补伸缩按钮，默认展开
+                    CollapsibleTitle(
+                        "识曲服务", expandRecognitionCard,
+                    ) { expandRecognitionCard = !expandRecognitionCard }
+                    if (expandRecognitionCard) {
                     Text(
                         "在这里选听歌识曲用哪个平台识别。点下方" +
                             "「查看各平台状态」验证是否可用；" +
@@ -2765,6 +2770,7 @@ fun MineScreen(
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
+                    }
                 }
             }
         }
@@ -3793,6 +3799,7 @@ private fun DiscoverSubTitle(title: String) {
 @Composable
 private fun rememberPersistedExpand(
     key: String,
+    defaultExpanded: Boolean = false,
 ): androidx.compose.runtime.MutableState<Boolean> {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember {
@@ -3800,7 +3807,7 @@ private fun rememberPersistedExpand(
             "settings_expand", android.content.Context.MODE_PRIVATE)
     }
     val state = androidx.compose.runtime.saveable.rememberSaveable(key) {
-        mutableStateOf(prefs.getBoolean(key, false))
+        mutableStateOf(prefs.getBoolean(key, defaultExpanded))
     }
     androidx.compose.runtime.LaunchedEffect(state.value) {
         prefs.edit().putBoolean(key, state.value).apply()
@@ -4681,7 +4688,13 @@ private fun SleepTimerChips(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
             listOf(15, 30, 45, 60, 90).forEach { minutes ->
                 FilterChip(
-                    selected = sleepTimer?.minutes == minutes,
+                    // fix203 选中按设定值；设定值不在档位时
+                    // 按剩余分钟匹配，与歌词按钮显示一致
+                    selected = sleepTimer != null &&
+                        (sleepTimer.minutes == minutes ||
+                            (sleepTimer.minutes !in
+                                listOf(15, 30, 45, 60, 90) &&
+                                sleepTimer.remainingMinutes == minutes)),
                     onClick = { onSleepTimer(minutes) },
                     label = { Text("$minutes 分", fontSize = tokens.bodySize) },
                 )

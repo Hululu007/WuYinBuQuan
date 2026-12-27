@@ -21,11 +21,12 @@ import kotlinx.coroutines.launch
  * 进度条本体复用 PlayerControlSettings，本店只管封面与绑定。
  */
 
-/** 封面效果（原位呈现，name 即落盘值勿改名）。fix197 去掉三项设计有问题的旧封面特效；存量落盘值读不到枚举时 load 回退 ORIGINAL、主题绑定回退不绑定，不崩。 */
+/** 封面效果（原位呈现，name 即落盘值勿改名）。fix197 去掉三项设计有问题的旧封面特效；fix203 用户要求补回音响振动（SPEAKER 复用旧落盘名，存量已选自动恢复），其余两项旧特效仍不恢复；存量落盘值读不到枚举时 load 回退 ORIGINAL、主题绑定回退不绑定，不崩。 */
 enum class CoverEffect(val label: String) {
     ORIGINAL("原图方形"),
     VINYL("黑胶旋转"),
     GLOW("光晕封面"),
+    SPEAKER("音响振动"),
     HIDDEN("隐藏"),
 }
 

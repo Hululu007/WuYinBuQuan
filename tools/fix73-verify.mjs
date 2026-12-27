@@ -6,8 +6,8 @@ const nav=read("../android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 const store=read("../android/app/src/main/java/com/musicfusion/app/settings/PlayerAppearanceSettingsStore.kt");
 const gradle=read("../android/app/build.gradle.kts");
 let n=0;const ok=(c,m)=>{if(!c)throw new Error(m);n++;};
-for(const e of ["ORIGINAL","VINYL","GLOW","HIDDEN"]) ok(store.includes(e),"cover "+e);
-for(const e of ["GRAMOPHONE","SPEAKER","老式留声机","音响振动","打碟"]) ok(!store.includes(e)&&!player.includes(e)&&!mine.includes(e),"fix197 removed "+e);
+for(const e of ["ORIGINAL","VINYL","GLOW","SPEAKER","HIDDEN"]) ok(store.includes(e),"cover "+e);
+for(const e of ["GRAMOPHONE","老式留声机","打碟"]) ok(!store.includes(e)&&!player.includes(e)&&!mine.includes(e),"fix197 removed "+e); // fix203 音响振动补回
 ok(!store.includes("ControlBarStyle"),"fix74 whole-area skin removed");
 ok(store.includes("APPEARANCE_COMBOS")&&store.includes("原型频谱")&&store.includes("黑胶经典")&&store.includes("清新光晕")&&store.includes("舞台黑胶"),"combos");
 ok(store.includes("theme.binding.")&&store.includes("applyBinding"),"binding persist+apply");

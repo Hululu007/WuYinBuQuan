@@ -535,19 +535,33 @@ class RadioPlayer(
      * 继续播放）并清状态。取消后旧 Job 即使已过 delay 也不误停。
      */
     fun setSleepTimer(minutes: Int?) {
-        sleepJob?.cancel()
-        sleepJob = null
         if (minutes == null || minutes <= 0) {
+            sleepJob?.cancel()
+            sleepJob = null
             _sleepTimer.value = null
             return
         }
-        // 上限 24 小时：防异常大分钟数让剩余分钟换算溢出，
-        // 界面档位（15/30/60）与互斥转移都远在此内
+        // 上限 24 小时：防异常大分钟数让剩余分钟换算溢出
         val cappedMinutes = minutes.coerceAtMost(24 * 60)
-        val deadline =
-            System.currentTimeMillis() + cappedMinutes * 60_000L
+        setSleepTimerDeadline(
+            System.currentTimeMillis() + cappedMinutes * 60_000L,
+            cappedMinutes)
+    }
+
+    /** fix203 按截止时刻设定（歌曲转移用，保留原设定分钟数）。 */
+    fun setSleepTimerDeadline(deadlineEpochMs: Long, minutes: Int) {
+        sleepJob?.cancel()
+        sleepJob = null
+        val cappedMinutes = minutes.coerceAtMost(24 * 60)
+        val deadline = deadlineEpochMs
+        val remaining0 = ((deadline - System.currentTimeMillis() +
+            59_999) / 60_000).toInt().coerceAtLeast(0)
+        if (remaining0 <= 0) {
+            _sleepTimer.value = null
+            return
+        }
         _sleepTimer.value =
-            RadioSleepTimerState(cappedMinutes, deadline, cappedMinutes)
+            RadioSleepTimerState(cappedMinutes, deadline, remaining0)
         sleepJob = scope.launch {
             while (isActive) {
                 val remainingMs = deadline - System.currentTimeMillis()

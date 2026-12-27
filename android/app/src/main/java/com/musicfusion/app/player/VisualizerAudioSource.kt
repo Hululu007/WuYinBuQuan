@@ -2,8 +2,11 @@ package com.musicfusion.app.player
 
 import android.media.audiofx.Visualizer
 import android.os.SystemClock
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 
 /**
  * 可视化数据入口（静态代码，未编译验证；已接播放器音频会话）：
@@ -77,6 +80,64 @@ fun visualizerWaveFormBytesToPcm(bytes: ByteArray): FloatArray =
         ((bytes[i].toInt() and 0xFF) - 128) / 128f
     }
 
+
+/**
+ * fix203 PCM 自算 FFT 幅度谱：部分机型 Visualizer.getFft
+ * 返回全零/极小值（波形有数据、频谱柱只剩基线虚线），
+ * 用同一帧 PCM 做 1024 点 Hann 窗 FFT 兜底，频谱柱/镜像柱/
+ * 声波圈与波形同源律动。幅度按正弦满幅=1 标定
+ * （Hann 相干增益 0.5，峰值 bin 幅度=A*N/4，除以 N/4）。
+ * 输入不足 256 点返回空数组。
+ */
+fun pcmToMagnitudes(pcm: FloatArray): FloatArray {
+    var size = 1024
+    while (size > pcm.size && size > 256) size /= 2
+    if (pcm.size < size) return FloatArray(0)
+    val re = DoubleArray(size)
+    val im = DoubleArray(size)
+    for (i in 0 until size) {
+        val window = 0.5 - 0.5 * cos(2 * PI * i / (size - 1))
+        re[i] = pcm[i].toDouble() * window
+    }
+    // 位反转置换
+    var j = 0
+    for (i in 1 until size) {
+        var bit = size shr 1
+        while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+        j = j xor bit
+        if (i < j) {
+            val tr = re[i]; re[i] = re[j]; re[j] = tr
+            val ti = im[i]; im[i] = im[j]; im[j] = ti
+        }
+    }
+    var len = 2
+    while (len <= size) {
+        val ang = -2 * PI / len
+        val wr = cos(ang); val wi = sin(ang)
+        var i = 0
+        while (i < size) {
+            var cwr = 1.0; var cwi = 0.0
+            for (k in 0 until len / 2) {
+                val ur = re[i + k]; val ui = im[i + k]
+                val vr = re[i + k + len / 2] * cwr -
+                    im[i + k + len / 2] * cwi
+                val vi = re[i + k + len / 2] * cwi +
+                    im[i + k + len / 2] * cwr
+                re[i + k] = ur + vr; im[i + k] = ui + vi
+                re[i + k + len / 2] = ur - vr
+                im[i + k + len / 2] = ui - vi
+                val nwr = cwr * wr - cwi * wi
+                cwi = cwr * wi + cwi * wr; cwr = nwr
+            }
+            i += len
+        }
+        len *= 2
+    }
+    return FloatArray(size / 2 + 1) { k ->
+        (hypot(re[k], im[k]) / (size / 4.0)).toFloat()
+    }
+}
+
 /**
  * android.media.audiofx.Visualizer 数据源（宿主接线见文件头）。
  * 构造走 [create]：无权限/session 无效时返回 null，宿主回落
@@ -114,17 +175,27 @@ class AndroidVisualizerFrameSource private constructor(
         // getSamplingRate 单位为 milliHz；异常值回落 44100。
         val sampleRateHz = (visualizer.samplingRate / 1000)
             .takeIf { it > 0 } ?: 44_100
+        val pcm = if (waveStatus == Visualizer.SUCCESS) {
+            visualizerWaveFormBytesToPcm(waveBytes)
+        } else {
+            null
+        }
+        var magnitudes = if (fftStatus == Visualizer.SUCCESS) {
+            visualizerFftBytesToMagnitudes(fftBytes)
+        } else {
+            null
+        }
+        // fix203 getFft 全零/极小但波形有信号：PCM 自算 FFT
+        // 兜底，频谱柱不再只剩基线虚线（真机回归）
+        val fftPeak = magnitudes?.maxOrNull() ?: 0f
+        val pcmPeak = pcm?.maxOfOrNull { abs(it) } ?: 0f
+        if (pcm != null && pcmPeak > 0.01f && fftPeak < 0.004f) {
+            magnitudes = pcmToMagnitudes(pcm)
+                .takeIf { it.isNotEmpty() } ?: magnitudes
+        }
         return VisualizerFrame(
-            magnitudes = if (fftStatus == Visualizer.SUCCESS) {
-                visualizerFftBytesToMagnitudes(fftBytes)
-            } else {
-                null
-            },
-            pcm = if (waveStatus == Visualizer.SUCCESS) {
-                visualizerWaveFormBytesToPcm(waveBytes)
-            } else {
-                null
-            },
+            magnitudes = magnitudes,
+            pcm = pcm,
             sampleRateHz = sampleRateHz,
             capturedAtMs = SystemClock.elapsedRealtime(),
         )

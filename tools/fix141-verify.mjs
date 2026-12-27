@@ -8,7 +8,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.22"') && gradle.includes("?: 522000"), "version 0.5.6/522000");
+ok(gradle.includes('?: "0.5.23"') && gradle.includes("?: 523000"), "version 0.5.6/523000");
 ok(gradle.includes('archivesName.set("wuyinbuquan-v$appVersionName")'), "APK名带v wuyinbuquan-v0.5.6-debug.apk");
 const nav = read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 ok(nav.includes("fix141 向导完成/跳过落「设置」页") && nav.includes("current = Tab.MINE"), "向导完成落设置看导入进度");
@@ -22,7 +22,7 @@ ok(cont.includes("discoverViewModel.yieldToPlayback()"), "起播回调接让位"
 const queue = read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt");
 ok(queue.includes("urlCache") && queue.includes("600_000L"), "直链缓存10分钟");
 ok(queue.includes("setBufferDurationsMs(15_000, 50_000, 1_000, 2_000)"), "起播缓冲1s边播边缓存");
-ok(queue.includes("delay(4_000)"), "下一首预取延后4s让歌词先行(fix146)");
+ok(queue.includes("delay(700)"), "下一首预取延后700ms(fix203随机连续切歌)");
 const mvvm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/MvChannelViewModel.kt");
 ok(mvvm.includes("fun loadRecommended()") && mvvm.includes("recommendedMvs()"), "MV页自动加载推荐");
 const mvui = read("android/app/src/main/java/com/musicfusion/app/ui/MvChannelScreen.kt");

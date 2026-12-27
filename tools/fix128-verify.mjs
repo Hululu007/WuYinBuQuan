@@ -9,7 +9,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.22"') && gradle.includes("?: 522000"), "version 0.5.6/522000");
+ok(gradle.includes('?: "0.5.23"') && gradle.includes("?: 523000"), "version 0.5.6/523000");
 const dd = read("android/app/src/main/java/com/musicfusion/app/ui/QualityDropdown.kt");
 ok(dd.includes("DropdownMenu") && dd.includes("QualityTier.entries"), "共用音质下拉四档");
 ok(dd.includes("该来源未提供这一档") && dd.includes("enabled = !off"), "不支持档置灰明示");
