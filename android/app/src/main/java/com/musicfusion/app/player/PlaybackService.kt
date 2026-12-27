@@ -180,10 +180,9 @@ class PlaybackService : MediaSessionService() {
         base: MediaMetadata,
     ): MediaMetadata = when (mode) {
         PlaybackSessionMode.MV -> attachedMvPlayer?.sessionMetadata() ?: base
-        PlaybackSessionMode.SONG -> MediaMetadata.Builder(base)
+        // fix205 Media3 1.4.1 无 setDisplaySubtitle，歌词行用 subtitle
+        PlaybackSessionMode.SONG -> base.buildUpon()
             .setSubtitle(currentLyricLine.takeIf { it.isNotBlank() })
-            .setDisplaySubtitle(
-                currentLyricLine.takeIf { it.isNotBlank() })
             .build()
         PlaybackSessionMode.KARAOKE, PlaybackSessionMode.RADIO,
         PlaybackSessionMode.PERFORMANCE -> MediaMetadata.Builder()
@@ -192,10 +191,6 @@ class PlaybackService : MediaSessionService() {
             .setArtworkUri(sessionArtworkUrl
                 ?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) })
             .setSubtitle(
-                currentLyricLine.takeIf {
-                    it.isNotBlank() && mode == PlaybackSessionMode.KARAOKE
-                } ?: sessionSubtitle.takeIf { it.isNotBlank() })
-            .setDisplaySubtitle(
                 currentLyricLine.takeIf {
                     it.isNotBlank() && mode == PlaybackSessionMode.KARAOKE
                 } ?: sessionSubtitle.takeIf { it.isNotBlank() })

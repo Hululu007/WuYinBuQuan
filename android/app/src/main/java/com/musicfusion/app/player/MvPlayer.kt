@@ -79,8 +79,6 @@ class MvPlayer(
         // fix204 MV 当前歌词行作副标题与桌面歌词同源滚动
         .setSubtitle(PlaybackService.currentLyricLine
             .takeIf { it.isNotBlank() })
-        .setDisplaySubtitle(PlaybackService.currentLyricLine
-            .takeIf { it.isNotBlank() })
         .build()
 
     init {

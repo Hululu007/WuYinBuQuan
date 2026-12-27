@@ -2450,7 +2450,7 @@ class PlayerViewModel(
     /** 标题归一化：去括号后缀（Live/MV/伴奏等）与标点空格后比较。 */
     private fun normalizeLyricTitle(raw: String): String = raw
         .replace(Regex("[（(\\[【].*?[）)\\]】]"), "")
-        .replace(Regex("[\\s·・\-—_.,，。!！?？'\"“”‘’]"), "")
+        .replace(Regex("[\\s·・\\-—_.,，。!！?？'\"“”‘’]"), "")
         .lowercase()
 
     private fun lyricTitleMatches(hitTitle: String, wantTitle: String): Boolean {
