@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- fix199 列表循环：循环双箭头+列表三线，与顺序/单曲循环(1)可辨 -->
+    <path android:pathData="M17,2.5l3.5,3.5 -3.5,3.5M20.5,6H8a4,4 0,0 0,-4 4v1M7,21.5L3.5,18 7,14.5M3.5,18H16a4,4 0,0 0,4 -4v-1"
+        android:fillColor="#00000000" android:strokeColor="#FF000000"
+        android:strokeWidth="1.8" android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+    <path android:pathData="M9,9.5h6M9,12h6M9,14.5h6"
+        android:fillColor="#00000000" android:strokeColor="#FF000000"
+        android:strokeWidth="1.8" android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+</vector>

@@ -191,7 +191,7 @@ data class PlayerUiState(
     val loadingLabel: String = "正在取链播放…",
     /** 播放失败原因（全部来源失败时显示，不再静默保留上一首）。 */
     val playbackError: String? = null,
-    /** fix138 播放方式文案（顺序播放/随机播放/单曲循环）。 */
+    /** fix138 播放方式文案（顺序播放/列表循环/随机播放/单曲循环）。 */
     val playOrderLabel: String = "顺序播放",
 )
 
@@ -307,7 +307,7 @@ fun PlayerScreen(
         com.musicfusion.app.plugin.QualityTier.STANDARD,
     onPlayQualityChange:
         (com.musicfusion.app.plugin.QualityTier) -> Unit = {},
-    /** fix138 播放方式切换（顺序/随机/单曲循环）。 */
+    /** fix138 播放方式切换（顺序/列表循环/随机/单曲循环）。 */
     onCyclePlayOrder: () -> Unit = {},
     /** fix152 添加到歌单（收藏与顺序之间）。 */
     onAddToPlaylist: () -> Unit = {},
@@ -2867,12 +2867,13 @@ private fun PlayerControls(
             }
             IconButton(
                 onClick = {
-                    // fix138 播放方式：顺序→随机→单曲循环，提示文案
+                    // fix199 播放方式：顺序→列表循环→随机→单曲循环，提示文案
                     // 用切换后的方式（宿主同步 state 后图标随之变）
                     onCyclePlayOrder()
                     showControlHint("order",
                         when (state.playOrderLabel) {
-                            "顺序播放" -> "随机播放"
+                            "顺序播放" -> "列表循环"
+                            "列表循环" -> "随机播放"
                             "随机播放" -> "单曲循环"
                             else -> "顺序播放"
                         })
@@ -2883,6 +2884,7 @@ private fun PlayerControls(
                 Icon(
                     painterResource(
                         when (state.playOrderLabel) {
+                            "列表循环" -> R.drawable.ic_player_repeat_list
                             "随机播放" -> R.drawable.ic_player_shuffle
                             "单曲循环" -> R.drawable.ic_player_repeat_one
                             else -> R.drawable.ic_player_repeat

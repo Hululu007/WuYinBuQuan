@@ -1,0 +1,24 @@
+/** fix199：列表循环播放方式。 */
+import assert from "node:assert";
+import { readFileSync, existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const r = join(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => readFileSync(join(r, p), "utf8");
+let n = 0;
+const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.19"') && read("android/app/build.gradle.kts").includes("?: 519000"), "version 0.5.19/519000");
+ok(read("server/src/version.ts").includes('"0.5.19"') && read("server/src/version.ts").includes('"fix199"'), "期望服务器 v0.5.19");
+const q = read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt");
+ok(q.includes('REPEAT_ALL("列表循环")'), "枚举列表循环");
+ok(q.includes("PlayOrder.SEQUENTIAL -> PlayOrder.REPEAT_ALL") && q.includes("PlayOrder.REPEAT_ALL -> PlayOrder.SHUFFLE") && q.includes("PlayOrder.SHUFFLE -> PlayOrder.REPEAT_ONE") && q.includes("PlayOrder.REPEAT_ONE -> PlayOrder.SEQUENTIAL"), "切换顺序 顺序→列表循环→随机→单曲→顺序");
+ok(q.includes("playOrder == PlayOrder.REPEAT_ALL") && q.includes("index >= queue.lastIndex -> playIndex(0)"), "播完队尾回第一首");
+ok((q.match(/REPEAT_ALL/g) || []).length >= 5, "手动下/上一首绕回接线");
+ok(q.includes("else -> player.pause()"), "顺序播完队尾暂停不变");
+const p = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
+ok(p.includes('"顺序播放" -> "列表循环"') && p.includes('"列表循环" -> "随机播放"') && p.includes('"随机播放" -> "单曲循环"'), "提示文案切换顺序");
+ok(p.includes('"列表循环" -> R.drawable.ic_player_repeat_list'), "列表循环图标接线");
+ok(existsSync(join(r, "android/app/src/main/res/drawable/ic_player_repeat_list.xml")), "图标 ic_player_repeat_list");
+const k = read("android/app/src/main/res/drawable/ic_tab_karaoke.xml");
+ok(k.includes("头45柄55") && k.includes("27.2,29.6") && k.includes("M26.82,30.6") && k.includes('android:rotation="-42"'), "K歌话筒头45%空心倾斜波纹");
+console.log(`fix199-verify ${n} 项全过`);

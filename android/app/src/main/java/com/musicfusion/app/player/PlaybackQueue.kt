@@ -140,12 +140,13 @@ class PlaybackQueue(
 
     private var queue: List<MergedTrackUi> = emptyList()
     private var index: Int = -1
-    /** fix138 播放方式：顺序/随机/单曲循环（播放详情行切换）。 */
+    /** fix138 播放方式，fix199 加列表循环：顺序→列表循环→随机→单曲循环。 */
     var playOrder: PlayOrder = PlayOrder.SEQUENTIAL
         private set
     fun cyclePlayOrder(): PlayOrder {
         playOrder = when (playOrder) {
-            PlayOrder.SEQUENTIAL -> PlayOrder.SHUFFLE
+            PlayOrder.SEQUENTIAL -> PlayOrder.REPEAT_ALL
+            PlayOrder.REPEAT_ALL -> PlayOrder.SHUFFLE
             PlayOrder.SHUFFLE -> PlayOrder.REPEAT_ONE
             PlayOrder.REPEAT_ONE -> PlayOrder.SEQUENTIAL
         }
@@ -488,10 +489,14 @@ class PlaybackQueue(
                     // 播完清自动暂停标记，重连不凭空重播已播完队列
                     autoPausedByCarDisconnect = false
                     // fix138 单曲循环重播本曲；随机跳随机一首；
+                    // fix199 列表循环队尾回第一首（单首即重播）；
                     // 顺序到队尾停（下方 pause）
                     when {
                         playOrder == PlayOrder.REPEAT_ONE &&
                             queue.isNotEmpty() -> playIndex(index)
+                        playOrder == PlayOrder.REPEAT_ALL &&
+                            queue.isNotEmpty() &&
+                            index >= queue.lastIndex -> playIndex(0)
                         playOrder == PlayOrder.SHUFFLE &&
                             queue.size > 1 -> next()
                         index < queue.lastIndex -> next()
@@ -576,7 +581,8 @@ class PlaybackQueue(
      */
     fun next() {
         // fix138 随机：跳随机一首（不与当前同首）；单曲循环
-        // 手动下一首仍顺序前进（循环只管播完自动）
+        // 手动下一首仍顺序前进（循环只管播完自动）；
+        // fix199 列表循环队尾手动下一首回第一首，顺序保持停
         val target = when {
             playOrder == PlayOrder.SHUFFLE && queue.size > 1 -> {
                 var r = index
@@ -584,6 +590,8 @@ class PlaybackQueue(
                 r
             }
             index < queue.lastIndex -> index + 1
+            playOrder == PlayOrder.REPEAT_ALL &&
+                queue.isNotEmpty() -> 0
             else -> -1
         }
         if (target >= 0) {
@@ -599,9 +607,16 @@ class PlaybackQueue(
 
     /** 上一首（非 suspend，语义同 [next]）。 */
     fun previous() {
-        if (index > 0) {
+        // fix199 列表循环在第一首手动上一首绕回最后一首
+        val target = when {
+            index > 0 -> index - 1
+            playOrder == PlayOrder.REPEAT_ALL &&
+                queue.isNotEmpty() -> queue.lastIndex
+            else -> -1
+        }
+        if (target >= 0) {
             autoPausedByCarDisconnect = false
-            index--; sourceIndex = 0
+            index = target; sourceIndex = 0
             val gen = ++generation
             stopCurrentImmediately()
             queue.getOrNull(index)?.let(onTrackLoading)
@@ -1044,7 +1059,8 @@ class PlaybackQueue(
     }
 }
 
-/** fix138 播放方式。 */
+/** fix138 播放方式；fix199 列表循环=队列播完回第一首周而复始。 */
 enum class PlayOrder(val label: String) {
-    SEQUENTIAL("顺序播放"), SHUFFLE("随机播放"), REPEAT_ONE("单曲循环"),
+    SEQUENTIAL("顺序播放"), REPEAT_ALL("列表循环"),
+    SHUFFLE("随机播放"), REPEAT_ONE("单曲循环"),
 }
