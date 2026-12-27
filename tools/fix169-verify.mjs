@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.7"')&&read("android/app/build.gradle.kts").includes("?: 507000"),"version 0.5.6/507000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.8"')&&read("android/app/build.gradle.kts").includes("?: 508000"),"version 0.5.6/508000");
 const ad=read("android/app/src/main/java/com/musicfusion/app/plugin/Adapters.kt");
 ok(ad.includes("fun mvCandidatePlayable")&&ad.includes("manifest.hasMvUrl"),"MV候选可播性过滤(有mvUrl或自带视频地址)");
 ok((ad.match(/mvCandidatePlayable\(it, manifest\.hasMvUrl\)/g)||[]).length===3,"mvSearch/related/recommended三处过滤");
@@ -11,9 +11,9 @@ const qj=read("android/app/src/main/java/com/musicfusion/app/plugin/QuickJsPlugi
 ok(pe.includes("val hasMvUrl: Boolean = false")&&qj.includes('hasMvUrl: hasFn("mvUrl")')&&qj.includes('hasMvUrl = m.optBoolean("hasMvUrl")'),"hasMvUrl能力探测贯通");
 ok(qj.includes("globalThis.AbortController")&&qj.includes("AbortSignal.timeout")&&qj.includes("init.signal"),"AbortSignal垫片+fetch认signal");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
-ok(!sp.includes("val phase by")&&sp.includes("val phaseState =")&&sp.includes("phaseState.value"),"phase不在组合阶段读");
+ok(!sp.includes("phaseState")&&!sp.includes("rememberInfiniteTransition"),"fix188去律动无无限动画phase");
 ok(sp.indexOf("seg(0.06f")>sp.indexOf("宫商角徵羽逐字")&&sp.slice(sp.indexOf("seg(0.06f")-200,sp.indexOf("seg(0.06f")).includes("graphicsLayer"),"宫商seg移入graphicsLayer");
-ok(sp.includes(".height(40.dp)")&&sp.includes("scaleY = h / 40f")&&!sp.includes(".height(h.dp)"),"律动条固定高度scaleY不改height布局");
+ok(sp.includes(".height(40.dp)")&&sp.includes("listOf(18f, 30f, 40f,")&&!sp.includes(".height(h.dp)"),"音柱固定高低scaleY不改height布局");
 ok(sp.includes("splashStateFlow")&&sp.includes("key != last"),"覆盖层状态只取开屏字段distinct");
 ok(sp.includes("SECTION_MAX_MS = 12_000")&&sp.includes("HARD_MAX_MS = 25_000")&&sp.includes("if (pluginsLoading) return false"),"揭开门控插件恢复为前提+三段长尾+硬兜底");
 ok(sp.includes('pluginsLoading -> "正在加载插件…"')&&sp.includes("榜单 $chartLoaded/$chartTotal")&&!sp.includes("个插件\""),"计数文案如实标注榜单");

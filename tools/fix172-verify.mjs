@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.7"')&&read("android/app/build.gradle.kts").includes("?: 507000"),"version 0.5.6/507000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.8"')&&read("android/app/build.gradle.kts").includes("?: 508000"),"version 0.5.6/508000");
 // 胶囊通用会话
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 ok(ps.includes("data class NowPlayingSession")&&ps.includes("enum class NowPlayingMode"),"通用NowPlaying会话");

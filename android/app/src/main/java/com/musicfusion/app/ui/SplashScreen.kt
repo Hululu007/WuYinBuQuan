@@ -2,11 +2,6 @@ package com.musicfusion.app.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,12 +44,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.sin
 
 /**
  * fix155 开屏品牌动态页，fix162/164 按用户定版改序，fix168
- * 再改：图标淡水印作背景，先逐字出宫商角徵羽五音（带律动
- * 条），「五音不全」四字逐字东倒西歪出现（各字不同倾角+
+ * 再改：图标淡水印作背景，宫商角徵羽五音上方音柱高低不同固定不动（fix188 去律动），「五音不全」四字逐字东倒西歪出现（各字不同倾角+
  * 上下错位）再全部摆正正常显示（无删除横线），随后浮现
  * 「十项全能」趣味文案与功能简介、六类功能胶囊。插件恢复
  * 与发现页三段（推荐歌单/MV推荐/榜单）打开即在后台加载，
@@ -66,17 +59,6 @@ import kotlin.math.sin
  */
 @Composable
 fun SplashScreen(status: String, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "splash")
-    // fix169 性能：phase/enter 只在 graphicsLayer/offset 的绘制/
-    // 布局阶段读取，不在组合阶段读——旧写法每帧整屏重组，
-    // 中低端机（OPPO A56）开屏肉眼可见卡顿
-    val phaseState = transition.animateFloat(
-        initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            tween(1400, easing = LinearEasing), RepeatMode.Restart,
-        ),
-        label = "splashPhase",
-    )
     // fix168 入场时序（约3.2s）：五音逐字→五音不全逐字歪出
     // →四字摆正→十项全能+简介→功能胶囊；seg 为该段进度。
     val enter = remember { Animatable(0f) }
@@ -161,7 +143,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                     .border(3.dp, Color(0xFF2FD6A3), RoundedCornerShape(24.dp)),
             )
             Spacer(Modifier.height(18.dp))
-            // 第一段：宫商角徵羽逐字出现，每字上方律动条同步起伏
+            // 第一段：宫商角徵羽逐字出现，每字上方音柱高低不同固定不动（fix188 去律动动画）
             Row(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -181,18 +163,15 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                                 scaleX = sc; scaleY = sc
                             },
                         ) {
-                            // fix169 律动条固定 40dp 高度容器 +
-                            // scaleY（底边为原点）代替每帧改
-                            // height 触发整列重新布局；视觉高度
-                            // 仍为 14..40dp 起伏
+                            // fix188 音柱固定高度（18/30/40/32/20dp
+                            // 高低不同）固定不动，无律动动画；
+                            // 40dp 容器+scaleY 底边原点不改布局
                             Box(
                                 modifier = Modifier.width(10.dp)
                                     .height(40.dp)
                                     .graphicsLayer {
-                                        val h = 14f + 26f *
-                                            ((sin(phaseState.value +
-                                                i * 1.1f) + 1f) / 2f)
-                                        scaleY = h / 40f
+                                        scaleY = listOf(18f, 30f, 40f,
+                                            32f, 20f)[i] / 40f
                                         transformOrigin =
                                             androidx.compose.ui.graphics
                                                 .TransformOrigin(0.5f, 1f)
@@ -251,8 +230,8 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                "听歌、看 MV、K歌、演奏、写歌、电台\n一款软件全都有",
-                fontSize = 16.sp, lineHeight = 24.sp, color = Color(0xFF7FE3C3),
+                "搜听歌曲/电台、看MV、K歌、演奏、写歌、NAS存储\n一款软件全都有",
+                fontSize = 15.sp, lineHeight = 24.sp, color = Color(0xFF7FE3C3),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.graphicsLayer {
                     val a = seg(0.84f, 0.92f)
@@ -282,7 +261,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                     }
                 },
             ) {
-                listOf("搜听歌曲/电台", "看MV", "K歌", "演奏", "写歌", "NAS存储")
+                listOf("发现", "MV", "K歌", "演奏", "写歌", "电台")
                     .forEachIndexed { i, label ->
                         Text(
                             label, fontSize = 12.sp,

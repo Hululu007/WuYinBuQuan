@@ -14,8 +14,8 @@ const gradle = read("android/app/build.gradle.kts");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.7"') && gradle.includes("?: 507000"),
-  "version 0.5.6/507000");
+ok(gradle.includes('?: "0.5.8"') && gradle.includes("?: 508000"),
+  "version 0.5.6/508000");
 
 // 枚举全部水印调用点：父 Box 必须 fillMaxWidth
 const files = readdirSync(join(r, ui)).filter((f) => f.endsWith(".kt"));

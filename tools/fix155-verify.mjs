@@ -1,9 +1,9 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.7"')&&read("android/app/build.gradle.kts").includes("?: 507000"),"version 0.5.6/507000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.8"')&&read("android/app/build.gradle.kts").includes("?: 508000"),"version 0.5.6/508000");
 const splash=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(splash.includes("十项全能")&&splash.includes("搜 · 听 · 看 · 唱 · 演 · 写 · 存")&&splash.includes("一款软件全都有"),"品牌名+口号");
-ok(splash.includes("宫")&&splash.includes("rememberInfiniteTransition"),"五音律动动画");
+ok(splash.includes("宫")&&!splash.includes("rememberInfiniteTransition"),"五音音柱固定无律动");
 ok(splash.includes("object SplashGate")&&splash.includes("MIN_MS = 3_600")&&splash.includes("SECTION_MAX_MS = 12_000")&&splash.includes("HARD_MAX_MS = 25_000"),"就绪门控最短/最长");
 ok(splash.includes("fun SplashOverlay"),"覆盖层自收集状态");
 const nav=read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
