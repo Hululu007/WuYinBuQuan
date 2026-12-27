@@ -42,6 +42,35 @@ data class PluginManifest(
     val hasMvUrl: Boolean = false,
 )
 
+/**
+ * fix171 音悦台这类平台：search 本身搜的就是 MV
+ * （searchType=MV，结果带 urls 视频流列表），但插件只声明
+ * music 类型、无 mvUrl 方法，旧能力探测判成无 MV（用户真机
+ * 纠正审计结论）。按已知平台识别其 MV 资源形态。
+ */
+fun isMvMusicPlatform(name: String): Boolean = name.contains("音悦台")
+
+/** fix171 电台/广播类平台识别（名称或声明类型）。 */
+fun isRadioPlatform(name: String, types: List<String> = emptyList()): Boolean =
+    types.any { it == "radio" || it == "fm" } ||
+        listOf("电台", "广播", "FM", "听音").any { name.contains(it) }
+
+/**
+ * fix171 平台提供资源标记：歌曲/MV/K歌/电台，有才标。
+ * 歌曲=可搜索或可取链；MV=MV 能力/mvUrl/推荐通道/音悦台
+ * MV 本体；K歌=伴奏能力；电台=RADIO 能力或电台类平台。
+ */
+fun PluginManifest.resourceLabels(): List<String> = buildList {
+    if (PluginCapability.SEARCH in capabilities ||
+        PluginCapability.PLAY in capabilities) add("歌曲")
+    if (PluginCapability.MV in capabilities || hasMvUrl ||
+        hasMvRecommend || isMvMusicPlatform(name) ||
+        supportedSearchTypes.any { it == "mv" || it == "video" }) add("MV")
+    if (PluginCapability.ACCOMPANIMENT in capabilities) add("K歌")
+    if (PluginCapability.RADIO in capabilities ||
+        isRadioPlatform(name, supportedSearchTypes)) add("电台")
+}
+
 data class PluginTrack(
     val platformSongId: String,
     val title: String,

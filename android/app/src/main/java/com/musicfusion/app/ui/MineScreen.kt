@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.musicfusion.app.download.StorageStats
 import com.musicfusion.app.player.DataSaverMode
 import com.musicfusion.app.plugin.InstalledPlugin
+import com.musicfusion.app.plugin.resourceLabels
 import com.musicfusion.app.player.VisualizerEffect
 import com.musicfusion.app.settings.PlaybackSettingsStore
 import com.musicfusion.app.settings.DownloadDestMode
@@ -2161,8 +2162,36 @@ fun MineScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    // fix89 MV 推荐能力如实显示 + 最近取链健康
+                    // fix171 提供资源标记：歌曲/MV/K歌/电台有才标
+                    // （能力探测+声明为准，音悦台 MV 本体、电台类
+                    // 平台一并标清，不再只报 MV推荐有无）。
                     val manifest = state.pluginManifests[plugin.id]
+                    val resourceLabels = manifest?.resourceLabels() ?: buildList {
+                        if (com.musicfusion.app.plugin.PluginCapability.SEARCH in
+                            plugin.capabilities ||
+                            com.musicfusion.app.plugin.PluginCapability.PLAY in
+                            plugin.capabilities) add("歌曲")
+                        if (com.musicfusion.app.plugin.PluginCapability.MV in
+                            plugin.capabilities ||
+                            com.musicfusion.app.plugin.isMvMusicPlatform(
+                                plugin.name)) add("MV")
+                        if (com.musicfusion.app.plugin.PluginCapability
+                                .ACCOMPANIMENT in plugin.capabilities)
+                            add("K歌")
+                        if (com.musicfusion.app.plugin.PluginCapability.RADIO in
+                            plugin.capabilities ||
+                            com.musicfusion.app.plugin.isRadioPlatform(
+                                plugin.name)) add("电台")
+                    }
+                    if (resourceLabels.isNotEmpty()) {
+                        Text(
+                            "提供资源：" +
+                                resourceLabels.joinToString(" · "),
+                            fontSize = tokens.captionSize,
+                            color = tokens.primary,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                     if (manifest != null) {
                         Text(
                             if (manifest.hasMvRecommend)

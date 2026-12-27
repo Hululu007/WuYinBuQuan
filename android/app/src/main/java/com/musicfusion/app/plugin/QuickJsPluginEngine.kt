@@ -251,6 +251,17 @@ class QuickJsPluginEngine(
         if (m.optBoolean("hasLyric")) caps += PluginCapability.LYRIC
         // 二期 MV / 三期伴奏扩展方法别名探测（与 Adapters 别名表一致）
         if (m.optBoolean("hasMv")) caps += PluginCapability.MV
+        // fix171 音悦台 search 本体即 MV（无 mvUrl 方法也标 MV）；
+        // 电台类平台标 RADIO（旧探测从未接线）。
+        if (isMvMusicPlatform(platform)) caps += PluginCapability.MV
+        val declaredTypes = buildList {
+            val arr = m.optJSONArray("supportedSearchType")
+            if (arr != null) for (i in 0 until arr.length()) {
+                arr.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
+            }
+        }
+        if (isRadioPlatform(platform, declaredTypes))
+            caps += PluginCapability.RADIO
         if (m.optBoolean("hasAccompaniment"))
             caps += PluginCapability.ACCOMPANIMENT
         val manifest = PluginManifest(
@@ -266,14 +277,9 @@ class QuickJsPluginEngine(
             capabilities = caps,
             userVariables = PluginHealthStore.parseUserVariableSpecs(
                 m.optJSONArray("userVariables")?.toString() ?: "[]"),
-            supportedSearchTypes = buildList {
-                val arr = m.optJSONArray("supportedSearchType")
-                if (arr != null) for (i in 0 until arr.length()) {
-                    arr.optString(i).takeIf { it.isNotBlank() }
-                        ?.let { add(it) }
-                }
-            },
-            hasMvRecommend = m.optBoolean("hasMvRecommend"),
+            supportedSearchTypes = declaredTypes,
+            hasMvRecommend = m.optBoolean("hasMvRecommend") ||
+                isMvMusicPlatform(platform),
             hasMvUrl = m.optBoolean("hasMvUrl"),
         )
         // fix89 导入时 id 未知：manifest 确定后按真实 id 读本地

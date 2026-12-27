@@ -165,6 +165,8 @@ data class DiscoverUiState(
     val playlistCount: Int = 0,
     /** 在线音乐子分类：已启用且支持在线内容的插件名。 */
     val onlinePlugins: List<String> = emptyList(),
+    /** fix171 平台名 -> 提供资源标记（歌曲/MV/K歌/电台）。 */
+    val pluginResourceLabels: Map<String, List<String>> = emptyMap(),
     /** fix105 三段各自有资源的插件名（无数据/无能力不进下拉）。 */
     val playlistPlugins: List<String> = emptyList(),
     val mvSectionPlugins: List<String> = emptyList(),
@@ -767,6 +769,7 @@ fun DiscoverScreen(
                                 onSelect = onSelectOnlinePlugin,
                                 loading = state.pluginsLoading ||
                                     state.playlistsLoading,
+                                resourceLabels = state.pluginResourceLabels,
                             )
                             if (state.playlistTags.isNotEmpty()) {
                                 LazyRow(
@@ -853,6 +856,7 @@ fun DiscoverScreen(
                                 onSelect = onSelectOnlinePlugin,
                                 loading = state.pluginsLoading ||
                                     state.mvsLoading,
+                                resourceLabels = state.pluginResourceLabels,
                             )
                             if (state.mvRecommendations.isEmpty()) {
                                 Text(
@@ -891,6 +895,7 @@ fun DiscoverScreen(
                             onSelect = onSelectOnlinePlugin,
                             loading = state.pluginsLoading ||
                                 state.chartsLoading,
+                            resourceLabels = state.pluginResourceLabels,
                         )
                     }
                     if (state.chartCards.isEmpty() &&
@@ -1787,6 +1792,7 @@ private fun OnlineSectionHeader(
     selected: String?,
     onSelect: (String?) -> Unit,
     loading: Boolean = false,
+    resourceLabels: Map<String, List<String>> = emptyMap(),
 ) {
     val tokens = LocalMusicFusionTokens.current
     Row(
@@ -1805,7 +1811,7 @@ private fun OnlineSectionHeader(
         )
         Spacer(Modifier.weight(1f))
         if (plugins.isNotEmpty()) {
-            PluginFilterDropdown(plugins, selected, onSelect)
+            PluginFilterDropdown(plugins, selected, onSelect, resourceLabels)
         } else if (loading) {
             // fix155 无缓存首拉时下拉先占位（同胶囊尺寸、半透明
             // 不可点），名单到达原地变可点，不迟出不跳版
@@ -1839,6 +1845,7 @@ private fun PluginFilterDropdown(
     plugins: List<String>,
     selected: String?,
     onSelect: (String?) -> Unit,
+    resourceLabels: Map<String, List<String>> = emptyMap(),
 ) {
     val tokens = LocalMusicFusionTokens.current
     var expanded by remember { mutableStateOf(false) }
@@ -1897,7 +1904,14 @@ private fun PluginFilterDropdown(
                 }
                 filtered.forEach { name ->
                     DropdownMenuItem(
-                        text = { Text(name) },
+                        text = {
+                            // fix171 来源选择处标提供资源（有才标）
+                            val labels = resourceLabels[name]
+                            Text(
+                                if (labels.isNullOrEmpty()) name
+                                else "$name · ${labels.joinToString("/")}",
+                            )
+                        },
                         onClick = {
                             expanded = false; query = ""
                             onSelect(name)
@@ -2073,6 +2087,7 @@ private fun SearchResultsPage(
                     plugins = onlinePluginNames,
                     selected = state.searchPluginFilter,
                     onSelect = onSearchPluginFilterChange,
+                    resourceLabels = state.pluginResourceLabels,
                 )
             }
         }

@@ -203,6 +203,11 @@ internal fun mvCandidatePlayable(o: JSONObject, hasMvUrl: Boolean): Boolean {
         "video_url", "play_url",
     )
     if (urlKeys.any { o.optStringOrNull(it) != null }) return true
+    // fix171 音悦台 MV 候选视频流在 urls[].url（streamType 分档）
+    val urls = o.optJSONArray("urls")
+    if (urls != null && (0 until urls.length()).any { i ->
+            urls.optJSONObject(i)?.optStringOrNull("url") != null
+        }) return true
     val qualities = o.optJSONArray("qualities") ?: return false
     return (0 until qualities.length()).any { i ->
         qualities.optJSONObject(i)?.optStringOrNull("url") != null
@@ -399,14 +404,20 @@ class MusicFreeAdapter(
         // 不以能力声明为门：真机上主流插件多未实现 MV 扩展、能力探测
         // 为空，但歌曲对象可能自带 mvId，或 search 支持 video/mv 类型，
         // 逐级尝试（扩展方法 -> search video/mv -> mvId 合成候选）。
-        val kw = JSONObject.quote(keyword ?: "${track.title} ${track.artists.joinToString(" ")} MV")
+        // fix171 关键词两式：带/不带「 MV」后缀都试——用户版
+        // 网易云 search(mv) 带后缀返回 0、不带返回 30（复测实证）。
+        val baseKw = (keyword ?: "${track.title} ${track.artists.joinToString(" ")}")
+            .removeSuffix(" MV").trim()
+        val kw = JSONObject.quote("$baseKw MV")
+        val kwPlain = JSONObject.quote(baseKw)
+        val mvMusic = isMvMusicPlatform(manifest.name)
         val mvIdJson = JSONObject.quote(track.mvId ?: "")
         // fix169 search video/mv 兜底只对声明 mv/video 类型或
         // 有 mvUrl 取链方法的插件开放：无 MV 能力的插件 search
         // 不校验 type，返回普通歌曲冒充 MV 候选、点按必失败
         // （审计实测 ytmusic/audius/ximalaya）。酷我/B站等有
         // mvUrl 未声明类型的真通道保留。
-        val searchMvAllowed = manifest.hasMvUrl ||
+        val searchMvAllowed = manifest.hasMvUrl || mvMusic ||
             manifest.supportedSearchTypes.any { it == "mv" || it == "video" }
         val json = runtime.evalJson(
             """
@@ -423,12 +434,17 @@ class MusicFreeAdapter(
               if (list.length) return list;
             }
             if ($searchMvAllowed && typeof p.search === "function") {
-              for (const type of ["video", "mv"]) {
-                try {
-                  const r = await p.search($kw, 1, type);
-                  const list = Array.isArray(r) ? r : (r && r.data) || [];
-                  if (list.length) return list;
-                } catch (e) { /* 类型不支持则试下一种 */ }
+              // fix171 音悦台 search(music) 本体即 MV；其余平台
+              // search video/mv，关键词带/不带后缀都试。
+              const types = $mvMusic ? ["music"] : ["video", "mv"];
+              for (const type of types) {
+                for (const q of [$kwPlain, $kw]) {
+                  try {
+                    const r = await p.search(q, 1, type);
+                    const list = Array.isArray(r) ? r : (r && r.data) || [];
+                    if (list.length) return list;
+                  } catch (e) { /* 类型不支持则试下一种 */ }
+                }
               }
             }
             const mvId = ${if (manifest.hasMvUrl) mvIdJson else "\"\""} ||
@@ -476,6 +492,16 @@ class MusicFreeAdapter(
                              "video_url","play_url"]) {
               if (cand[k]) return { url: cand[k], headers: cand.headers };
             }
+            // fix171 音悦台候选 urls 视频流：优先 streamType 5
+            // （standard）/1（high），无则首个可用 url。
+            if (Array.isArray(cand.urls)) {
+              const pick = cand.urls.find((u) => u && u.url &&
+                  Number(u.streamType) === 5) ||
+                cand.urls.find((u) => u && u.url &&
+                  Number(u.streamType) === 1) ||
+                cand.urls.find((u) => u && u.url);
+              if (pick) return { url: pick.url, headers: cand.headers };
+            }
             if (Array.isArray(cand.qualities)) {
               for (const q of cand.qualities) {
                 if (q && q.url) return { url: q.url, headers: cand.headers };
@@ -484,7 +510,10 @@ class MusicFreeAdapter(
             // 兜底：部分插件 getMediaSource 接受 mv/video 质量档，
             // 仅当返回确为视频流（mp4/m3u8）才采信，避免把音频当 MV。
             if (typeof p.getMediaSource === "function") {
-              for (const tier of ["mv", "video"]) {
+              // fix171 urls 本体 MV 插件（音悦台）取链走 standard
+              const tiers = Array.isArray(cand.urls)
+                ? ["standard", "high", "mv", "video"] : ["mv", "video"];
+              for (const tier of tiers) {
                 try {
                   const r = await p.getMediaSource(cand, tier);
                   const u = r && r.url;
@@ -997,6 +1026,17 @@ class MusicFreeAdapter(
                   for (const kw of ["热门MV", "MV"]) {
                     try {
                       const list = pick(await p.mvSearch(null, kw));
+                      if (list.length) return list;
+                    } catch (e) { /* 换词再试 */ }
+                  }
+                }
+                // fix171 音悦台 search(music) 本体即 MV：热门词
+                // 搜 MV 出推荐卡（候选 urls 可播性过滤把关）。
+                if (${isMvMusicPlatform(manifest.name)} &&
+                    typeof p.search === "function") {
+                  for (const kw of ["热门MV", "MV", "周杰伦"]) {
+                    try {
+                      const list = pick(await p.search(kw, 1, "music"));
                       if (list.length) return list;
                     } catch (e) { /* 换词再试 */ }
                   }

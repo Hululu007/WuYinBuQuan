@@ -9,6 +9,7 @@ import com.musicfusion.app.data.SourceBadgeUi
 import com.musicfusion.app.plugin.LoadedPlugin
 import com.musicfusion.app.plugin.PluginManager
 import com.musicfusion.app.plugin.PluginTrack
+import com.musicfusion.app.plugin.resourceLabels
 import com.musicfusion.app.data.db.AppDatabase
 import com.musicfusion.app.ui.DiscoverUiState
 import kotlinx.coroutines.Job
@@ -377,6 +378,8 @@ class DiscoverViewModel(
         _state.update {
             it.copy(
                 onlinePlugins = plugins.map { p -> p.manifest.name },
+                pluginResourceLabels = plugins.associate {
+                    it.manifest.name to it.manifest.resourceLabels() },
                 selectedOnlinePlugin = null,
                 playlistPlugins = plSources.map { (pl, _) ->
                     pl.manifest.name }.distinct(),
@@ -599,6 +602,8 @@ class DiscoverViewModel(
         _state.update {
             it.copy(
                 onlinePlugins = priorityPlugins.map { p -> p.manifest.name },
+                pluginResourceLabels = priorityPlugins.associate {
+                    it.manifest.name to it.manifest.resourceLabels() },
                 selectedOnlinePlugin = selected?.manifest?.name,
                 playlistsLoading = true,
                 chartsLoading = true,
