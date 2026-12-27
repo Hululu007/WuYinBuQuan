@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.87"')&&read("android/app/build.gradle.kts").includes("?: 487000"),"version 0.4.87/487000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.88"')&&read("android/app/build.gradle.kts").includes("?: 488000"),"version 0.4.88/488000");
 const eng=read("android/app/src/main/java/com/musicfusion/app/plugin/PluginEngine.kt");
 ok(eng.includes("ACCOMPANIMENT, RADIO, SCORE"),"PluginCapability含SCORE曲谱能力位");
 ok(eng.includes("fun isScorePlatform")&&eng.includes('"曲谱"')&&eng.includes('"吉他谱"')&&eng.includes('"有谱么"'),"曲谱类平台名识别");
@@ -17,7 +17,7 @@ ok(mine.includes('add("曲谱")')&&mine.includes('PluginCapability.SCORE -> "曲
 const dv=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
 ok((dv.match(/manifest\.resourceLabels\(\)/g)||[]).length>=2,"发现页三处分区与搜索来源下拉共用resourceLabels同标");
 const nav=read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
-ok(nav.includes("recognitionProvidersLabel = runCatching<String> {"),"识曲标签runCatching显式String防Any推断");
+ok(nav.includes("val label: String = runCatching {")&&nav.includes("recognitionProvidersLabel = label"),"识曲标签显式String变量防Any/Unit推断(fix175)");
 ok(read("tools/prepackage-check.mjs").includes("String 状态 runCatching 显式类型"),"prepackage静态类型核对");
 const radio=read("server/src/radio-recordings.ts");
 ok(radio.indexOf("writer = createWriteStream(partPath)")<radio.indexOf("job.deadlineTimer = setTimeout"),"电台录制时长从响应落盘起算不被连接耗时吃掉");

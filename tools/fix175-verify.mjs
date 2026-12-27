@@ -1,0 +1,12 @@
+import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
+const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.88"')&&read("android/app/build.gradle.kts").includes("?: 488000"),"version 0.4.88/488000");
+const nav=read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
+ok(nav.includes("val label: String = runCatching {"),"识曲标签显式String变量");
+ok(nav.includes("recognitionProvidersLabel = label"),"标签赋值String变量");
+ok(!nav.includes("return@runCatching"),"不用return@runCatching带值");
+ok(nav.includes("val state: String = when {"),"join变换when显式String");
+ok(nav.includes('"未连接服务端"')&&nav.includes("engine.providers.joinToString"),"未连接/平台列表分支保留");
+ok(read("tools/prepackage-check.mjs").includes("4d) fix175"),"prepackage 4d静态核对");
+ok(read("docs/decisions.md").includes("fix175"),"decisions fix175");
+console.log(`fix175 verify ${n} checks passed`);

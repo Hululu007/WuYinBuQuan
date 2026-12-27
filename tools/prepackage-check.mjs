@@ -130,6 +130,34 @@ else fail("android.yml 缺 testDebugUnitTest");
   if (!bad) ok("String 状态 runCatching 显式类型（静态核对）");
 }
 
+// 4d) fix175 静态核对：return@label 后换行再写值会被分号推断
+// 切断（return Unit + 独立表达式），fix174 AppNav 2752 同区第三次
+// 编译失败。带值标签返回必须同行；识曲标签区关键行一并断言。
+{
+  let bad = 0;
+  for (const file of walk(join(root, "android"), [".kt"])) {
+    const lines = readFileSync(file, "utf8").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      if (/return@[A-Za-z_]\w*\s*$/.test(lines[i])) {
+        const nxt = (lines[i + 1] || "").trim();
+        if (/^"/.test(nxt) || /^(null|true|false|-?\d)/.test(nxt)) {
+          fail(`return@label 换行带值被切断 ${relative(root, file)}:${i + 1}`);
+          bad++;
+        }
+      }
+    }
+  }
+  const nav = readFileSync(join(root,
+    "android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt"), "utf8");
+  if (!nav.includes("val label: String = runCatching {") ||
+      !nav.includes("recognitionProvidersLabel = label") ||
+      nav.includes("return@runCatching")) {
+    fail("识曲标签区须显式 String 变量且不用 return@runCatching 带值");
+    bad++;
+  }
+  if (!bad) ok("return@label 带值同行+识曲标签显式String（静态核对）");
+}
+
 // 5) 全部 verify 脚本（quick 跳过）
 if (quick) {
   console.log("skip verify 脚本（--quick，打包交付不许用）");

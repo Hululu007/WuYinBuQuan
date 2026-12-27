@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.87"')&&read("android/app/build.gradle.kts").includes("?: 487000"),"version 0.4.87/487000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.88"')&&read("android/app/build.gradle.kts").includes("?: 488000"),"version 0.4.88/488000");
 const lib=read("android/app/src/main/java/com/musicfusion/app/ui/LibraryScreen.kt");
 ok(!lib.includes('actionLabel = "取消收藏"')&&!lib.includes("onRemoveFavorite"),"收藏卡无取消收藏文字按钮");
 ok(lib.includes("favoriteSourceLabels[track.id]")&&lib.includes("isFavorite = true"),"收藏卡补印戳+实心爱心");
