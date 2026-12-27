@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.3"')&&read("android/app/build.gradle.kts").includes("?: 503000"),"version 0.5.3/503000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.4"')&&read("android/app/build.gradle.kts").includes("?: 504000"),"version 0.5.4/504000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(sp.includes('listOf("宫", "商", "角", "徵", "羽")')&&sp.includes("seg(0.06f + i * 0.08f"),"宫商角徵羽逐字出现");
 ok(sp.includes('listOf("五", "音", "不", "全")')&&sp.includes("seg(0.48f + i * 0.025f"),"五音不全逐字在五音之后出现");
@@ -9,7 +9,7 @@ ok(sp.indexOf('listOf("五", "音", "不", "全")')<sp.indexOf('"十项全能", 
 ok(sp.includes("听歌、看 MV、K歌、演奏、电台")&&sp.includes("seg(0.84f, 0.92f)"),"十项全能下功能简介");
 ok(sp.includes('pluginsLoading -> "正在加载插件…"')&&sp.includes("榜单 $chartLoaded/$chartTotal"),"fix169计数如实标注榜单不冒充插件数");
 ok(sp.includes("tween(3_200")&&sp.includes("MIN_MS = 3_600")&&sp.includes("SECTION_MAX_MS = 12_000")&&sp.includes("HARD_MAX_MS = 25_000"),"动态3.2s最短3.6s最长12s缓冲插件加载");
-ok(sp.includes("R.drawable.ic_launcher_foreground")&&!sp.includes("R.mipmap.ic_launcher"),"开屏仍用前景PNG不崩");
+ok(sp.includes("R.drawable.logo_splash")&&!sp.includes("R.mipmap.ic_launcher"),"开屏仍用前景PNG不崩");
 ok(sp.includes('contentDescription = "五音不全"')&&read("docs/decisions.md").includes("应用名/包名不变"),"五音不全名保留十项全能仅趣味文案不误认改名");
 ok(sp.includes(".border(3.dp, Color(0xFF2FD6A3)"),"主Logo绿色加粗突出");
 ok(read("docs/decisions.md").includes("fix162"),"decisions fix162");

@@ -1,12 +1,12 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.3"')&&read("android/app/build.gradle.kts").includes("?: 503000"),"version 0.5.3/503000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.4"')&&read("android/app/build.gradle.kts").includes("?: 504000"),"version 0.5.4/504000");
 const bg=read("android/app/src/main/res/drawable/splash_background.xml");
-ok(bg.includes("@drawable/ic_launcher_foreground")&&!bg.includes("@mipmap/ic_launcher"),"原生开屏背景用前景PNG不用自适应图标");
+ok(bg.includes("@drawable/logo_splash")&&!bg.includes("@mipmap/ic_launcher"),"原生开屏背景用前景PNG不用自适应图标");
 const th=read("android/app/src/main/res/values-v31/themes.xml");
 ok(th.includes("@drawable/ic_launcher_foreground")&&!th.includes("@mipmap/ic_launcher"),"API31开屏图标用前景PNG");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
-ok(sp.includes("R.drawable.ic_launcher_foreground")&&!sp.includes("R.mipmap.ic_launcher"),"Compose开屏Logo用前景PNG");
+ok(sp.includes("R.drawable.logo_splash")&&!sp.includes("R.mipmap.ic_launcher"),"Compose开屏Logo用前景PNG");
 ok(read("android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml").includes("<adaptive-icon"),"确认mipmap确为adaptive-icon根因");
 ok(read("docs/decisions.md").includes("fix159"),"decisions fix159");
 console.log(`fix159 verify ${n} checks passed`);

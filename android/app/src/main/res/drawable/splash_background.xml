@@ -8,7 +8,7 @@
         android:height="144dp"
         android:gravity="center">
         <bitmap
-            android:src="@drawable/ic_launcher_foreground"
+            android:src="@drawable/logo_splash"
             android:gravity="center" />
     </item>
 </layer-list>

@@ -61,7 +61,7 @@ import kotlin.math.sin
  * 主界面在开屏后同步组装；动态播完且就绪才揭开（最长兜底
  * 防长尾插件困住用户），进发现页时内容尽量已刷新直出。
  * 原生窗口背景同色同图，Compose 首帧前不露系统灰底。
- * fix159：图标只能用前景 PNG，@mipmap/ic_launcher 在 API26+
+ * fix184：开屏 Logo 用矢量源 docs/assets/logo.svg 渲染的 1600px logo_splash（旧前景图仅432px放大420dp模糊）；fix159：图标只能用前景 PNG，@mipmap/ic_launcher 在 API26+
  * 是 adaptive-icon XML，bitmap/painterResource 加载会崩溃。
  */
 @Composable
@@ -119,7 +119,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
         // 图标作背景：大尺寸淡水印铺底，前景内容在其上浮现
         Image(
             painter = painterResource(
-                com.musicfusion.app.R.drawable.ic_launcher_foreground),
+                com.musicfusion.app.R.drawable.logo_splash),
             contentDescription = null,
             modifier = Modifier.align(Alignment.TopCenter)
                 .offset {
@@ -146,7 +146,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
         ) {
             Image(
                 painter = painterResource(
-                    com.musicfusion.app.R.drawable.ic_launcher_foreground),
+                    com.musicfusion.app.R.drawable.logo_splash),
                 contentDescription = "五音不全",
                 modifier = Modifier.size(104.dp)
                     .graphicsLayer {

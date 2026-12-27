@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 五音不全 Logo 矢量源文件（fix184 补齐）。
+     定稿：2026-12-18 黑胶五音符（原只有 1600px webp 位图，
+     开屏放大模糊）。本文件为唯一矢量原文件，改 Logo 改这里
+     （生成脚本 ~/workspace/wuyinbuquan-logo/make_logo_svg.py），
+     再渲染 PNG：开屏 drawable-nodpi/logo_splash.png 1600px、
+     前景 drawable-xxxhdpi/ic_launcher_foreground.png 432px、
+     各密度 mipmap 48/72/96/144/192px。 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<defs>
+<radialGradient id="bg" cx="50%" cy="46%" r="75%">
+<stop offset="0%" stop-color="#16233d"/>
+<stop offset="100%" stop-color="#0a1120"/>
+</radialGradient>
+<linearGradient id="disc" x1="0%" y1="30%" x2="100%" y2="70%">
+<stop offset="0%" stop-color="#069e8a"/>
+<stop offset="45%" stop-color="#17c39b"/>
+<stop offset="100%" stop-color="#63f2b6"/>
+</linearGradient>
+</defs>
+<rect width="1024" height="1024" fill="url(#bg)"/>
+<circle cx="512" cy="512" r="322" fill="url(#disc)"/>
+<path d="M250.8 416.9 A278 278 0 1 1 731.1 683.2" fill="none" stroke="#d8fff0" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+<path d="M683.2 731.1 A278 278 0 0 1 340.8 731.1" fill="none" stroke="#d8fff0" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+<path d="M292.9 683.2 A278 278 0 0 1 260.0 394.5" fill="none" stroke="#d8fff0" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+<path d="M366.7 326.0 A236 236 0 0 1 716.4 630.0" fill="none" stroke="#d8fff0" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+<path d="M669.9 687.4 A236 236 0 0 1 307.6 630.0" fill="none" stroke="#d8fff0" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+<path d="M281.2 561.1 A236 236 0 0 1 366.7 326.0" fill="none" stroke="#d8fff0" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+<path d="M491.5 317.1 A196 196 0 0 1 604.0 685.1" fill="none" stroke="#eafff6" stroke-width="4.5" stroke-linecap="round" opacity="0.65"/>
+<path d="M552.8 703.7 A196 196 0 0 1 323.6 458.0" fill="none" stroke="#eafff6" stroke-width="4.5" stroke-linecap="round" opacity="0.65"/>
+<path d="M349.5 402.4 A196 196 0 0 1 484.7 317.9" fill="none" stroke="#eafff6" stroke-width="4.5" stroke-linecap="round" opacity="0.65"/>
+<g transform="translate(512 292) scale(0.95 0.95)" opacity="0.75">
+<ellipse cx="0" cy="0" rx="17" ry="12.5" transform="rotate(-18)" fill="#0b8f7d"/>
+<rect x="13.5" y="-72" width="5.5" height="72" rx="2.5" fill="#0b8f7d"/>
+<path d="M19 -72 C38 -62 44 -44 36 -24 C34 -42 28 -52 19 -56 Z" fill="#0b8f7d"/>
+</g>
+<g transform="translate(712 412) scale(0.95 0.95)" opacity="0.75">
+<ellipse cx="0" cy="0" rx="17" ry="12.5" transform="rotate(-18)" fill="#0b8f7d"/>
+<rect x="13.5" y="-72" width="5.5" height="72" rx="2.5" fill="#0b8f7d"/>
+<path d="M19 -72 C38 -62 44 -44 36 -24 C34 -42 28 -52 19 -56 Z" fill="#0b8f7d"/>
+</g>
+<g transform="translate(706 640) scale(0.95 0.95)" opacity="0.75">
+<ellipse cx="0" cy="0" rx="17" ry="12.5" transform="rotate(-18)" fill="#0b8f7d"/>
+<rect x="13.5" y="-72" width="5.5" height="72" rx="2.5" fill="#0b8f7d"/>
+<path d="M19 -72 C38 -62 44 -44 36 -24 C34 -42 28 -52 19 -56 Z" fill="#0b8f7d"/>
+</g>
+<g transform="translate(500 748) scale(0.95 0.95)" opacity="0.75">
+<ellipse cx="0" cy="0" rx="17" ry="12.5" transform="rotate(-18)" fill="#0b8f7d"/>
+<rect x="13.5" y="-72" width="5.5" height="72" rx="2.5" fill="#0b8f7d"/>
+<path d="M19 -72 C38 -62 44 -44 36 -24 C34 -42 28 -52 19 -56 Z" fill="#0b8f7d"/>
+</g>
+<g transform="translate(306 424) scale(0.9 0.9)" opacity="0.55">
+<ellipse cx="0" cy="0" rx="17" ry="12.5" transform="rotate(-18)" fill="#0b8f7d"/>
+<rect x="13.5" y="-72" width="5.5" height="72" rx="2.5" fill="#0b8f7d"/>
+<path d="M19 -72 C38 -62 44 -44 36 -24 C34 -42 28 -52 19 -56 Z" fill="#0b8f7d"/>
+</g>
+<g transform="translate(296 652) scale(0.95)" opacity="0.8" fill="none" stroke="#bff5df" stroke-width="5">
+<ellipse cx="0" cy="0" rx="16" ry="11.5" transform="rotate(-18)" fill="#bff5df" stroke="none"/>
+<ellipse cx="62" cy="-8" rx="16" ry="11.5" transform="rotate(-18 62 -8)" fill="#bff5df" stroke="none"/>
+<path d="M11 0 V-60 M73 -8 V-68" stroke="#bff5df" stroke-width="5.5"/>
+<path d="M11 -62 L78 -70 L78 -50 L11 -42 Z" fill="#bff5df" stroke="none"/>
+</g>
+<circle cx="512" cy="512" r="148" fill="#0d1526"/>
+<g transform="translate(512 432) scale(0.82)" fill="none" stroke="#2fd6a3" stroke-width="9" stroke-linecap="round">
+<path d="M-34 22 V-6 A34 34 0 0 1 34 -6 V22"/>
+<rect x="-46" y="8" width="17" height="34" rx="8" fill="#2fd6a3" stroke="none"/>
+<rect x="29" y="8" width="17" height="34" rx="8" fill="#2fd6a3" stroke="none"/>
+</g>
+<g transform="translate(432 512) scale(0.8)">
+<path d="M-6 -34 L52 -58" stroke="#2fd6a3" stroke-width="6" stroke-linecap="round"/>
+<circle cx="55" cy="-59" r="5" fill="#2fd6a3"/>
+<rect x="-52" y="-32" width="104" height="66" rx="12" fill="#2fd6a3"/>
+<circle cx="-24" cy="1" r="19" fill="none" stroke="#0d1526" stroke-width="7"/>
+<rect x="14" y="-18" width="13" height="13" rx="2" fill="#0d1526"/>
+<rect x="33" y="-18" width="13" height="13" rx="2" fill="#0d1526"/>
+<circle cx="20" cy="12" r="4" fill="#0d1526"/>
+</g>
+<g transform="translate(594 490) rotate(38) scale(0.8)">
+<path d="M-17 -58 A17 20 0 0 1 17 -58 L13 -16 H-13 Z" fill="#2fd6a3"/>
+<path d="M-16 -44 H16 M-14.5 -30 H14.5" stroke="#0d1526" stroke-width="5"/>
+<path d="M-10 -12 H10 L6 44 Q0 52 -6 44 Z" fill="#2fd6a3"/>
+<path d="M-6 48 Q-16 62 -6 70" fill="none" stroke="#2fd6a3" stroke-width="6" stroke-linecap="round"/>
+</g>
+<g transform="translate(456 594) scale(0.8)">
+<path d="M-4 -40 L44 -62" stroke="#2fd6a3" stroke-width="6" stroke-linecap="round"/>
+<circle cx="47" cy="-63" r="5" fill="#2fd6a3"/>
+<rect x="-46" y="-36" width="92" height="70" rx="13" fill="none" stroke="#2fd6a3" stroke-width="8"/>
+<path d="M-13 -18 L24 0 L-13 18 Z" fill="#2fd6a3"/>
+</g>
+<g transform="translate(580 598) rotate(42) scale(0.85)">
+<rect x="-5" y="-86" width="11" height="66" rx="4" fill="#2fd6a3"/>
+<path d="M-9 -92 h19 l-3 14 h-13 Z" fill="#2fd6a3"/>
+<circle cx="-2" cy="-6" r="23" fill="#2fd6a3"/>
+<circle cx="-6" cy="24" r="30" fill="#2fd6a3"/>
+<circle cx="-5" cy="12" r="9" fill="#0d1526"/>
+</g>
+</svg>
