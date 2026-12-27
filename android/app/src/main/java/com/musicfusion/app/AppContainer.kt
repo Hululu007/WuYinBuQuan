@@ -395,6 +395,7 @@ class AppContainer(context: Context) {
         networkKind = { networkMonitor.currentKind() },
         dataSaver = { playbackSettingsStore.state.value.dataSaver },
         manualBitrateKbps = { playbackSettingsStore.state.value.manualBitrateKbps },
+        prebufferMode = { playbackSettingsStore.state.value.prebufferMode },
         // fix88 在线播放默认音质现读（与下载默认、NAS 转码分开）
         playQuality = { qualitySettingsStore.state.value.playQuality },
         oldCarCompatMode = {

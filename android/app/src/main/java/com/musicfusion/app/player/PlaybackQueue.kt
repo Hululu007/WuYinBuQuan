@@ -8,7 +8,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.musicfusion.app.data.BadgeKind
@@ -17,13 +24,16 @@ import com.musicfusion.app.data.SourceBadgeUi
 import com.musicfusion.app.plugin.LoadedPlugin
 import com.musicfusion.app.plugin.PluginTrack
 import com.musicfusion.app.plugin.QualityTier
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -83,6 +93,8 @@ class PlaybackQueue(
     /** fix88 在线播放默认音质现读（设置›播放，默认标准 320k；
      *  与下载默认音质、NAS 转码省流/手动码率互不影响）。 */
     private val playQuality: () -> QualityTier = { QualityTier.STANDARD },
+    /** fix201 切歌预缓冲模式现读（设置›播放，默认仅 Wi-Fi/有线）。 */
+    private val prebufferMode: () -> PrebufferMode = { PrebufferMode.WIFI },
     /** fix89 取链诊断回调（插件健康记录；成功/失败都报）。 */
     private val onResolveDiagnostic: (
         com.musicfusion.app.plugin.PluginManifest,
@@ -111,8 +123,23 @@ class PlaybackQueue(
      * 外部只读状态/经会话控制，不要绕过本类直接 setMediaItem/release，
      * 否则队列代次与换源语义失效。
      */
+    /**
+     * fix201 播放缓存（零等待 Z2 预缓冲落点）：下一首音频开头
+     * 提前 CacheWriter 进同一 SimpleCache，切歌 setMediaItem
+     * 直接命中缓存出声；上游仍走 httpFactory（防盗链头照常），
+     * 缓存出错忽略回落网络（FLAG_IGNORE_CACHE_ON_ERROR），
+     * 256MB LRU 上限防占满存储。本地文件经 DefaultDataSource
+     * 分发不受影响。
+     */
+    private val mediaCache: SimpleCache = sharedCache(appContext)
+    private val cacheFactory = CacheDataSource.Factory()
+        .setCache(mediaCache)
+        .setUpstreamDataSourceFactory(
+            DefaultDataSource.Factory(appContext, httpFactory))
+        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
     val player: ExoPlayer = ExoPlayer.Builder(context)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))
         // fix141 起播缓冲调小：默认起播需约2.5s缓冲、重缓冲5s，
         // 在线取链后还要干等；改起播1s/重缓冲2s 先出声边播边
         // 缓存（min15s/max50s 仍留足抗抖动）
@@ -150,6 +177,10 @@ class PlaybackQueue(
             PlayOrder.SHUFFLE -> PlayOrder.REPEAT_ONE
             PlayOrder.REPEAT_ONE -> PlayOrder.SEQUENTIAL
         }
+        // fix201 模式变了预取目标随之变：清随机预选，按新模式
+        // 重新预取下 2 首（播放中才有意义，失败吞掉）
+        shufflePlan.clear()
+        if (player.isPlaying) prefetchUpcoming()
         return playOrder
     }
     /** 队列快照（播放列表弹层）：曲目 + 当前下标。 */
@@ -157,6 +188,7 @@ class PlaybackQueue(
     /** 播放列表点选跳播。 */
     fun playIndex(i: Int) {
         if (i !in queue.indices) return
+        shufflePlan.clear() // fix201 手动跳播后随机预选重抽
         autoPausedByCarDisconnect = false
         index = i; sourceIndex = 0
         val gen = ++generation
@@ -204,6 +236,8 @@ class PlaybackQueue(
     private fun launchPlay(gen: Int, resumeMs: Long = 0) {
         // fix128 切歌优先：取消在途预取，不与当前取链抢插件锁
         prefetchJob?.cancel()
+        // fix201 预缓冲写一半切歌：取消写缓存，不与当前曲抢带宽
+        prebufferWriter?.cancel()
         playJob?.cancel()
         playJob = scope.launch { playCurrent(gen, resumeMs) }
     }
@@ -234,8 +268,51 @@ class PlaybackQueue(
      */
     private val urlCache = mutableMapOf<String, PrefetchedUrl>()
 
-    /** 下一首曲目（歌词/封面预取用），无下一首 null。 */
-    fun peekNextTrack(): MergedTrackUi? = queue.getOrNull(index + 1)
+    /**
+     * fix201 随机预选计划（零等待 Z2）：随机模式提前抽好下 2 首
+     * 并固定，预取才有确定目标；手动/自动下一首按计划消费，
+     * 播完再补抽。队列变化/模式切换时清空重抽。
+     */
+    private val shufflePlan = mutableListOf<Int>()
+
+    /**
+     * fix201 按播放模式算接下来 count 首下标（预取目标）：
+     * 顺序不越队尾；列表循环绕回队首（不含当前曲）；随机用
+     * 预选计划；单曲循环不预取他歌（本曲直链已有缓存）。
+     */
+    private fun upcomingIndices(count: Int = 2): List<Int> {
+        if (queue.isEmpty() || index !in queue.indices) return emptyList()
+        return when (playOrder) {
+            PlayOrder.REPEAT_ONE -> emptyList()
+            PlayOrder.SEQUENTIAL ->
+                (1..count).map { index + it }
+                    .filter { it in queue.indices }
+            PlayOrder.REPEAT_ALL ->
+                if (queue.size == 1) emptyList()
+                else (1..count).map { (index + it) % queue.size }
+                    .filter { it != index }.distinct()
+            PlayOrder.SHUFFLE -> {
+                if (queue.size == 1) return emptyList()
+                shufflePlan.removeAll {
+                    it !in queue.indices || it == index }
+                while (shufflePlan.size < count) {
+                    val candidates = queue.indices.filter {
+                        it != index && it !in shufflePlan }
+                    if (candidates.isEmpty()) break
+                    shufflePlan.add(candidates.random())
+                }
+                shufflePlan.take(count)
+            }
+        }
+    }
+
+    /** 接下来曲目（下 2 首歌词/封面/直链预取用，模式感知）。 */
+    fun peekUpcomingTracks(): List<MergedTrackUi> =
+        upcomingIndices().mapNotNull { queue.getOrNull(it) }
+
+    /** 下一首曲目（兼容旧调用），无下一首 null。 */
+    fun peekNextTrack(): MergedTrackUi? =
+        peekUpcomingTracks().firstOrNull()
 
     /**
      * fix192 歌单详情首曲预取：详情打开即后台为首曲取链
@@ -259,30 +336,101 @@ class PlaybackQueue(
         }
     }
 
-    private fun prefetchNext() {
-        val next = queue.getOrNull(index + 1) ?: return
-        val badge = next.sources.firstOrNull() ?: return
-        if (badge.kind != BadgeKind.ONLINE) return
-        val tier = playQuality()
-        if (prefetched?.locator == badge.locator &&
-            prefetched?.tier == tier) return
+    /** fix201 在途预缓冲写入器（切歌取消用）。 */
+    @Volatile private var prebufferWriter: CacheWriter? = null
+
+    /**
+     * fix201 下 2 首预取（零等待 Z2，原 fix128 只下一首）：
+     * 起播成功后后台为接下来 2 首在线来源取链入直链缓存
+     * （模式感知目标：随机预选固定/列表循环绕回/单曲不预取），
+     * 并把下一首音频开头约 1MB 预缓冲进播放缓存，切歌点击
+     * 只剩出声。预缓冲按设置与网络放行（默认仅 Wi-Fi/有线，
+     * 蜂窝不耗流量；关则只预取直链不下音频），限 1MB 防
+     * 流量/电量失控；全部失败吞掉不影响当前播放，切歌取消。
+     * 本地/NAS 下一首无需取链/局域网快，不预取不预缓冲。
+     */
+    private fun prefetchUpcoming() {
+        val targets = peekUpcomingTracks()
+        if (targets.isEmpty()) return
         prefetchJob?.cancel()
         prefetchJob = scope.launch {
             // fix146 让当前曲歌词先占同插件串行锁，预取延后
             // 4s 不抢锁（旧1s抢在歌词前，歌词等预取整轮）
             delay(4_000)
-            val resolved = runCatching {
-                // fix145 预取短预算：失败预取不占门整轮75s
-                withTimeoutOrNull(PREFETCH_TIMEOUT_MS) {
-                    resolveUrl(next, badge, forPrefetch = true)
+            targets.forEachIndexed { order, next ->
+                val badge = next.sources.firstOrNull()
+                    ?: return@forEachIndexed
+                if (badge.kind != BadgeKind.ONLINE)
+                    return@forEachIndexed
+                val tier = playQuality()
+                val cached = urlCache[badge.locator + "|" + tier]
+                val fresh = cached != null &&
+                    System.currentTimeMillis() - cached.atMs < 600_000L
+                val resolved = if (cached != null && fresh) {
+                    Triple(cached.url, cached.headers,
+                        cached.actualQuality)
+                } else runCatching {
+                    // fix145 预取短预算：失败预取不占门整轮75s
+                    withTimeoutOrNull(PREFETCH_TIMEOUT_MS) {
+                        resolveUrl(next, badge, forPrefetch = true)
+                    }
+                }.getOrNull() ?: return@forEachIndexed
+                if (order == 0) {
+                    prefetched = PrefetchedUrl(
+                        locator = badge.locator, tier = tier,
+                        url = resolved.first, headers = resolved.second,
+                        actualQuality = resolved.third,
+                        atMs = System.currentTimeMillis(),
+                    )
+                    prebufferNextAudio(resolved.first, resolved.second)
                 }
-            }.getOrNull() ?: return@launch // 失败不阻塞
-            prefetched = PrefetchedUrl(
-                locator = badge.locator, tier = tier,
-                url = resolved.first, headers = resolved.second,
-                actualQuality = resolved.third,
-                atMs = System.currentTimeMillis(),
-            )
+            }
+        }
+    }
+
+    /**
+     * fix201 预缓冲下一首音频开头：CacheWriter 把前 1MB 写进
+     * 与播放器同一 SimpleCache（独立 http 工厂带该曲防盗链头，
+     * 不动当前曲 httpFactory 头）。仅 http(s) 在线直链；
+     * 网络/设置不放行直接返回；失败/取消吞掉。
+     */
+    private suspend fun prebufferNextAudio(
+        url: String, headers: Map<String, String>,
+    ) {
+        if (!url.startsWith("http")) return
+        val allowed = when (prebufferMode()) {
+            PrebufferMode.OFF -> false
+            PrebufferMode.ALWAYS -> true
+            PrebufferMode.WIFI -> networkKind() == NetworkKind.WIFI ||
+                networkKind() == NetworkKind.ETHERNET
+        }
+        if (!allowed) return
+        withContext(Dispatchers.IO) {
+            try {
+                val factory = DefaultHttpDataSource.Factory()
+                    .setDefaultRequestProperties(headers)
+                val writer = CacheWriter(
+                    mediaCache,
+                    DataSpec.Builder()
+                        .setUri(Uri.parse(url))
+                        .setPosition(0)
+                        .setLength(PREBUFFER_BYTES)
+                        .build(),
+                    factory.createDataSource(),
+                    null,
+                )
+                prebufferWriter = writer
+                try {
+                    writer.cache()
+                } finally {
+                    if (prebufferWriter === writer)
+                        prebufferWriter = null
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 预缓冲失败不影响当前播放，切歌照常取链缓冲
+            }
         }
     }
 
@@ -519,6 +667,7 @@ class PlaybackQueue(
         // fix100 入队即按来源优先级排序：本地 > NAS > 在线，
         // 下载入库合并到在线记录的歌也先播本机文件
         queue = tracks.map { SourcePriority.prioritize(it) }
+        shufflePlan.clear() // fix201 队列换了随机预选失效
         index = startIndex.coerceIn(0, maxOf(0, tracks.lastIndex))
         sourceIndex = 0
         val gen = ++generation
@@ -546,6 +695,7 @@ class PlaybackQueue(
             return
         }
         queue = queue + tracks.map { SourcePriority.prioritize(it) }
+        shufflePlan.clear() // fix201 队列变长随机预选重抽
     }
 
     /** fix94 MV详情倍速：歌曲与视频同速，退出 MV 时宿主复位 1x。 */
@@ -585,9 +735,17 @@ class PlaybackQueue(
         // fix199 列表循环队尾手动下一首回第一首，顺序保持停
         val target = when {
             playOrder == PlayOrder.SHUFFLE && queue.size > 1 -> {
-                var r = index
-                while (r == index) r = queue.indices.random()
-                r
+                // fix201 优先消费预选计划（预取的就是这首），
+                // 计划失效才现抽
+                val planned = shufflePlan.firstOrNull {
+                    it in queue.indices && it != index }
+                if (planned != null) {
+                    shufflePlan.remove(planned); planned
+                } else {
+                    var r = index
+                    while (r == index) r = queue.indices.random()
+                    r
+                }
             }
             index < queue.lastIndex -> index + 1
             playOrder == PlayOrder.REPEAT_ALL &&
@@ -859,7 +1017,7 @@ class PlaybackQueue(
                 PlaybackService.ensureStarted(appContext)
                 lastActualQuality = actualQuality
                 onTrackChanged(track, badge, actualQuality)
-                prefetchNext()
+                prefetchUpcoming()
                 return
             }
             sourceIndex++
@@ -1038,6 +1196,23 @@ class PlaybackQueue(
 
         /** 单来源取链总超时（插件 playUrl 排队上限 30s + 执行 22s + 余量；外层不得小于内层总和，否则误杀正常取链并触发锁移交毒化下一来源）。 */
         const val RESOLVE_TIMEOUT_MS = 70_000L
+        /** fix201 预缓冲下一首音频开头字节数（约 1MB）。 */
+        const val PREBUFFER_BYTES = 1_048_576L
+        /** fix201 播放缓存上限（LRU 淘汰，防占满存储）。 */
+        const val MEDIA_CACHE_MAX_BYTES = 256L * 1024 * 1024
+
+        @Volatile private var sharedCacheInstance: SimpleCache? = null
+
+        /** SimpleCache 全进程单例（同目录双开会锁冲突）。 */
+        fun sharedCache(context: Context): SimpleCache =
+            sharedCacheInstance ?: synchronized(this) {
+                sharedCacheInstance ?: SimpleCache(
+                    File(context.cacheDir, "prebuffer-cache"),
+                    LeastRecentlyUsedCacheEvictor(MEDIA_CACHE_MAX_BYTES),
+                    StandaloneDatabaseProvider(context),
+                ).also { sharedCacheInstance = it }
+            }
+
         /** fix145 下一首预取预算/外层超时（短于前台整轮）。 */
         const val PREFETCH_BUDGET_MS = 20_000L
         const val PREFETCH_TIMEOUT_MS = 25_000L

@@ -3,6 +3,7 @@ package com.musicfusion.app.settings
 import com.musicfusion.app.data.db.AppSettingDao
 import com.musicfusion.app.data.db.AppSettingRow
 import com.musicfusion.app.player.DataSaverMode
+import com.musicfusion.app.player.PrebufferMode
 import com.musicfusion.app.player.TranscodeTier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +25,8 @@ import kotlinx.coroutines.launch
 data class PlaybackSettings(
     val dataSaver: DataSaverMode = DataSaverMode.AUTO,
     val manualBitrateKbps: Int? = null,
+    /** fix201 切歌预缓冲（默认仅 Wi-Fi/有线，蜂窝不耗流量）。 */
+    val prebufferMode: PrebufferMode = PrebufferMode.WIFI,
 )
 
 /**
@@ -58,7 +61,11 @@ class PlaybackSettingsStore(
         val manualBitrateKbps = dao.get(KEY_MANUAL_BITRATE_KBPS)
             ?.toIntOrNull()
             ?.let { TranscodeTier.snapToLadder(it) }
-        if (!userChanged) _state.value = PlaybackSettings(dataSaver, manualBitrateKbps)
+        val prebufferMode = dao.get(KEY_PREBUFFER_MODE)
+            ?.let { name -> PrebufferMode.entries.firstOrNull { it.name == name } }
+            ?: PrebufferMode.WIFI
+        if (!userChanged) _state.value =
+            PlaybackSettings(dataSaver, manualBitrateKbps, prebufferMode)
     }
 
     fun setDataSaver(mode: DataSaverMode) {
@@ -66,6 +73,14 @@ class PlaybackSettingsStore(
         _state.update { it.copy(dataSaver = mode) }
         scope.launch {
             runCatching { dao.put(AppSettingRow(KEY_DATA_SAVER, mode.name)) }
+        }
+    }
+
+    fun setPrebufferMode(mode: PrebufferMode) {
+        userChanged = true
+        _state.update { it.copy(prebufferMode = mode) }
+        scope.launch {
+            runCatching { dao.put(AppSettingRow(KEY_PREBUFFER_MODE, mode.name)) }
         }
     }
 
@@ -86,6 +101,7 @@ class PlaybackSettingsStore(
     companion object {
         const val KEY_DATA_SAVER = "playback.data_saver"
         const val KEY_MANUAL_BITRATE_KBPS = "playback.manual_bitrate_kbps"
+        const val KEY_PREBUFFER_MODE = "playback.prebuffer_mode"
 
         /** 手动码率可选档位（kbps），与 TranscodeTier LADDER 同源。 */
         val MANUAL_BITRATE_TIERS: List<Int> = TranscodeTier.LADDER_KBPS

@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicfusion.app.download.StorageStats
 import com.musicfusion.app.player.DataSaverMode
+import com.musicfusion.app.player.PrebufferMode
 import com.musicfusion.app.plugin.InstalledPlugin
 import com.musicfusion.app.plugin.resourceLabels
 import com.musicfusion.app.player.VisualizerEffect
@@ -140,6 +141,8 @@ data class MineUiState(
     val dataSaver: DataSaverMode = DataSaverMode.AUTO,
     /** 手动码率档位 kbps，null = 自动。 */
     val manualBitrateKbps: Int? = null,
+    /** fix201 切歌预缓冲模式（默认仅 Wi-Fi/有线）。 */
+    val prebufferMode: PrebufferMode = PrebufferMode.WIFI,
     /** 歌曲睡眠定时（null = 未设定；电台定时在电台页，互不影响）。 */
     val sleepTimer: SleepTimerState? = null,
     /** 下载目录占用快照（null = 尚未统计完）。 */
@@ -223,6 +226,7 @@ fun MineScreen(
     onApplyAppearanceCombo: (AppearanceCombo) -> Unit = {},
     onDataSaverChange: (DataSaverMode) -> Unit = {},
     onManualBitrateChange: (Int?) -> Unit = {},
+    onPrebufferModeChange: (PrebufferMode) -> Unit = {},
     /** 歌曲睡眠定时：分钟数，null = 取消。 */
     onSleepTimer: (Int?) -> Unit = {},
     onRecognitionProviderChange: (String) -> Unit = {},
@@ -2822,6 +2826,13 @@ fun MineScreen(
                     ManualBitrateChips(
                         state.manualBitrateKbps, onManualBitrateChange)
                     Text(
+                        "切歌预缓冲（播放时提前备好下一首开头，切歌更快出声）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    PrebufferChips(
+                        state.prebufferMode, onPrebufferModeChange)
+                    Text(
                         "歌曲睡眠定时（到点暂停歌曲播放；电台定时在电台页单独设定）",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
@@ -4579,6 +4590,43 @@ private fun DataSaverChips(
         DataSaverMode.OFF -> "关：Wi-Fi/有线直出原文件，蜂窝按网络上限选档"
         DataSaverMode.AUTO -> "自动：蜂窝网络限 128kbps，Wi-Fi 不限"
         DataSaverMode.ON -> "开：所有网络限 96kbps，最省流量"
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+            labels.forEach { (mode, label) ->
+                FilterChip(
+                    selected = mode == selected,
+                    onClick = { onChange(mode) },
+                    label = { Text(label, fontSize = tokens.bodySize) },
+                )
+            }
+        }
+        Text(
+            description, fontSize = tokens.captionSize,
+            color = tokens.onSurfaceMuted,
+        )
+    }
+}
+
+/** fix201 切歌预缓冲单选 chips：关/仅Wi-Fi/总是。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PrebufferChips(
+    selected: PrebufferMode,
+    onChange: (PrebufferMode) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val labels = listOf(
+        PrebufferMode.OFF to "关",
+        PrebufferMode.WIFI to "仅 Wi-Fi",
+        PrebufferMode.ALWAYS to "总是",
+    )
+    val description = when (selected) {
+        PrebufferMode.OFF -> "关：不提前下载下一首，切歌等取链缓冲"
+        PrebufferMode.WIFI ->
+            "仅 Wi-Fi：Wi-Fi/有线时预缓冲下一首开头，蜂窝不耗流量"
+        PrebufferMode.ALWAYS ->
+            "总是：蜂窝也预缓冲，切歌最快但多耗一点流量"
     }
     Column(verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {

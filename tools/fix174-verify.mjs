@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.20"')&&read("android/app/build.gradle.kts").includes("?: 520000"),"version 0.5.6/520000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.21"')&&read("android/app/build.gradle.kts").includes("?: 521000"),"version 0.5.6/521000");
 const eng=read("android/app/src/main/java/com/musicfusion/app/plugin/PluginEngine.kt");
 ok(eng.includes("ACCOMPANIMENT, RADIO, SCORE"),"PluginCapability含SCORE曲谱能力位");
 ok(eng.includes("fun isScorePlatform")&&eng.includes('"曲谱"')&&eng.includes('"吉他谱"')&&eng.includes('"有谱么"'),"曲谱类平台名识别");

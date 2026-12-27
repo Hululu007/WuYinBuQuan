@@ -1,7 +1,7 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.20"')&&read("android/app/build.gradle.kts").includes("?: 520000"),"v0.5.20/520000");
-ok(read("server/src/version.ts").includes('"0.5.20"')&&read("server/src/version.ts").includes('"fix200"'),"期望服务器 v0.5.20");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.21"')&&read("android/app/build.gradle.kts").includes("?: 521000"),"v0.5.21/521000");
+ok(read("server/src/version.ts").includes('"0.5.21"')&&read("server/src/version.ts").includes('"fix201"'),"期望服务器 v0.5.21");
 ok(read("docs/decisions.md").includes("fix198（v0.5.18"),"decisions 记录");
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 // 编译修复：when 穷尽含镜像柱（预览+标题+选项）
@@ -23,7 +23,7 @@ ok(!vm.includes("refreshSources(reloadOnline = false)\n                kotlinx.c
 ok(vm.includes("pluginSuccessCount ="),"成功总数入state");
 // 括号新口径
 const ds=read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
-ok(ds.includes("还有${moreCount}个")&&ds.includes("state.pluginSuccessCount - 6"),"完成还有N个=总数-6");
+ok(ds.includes("state.chartCards.size -")&&ds.includes("visibleChartCards.size"),"完成还有N个=成功榜单卡-已显示(fix201口径)");
 ok(!ds.includes('".".repeat(dots)')&&!ds.includes("已成功${state.chartCards.size}"),"括号无动态数字/跑马灯/已成功");
 ok(ds.includes("moreCount > 0"),"N≤0不显括号");
 // 开屏不回退

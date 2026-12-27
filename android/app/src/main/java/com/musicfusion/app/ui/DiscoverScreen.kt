@@ -930,45 +930,85 @@ fun DiscoverScreen(
                     }
                     if (showMoreChartsButton) {
                         item {
-                            TextButton(
-                                onClick = {
-                                    chartsExpanded = !chartsExpanded
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                // fix198 括号去动态：加载期间不显示
-                                // 数字/跑马灯堵界面；全部静默加载
-                                // 完成后只出一次「还有N个」
-                                // （N=已加载成功总插件数-6，N≤0不显）
-                                val moreCount =
-                                    state.pluginSuccessCount - 6
-                                Text(
-                                    when {
-                                        chartsExpanded ->
-                                            "收起更多在线音乐平台榜单"
-                                        state.pluginsLoading ||
-                                            state.chartsLoading ->
-                                            "更多在线音乐平台榜单›"
-                                        moreCount > 0 ->
-                                            "更多在线音乐平台榜单" +
-                                                "（还有${moreCount}个）›"
-                                        else ->
-                                            "更多在线音乐平台榜单›"
+                            // fix201 胶囊卡片：与上方两卡一行同宽
+                            // 左右对齐，文字居中整卡可点
+                            Card(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable {
+                                        chartsExpanded =
+                                            !chartsExpanded
                                     },
-                                )
+                                shape = RoundedCornerShape(
+                                    percent = 50),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = tokens.card),
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(
+                                            vertical = 12.dp),
+                                    contentAlignment =
+                                        Alignment.Center,
+                                ) {
+                                    // fix198 括号去动态，fix201
+                                    // 口径修正：N=实际加载成功的
+                                    // 榜单卡总数-已显示常用数
+                                    // （旧口径用启用插件总数83-6
+                                    // 显示77，实际52-6=46），
+                                    // N≤0 不显括号
+                                    val moreCount =
+                                        state.chartCards.size -
+                                            visibleChartCards.size
+                                    Text(
+                                        when {
+                                            chartsExpanded ->
+                                                "收起更多在线音乐平台榜单"
+                                            state.pluginsLoading ||
+                                                state.chartsLoading ->
+                                                "更多在线音乐平台榜单›"
+                                            moreCount > 0 ->
+                                                "更多在线音乐平台榜单（还有${moreCount}个）›"
+                                            else ->
+                                                "更多在线音乐平台榜单›"
+                                        },
+                                        fontSize = tokens.bodySize,
+                                        fontWeight =
+                                            FontWeight.Medium,
+                                        color = tokens.primary,
+                                    )
+                                }
                             }
                         }
                     }
                     if (showAllChartsButton) {
                         item {
-                            TextButton(
-                                onClick = onOpenAllCharts,
-                                modifier = Modifier.fillMaxWidth(),
+                            Card(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable {
+                                        onOpenAllCharts()
+                                    },
+                                shape = RoundedCornerShape(
+                                    percent = 50),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = tokens.card),
                             ) {
-                                Text(
-                                    "查看全部榜单（共 " +
-                                        "${state.chartCards.size} 个）›",
-                                )
+                                Box(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(
+                                            vertical = 12.dp),
+                                    contentAlignment =
+                                        Alignment.Center,
+                                ) {
+                                    Text(
+                                        "查看全部榜单（共 " +
+                                            "${state.chartCards.size}" +
+                                            " 个）›",
+                                        fontSize = tokens.bodySize,
+                                        fontWeight =
+                                            FontWeight.Medium,
+                                        color = tokens.primary,
+                                    )
+                                }
                             }
                         }
                     }

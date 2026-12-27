@@ -8,6 +8,14 @@ package com.musicfusion.app.player
  */
 enum class NetworkKind { WIFI, ETHERNET, CELLULAR_5G, CELLULAR_4G, CELLULAR_SLOW, OFFLINE, UNKNOWN }
 enum class DataSaverMode { OFF, AUTO, ON }
+
+/**
+ * fix201 切歌预缓冲模式（零等待 Z2）：当前曲播放时提前把下一首
+ * 音频开头约 1MB 缓进播放缓存，切歌点击只剩出声。
+ * OFF 不预缓冲；WIFI 仅 Wi-Fi/有线（默认，蜂窝不耗流量）；
+ * ALWAYS 所有网络（用户自愿用流量换秒切）。
+ */
+enum class PrebufferMode { OFF, WIFI, ALWAYS }
 enum class SourceLocation { LOCAL, NAS, ONLINE }
 
 data class TranscodeDecision(

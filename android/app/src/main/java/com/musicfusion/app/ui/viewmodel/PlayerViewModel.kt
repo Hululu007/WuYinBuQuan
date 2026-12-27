@@ -1731,6 +1731,8 @@ class PlayerViewModel(
     fun cyclePlayOrder() {
         val order = queue.cyclePlayOrder()
         _state.update { it.copy(playOrderLabel = order.label) }
+        // fix201 模式变了预取目标随之变，歌词/封面按新目标重预取
+        prefetchNextAssets()
     }
     /** fix138 播放列表快照与点选跳播。 */
     fun queueSnapshot() = queue.queueSnapshot()
@@ -2219,45 +2221,50 @@ class PlayerViewModel(
     private var prefetchAssetsJob: Job? = null
 
     /**
-     * fix128 下一首歌词/封面预取：起播成功后后台拉下一首
-     * 歌词入缓存、预热封面图，切歌即显；失败吞掉不阻塞，
-     * 切歌取消旧预取。直链预取在 PlaybackQueue。
+     * fix128 下一首歌词/封面预取，fix201 扩下 2 首：起播成功
+     * 后后台拉接下来 2 首歌词入缓存、预热封面图，切歌即显；
+     * 失败吞掉不阻塞，切歌取消旧预取。直链预取在 PlaybackQueue。
      */
     private fun prefetchNextAssets() {
-        val next = queue.peekNextTrack() ?: return
-        val badge = next.sources.firstOrNull() ?: return
+        // fix201 下 2 首（模式感知：随机预选/列表循环绕回/
+        // 单曲不预取他歌），与队列直链预取同一目标集
+        val targets = queue.peekUpcomingTracks()
+        if (targets.isEmpty()) return
         prefetchAssetsJob?.cancel()
         prefetchAssetsJob = viewModelScope.launch {
             delay(8_000)
-            // 封面预缓存：走 Coil 同一缓存（URL 直拉不进
-            // Coil 缓存，切歌仍要重下）；曲目无封面从原始
-            // PluginTrack 补
-            val cover = next.coverUrl?.takeIf { it.isNotBlank() }
-                ?: trackOf(badge)?.coverUrl
-            cover?.takeIf { it.startsWith("http") }?.let { url ->
-                runCatching { coverPrefetch(url) }
-            }
-            if (badge.kind != BadgeKind.ONLINE) return@launch
-            if (prefetchedLyrics.containsKey(badge.locator))
-                return@launch
-            val plugin = badge.pluginId?.let { id ->
-                pluginManager.playPlugins()
-                    .firstOrNull { it.manifest.id == id }
-            } ?: return@launch
-            val pluginTrack = trackOf(badge) ?: return@launch
-            val json = runCatching {
-                plugin.lyricJson(pluginTrack)
-            }.getOrNull()
-            if (!json.isNullOrBlank()) {
-                prefetchedLyrics[badge.locator] = json
-                next.recordingId?.let { rid ->
-                    val lines = runCatching {
-                        parseLyricJson(json)
-                    }.getOrNull()
-                    if (!lines.isNullOrEmpty()) runCatching {
-                        lyricCache.put(rid, json,
-                            wordTimed = lines.any {
-                                it.words.isNotEmpty() })
+            for (next in targets) {
+                val badge = next.sources.firstOrNull() ?: continue
+                // 封面预缓存：走 Coil 同一缓存（URL 直拉不进
+                // Coil 缓存，切歌仍要重下）；曲目无封面从原始
+                // PluginTrack 补
+                val cover = next.coverUrl?.takeIf { it.isNotBlank() }
+                    ?: trackOf(badge)?.coverUrl
+                cover?.takeIf { it.startsWith("http") }?.let { url ->
+                    runCatching { coverPrefetch(url) }
+                }
+                if (badge.kind != BadgeKind.ONLINE) continue
+                if (prefetchedLyrics.containsKey(badge.locator))
+                    continue
+                val plugin = badge.pluginId?.let { id ->
+                    pluginManager.playPlugins()
+                        .firstOrNull { it.manifest.id == id }
+                } ?: continue
+                val pluginTrack = trackOf(badge) ?: continue
+                val json = runCatching {
+                    plugin.lyricJson(pluginTrack)
+                }.getOrNull()
+                if (!json.isNullOrBlank()) {
+                    prefetchedLyrics[badge.locator] = json
+                    next.recordingId?.let { rid ->
+                        val lines = runCatching {
+                            parseLyricJson(json)
+                        }.getOrNull()
+                        if (!lines.isNullOrEmpty()) runCatching {
+                            lyricCache.put(rid, json,
+                                wordTimed = lines.any {
+                                    it.words.isNotEmpty() })
+                        }
                     }
                 }
             }

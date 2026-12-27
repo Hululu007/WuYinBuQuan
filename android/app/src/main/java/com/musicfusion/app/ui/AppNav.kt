@@ -3045,6 +3045,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             playerStyle = themeSettings.playerStyle,
                             dataSaver = playbackSettings.dataSaver,
                             manualBitrateKbps = playbackSettings.manualBitrateKbps,
+                            prebufferMode = playbackSettings.prebufferMode,
                             sleepTimer = sleepTimer,
                             recognitionSettings = recognitionSettingsState,
                             recognitionProvidersLabel =
@@ -3694,6 +3695,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             container.playbackSettingsStore::setDataSaver,
                         onManualBitrateChange =
                             container.playbackSettingsStore::setManualBitrateKbps,
+                        onPrebufferModeChange =
+                            container.playbackSettingsStore::setPrebufferMode,
                         onSleepTimer = { minutes ->
                             container.playerViewModel.setSleepTimer(minutes)
                             // 与电台睡眠定时互斥：设定歌曲即取消电台
