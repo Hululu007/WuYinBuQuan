@@ -2746,7 +2746,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             .recognitionSettingsStore::setExperimentalEnabled,
                         onTestRecognitionProviders = {
                             scope.launch {
-                                recognitionProvidersLabel = runCatching {
+                                recognitionProvidersLabel = runCatching<String> {
                                     val client = container.syncManager
                                         .client()
                                         ?: return@runCatching
@@ -2758,11 +2758,11 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                             "（无多平台），请更新服务器"
                                     else engine.providers.joinToString(
                                         "\n") { p ->
-                                        "${p.label}：" +
-                                            if (p.available) "可用"
-                                            else if (p.configured)
-                                                "已配置待接入"
-                                            else "未配置"
+                                        p.label + "：" + when {
+                                            p.available -> "可用"
+                                            p.configured -> "已配置待接入"
+                                            else -> "未配置"
+                                        }
                                     }
                                 }.getOrElse {
                                     "查询失败：${it.message ?: "未知错误"}"

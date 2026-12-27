@@ -2170,7 +2170,7 @@ fun MineScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    // fix171 提供资源标记：歌曲/MV/K歌/电台有才标
+                    // fix171 提供资源标记、fix174 补曲谱：歌曲/MV/K歌/曲谱/电台有才标
                     // （能力探测+声明为准，音悦台 MV 本体、电台类
                     // 平台一并标清，不再只报 MV推荐有无）。
                     val manifest = state.pluginManifests[plugin.id]
@@ -2186,6 +2186,10 @@ fun MineScreen(
                         if (com.musicfusion.app.plugin.PluginCapability
                                 .ACCOMPANIMENT in plugin.capabilities)
                             add("K歌")
+                        if (com.musicfusion.app.plugin.PluginCapability.SCORE in
+                            plugin.capabilities ||
+                            com.musicfusion.app.plugin.isScorePlatform(
+                                plugin.name)) add("曲谱")
                         if (com.musicfusion.app.plugin.PluginCapability.RADIO in
                             plugin.capabilities ||
                             com.musicfusion.app.plugin.isRadioPlatform(
@@ -4386,4 +4390,5 @@ private fun capabilityLabel(
     com.musicfusion.app.plugin.PluginCapability.MV -> "MV"
     com.musicfusion.app.plugin.PluginCapability.ACCOMPANIMENT -> "伴奏"
     com.musicfusion.app.plugin.PluginCapability.RADIO -> "电台"
+    com.musicfusion.app.plugin.PluginCapability.SCORE -> "曲谱"
 }

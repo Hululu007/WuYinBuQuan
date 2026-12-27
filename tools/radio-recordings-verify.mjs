@@ -244,10 +244,10 @@ try {
   const range = await streamBytes(recId, undefined, "bytes=10-109");
   check("录满 3s→done：size>0、format mp3、全量/Range 逐字节一致", () => {
     assert.equal(done.status, "done", JSON.stringify(done));
-    assert.ok(done.sizeBytes > 0);
+    assert.ok(done.sizeBytes > 0, `done sizeBytes=${done.sizeBytes}`);
     assert.equal(done.format, "mp3");
     assert.equal(done.contentType, "audio/mpeg");
-    assert.ok(done.durationSec >= 1 && done.durationSec <= 3);
+    assert.ok(done.durationSec >= 1 && done.durationSec <= 3, `durationSec=${done.durationSec}`);
     assert.equal(full.status, 200);
     assert.equal(full.bytes.length, done.sizeBytes);
     assert.ok(full.bytes.equals(patternSlice(0, done.sizeBytes)),
@@ -283,7 +283,7 @@ try {
   check("PLS 播放列表一层解析后录制 done", () => {
     assert.equal(plsCreated.status, 201);
     assert.equal(plsDone.status, "done", JSON.stringify(plsDone));
-    assert.ok(plsDone.sizeBytes > 0);
+    assert.ok(plsDone.sizeBytes > 0, `pls sizeBytes=${plsDone.sizeBytes}`);
     assert.equal(plsDone.format, "mp3");
   });
 
@@ -363,8 +363,8 @@ try {
     ["done", "failed"]);
   check("定时任务到点自动开录并录满→done", () => {
     assert.equal(timedDone.status, "done", JSON.stringify(timedDone));
-    assert.ok(timedDone.sizeBytes > 0);
-    assert.ok(timedDone.startedAt >= timed.body.recording.startAt);
+    assert.ok(timedDone.sizeBytes > 0, `timed sizeBytes=${timedDone.sizeBytes}`);
+    assert.ok(Date.parse(timedDone.startedAt) >= Date.parse(timed.body.recording.startAt), `startedAt=${timedDone.startedAt} startAt=${timed.body.recording.startAt}`);
   });
 
   // ---------- 录制中 stop→done 保留部分；录制中删除 409 ----------
@@ -375,7 +375,7 @@ try {
   await waitStatus(manualId, ["recording"]);
   for (let i = 0; i < 200; i++) {
     const cur = await call(`/api/radio/recordings/${manualId}`);
-    if (cur.body.recording.sizeBytes > 0) break;
+    if (cur.body.recording.sizeBytes >= 8192) break;
     await sleep(150);
   }
   const deleteWhileRecording = await call(
@@ -388,7 +388,7 @@ try {
     assert.equal(stoppedManual.status, 200);
     const rec = stoppedManual.body.recording;
     assert.equal(rec.status, "done");
-    assert.ok(rec.sizeBytes > 0);
+    assert.ok(rec.sizeBytes > 0, `manual sizeBytes=${rec.sizeBytes}`);
     assert.equal(manualBytes.status, 200);
     assert.ok(manualBytes.bytes.equals(patternSlice(0, rec.sizeBytes)));
   });

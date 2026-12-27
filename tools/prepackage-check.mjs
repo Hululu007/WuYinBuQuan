@@ -112,6 +112,24 @@ else fail("android.yml 缺 testDebugUnitTest");
   if (!bad) ok("@Composable 只标函数（静态签名核对）");
 }
 
+// 4c) fix174 静态类型核对：String 状态赋值 runCatching 必须显式
+// runCatching<String>。fix173 AppNav recognitionProvidersLabel =
+// runCatching { return@runCatching ... joinToString } 泛型推断为
+// Any，字符串断言式 verify 没拦住、CI compileDebugKotlin 才爆。
+{
+  let bad = 0;
+  for (const file of walk(join(root, "android"), [".kt"])) {
+    const lines = readFileSync(file, "utf8").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      if (/\b\w*Label\s*=\s*runCatching\s*\{/.test(lines[i])) {
+        fail(`String 状态 runCatching 未显式 <String> ${relative(root, file)}:${i + 1}`);
+        bad++;
+      }
+    }
+  }
+  if (!bad) ok("String 状态 runCatching 显式类型（静态核对）");
+}
+
 // 5) 全部 verify 脚本（quick 跳过）
 if (quick) {
   console.log("skip verify 脚本（--quick，打包交付不许用）");

@@ -18,7 +18,7 @@ package com.musicfusion.app.plugin
  * mv / accompaniment 亦无 LX 通道，默认空实现。
  */
 enum class PluginCapability {
-    SEARCH, PLAY, LYRIC, DOWNLOAD, MV, ACCOMPANIMENT, RADIO
+    SEARCH, PLAY, LYRIC, DOWNLOAD, MV, ACCOMPANIMENT, RADIO, SCORE
 }
 
 enum class PluginFormat { MUSICFREE, LX }
@@ -56,9 +56,25 @@ fun isRadioPlatform(name: String, types: List<String> = emptyList()): Boolean =
         listOf("电台", "广播", "FM", "听音").any { name.contains(it) }
 
 /**
- * fix171 平台提供资源标记：歌曲/MV/K歌/电台，有才标。
- * 歌曲=可搜索或可取链；MV=MV 能力/mvUrl/推荐通道/音悦台
- * MV 本体；K歌=伴奏能力；电台=RADIO 能力或电台类平台。
+ * fix174 曲谱类平台识别（名称含曲谱类词或声明曲谱搜索类型）。
+ * 注意 MusicFree 的 sheet 是歌单不是曲谱，sheetMusic 是
+ * 歌单内曲目，均不得据此标曲谱；声明类型只认
+ * score/tab/notation。
+ */
+fun isScorePlatform(name: String, types: List<String> = emptyList()): Boolean =
+    types.any { it == "score" || it == "tab" || it == "notation" } ||
+        listOf("曲谱", "吉他谱", "钢琴谱", "简谱", "五线谱", "有谱么")
+            .any { name.contains(it) }
+
+/**
+ * fix171 平台提供资源标记、fix174 补曲谱：歌曲/MV/K歌/曲谱/电台，
+ * 有才标。歌曲=可搜索或可取链；MV=MV 能力/mvUrl/推荐通道/音悦台
+ * MV 本体；K歌=伴奏能力；电台=RADIO 能力或电台类平台；
+ * 曲谱=SCORE 能力（曲谱方法探测）或曲谱类平台/声明类型。
+ * 2026-12-27 核查私有订阅 87 插件：无一提供真曲谱
+ * （曲谱/吉他谱/钢琴谱/简谱/五线谱/乐谱/和弦零命中，
+ * sheetMusic 实为歌单曲目），故当前无插件标曲谱、不假标，
+ * 仅补探测框架，后续真曲谱插件导入即自动标。
  */
 fun PluginManifest.resourceLabels(): List<String> = buildList {
     if (PluginCapability.SEARCH in capabilities ||
@@ -67,6 +83,8 @@ fun PluginManifest.resourceLabels(): List<String> = buildList {
         hasMvRecommend || isMvMusicPlatform(name) ||
         supportedSearchTypes.any { it == "mv" || it == "video" }) add("MV")
     if (PluginCapability.ACCOMPANIMENT in capabilities) add("K歌")
+    if (PluginCapability.SCORE in capabilities ||
+        isScorePlatform(name, supportedSearchTypes)) add("曲谱")
     if (PluginCapability.RADIO in capabilities ||
         isRadioPlatform(name, supportedSearchTypes)) add("电台")
 }

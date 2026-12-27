@@ -165,7 +165,7 @@ data class DiscoverUiState(
     val playlistCount: Int = 0,
     /** 在线音乐子分类：已启用且支持在线内容的插件名。 */
     val onlinePlugins: List<String> = emptyList(),
-    /** fix171 平台名 -> 提供资源标记（歌曲/MV/K歌/电台）。 */
+    /** fix171 平台名 -> 提供资源标记（歌曲/MV/K歌/曲谱/电台，fix174 补曲谱）。 */
     val pluginResourceLabels: Map<String, List<String>> = emptyMap(),
     /** fix105 三段各自有资源的插件名（无数据/无能力不进下拉）。 */
     val playlistPlugins: List<String> = emptyList(),

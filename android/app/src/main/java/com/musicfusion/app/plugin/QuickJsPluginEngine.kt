@@ -222,6 +222,13 @@ class QuickJsPluginEngine(
               userVariables: safe(() =>
                 Array.isArray(p.userVariables)
                   ? p.userVariables : [], []),
+              // fix174 曲谱方法探测：只认曲谱专名方法，
+              // getSheetMusicById/sheetMusic 是歌单曲目不算。
+              hasScore: hasFn("getScore") || hasFn("searchScore") ||
+                hasFn("getMusicScore") || hasFn("getNotation") ||
+                hasFn("getTab") || hasFn("searchTab") ||
+                hasFn("getGuitarTab") || hasFn("getChord") ||
+                hasFn("searchChord"),
               hasAccompaniment: hasFn("accompaniment") ||
                 hasFn("searchAccompaniment") ||
                 hasFn("getAccompaniment") ||
@@ -264,6 +271,10 @@ class QuickJsPluginEngine(
             caps += PluginCapability.RADIO
         if (m.optBoolean("hasAccompaniment"))
             caps += PluginCapability.ACCOMPANIMENT
+        // fix174 曲谱能力：曲谱方法/声明类型/曲谱类平台名
+        if (m.optBoolean("hasScore") ||
+            isScorePlatform(platform, declaredTypes))
+            caps += PluginCapability.SCORE
         val manifest = PluginManifest(
             id = "musicfree:$platform",
             name = platform,

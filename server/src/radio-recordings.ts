@@ -705,12 +705,6 @@ async function runRecording(
     jobs.delete(id);
     return;
   }
-  job.deadlineTimer = setTimeout(() => {
-    if (!job.stopReason) job.stopReason = "duration";
-    controller.abort();
-  }, recordDurationSec * 1000);
-  job.deadlineTimer.unref?.();
-
   let sizeBytes = 0;
   let format: RadioRecordingFormat | null = null;
   let contentType: string | null = null;
@@ -775,6 +769,13 @@ async function runRecording(
       file_name: fileName,
     });
     writer = createWriteStream(partPath);
+    // fix174 录制时长从响应到达/开始落盘起算：旧口径在 fetch 前
+    // 起表，CI 慢速连接耗时吃掉录制窗口致 size/duration 断言抖动。
+    job.deadlineTimer = setTimeout(() => {
+      if (!job.stopReason) job.stopReason = "duration";
+      controller.abort();
+    }, recordDurationSec * 1000);
+    job.deadlineTimer.unref?.();
     const out = writer;
     const writePiece = async (piece: Buffer): Promise<void> => {
       if (!out.write(piece)) {
