@@ -1,0 +1,18 @@
+import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
+const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.80"')&&read("android/app/build.gradle.kts").includes("?: 480000"),"version 0.4.80/480000");
+const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
+const fs=ps.slice(ps.indexOf("private fun FullscreenLyricPlayer"),ps.indexOf("private fun LyricOffsetPanel"));
+ok(fs.includes("titleLeading = {")&&fs.includes("ic_player_back"),"歌词全屏返回图标在歌名行左侧槽位");
+ok(fs.includes("titleTrailing = {")&&fs.includes("ic_lyric_adjust"),"歌词全屏歌词调整图标在歌名行右侧槽位");
+ok(!fs.includes("Box(modifier = Modifier.weight(1f))"),"全屏不再整块标题夹在两图标之间挤来源行");
+ok(fs.includes("statusBarsPadding()"),"歌词全屏标题避状态栏保持 fix142");
+const tb=ps.slice(ps.indexOf("private fun PlayerTitleBlock"),ps.indexOf("private fun FullscreenLyricPlayer"));
+ok(tb.includes("titleLeading: (@Composable () -> Unit)? = null"),"标题块左右槽位默认空详情页不变");
+ok((tb.match(/Modifier\.size\(48\.dp\)/g)||[]).length>=2,"歌名行两侧图标固定48dp触控区");
+ok(tb.includes("verticalAlignment = Alignment.CenterVertically"),"图标与歌名行垂直居中");
+ok(tb.includes("Modifier.weight(1f, fill = false)"),"来源名权重单行省略保音质胶囊");
+const qd=read("android/app/src/main/java/com/musicfusion/app/ui/QualityDropdown.kt");
+ok((qd.match(/maxLines = 1, softWrap = false/g)||[]).length>=3,"音质胶囊文字横向单行不竖排");
+ok(read("docs/decisions.md").includes("fix167"),"decisions fix167");
+console.log(`fix167 verify ${n} checks passed`);

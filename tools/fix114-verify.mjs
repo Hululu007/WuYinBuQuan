@@ -13,8 +13,8 @@ let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const ui = "android/app/src/main/java/com/musicfusion/app/ui/";
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.4.79"') && gradle.includes("?: 479000"),
-  "version 0.4.79/479000");
+ok(gradle.includes('?: "0.4.80"') && gradle.includes("?: 480000"),
+  "version 0.4.80/480000");
 const stamp = read(ui + "SourceStamp.kt");
 ok(stamp.includes("StampRing") && !stamp.includes(".border("),
   "印戳去边框保留分色（fix136用户定，取代双圈外环）");

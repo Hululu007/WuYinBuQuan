@@ -742,6 +742,11 @@ private fun PlayerTitleBlock(
     onPlayQualityChange:
         (com.musicfusion.app.plugin.QualityTier) -> Unit = {},
     onSwitchSource: () -> Unit = {},
+    // fix167 歌词全屏把返回/歌词调整移到歌名行左右两端，
+    // 与歌名垂直居中，不再挤占歌手/来源音质行的宽度；
+    // 经典/舞台不传槽位，标题布局与原来完全一致
+    titleLeading: (@Composable () -> Unit)? = null,
+    titleTrailing: (@Composable () -> Unit)? = null,
 ) {
   // fix129 标题块自带 Column：歌词全屏放在 Box 里时三行
   // 不再同位重叠（经典/舞台在 Column 里原本靠父级排布）
@@ -749,7 +754,7 @@ private fun PlayerTitleBlock(
     modifier = Modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    Text(
+    if (titleLeading == null && titleTrailing == null) Text(
         state.title,
         fontSize = titleSize, lineHeight = titleSize,
         fontWeight = FontWeight.Bold,
@@ -758,7 +763,30 @@ private fun PlayerTitleBlock(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth(),
-    )
+    ) else Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 两侧图标各占固定 48dp 触控区，长歌名在中间省略
+        Box(modifier = Modifier.size(48.dp),
+            contentAlignment = Alignment.Center) {
+            titleLeading?.invoke()
+        }
+        Text(
+            state.title,
+            fontSize = titleSize, lineHeight = titleSize,
+            fontWeight = FontWeight.Bold,
+            color = tokens.onBackground,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Box(modifier = Modifier.size(48.dp),
+            contentAlignment = Alignment.Center) {
+            titleTrailing?.invoke()
+        }
+    }
     if (state.artistText.isNotBlank()) Text(
         state.artistText,
         fontSize = artistSize, lineHeight = artistSize,
@@ -784,10 +812,14 @@ private fun PlayerTitleBlock(
                     contentDescription = "换源", tint = muted,
                     modifier = Modifier.size(20.dp))
             }
+            // fix167 来源名带权重：音质胶囊先按固有宽测量，
+            // 长插件名（如拾光·酷我音乐（夏·立夏））单行
+            // 省略，胶囊不被挤窄竖排
             if (state.sourceName.isNotBlank()) Text(
                 state.sourceName + " · ",
                 fontSize = artistSize, color = muted, maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
             QualityDropdown(
                 selected = playQuality,
@@ -808,7 +840,8 @@ private fun PlayerTitleBlock(
                 modifier = Modifier.size(20.dp))
         }
         Text(state.sourceLabel, fontSize = artistSize, color = muted,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false))
     }
   }
 }
@@ -852,39 +885,42 @@ private fun FullscreenLyricPlayer(
     // fix82 自适应屏高：小屏压缩歌词窗，控制区不溢出屏外
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(tokens.screenPadding)) { // fix142 标题下移避状态栏
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    painterResource(R.drawable.ic_player_back),
-                    contentDescription = "返回播放详情",
-                    tint = tokens.onBackground,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-            Box(modifier = Modifier.weight(1f)) {
-                PlayerTitleBlock(
-                    state, tokens, muted = tokens.onSurfaceMuted,
-                    titleSize = tokens.playerTitleSize, // fix142 歌名字体放大
-                    artistSize = tokens.bodySize,
-                    playQuality = playQuality,
-                    onPlayQualityChange = onPlayQualityChange,
-                    onSwitchSource = onSwitchSource,
-                )
-            }
-            // fix157 右上上下箭头组合图标示意歌词调整（原齿轮）
-            IconButton(onClick = { lyricSettingsOpen = !lyricSettingsOpen }) {
-                Icon(
-                    painterResource(R.drawable.ic_lyric_adjust),
-                    contentDescription = "歌词调整",
-                    tint = if (lyricSettingsOpen) tokens.primary
-                        else tokens.onBackground,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-        }
+        // fix167 返回/歌词调整移到歌名行左右两端垂直居中，
+        // 歌手行与来源+音质行整行可用，长插件名不再把
+        // 音质胶囊挤成竖排（用户 2026-12-27 截图方案）
+        PlayerTitleBlock(
+            state, tokens, muted = tokens.onSurfaceMuted,
+            titleSize = tokens.playerTitleSize, // fix142 歌名字体放大
+            artistSize = tokens.bodySize,
+            playQuality = playQuality,
+            onPlayQualityChange = onPlayQualityChange,
+            onSwitchSource = onSwitchSource,
+            titleLeading = {
+                IconButton(onClick = onBack,
+                    modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        painterResource(R.drawable.ic_player_back),
+                        contentDescription = "返回播放详情",
+                        tint = tokens.onBackground,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            },
+            titleTrailing = {
+                // fix157 上下箭头组合图标示意歌词调整（原齿轮）
+                IconButton(
+                    onClick = { lyricSettingsOpen = !lyricSettingsOpen },
+                    modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        painterResource(R.drawable.ic_lyric_adjust),
+                        contentDescription = "歌词调整",
+                        tint = if (lyricSettingsOpen) tokens.primary
+                            else tokens.onBackground,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            },
+        )
         // fix77 顶部锚定：首行距标题固定26dp起排，不再 weight
         // Box 垂直居中；多余高度由下方 Spacer(weight) 吸收，
         // 落在功能框与控制区之间，控制区钉底

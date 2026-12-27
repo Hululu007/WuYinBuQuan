@@ -58,17 +58,22 @@ fun QualityDropdown(
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // fix167 胶囊文字横向单行绝不折行竖排，长来源名
+            // 由来源文字省略让位（PlayerTitleBlock 权重）
             Text(
                 QualityLogic.label(selected),
                 fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 color = tokens.onSurface,
+                maxLines = 1, softWrap = false,
             )
             Text(
                 " ▾", fontSize = 13.sp, color = tokens.primary,
+                maxLines = 1, softWrap = false,
             )
             if (actual != null && actual != selected) Text(
                 "（实际 ${QualityLogic.label(actual)}）",
                 fontSize = 11.5.sp, color = tokens.onSurfaceMuted,
+                maxLines = 1, softWrap = false,
             )
         }
         DropdownMenu(

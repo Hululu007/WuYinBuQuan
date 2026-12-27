@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.79"')&&read("android/app/build.gradle.kts").includes("?: 479000"),"version 0.4.79/479000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.80"')&&read("android/app/build.gradle.kts").includes("?: 480000"),"version 0.4.80/480000");
 const act=read("android/app/src/main/java/com/musicfusion/app/ui/TrackCardActions.kt");
 for(const t of ["添加到播放列表","添加到歌单","添加到收藏","下载"])ok(act.includes(`contentDescription = "${t}"`),"图标直达 "+t);
 ok(read("android/app/src/main/res/drawable/ic_track_add_playlist.xml").includes("添加到歌单"),"歌单图标资源");

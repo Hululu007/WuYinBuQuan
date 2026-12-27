@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.79"')&&read("android/app/build.gradle.kts").includes("?: 479000"),"version 0.4.79/479000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.80"')&&read("android/app/build.gradle.kts").includes("?: 480000"),"version 0.4.80/480000");
 const bg=read("android/app/src/main/res/drawable/splash_background.xml");
 ok(bg.includes("@drawable/ic_launcher_foreground")&&!bg.includes("@mipmap/ic_launcher"),"原生开屏背景用前景PNG不用自适应图标");
 const th=read("android/app/src/main/res/values-v31/themes.xml");
