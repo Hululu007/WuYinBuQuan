@@ -54,7 +54,7 @@ import kotlin.math.pow
  */
 @OptIn(UnstableApi::class)
 class KaraokePlayer(
-    context: Context,
+    private val context: Context,
     private val scope: CoroutineScope,
     private val onError: (String) -> Unit = {},
     /** 非致命降级提示（如人声轨失败降纯伴奏，伴奏继续播）。 */
@@ -136,7 +136,11 @@ class KaraokePlayer(
     val isVocalReductionPending: Boolean
         get() = tier == AccompanimentTier.VOCAL_REDUCTION
 
+    /** fix204 媒体会话委托播放器（伴奏轨，进度/状态真源）。 */
+    val sessionPlayer: Player get() = accompanimentPlayer
+
     init {
+        PlaybackService.attachKaraokePlayer(this)
         accompanimentPlayer.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 // 伴奏轨失败即整首停：人声轨同步暂停，
@@ -212,6 +216,8 @@ class KaraokePlayer(
         }
         applyVolumes()
         applyPlaybackParameters()
+        // fix204 K歌出声确保媒体会话服务在跑（锁屏/通知栏接管）
+        PlaybackService.ensureStarted(context)
         accompanimentPlayer.play()
         if (hasVocalTrack) vocalPlayer.play()
         startSyncLoop()

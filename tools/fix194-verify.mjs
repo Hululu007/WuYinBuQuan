@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.23"')&&read("android/app/build.gradle.kts").includes("?: 523000"),"v0.5.17/523000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.24"')&&read("android/app/build.gradle.kts").includes("?: 524000"),"v0.5.17/524000");
 // 八个底部菜单页根容器顶部间距同构：top = tokens.screenPadding（K歌四边 padding 同值）
 const topPad="padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding)";
 const pages=[["发现","DiscoverScreen.kt"],["我的","LibraryScreen.kt"],["MV","MvChannelScreen.kt"],["演奏","PerformanceScreen.kt"],["写歌","WriteSongScreen.kt"],["电台","RadioScreen.kt"],["设置","MineScreen.kt"]];
@@ -15,7 +15,7 @@ for(const file of ["PerformanceScreen.kt","WriteSongScreen.kt"]){
   const src=read(`android/app/src/main/java/com/musicfusion/app/ui/${file}`);
   ok(!src.includes(".padding(horizontal = tokens.screenPadding)"),`${file} 无 horizontal-only 根间距`);
 }
-ok(read("server/src/version.ts").includes('"0.5.23"')&&read("server/src/version.ts").includes('"fix203"'),"期望服务器 v0.5.17");
+ok(read("server/src/version.ts").includes('"0.5.24"')&&read("server/src/version.ts").includes('"fix204"'),"期望服务器 v0.5.17");
 ok(read("docs/decisions.md").includes("fix196（v0.5.16"),"decisions 记录");
 console.log(`fix194-verify ${n} 项全过`);
 // 追加：下载弹窗保存位置入口+跳转+返回恢复

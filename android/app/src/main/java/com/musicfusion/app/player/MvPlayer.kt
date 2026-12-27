@@ -1,7 +1,9 @@
 package com.musicfusion.app.player
 
 import android.content.Context
+import android.net.Uri
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -24,7 +26,7 @@ import kotlinx.coroutines.launch
  * 进度真源始终是歌曲位置（songPositionMs 注入），切 MV 不换歌不丢队列。
  */
 class MvPlayer(
-    context: Context,
+    private val context: Context,
     private val scope: CoroutineScope,
     /** 歌曲当前进度（真源），同步循环每 500ms 读取。 */
     private val songPositionMs: () -> Long,
@@ -51,7 +53,38 @@ class MvPlayer(
     /** fix94 用户倍速：漂移校正在此基础上微调，不再打回 1x。 */
     private var userSpeed: Float = 1f
 
+    /**
+     * fix204 锁屏/通知栏元数据：MV 出声时媒体会话切到本播放器
+     * （PlaybackService.setMvSessionActive），会话经 ForwardingPlayer
+     * 读 [sessionMetadata] 显示 MV 歌名/歌手/封面，不再残留
+     * 上一首听歌。宿主 setMvDetail 时下发，load 前后均可。
+     */
+    @Volatile private var sessionTitle: String = ""
+    @Volatile private var sessionArtist: String = ""
+    @Volatile private var sessionArtworkUrl: String? = null
+
+    fun updateSessionMetadata(
+        title: String, artist: String, artworkUrl: String?,
+    ) {
+        sessionTitle = title
+        sessionArtist = artist
+        sessionArtworkUrl = artworkUrl
+    }
+
+    fun sessionMetadata(): MediaMetadata = MediaMetadata.Builder()
+        .setTitle(sessionTitle.takeIf { it.isNotBlank() })
+        .setArtist(sessionArtist.takeIf { it.isNotBlank() })
+        .setArtworkUri(sessionArtworkUrl?.takeIf { it.isNotBlank() }
+            ?.let { Uri.parse(it) })
+        // fix204 MV 当前歌词行作副标题与桌面歌词同源滚动
+        .setSubtitle(PlaybackService.currentLyricLine
+            .takeIf { it.isNotBlank() })
+        .setDisplaySubtitle(PlaybackService.currentLyricLine
+            .takeIf { it.isNotBlank() })
+        .build()
+
     init {
+        PlaybackService.attachMvPlayer(this)
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 onError(error.message ?: "MV 播放失败")
@@ -89,7 +122,14 @@ class MvPlayer(
         player.setPlaybackSpeed(1f)
         httpFactory.setDefaultRequestProperties(headers)
         player.volume = if (audioMode == MvAudioMode.MV_AUDIO) 1f else 0f
-        player.setMediaItem(MediaItem.fromUri(url))
+        // fix204 MV 出声即确保媒体会话服务在跑（无听歌前置时
+        // 锁屏/通知栏也要有 MV 会话），元数据随 MediaItem 一并带上
+        if (audioMode == MvAudioMode.MV_AUDIO) {
+            PlaybackService.ensureStarted(context)
+        }
+        player.setMediaItem(
+            MediaItem.Builder().setUri(url)
+                .setMediaMetadata(sessionMetadata()).build())
         player.prepare()
         val target = startPositionMs
             ?: songToMvPositionMs(songPositionMs(), offsetMs)

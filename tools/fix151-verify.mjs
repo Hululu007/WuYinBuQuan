@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.23"')&&read("android/app/build.gradle.kts").includes("?: 523000"),"version 0.5.6/523000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.24"')&&read("android/app/build.gradle.kts").includes("?: 524000"),"version 0.5.6/524000");
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
 ok(vm.includes("ONLINE_CACHE_TTL_MS")&&vm.includes("tryApplyDiskCache"),"发现缓存时效+套用");
 ok(vm.includes('.put("savedAt"')&&vm.includes('.put("sig"')&&vm.includes('.put("raw", sh.rawJson)'),"落盘带时间签名源对象");

@@ -43,6 +43,8 @@ import com.musicfusion.app.download.DownloadRequest
 import com.musicfusion.app.plugin.PluginBackupExport
 import com.musicfusion.app.plugin.PluginBackupImportResult
 import com.musicfusion.app.plugin.QualityTier
+import com.musicfusion.app.player.PlaybackService
+import com.musicfusion.app.player.PlaybackSessionMode
 import com.musicfusion.app.settings.QualityLogic
 import com.musicfusion.app.sync.SyncResult
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
@@ -1855,6 +1857,46 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 isPlaying = false,
             )
         else -> null
+    }
+    // fix204 五模式媒体会话与胶囊同源：K歌/电台/演奏由胶囊
+    // 会话下发接管锁屏/通知栏；MV 出声由 PlayerViewModel
+    // 状态机下发（动态背景歌曲出声不抢会话）；无会话回听歌
+    // （电台录制回放会话由 RadioPlayer 下发，不在此覆盖）。
+    val radioRecordingSession by container.radioPlayer
+        .playingRecordingId.collectAsState()
+    LaunchedEffect(nowPlayingSession, radioRecordingSession) {
+        when (nowPlayingSession?.mode) {
+            NowPlayingMode.KARAOKE -> PlaybackService.setSessionMode(
+                PlaybackSessionMode.KARAOKE,
+                title = nowPlayingSession.title,
+                artist = nowPlayingSession.subtitle,
+                subtitle = "K歌",
+            )
+            NowPlayingMode.RADIO -> PlaybackService.setSessionMode(
+                PlaybackSessionMode.RADIO,
+                title = nowPlayingSession.title,
+                artist = radioPlayingSession?.country.orEmpty(),
+                subtitle = "直播",
+                artworkUrl = radioPlayingSession?.faviconUrl,
+            )
+            NowPlayingMode.PERFORMANCE ->
+                PlaybackService.setSessionMode(
+                    PlaybackSessionMode.PERFORMANCE,
+                    title = nowPlayingSession.title,
+                    subtitle = "演奏",
+                )
+            NowPlayingMode.MV, NowPlayingMode.SONG -> Unit
+            null -> if (radioRecordingSession == null) {
+                PlaybackService.setSessionMode(PlaybackSessionMode.SONG)
+            }
+        }
+    }
+    // fix204 K歌当前歌词行下发会话副标题，与桌面歌词同源
+    LaunchedEffect(karaokeState.currentLyric, nowPlayingSession?.mode) {
+        if (nowPlayingSession?.mode == NowPlayingMode.KARAOKE) {
+            PlaybackService.setCurrentLyricLine(
+                karaokeState.currentLyric)
+        }
     }
     val miniPlayerBar: @Composable (Boolean) -> Unit = { transparent ->
         MiniPlayerBar(

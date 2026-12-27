@@ -11,6 +11,8 @@ import com.musicfusion.app.data.db.AppDatabase
 import com.musicfusion.app.data.db.AppSettingRow
 import com.musicfusion.app.data.db.RadioStationRow
 import com.musicfusion.app.plugin.HostNetwork
+import com.musicfusion.app.player.PlaybackService
+import com.musicfusion.app.player.PlaybackSessionMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -388,7 +390,7 @@ data class RadioSleepTimerState(
  * 流打不开/断流经 [playbackError] 明示，不再静默装作在播。
  */
 class RadioPlayer(
-    context: Context,
+    private val context: Context,
     private val scope: CoroutineScope,
 ) {
     private val httpFactory = DefaultHttpDataSource.Factory()
@@ -413,7 +415,11 @@ class RadioPlayer(
 
     val isPlaying: Boolean get() = player.isPlaying
 
+    /** fix204 媒体会话委托播放器（直播/录制回放进度状态真源）。 */
+    val sessionPlayer: Player get() = player
+
     init {
+        PlaybackService.attachRadioPlayer(this)
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _isPlaying.value = isPlaying
@@ -437,6 +443,15 @@ class RadioPlayer(
     }
 
     fun play(station: RadioStationRow) {
+        // fix204 电台接管媒体会话：锁屏/通知栏显台名/标签/台标
+        PlaybackService.ensureStarted(context)
+        PlaybackService.setSessionMode(
+            PlaybackSessionMode.RADIO,
+            title = station.name,
+            artist = station.country.orEmpty(),
+            subtitle = "直播",
+            artworkUrl = station.faviconUrl,
+        )
         // 同台同地址重播（最近播放/旋钮/台名误点）：已在播不
         // 断流重连，暂停中直接续播到直播边缘；出错/已结束/
         // 地址已变才走下面的完整重载
@@ -477,6 +492,13 @@ class RadioPlayer(
      */
     fun playRecording(recordingId: String, url: String,
                       headers: Map<String, String> = emptyMap()) {
+        // fix204 录制回放同样接管会话，不残留上一模式
+        PlaybackService.ensureStarted(context)
+        PlaybackService.setSessionMode(
+            PlaybackSessionMode.RADIO,
+            title = "电台录制回放",
+            subtitle = "录制回放",
+        )
         httpFactory.setDefaultRequestProperties(headers)
         _playing.value = null
         _playbackError.value = null
@@ -519,6 +541,9 @@ class RadioPlayer(
     }
 
     fun stop() {
+        // fix204 电台停止回听歌会话（当前确为电台会话时，
+        // setSessionMode 由宿主胶囊状态随后校准）
+        PlaybackService.setSessionMode(PlaybackSessionMode.SONG)
         player.stop()
         _playing.value = null
         _playingRecordingId.value = null

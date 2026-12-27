@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.musicfusion.app.data.MergedTrackUi
 import com.musicfusion.app.data.SourceBadgeUi
 import com.musicfusion.app.player.PlaybackQueue
+import com.musicfusion.app.player.PlaybackService
 import com.musicfusion.app.player.MvAudioMode
 import com.musicfusion.app.player.MvEvent
 import com.musicfusion.app.player.MvMode
@@ -31,6 +32,7 @@ import com.musicfusion.app.ui.PlayerUiState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,7 +40,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -211,8 +216,20 @@ class PlayerViewModel(
         }
     }
 
-    /** fix200 MV 歌词在线匹配：同名命中才用，取不到保持无歌词。 */
-    private fun loadMvLyric(title: String, artistText: String) {
+    /**
+     * fix200/204 MV 歌词在线匹配：同名命中才用，取不到保持无歌词。
+     * fix204 桌面歌词只显歌名根因：旧匹配逐插件串行搜索（单插件
+     * 搜索超时15s+取词20s），排在后面的网易云等迟迟轮不到，
+     * 且关键词带 MV 歌手名（如「恐恐恐恐！」）污染搜索、标题须
+     * 逐字相等。现并行竞速+MV 来源插件优先+歌名单独兜底搜索+
+     * 标题归一化模糊命中（见 matchOnlineLyric），首轮未命中隔
+     * 4s 重试一轮（插件可能尚在恢复），桌面歌词随 MV 进度滚动。
+     */
+    private fun loadMvLyric(
+        title: String,
+        artistText: String,
+        preferredPluginName: String = "",
+    ) {
         mvLyricJob?.cancel()
         mvLyricJob = viewModelScope.launch {
             val track = MergedTrackUi(
@@ -220,18 +237,25 @@ class PlayerViewModel(
                 artists = listOf(artistText).filter { it.isNotBlank() },
                 sources = emptyList(),
             )
-            val json = matchOnlineLyric(track)
-            if (!mvDirect || _state.value.title != title) return@launch
-            val lines = json?.let {
-                runCatching { parseLyricJson(it) }.getOrNull()
-            }
-            if (!lines.isNullOrEmpty()) _state.update {
-                it.copy(
-                    lyricLines = withPseudoWords(lines),
-                    lyricStatus =
-                        com.musicfusion.app.ui.LyricStatus.LOADED,
-                    lyricSourceLabel = "MV歌词（在线匹配）",
-                )
+            repeat(2) { attempt ->
+                if (attempt > 0) delay(4_000)
+                if (!mvDirect || _state.value.title != title) return@launch
+                val json = matchOnlineLyric(track, preferredPluginName)
+                if (!mvDirect || _state.value.title != title) return@launch
+                val lines = json?.let {
+                    runCatching { parseLyricJson(it) }.getOrNull()
+                }
+                if (!lines.isNullOrEmpty()) {
+                    _state.update {
+                        it.copy(
+                            lyricLines = withPseudoWords(lines),
+                            lyricStatus =
+                                com.musicfusion.app.ui.LyricStatus.LOADED,
+                            lyricSourceLabel = "MV歌词（在线匹配）",
+                        )
+                    }
+                    return@launch
+                }
             }
         }
     }
@@ -571,6 +595,13 @@ class PlayerViewModel(
 
     private fun applyMvEvent(event: MvEvent) {
         _state.update { it.copy(mvState = reduceMvState(it.mvState, event)) }
+        // fix204 媒体会话跟随出声形态：MV 出声切 MV 播放器
+        // （锁屏/通知栏显 MV），回听歌/动态背景切回歌曲队列，
+        // 不再 MV 播放时锁屏残留上一首听歌。
+        val mvState = _state.value.mvState
+        PlaybackService.setMvSessionActive(
+            mvState.mode != MvMode.AUDIO &&
+                mvState.audioMode == MvAudioMode.MV_AUDIO)
     }
 
     /**
@@ -851,6 +882,10 @@ class PlayerViewModel(
     ) {
         detailPlugin = seed.plugin
         detailCandidate = seed.candidate
+        // fix204 MV 锁屏/通知栏元数据下发并刷新会话
+        mvPlayer?.updateSessionMetadata(
+            title, artistText, seed.coverUrl ?: seed.candidate?.coverUrl)
+        PlaybackService.refreshSessionPlayer()
         detailCandidateIndex.clear()
         _mvDetail.value = MvDetailUiState(
             title = title,
@@ -1021,7 +1056,7 @@ class PlayerViewModel(
             )
             if (!sameMv) loadMvLyric(
                 candidate.title.ifBlank { candidateUi.title },
-                candidateUi.artistText)
+                candidateUi.artistText, plugin.manifest.name)
             startProgressPolling()
         }
     }
@@ -1401,7 +1436,7 @@ class PlayerViewModel(
             )
         }
         setMvDetail(title, artistText, seed)
-        loadMvLyric(title, artistText)
+        loadMvLyric(title, artistText, seed.pluginName)
         startProgressPolling()
     }
 
@@ -1900,6 +1935,15 @@ class PlayerViewModel(
                             isPlaying = queue.isPlaying)
                     }
                 }
+                // fix204 当前歌词行下发媒体会话副标题：听歌/MV
+                // 锁屏与通知栏歌词随进度滚动，与桌面歌词同源；
+                // 无歌词行时清副标题不残留上一首。
+                val st = _state.value
+                val lineIndex = st.lyricLines.indexOfLast {
+                    it.startMs <= st.positionMs + st.lyricOffsetMs
+                }
+                PlaybackService.setCurrentLyricLine(
+                    st.lyricLines.getOrNull(lineIndex)?.text ?: "")
                 delay(250)
             }
         }
@@ -2329,24 +2373,91 @@ class PlayerViewModel(
         }
     }
 
-    /** 存量 NAS 无歌词：在线插件按歌名+歌手搜索，标题相等优先取词。 */
-    private suspend fun matchOnlineLyric(track: MergedTrackUi): String? {
-        val keyword = (track.title + " " +
-            track.artists.joinToString(" ")).trim()
+    /**
+     * 在线歌词匹配（存量 NAS 无歌词/MV 歌词共用）：fix204 改并行
+     * 竞速——旧实现逐插件串行（搜索15s+取词20s 超时叠加），
+     * 排后面的插件几分钟轮不到，MV 桌面歌词只剩歌名。现最多
+     * 6 路并行、MV 来源插件排最前、先成功胜出其余取消；每插件
+     * 先「歌名 歌手」搜、无命中再只搜歌名（MV 歌手名常是
+     * UP主/频道名，带上反而搜不到）；标题归一化后相等或互含
+     * 即命中（去括号后缀/标点/空格），歌手对上优先。
+     */
+    private suspend fun matchOnlineLyric(
+        track: MergedTrackUi,
+        preferredPluginName: String = "",
+    ): String? = coroutineScope {
         val plugins = pluginManager.searchPlugins().filter {
             com.musicfusion.app.plugin.PluginCapability.LYRIC in
                 it.manifest.capabilities
+        }.sortedByDescending {
+            it.manifest.name == preferredPluginName &&
+                preferredPluginName.isNotBlank()
         }
-        for (plugin in plugins) {
-            val page = runCatching { plugin.search(keyword, 1) }
-                .getOrNull() ?: continue
-            val hit = page.tracks.firstOrNull {
-                it.title.trim().equals(track.title.trim(), ignoreCase = true)
+        if (plugins.isEmpty()) return@coroutineScope null
+        val gate = Semaphore(6)
+        val pending = plugins.map { plugin ->
+            async {
+                gate.withPermit {
+                    matchLyricOnPlugin(plugin, track)
+                }
+            }
+        }.toMutableList()
+        var result: String? = null
+        while (pending.isNotEmpty() && result == null) {
+            val (json, done) = select {
+                pending.forEach { d -> d.onAwait { it to d } }
+            }
+            pending.remove(done)
+            if (!json.isNullOrBlank()) result = json
+        }
+        pending.forEach { it.cancel() }
+        result
+    }
+
+    /** 单插件匹配：带歌手搜不到再只搜歌名，命中取词。 */
+    private suspend fun matchLyricOnPlugin(
+        plugin: LoadedPlugin,
+        track: MergedTrackUi,
+    ): String? {
+        val keywords = listOf(
+            (track.title + " " +
+                track.artists.joinToString(" ")).trim(),
+            track.title.trim(),
+        ).distinct().filter { it.isNotBlank() }
+        for (keyword in keywords) {
+            val page = withTimeoutOrNull(12_000) {
+                runCatching { plugin.search(keyword, 1) }.getOrNull()
             } ?: continue
-            val json = runCatching { plugin.lyricJson(hit) }.getOrNull()
+            val hit = page.tracks
+                .filter { lyricTitleMatches(it.title, track.title) }
+                .maxByOrNull { hitTrack ->
+                    // 歌手对上加分，同名多版本优先原唱
+                    if (hitTrack.artists.any { a ->
+                            track.artists.any { b ->
+                                a.isNotBlank() && b.isNotBlank() &&
+                                    (a.contains(b) || b.contains(a))
+                            }
+                        }) 1 else 0
+                } ?: continue
+            val json = withTimeoutOrNull(15_000) {
+                runCatching { plugin.lyricJson(hit) }.getOrNull()
+            }
             if (!json.isNullOrBlank()) return json
         }
         return null
+    }
+
+    /** 标题归一化：去括号后缀（Live/MV/伴奏等）与标点空格后比较。 */
+    private fun normalizeLyricTitle(raw: String): String = raw
+        .replace(Regex("[（(\\[【].*?[）)\\]】]"), "")
+        .replace(Regex("[\\s·・\-—_.,，。!！?？'\"“”‘’]"), "")
+        .lowercase()
+
+    private fun lyricTitleMatches(hitTitle: String, wantTitle: String): Boolean {
+        val hit = normalizeLyricTitle(hitTitle)
+        val want = normalizeLyricTitle(wantTitle)
+        if (hit.isEmpty() || want.isEmpty()) return false
+        return hit == want || hit.contains(want) || want.contains(hit)
     }
 
     /**

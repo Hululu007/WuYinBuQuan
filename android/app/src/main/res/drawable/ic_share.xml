@@ -1,8 +1,11 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <!-- fix192 分享：三节点连线（描边1.8圆头，与播放图标同口径） -->
-    <path android:pathData="M8.6,10.8l6.8,-3.9M8.6,13.2l6.8,3.9"
+    <!-- fix192/204 分享：三节点连线（描边1.8圆头）。fix204 连线
+         两端按圆心连线方向落在圆周上（左圆(6,12)r2.4、右上
+         (18,4)、右下(18,20)），旧端点(15.4,6.9/17.1)离圆周
+         有缺口，下方圆圈像没接上直线被板块遮挡。 -->
+    <path android:pathData="M8,10.7L16,5.3M8,13.3L16,18.7"
         android:fillColor="#00000000" android:strokeColor="#FF000000"
         android:strokeWidth="1.8" android:strokeLineCap="round"/>
     <path android:pathData="M18,4a2.4,2.4 0,1 0,0.01 0M6,12a2.4,2.4 0,1 0,0.01 0M18,20a2.4,2.4 0,1 0,0.01 0"

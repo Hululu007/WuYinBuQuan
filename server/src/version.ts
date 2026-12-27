@@ -5,7 +5,7 @@
  * 环境变量 SERVER_COMMIT、SERVER_BUILD_TIME），未注入时如实 unknown，
  * 不手写假提交号。
  */
-export const SERVER_VERSION = process.env.SERVER_VERSION || "0.5.23";
-export const SERVER_FIX = process.env.SERVER_FIX || "fix203";
+export const SERVER_VERSION = process.env.SERVER_VERSION || "0.5.24";
+export const SERVER_FIX = process.env.SERVER_FIX || "fix204";
 export const SERVER_COMMIT = process.env.SERVER_COMMIT || "unknown";
 export const SERVER_BUILD_TIME = process.env.SERVER_BUILD_TIME || "unknown";
