@@ -8,7 +8,7 @@ const r = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const g = read("android/app/build.gradle.kts");
-ok(g.includes('?: "0.4.84"') && g.includes("?: 484000"), "version 0.4.84/484000");
+ok(g.includes('?: "0.4.85"') && g.includes("?: 485000"), "version 0.4.85/485000");
 ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'), "APK名带v");
 const s = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 ok(s.includes("chartLoadedPluginCount") && s.includes("chartTotalPluginCount"), "榜单进度计数状态");

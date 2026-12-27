@@ -9,8 +9,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.4.84"') && gradle.includes("?: 484000"),
-  "version 0.4.84/484000");
+ok(gradle.includes('?: "0.4.85"') && gradle.includes("?: 485000"),
+  "version 0.4.85/485000");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
 ok(vm.includes("RecordingSourceLabels")&&read("android/app/src/main/java/com/musicfusion/app/ui/SourceStamp.kt").includes("pluginNames[it.pluginId]"), "最近播放印戳具体平台（fix170共用解析）");
 ok(vm.includes("pluginNames[src.pluginId]"), "详情行来源具体平台");

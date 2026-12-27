@@ -26,6 +26,7 @@ import com.musicfusion.app.settings.QualitySettingsStore
 import com.musicfusion.app.settings.DeviceConnectionSettingsStore
 import com.musicfusion.app.settings.PluginSubscriptionSettingsStore
 import com.musicfusion.app.settings.VisualizerSettingsStore
+import com.musicfusion.app.settings.RecognitionSettingsStore
 import com.musicfusion.app.settings.DiscoverSourceSettingsStore
 import com.musicfusion.app.settings.PlayerControlSettingsStore
 import com.musicfusion.app.settings.PlayerAppearanceSettingsStore
@@ -251,6 +252,10 @@ class AppContainer(context: Context) {
     // 播放可视化自定制：效果/柱数/增益/峰值/高度/开关，存 app_settings
     val visualizerSettingsStore =
         VisualizerSettingsStore(database.settings(), appScope)
+
+    // fix172 识曲服务设置（自动/指定平台/实验通道开关）
+    val recognitionSettingsStore =
+        RecognitionSettingsStore(database.settings(), appScope)
 
     // 发现页搜索来源显示勾选：默认四类全显示，全部聚合绑定勾选项
     val discoverSourceSettingsStore =

@@ -357,6 +357,7 @@ const recognitionCtx: RecognitionContext = {
   nowIso,
   maxBytes: recognitionMaxBytes,
   engine: recognitionEngine.engine,
+  engines: recognitionEngine.engines,
   engineStatus: recognitionEngine.status,
 };
 {

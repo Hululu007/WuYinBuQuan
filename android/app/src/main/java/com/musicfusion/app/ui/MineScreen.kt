@@ -61,6 +61,7 @@ import com.musicfusion.app.settings.DeviceConnectionSettings
 import com.musicfusion.app.settings.PluginAutoUpdateMode
 import com.musicfusion.app.settings.PluginSubscriptionSettings
 import com.musicfusion.app.settings.VisualizerSettings
+import com.musicfusion.app.settings.RecognitionSettings
 import com.musicfusion.app.settings.DiscoverSourceSettings
 import com.musicfusion.app.settings.PlayerControlSettings
 import com.musicfusion.app.settings.ProgressStyle
@@ -118,6 +119,10 @@ data class MineUiState(
     val customAccent: Long? = null,
     /** 播放可视化自定制设置。 */
     val visualizerSettings: VisualizerSettings = VisualizerSettings(),
+    /** fix172 识曲服务设置。 */
+    val recognitionSettings: RecognitionSettings = RecognitionSettings(),
+    /** fix172 各识曲平台状态文案（服务端 engine 接口，空=未查/旧版）。 */
+    val recognitionProvidersLabel: String = "", 
     /** 发现页搜索来源显示勾选。 */
     val discoverSourceSettings: DiscoverSourceSettings =
         DiscoverSourceSettings(),
@@ -216,6 +221,9 @@ fun MineScreen(
     onManualBitrateChange: (Int?) -> Unit = {},
     /** 歌曲睡眠定时：分钟数，null = 取消。 */
     onSleepTimer: (Int?) -> Unit = {},
+    onRecognitionProviderChange: (String) -> Unit = {},
+    onRecognitionExperimentalChange: (Boolean) -> Unit = {},
+    onTestRecognitionProviders: () -> Unit = {},
     onClearCompletedDownloads: () -> Unit = {},
     onClearFailedTasks: () -> Unit = {},
     /** fix118 选择自定义下载目录（SAF，AppNav 接线）。 */
@@ -2563,7 +2571,65 @@ fun MineScreen(
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
-                    SleepTimerChips(state.sleepTimer, onSleepTimer)                    }
+                    SleepTimerChips(state.sleepTimer, onSleepTimer)
+                    Text(
+                        "识曲服务（听歌识曲用哪个平台识别）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(tokens.chipSpacing),
+                    ) {
+                        listOf(
+                            "auto" to "自动切换",
+                            "shazam" to "Shazam（实验）",
+                            "acoustid" to "AcoustID",
+                        ).forEach { (id, label) ->
+                            FilterChip(
+                                selected =
+                                    state.recognitionSettings.provider == id,
+                                onClick = {
+                                    onRecognitionProviderChange(id)
+                                },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "实验通道（Shazam 免费非官方接口，" +
+                                "可能失效；关掉后自动回落 AcoustID）",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = state.recognitionSettings
+                                .experimentalEnabled,
+                            onCheckedChange =
+                                onRecognitionExperimentalChange,
+                        )
+                    }
+                    TextButton(onClick = onTestRecognitionProviders) {
+                        Text("查看各平台状态")
+                    }
+                    if (state.recognitionProvidersLabel.isNotBlank()) {
+                        Text(
+                            state.recognitionProvidersLabel,
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    Text(
+                        "ACRCloud/AudD 等密钥类平台只在服务端配置，" +
+                            "App 里不填密钥。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )                    }
 
                 }
             }

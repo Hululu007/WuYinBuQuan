@@ -169,6 +169,11 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val playerState by container.playerViewModel.state.collectAsState()
     val mvPickerState by container.playerViewModel.mvPicker.collectAsState()
     val mvDetailState by container.playerViewModel.mvDetail.collectAsState()
+    // fix171追加 通用播放胶囊会话：电台状态顶层收集
+    val radioPlayingSession by container.radioPlayer.playing
+        .collectAsState()
+    val radioIsPlayingSession by container.radioPlayer.isPlayingFlow
+        .collectAsState()
     val dynamicBackground by
         container.playerViewModel.dynamicBackground.collectAsState()
     val lyricPickerState by container.playerViewModel.lyricPicker.collectAsState()
@@ -221,6 +226,11 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     }
     var libraryTabNonce by rememberSaveable { mutableStateOf(0) }
     val playbackSettings by container.playbackSettingsStore.state.collectAsState()
+    val recognitionSettingsState by container.recognitionSettingsStore
+        .state.collectAsState()
+    var recognitionProvidersLabel by rememberSaveable {
+        mutableStateOf("")
+    }
     val qualitySettings by container.qualitySettingsStore.state.collectAsState()
     val downloadDirSettings by
         container.downloadDirSettingsStore.state.collectAsState()
@@ -1225,7 +1235,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     }
     if (recognitionOpen) {
         BackHandler { recognitionOpen = false }
-        RecognitionScreen(client = container.syncManager.client(), onBack = { recognitionOpen = false })
+        val recognitionSettings by container.recognitionSettingsStore
+            .state.collectAsState()
+        RecognitionScreen(
+            client = container.syncManager.client(),
+            onBack = { recognitionOpen = false },
+            provider = recognitionSettings.provider,
+            experimental = recognitionSettings.experimentalEnabled,
+        )
         return
     }
     val isTv = rememberIsTvDevice()
@@ -1548,11 +1565,73 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
 
     // 迷你播放条同一接线两处复用：发现页透明悬浮（不遮挡榜单），
     // 其余页面保持底部占位卡片，避免覆盖各页底部控件
+    // fix171追加 通用当前播放会话：各模式开始播放即接管胶囊，
+    // 返回任意页不回退旧歌。优先级：正在出声的模式优先；
+    // MV 形态未退出（mode!=AUDIO 且有 MV 标题）即使暂停也
+    // 保持 MV 会话，直到点新歌（fix115 playQueue 重置 mvState）。
+    val nowPlayingSession: NowPlayingSession? = when {
+        playerState.mvState.mode !=
+            com.musicfusion.app.player.MvMode.AUDIO &&
+            mvDetailState.title.isNotBlank() -> NowPlayingSession(
+            mode = NowPlayingMode.MV,
+            title = mvDetailState.title,
+            subtitle = mvDetailState.artistText,
+            badge = "MV",
+            isPlaying = playerState.isPlaying,
+        )
+        radioPlayingSession != null &&
+            (radioIsPlayingSession || !playerState.isPlaying) ->
+            NowPlayingSession(
+                mode = NowPlayingMode.RADIO,
+                title = radioPlayingSession!!.name,
+                subtitle = radioPlayingSession!!.tagsJson
+                    .removeSurrounding("[", "]")
+                    .replace("\"", "").split(",")
+                    .firstOrNull()?.trim().orEmpty(),
+                badge = "直播",
+                isPlaying = radioIsPlayingSession,
+            )
+        karaokeState.title.isNotBlank() &&
+            (karaokeState.isPlayingAccompaniment ||
+                karaokeFullscreen) -> NowPlayingSession(
+            mode = NowPlayingMode.KARAOKE,
+            title = karaokeState.title,
+            subtitle = karaokeState.artists.joinToString(" / "),
+            badge = "K歌",
+            isPlaying = karaokeState.isPlayingAccompaniment,
+        )
+        current == Tab.PERFORMANCE &&
+            !performanceSeedTitle.isNullOrBlank() ->
+            NowPlayingSession(
+                mode = NowPlayingMode.PERFORMANCE,
+                title = performanceSeedTitle!!,
+                subtitle = "演奏",
+                badge = "演奏",
+                isPlaying = false,
+            )
+        else -> null
+    }
     val miniPlayerBar: @Composable (Boolean) -> Unit = { transparent ->
         MiniPlayerBar(
             state = playerState,
-            onTogglePlay = { container.playerViewModel.togglePlay() },
-            onExpand = { playerExpanded = true },
+            session = nowPlayingSession,
+            onTogglePlay = {
+                when (nowPlayingSession?.mode) {
+                    NowPlayingMode.RADIO -> container.radioPlayer.toggle()
+                    NowPlayingMode.KARAOKE ->
+                        container.karaokeViewModel.togglePlayPause()
+                    NowPlayingMode.PERFORMANCE -> selectTab(Tab.PERFORMANCE)
+                    else -> container.playerViewModel.togglePlay()
+                }
+            },
+            onExpand = {
+                when (nowPlayingSession?.mode) {
+                    NowPlayingMode.RADIO -> selectTab(Tab.RADIO)
+                    NowPlayingMode.KARAOKE -> karaokeFullscreen = true
+                    NowPlayingMode.PERFORMANCE -> selectTab(Tab.PERFORMANCE)
+                    else -> playerExpanded = true
+                }
+            },
             desktopLyricOn = desktopLyricOn,
             onToggleDesktopLyric = {
                 // 电视端无悬浮窗体系，环境模式大字歌词替代
@@ -2460,6 +2539,35 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 }
                             }
                         },
+                        onRecognitionProviderChange =
+                            container.recognitionSettingsStore::setProvider,
+                        onRecognitionExperimentalChange = container
+                            .recognitionSettingsStore::setExperimentalEnabled,
+                        onTestRecognitionProviders = {
+                            scope.launch {
+                                recognitionProvidersLabel = runCatching {
+                                    val client = container.syncManager
+                                        .client()
+                                        ?: return@runCatching
+                                            "未连接服务端"
+                                    val engine =
+                                        client.recognitionEngine()
+                                    if (engine.providers.isEmpty())
+                                        "服务端还是旧版识曲" +
+                                            "（无多平台），请更新服务器"
+                                    else engine.providers.joinToString(
+                                        "\n") { p ->
+                                        "${p.label}：" +
+                                            if (p.available) "可用"
+                                            else if (p.configured)
+                                                "已配置待接入"
+                                            else "未配置"
+                                    }
+                                }.getOrElse {
+                                    "查询失败：${it.message ?: "未知错误"}"
+                                }
+                            }
+                        },
                         onSleepTimer = { minutes ->
                             container.radioPlayer.setSleepTimer(minutes)
                             if (minutes != null) {
@@ -2618,6 +2726,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             dataSaver = playbackSettings.dataSaver,
                             manualBitrateKbps = playbackSettings.manualBitrateKbps,
                             sleepTimer = sleepTimer,
+                            recognitionSettings = recognitionSettingsState,
+                            recognitionProvidersLabel =
+                                recognitionProvidersLabel,
                             storage = storageStats,
                             downloadDir = downloadDirSettings,
                             pluginSyncHints = pluginSyncHints,

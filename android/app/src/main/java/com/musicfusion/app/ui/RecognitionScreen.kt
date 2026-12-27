@@ -68,7 +68,7 @@ import kotlinx.coroutines.withContext
 /**
  * 听歌识曲（fix136 接真实链路，视觉沿用 fix109 原型）：
  * 进页先查服务端引擎状态，区分未连服务端 / 已连但引擎未配置
- * （服务端明示缺什么）/ 引擎可用；可用才每轮录音 5 秒上传，最多两轮自动重试（fix144，参考 MusicFree 修改版两轮采集）
+ * （服务端明示缺什么）/ 引擎可用；可用才每轮录音 9 秒上传，最多两轮自动重试（fix144，参考 MusicFree 修改版两轮采集）
  * POST /api/recognition 并轮询结果，不再写死演示流程。
  * AcoustID Key 只存服务端 env，App 不填不存。
  */
@@ -84,7 +84,10 @@ private val RecInk = Color(0xFFEEF2F8)
 private val RecBg = Color(0xFF0B0F16)
 
 @Composable
-fun RecognitionScreen(client: ServerClient?, onBack: () -> Unit) {
+fun RecognitionScreen(
+    client: ServerClient?, onBack: () -> Unit,
+    provider: String = "auto", experimental: Boolean = true,
+) {
     var phase by remember { mutableStateOf(RecognitionPhase.CHECKING) }
     var elapsed by remember { mutableIntStateOf(0) }
     var attempt by remember { mutableIntStateOf(1) }
@@ -118,7 +121,9 @@ fun RecognitionScreen(client: ServerClient?, onBack: () -> Unit) {
         }
         if (!engine.configured || !engine.available) {
             phase = RecognitionPhase.UNCONFIGURED
-            detail = engine.message
+            detail = engine.message + if (engine.providers.isEmpty())
+                "\n服务端还是旧版识曲（无多平台），请更新服务器" +
+                    "到最新版并配置 Shazam 实验通道。" else ""
             return@LaunchedEffect
         }
         if (ContextCompat.checkSelfPermission(
@@ -128,22 +133,23 @@ fun RecognitionScreen(client: ServerClient?, onBack: () -> Unit) {
             phase = RecognitionPhase.NO_PERMISSION
             return@LaunchedEffect
         }
-        // fix144 两轮采集：每轮新录 5 秒独立识别，第一轮无候选/失败
+        // fix144 两轮采集：每轮新录 9 秒独立识别，第一轮无候选/失败
         // 自动再听一轮（不同时间片段避开间奏、噪声与起录瞬态），
-        // 有候选立即停；未配置不重试。参考 MusicFree 修改版两轮 5 秒。
+        // 有候选立即停；未配置不重试。参考 MusicFree 修改版两轮 9 秒。
         var lastFailure = ""
         for (currentAttempt in 1..2) {
             attempt = currentAttempt; elapsed = 0
             phase = RecognitionPhase.LISTENING
             val wav = try {
-                recordWavClip(seconds = 5) { elapsed = it }
+                recordWavClip(seconds = 9) { elapsed = it }
             } catch (e: Exception) {
                 lastFailure = "录音失败：${e.message ?: "麦克风不可用"}"
                 continue
             }
             phase = RecognitionPhase.RECOGNIZING
             try {
-                var task = client.uploadRecognition(wav, durationMs = 5_000)
+                var task = client.uploadRecognition(wav, durationMs = 9_000,
+                    provider = provider, experimental = experimental)
                 var polls = 0
                 while (task.status in setOf("queued", "running") && polls < 60) {
                     delay(1000); polls++
@@ -243,7 +249,7 @@ fun RecognitionScreen(client: ServerClient?, onBack: () -> Unit) {
                 ) { round++ }
                 RecognitionPhase.NO_PERMISSION -> RecMessage(
                     "需要麦克风权限",
-                    "识曲每轮录 5 秒周围的声音上传到你的服务端识别，最多自动识别两轮。",
+                    "识曲每轮录 9 秒周围的声音上传到你的服务端识别，最多自动识别两轮。",
                     "授权麦克风",
                 ) {
                     permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -275,7 +281,7 @@ fun RecognitionScreen(client: ServerClient?, onBack: () -> Unit) {
                     ) {
                         Text("第 $attempt 轮 / 最多 2 轮", fontSize = 14.sp,
                             fontWeight = FontWeight.Bold, color = RecInk)
-                        Text("5 秒内没识别到会自动再听一轮",
+                        Text("9 秒内没识别到会自动再听一轮",
                             fontSize = 13.sp, color = RecMuted,
                             modifier = Modifier.padding(top = 4.dp))
                     }
@@ -314,7 +320,7 @@ fun RecognitionScreen(client: ServerClient?, onBack: () -> Unit) {
                     Text(
                         if (candidates.isEmpty())
                             "两轮都没匹配到，换个位置靠近声源再试"
-                        else "服务端 AcoustID 匹配结果",
+                        else detail.ifBlank { "服务端多平台匹配结果" },
                         fontSize = 13.5.sp, color = RecMuted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
@@ -341,7 +347,14 @@ fun RecognitionScreen(client: ServerClient?, onBack: () -> Unit) {
                                 Text(
                                     c.artists.joinToString(" / ") +
                                         (c.album?.let { " · $it" } ?: "") +
-                                        " · 匹配 ${(c.confidence * 100).toInt()}%",
+                                        " · 匹配 ${(c.confidence * 100).toInt()}%" +
+                                        (c.provider?.let {
+                                            " · 来源 " + when (it) {
+                                                "shazam" -> "Shazam（实验）"
+                                                "acoustid" -> "AcoustID"
+                                                else -> it
+                                            }
+                                        } ?: ""),
                                     fontSize = 13.sp, color = RecMuted,
                                 )
                             }

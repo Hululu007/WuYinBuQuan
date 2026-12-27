@@ -2626,10 +2626,23 @@ private fun formatMs(ms: Long): String {
  * 保持原卡片底色与占位布局。
  */
 @Composable
+/** fix171追加 通用当前播放会话：胶囊同步正在进行的模式。 */
+enum class NowPlayingMode { SONG, MV, KARAOKE, RADIO, PERFORMANCE }
+
+data class NowPlayingSession(
+    val mode: NowPlayingMode,
+    val title: String,
+    val subtitle: String = "",
+    val badge: String = "",
+    val isPlaying: Boolean = false,
+)
+
 fun MiniPlayerBar(
     state: PlayerUiState,
     onTogglePlay: () -> Unit,
     onExpand: () -> Unit,
+    /** fix171追加 非听歌模式会话（MV/K歌/电台/演奏），null=听歌。 */
+    session: NowPlayingSession? = null,
     /** 桌面悬浮歌词开关（宿主处理悬浮窗权限与喂词）。 */
     desktopLyricOn: Boolean = false,
     onToggleDesktopLyric: () -> Unit = {},
@@ -2639,7 +2652,10 @@ fun MiniPlayerBar(
      */
     transparentBackground: Boolean = false,
 ) {
-    if (state.title.isEmpty()) return
+    if (session == null && state.title.isEmpty()) return
+    val capsuleTitle = session?.title ?: state.title
+    val capsuleSubtitle = session?.subtitle ?: state.artistText
+    val capsulePlaying = session?.isPlaying ?: state.isPlaying
     val tokens = LocalMusicFusionTokens.current
     // fix82 胶囊提示与全部播放界面统一：3 秒后 600ms 逐渐淡出，
     // 淡出期间保留最后一句不闪空
@@ -2675,7 +2691,10 @@ fun MiniPlayerBar(
     ) {
         TextButton(onClick = onExpand, modifier = Modifier.weight(1f)) {
             Text(
-                "${state.title} · ${state.artistText}",
+                listOf(capsuleTitle, capsuleSubtitle)
+                    .filter { it.isNotBlank() }.joinToString(" · ") +
+                    (session?.badge?.takeIf { it.isNotBlank() }
+                        ?.let { " · $it" } ?: ""),
                 fontSize = tokens.bodySize,
                 fontWeight = FontWeight.Medium,
                 color = Color(0xFFF2F5FF),
@@ -2684,6 +2703,8 @@ fun MiniPlayerBar(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        // 桌面歌词仅听歌/MV 会话有意义，电台/K歌/演奏不显示
+        if (session == null || session.mode == NowPlayingMode.MV)
         IconButton(onClick = {
             showHint(if (desktopLyricOn) "桌面歌词已关闭" else "桌面歌词已开启")
             onToggleDesktopLyric()
@@ -2711,15 +2732,15 @@ fun MiniPlayerBar(
             }
         }
         IconButton(onClick = {
-            showHint(if (state.isPlaying) "已暂停" else "播放中")
+            showHint(if (capsulePlaying) "已暂停" else "播放中")
             onTogglePlay()
         }) {
             Icon(
                 painterResource(
-                    if (state.isPlaying) R.drawable.ic_player_pause
+                    if (capsulePlaying) R.drawable.ic_player_pause
                     else R.drawable.ic_player_play,
                 ),
-                contentDescription = if (state.isPlaying) "暂停" else "播放",
+                contentDescription = if (capsulePlaying) "暂停" else "播放",
                 tint = Color(0xFF7EE0C3),
                 modifier = Modifier.size(28.dp),
             )

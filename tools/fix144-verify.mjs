@@ -1,12 +1,12 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.4.84"')&&g.includes("?: 484000"),"version 0.4.84/484000");
-ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.4.84-debug.apk");
+const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.4.85"')&&g.includes("?: 485000"),"version 0.4.85/485000");
+ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.4.85-debug.apk");
 const s=read("android/app/src/main/java/com/musicfusion/app/ui/RecognitionScreen.kt");
 ok(s.includes("for (currentAttempt in 1..2)"),"最多两轮采集自动重试");
-ok(s.includes("recordWavClip(seconds = 5)")&&s.includes("durationMs = 5_000"),"每轮录5秒独立上传");
+ok(s.includes("recordWavClip(seconds = 9)")&&s.includes("durationMs = 9_000"),"每轮录9秒独立上传（fix172加长）");
 ok(s.includes("task.candidates.isNotEmpty()"),"有候选立即停");
-ok(s.includes("第 $attempt 轮 / 最多 2 轮")&&s.includes("5 秒内没识别到会自动再听一轮"),"界面明示轮次");
+ok(s.includes("第 $attempt 轮 / 最多 2 轮")&&s.includes("9 秒内没识别到会自动再听一轮"),"界面明示轮次");
 ok(s.includes("AudioSource.MIC")&&s.includes("44_100")&&!s.includes("VOICE_RECOGNITION"),"MIC原始源44.1kHz不用语音降噪");
 ok(read("docs/decisions.md").includes("fix144"),"decisions 记录 fix144");
 const nav=read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");

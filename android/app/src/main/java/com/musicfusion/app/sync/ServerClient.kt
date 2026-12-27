@@ -216,15 +216,25 @@ data class RadioRecordingInfo(
 }
 
 /** 识曲引擎状态（GET /api/recognition/engine）。 */
+data class RecognitionProviderInfo(
+    val id: String, val label: String,
+    val configured: Boolean, val available: Boolean,
+    val experimental: Boolean = false, val message: String = "",
+)
+
 data class RecognitionEngineInfo(
     val configured: Boolean,
     val available: Boolean,
     val name: String? = null,
     val message: String = "",
+    /** fix172 多平台状态；空=服务端未更新到多平台版。 */
+    val providers: List<RecognitionProviderInfo> = emptyList(),
 )
 data class RecognitionCandidateInfo(
     val title: String, val artists: List<String>,
     val album: String? = null, val confidence: Double = 0.0,
+    /** fix172 识别来源平台。 */
+    val provider: String? = null,
 )
 data class RecognitionTaskInfo(
     val id: String, val status: String,
@@ -872,17 +882,35 @@ class ServerClient(
     suspend fun recognitionEngine(): RecognitionEngineInfo {
         val e = request("GET", "/api/recognition/engine", null, auth = true)
             .optJSONObject("engine") ?: JSONObject()
+        val providersArr = e.optJSONArray("providers") ?: JSONArray()
         return RecognitionEngineInfo(
             configured = e.optBoolean("configured"),
             available = e.optBoolean("available"),
             name = e.optString("name").takeIf { it.isNotBlank() && it != "null" },
             message = e.optString("message"),
+            providers = (0 until providersArr.length()).mapNotNull { i ->
+                providersArr.optJSONObject(i)?.let { p ->
+                    RecognitionProviderInfo(
+                        id = p.optString("id"),
+                        label = p.optString("label"),
+                        configured = p.optBoolean("configured"),
+                        available = p.optBoolean("available"),
+                        experimental = p.optBoolean("experimental"),
+                        message = p.optString("message"),
+                    )
+                }
+            },
         )
     }
 
-    suspend fun uploadRecognition(wav: ByteArray, durationMs: Long): RecognitionTaskInfo =
+    suspend fun uploadRecognition(
+        wav: ByteArray, durationMs: Long,
+        provider: String = "auto", experimental: Boolean = true,
+    ): RecognitionTaskInfo =
         parseRecognitionTask(requestBytes(
-            "/api/recognition?source=mic&format=wav&durationMs=$durationMs",
+            "/api/recognition?source=mic&format=wav&durationMs=$durationMs" +
+                "&provider=$provider&experimental=" +
+                if (experimental) "1" else "0",
             wav, "audio/wav"))
 
     suspend fun recognitionTask(id: String): RecognitionTaskInfo =
@@ -900,6 +928,8 @@ class ServerClient(
                     .filter { it.isNotBlank() },
                 album = c.optString("album").takeIf { it.isNotBlank() },
                 confidence = c.optDouble("confidence", 0.0),
+                provider = c.optString("provider")
+                    .takeIf { it.isNotBlank() },
             )
         }.filter { it.title.isNotBlank() }
         return RecognitionTaskInfo(

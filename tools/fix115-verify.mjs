@@ -11,8 +11,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.4.84"') && gradle.includes("?: 484000"),
-  "version 0.4.84/484000");
+ok(gradle.includes('?: "0.4.85"') && gradle.includes("?: 485000"),
+  "version 0.4.85/485000");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 ok(vm.includes("private fun resetMvForNewTrack()") &&
    vm.includes("_mvDetail.value = MvDetailUiState()") &&
@@ -29,7 +29,7 @@ ok(otl.indexOf("resetMvForNewTrack()") <
 ok(vm.slice(vm.indexOf("fun onTrackChanged(")).includes("resetMvForNewTrack()"),
   "onTrackChanged同口径清mvDetail");
 const nav = read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
-ok(nav.includes("onExpand = { playerExpanded = true }"),
+ok(nav.includes("else -> playerExpanded = true"),
   "胶囊点开当前曲不重置，MV暂停态保留");
 const stampTest = read("android/app/src/test/java/com/musicfusion/app/ui/SourceStampColorsTest.kt");
 ok(stampTest.includes("assertEquals(8, SourceStampColors") &&
