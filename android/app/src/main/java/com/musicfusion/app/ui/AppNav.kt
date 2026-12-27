@@ -2539,35 +2539,6 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 }
                             }
                         },
-                        onRecognitionProviderChange =
-                            container.recognitionSettingsStore::setProvider,
-                        onRecognitionExperimentalChange = container
-                            .recognitionSettingsStore::setExperimentalEnabled,
-                        onTestRecognitionProviders = {
-                            scope.launch {
-                                recognitionProvidersLabel = runCatching {
-                                    val client = container.syncManager
-                                        .client()
-                                        ?: return@runCatching
-                                            "未连接服务端"
-                                    val engine =
-                                        client.recognitionEngine()
-                                    if (engine.providers.isEmpty())
-                                        "服务端还是旧版识曲" +
-                                            "（无多平台），请更新服务器"
-                                    else engine.providers.joinToString(
-                                        "\n") { p ->
-                                        "${p.label}：" +
-                                            if (p.available) "可用"
-                                            else if (p.configured)
-                                                "已配置待接入"
-                                            else "未配置"
-                                    }
-                                }.getOrElse {
-                                    "查询失败：${it.message ?: "未知错误"}"
-                                }
-                            }
-                        },
                         onSleepTimer = { minutes ->
                             container.radioPlayer.setSleepTimer(minutes)
                             if (minutes != null) {
@@ -2769,6 +2740,35 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 )
                             },
                         ),
+                        onRecognitionProviderChange =
+                            container.recognitionSettingsStore::setProvider,
+                        onRecognitionExperimentalChange = container
+                            .recognitionSettingsStore::setExperimentalEnabled,
+                        onTestRecognitionProviders = {
+                            scope.launch {
+                                recognitionProvidersLabel = runCatching {
+                                    val client = container.syncManager
+                                        .client()
+                                        ?: return@runCatching
+                                            "未连接服务端"
+                                    val engine =
+                                        client.recognitionEngine()
+                                    if (engine.providers.isEmpty())
+                                        "服务端还是旧版识曲" +
+                                            "（无多平台），请更新服务器"
+                                    else engine.providers.joinToString(
+                                        "\n") { p ->
+                                        "${p.label}：" +
+                                            if (p.available) "可用"
+                                            else if (p.configured)
+                                                "已配置待接入"
+                                            else "未配置"
+                                    }
+                                }.getOrElse {
+                                    "查询失败：${it.message ?: "未知错误"}"
+                                }
+                            }
+                        },
                         onImportPluginUrl = { url ->
                             scope.launch {
                                 mineMessage = "正在导入插件…"

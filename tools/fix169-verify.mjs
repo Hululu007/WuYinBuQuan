@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.85"')&&read("android/app/build.gradle.kts").includes("?: 485000"),"version 0.4.85/485000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.86"')&&read("android/app/build.gradle.kts").includes("?: 486000"),"version 0.4.86/486000");
 const ad=read("android/app/src/main/java/com/musicfusion/app/plugin/Adapters.kt");
 ok(ad.includes("fun mvCandidatePlayable")&&ad.includes("manifest.hasMvUrl"),"MV候选可播性过滤(有mvUrl或自带视频地址)");
 ok((ad.match(/mvCandidatePlayable\(it, manifest\.hasMvUrl\)/g)||[]).length===3,"mvSearch/related/recommended三处过滤");

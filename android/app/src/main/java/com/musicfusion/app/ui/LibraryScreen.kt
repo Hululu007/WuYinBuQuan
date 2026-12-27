@@ -196,14 +196,16 @@ fun LibraryScreen(
             onNasStatusClick = onNasStatusClick,
             title = "我的音乐我做主",
             leading = {
+                // fix173追加 独立页标题前改返回箭头（原齿轮易误认
+                // 为设置入口），去向不变仍回设置/上一级
                 IconButton(
                     onClick = onBackToSettings,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         painter = androidx.compose.ui.res
-                            .painterResource(R.drawable.ic_tab_settings),
-                        contentDescription = "返回设置",
+                            .painterResource(R.drawable.ic_player_back),
+                        contentDescription = "返回",
                         tint = tokens.primary,
                         modifier = Modifier.size(24.dp),
                     )

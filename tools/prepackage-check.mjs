@@ -89,6 +89,29 @@ const ci = readFileSync(join(root, ".github/workflows/android.yml"), "utf8");
 if (ci.includes("testDebugUnitTest")) ok("CI 含 testDebugUnitTest 门禁");
 else fail("android.yml 缺 testDebugUnitTest");
 
+// 4b) fix173 静态签名核对：@Composable 只能标函数。fix172 把注解
+// 误放在 enum 前、MiniPlayerBar 反而没标，字符串断言式 verify
+// 没拦住、CI compileDebugKotlin 才爆。逐行扫注解下一声明。
+{
+  let bad = 0;
+  for (const file of walk(join(root, "android"), [".kt"])) {
+    const lines = readFileSync(file, "utf8").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].trim() !== "@Composable") continue;
+      const nxt = lines.slice(i + 1, i + 4)
+        .map((x) => x.trim())
+        .find((x) => x && !x.startsWith("//") &&
+          !x.startsWith("/*") && !x.startsWith("*"));
+      if (nxt && /^(enum class|data class|class|object|interface|val|var)\b/
+          .test(nxt)) {
+        fail(`@Composable 误标非函数 ${relative(root, file)}:${i + 1} ${nxt}`);
+        bad++;
+      }
+    }
+  }
+  if (!bad) ok("@Composable 只标函数（静态签名核对）");
+}
+
 // 5) 全部 verify 脚本（quick 跳过）
 if (quick) {
   console.log("skip verify 脚本（--quick，打包交付不许用）");

@@ -1,9 +1,9 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.85"')&&read("android/app/build.gradle.kts").includes("?: 485000"),"version 0.4.85/485000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.86"')&&read("android/app/build.gradle.kts").includes("?: 486000"),"version 0.4.86/486000");
 const lib=read("android/app/src/main/java/com/musicfusion/app/ui/LibraryScreen.kt");
 ok(lib.includes('title = "我的音乐我做主"')&&!lib.includes("曲库 · 个人资产与管理"),"去标题小字");
-ok(lib.includes("ic_tab_settings")&&lib.includes('contentDescription = "返回设置"'),"标题前返回设置图标");
+ok(lib.includes("ic_player_back")&&lib.includes('contentDescription = "返回"'),"标题前返回箭头图标(fix173改)");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/PageHeader.kt").includes("leading()"),"页眉标题前槽位");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt").includes("onBackToSettings = { current = Tab.MINE }"),"返回设置接线");
 ok(read("docs/decisions.md").includes("fix153"),"decisions fix153");

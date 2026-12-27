@@ -2625,7 +2625,6 @@ private fun formatMs(ms: Long): String {
  * 悬浮层叠在页面内容之上（发现页用，避免遮挡榜单内容）；其余页面
  * 保持原卡片底色与占位布局。
  */
-@Composable
 /** fix171追加 通用当前播放会话：胶囊同步正在进行的模式。 */
 enum class NowPlayingMode { SONG, MV, KARAOKE, RADIO, PERFORMANCE }
 
@@ -2637,6 +2636,7 @@ data class NowPlayingSession(
     val isPlaying: Boolean = false,
 )
 
+@Composable
 fun MiniPlayerBar(
     state: PlayerUiState,
     onTogglePlay: () -> Unit,
