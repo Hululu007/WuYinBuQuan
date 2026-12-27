@@ -12,8 +12,8 @@ const test = read("android/app/src/test/java/com/musicfusion/app/plugin/Subscrip
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.2"') && gradle.includes("?: 502000"),
-  "version 0.5.2/502000");
+ok(gradle.includes('?: "0.5.3"') && gradle.includes("?: 503000"),
+  "version 0.5.3/503000");
 
 // raw -> api contents 转换
 ok(store.includes("fun githubApiContentsUrl") &&

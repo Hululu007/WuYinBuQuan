@@ -5978,6 +5978,29 @@ const server = createServer((req, res) => {
         return;
       }
 
+      // ---- 云端加密备份（fix183）：只存客户端加密密文，服务端不见明文/令牌 ----
+      if (path === "/api/cloud-backup" && (method === "PUT" || method === "GET")) {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        db.exec(`CREATE TABLE IF NOT EXISTS cloud_backups (
+          user_id TEXT PRIMARY KEY, ciphertext TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+        if (method === "PUT") {
+          const body = await readJsonBody(req, 10 * 1024 * 1024);
+          if (!isRecord(body) || typeof body.ciphertext !== "string" || !body.ciphertext)
+            throw httpError(400, "bad_request", "ciphertext required");
+          const updatedAt = new Date().toISOString();
+          db.prepare(`INSERT INTO cloud_backups (user_id, ciphertext, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET ciphertext = excluded.ciphertext, updated_at = excluded.updated_at`)
+            .run(userId, body.ciphertext, updatedAt);
+          sendJson(res, 200, { ok: true, updatedAt });
+          return;
+        }
+        const row = db.prepare("SELECT ciphertext, updated_at FROM cloud_backups WHERE user_id = ?").get(userId) as Row | undefined;
+        if (!row) { sendJson(res, 404, { ok: false, error: { code: "not_found", message: "no cloud backup" } }); return; }
+        sendJson(res, 200, { ok: true, ciphertext: String(row.ciphertext), updatedAt: String(row.updated_at) });
+        return;
+      }
+
       // ---- 同步 ----
       if (path === "/api/sync/push" && method === "POST") {
         const userId = requireAuth(req, res);

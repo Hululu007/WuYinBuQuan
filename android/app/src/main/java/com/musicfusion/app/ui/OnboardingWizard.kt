@@ -132,9 +132,11 @@ enum class WizardScene(
     }
 }
 
+// fix183 向导顺序定版：①场景模式开底部菜单 ②导入插件/订阅
+// ③主题等初始化自定义 ④设备连接 ⑤NAS/备份可选在后 ⑥摘要
 private val WIZARD_STEP_TITLES = listOf(
-    "欢迎使用五音不全", "场景模式", "音乐来源",
-    "设备连接", "外观主题", "配置摘要",
+    "场景模式", "导入插件 / 订阅地址", "外观主题",
+    "设备连接", "NAS / 备份还原（可选）", "配置摘要",
 )
 
 /**
@@ -206,11 +208,7 @@ fun OnboardingWizardDialog(
                     Arrangement.spacedBy(tokens.itemSpacing),
             ) {
                 when (step) {
-                    0 -> WizardWelcomeStep(
-                        onGoNasSettings = onGoNasSettings,
-                        onImportBackup = onImportBackup,
-                    )
-                    1 -> WizardSceneStep(
+                    0 -> WizardSceneStep(
                         scene = scene,
                         navSettings = navSettings,
                         onSceneChange = { picked ->
@@ -221,7 +219,7 @@ fun OnboardingWizardDialog(
                         },
                         onModuleToggle = onModuleToggle,
                     )
-                    2 -> WizardSourceStep(
+                    1 -> WizardSourceStep(
                         settings = discoverSourceSettings,
                         pluginCount = pluginCount,
                         onSettingsChange = onDiscoverSourceChange,
@@ -229,15 +227,19 @@ fun OnboardingWizardDialog(
                         onImportLocalBundle = onImportLocalBundle,
                         onImportBackup = onImportBackup,
                     )
-                    3 -> WizardDeviceStep(
-                        settings = deviceConnection,
-                        onSettingsChange = onDeviceConnectionChange,
-                    )
-                    4 -> WizardThemeStep(
+                    2 -> WizardThemeStep(
                         themeStyle = themeStyle,
                         themeMode = themeMode,
                         onThemeStyleChange = onThemeStyleChange,
                         onThemeModeChange = onThemeModeChange,
+                    )
+                    3 -> WizardDeviceStep(
+                        settings = deviceConnection,
+                        onSettingsChange = onDeviceConnectionChange,
+                    )
+                    4 -> WizardWelcomeStep(
+                        onGoNasSettings = onGoNasSettings,
+                        onImportBackup = onImportBackup,
                     )
                     else -> WizardSummaryStep(
                         scene = scene,
@@ -543,7 +545,31 @@ private fun WizardThemeStep(
     onThemeModeChange: (ThemeMode) -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
-    WizardBodyText("选界面风格与白天/黑夜，点选即时预览整页换肤。")
+    WizardBodyText("选主题，点选即时预览整页换肤。")
+    // fix183 六款定版主题名点选预览（与设置预设一致）
+    val presets = listOf(
+        Triple("原型推荐", ThemeStyle.PROTOTYPE, ThemeMode.DARK),
+        Triple("魔幻暗黑", ThemeStyle.ROUNDED, ThemeMode.DARK),
+        Triple("清新明亮", ThemeStyle.ROUNDED, ThemeMode.LIGHT),
+        Triple("经典浅白", ThemeStyle.CLASSIC, ThemeMode.LIGHT),
+        Triple("经典深黑", ThemeStyle.CLASSIC, ThemeMode.DARK),
+        Triple("舞台沉浸", ThemeStyle.STAGE, ThemeMode.DARK),
+    )
+    FlowRow(
+        horizontalArrangement =
+            Arrangement.spacedBy(tokens.chipSpacing),
+    ) {
+        presets.forEach { (name, style, mode) ->
+            FilterChip(
+                selected = style == themeStyle && mode == themeMode,
+                onClick = {
+                    onThemeStyleChange(style)
+                    onThemeModeChange(mode)
+                },
+                label = { Text(name, fontSize = tokens.bodySize) },
+            )
+        }
+    }
     FlowRow(
         horizontalArrangement =
             Arrangement.spacedBy(tokens.chipSpacing),

@@ -12,12 +12,12 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.2"') && gradle.includes("?: 502000"),
-  "version 0.5.2/502000");
+ok(gradle.includes('?: "0.5.3"') && gradle.includes("?: 503000"),
+  "version 0.5.3/503000");
 const wizard = read(
   "android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt");
-for (const title of ["欢迎使用五音不全", "场景模式", "音乐来源",
-    "设备连接", "外观主题", "配置摘要"]) {
+for (const title of ["场景模式", "导入插件 / 订阅地址", "外观主题",
+    "设备连接", "NAS / 备份还原（可选）", "配置摘要"]) {
   ok(wizard.includes(`"${title}"`), `六步含「${title}」`);
 }
 ok(wizard.includes("跳过本步") && wizard.includes("跳过，本地使用") &&
@@ -79,7 +79,7 @@ const mine = read(
   "android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 ok(mine.includes('SettingsEntry("新手向导"') &&
    mine.includes("onOpenWizard: () -> Unit") &&
-   mine.includes('"欢迎 · 场景模式 · 音乐来源 · 设备连接"'),
+   mine.includes('"场景模式 · 导入插件/订阅 · 主题 · NAS/备份可选"'),
   "设置一级新手向导重跑入口 + 搜索可达");
 const db = read(
   "android/app/src/main/java/com/musicfusion/app/data/db/AppDatabase.kt");

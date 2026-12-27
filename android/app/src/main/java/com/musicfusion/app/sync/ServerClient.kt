@@ -288,6 +288,16 @@ class ServerClient(
     }
 
     /** 同步 push/pull 一体：请求体为 SyncPushRequest 形状，返回 SyncPullResponse JSON。 */
+    /** fix183 云端加密备份：只上传客户端加密密文，服务端不见明文。 */
+    suspend fun putCloudBackup(ciphertext: String): JSONObject =
+        request("PUT", "/api/cloud-backup",
+            JSONObject().put("ciphertext", ciphertext),
+            auth = true, readTimeoutMs = 30_000)
+
+    suspend fun getCloudBackup(): JSONObject =
+        request("GET", "/api/cloud-backup", body = null,
+            auth = true, readTimeoutMs = 30_000)
+
     suspend fun sync(pushBody: JSONObject): JSONObject =
         request("POST", "/api/sync", pushBody, auth = true, readTimeoutMs = 30_000)
 

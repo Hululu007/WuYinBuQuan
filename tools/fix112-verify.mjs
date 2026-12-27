@@ -11,8 +11,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.2"') && gradle.includes("?: 502000"),
-  "version 0.5.2/502000");
+ok(gradle.includes('?: "0.5.3"') && gradle.includes("?: 503000"),
+  "version 0.5.3/503000");
 const store = read(
   "android/app/src/main/java/com/musicfusion/app/plugin/PluginStore.kt");
 ok(store.includes("suspend fun importLocalBundle(") &&
@@ -62,7 +62,7 @@ ok(backup.includes("data class PluginBackupSettings(") &&
   "备份含订阅/NAS 令牌设置");
 const wizard = read(
   "android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt");
-ok(wizard.includes("从备份还原") && wizard.includes("欢迎使用五音不全") &&
+ok(wizard.includes("从备份还原") && wizard.includes("导入插件 / 订阅地址") &&
    nav.includes("OnboardingWizardDialog"),
   "首次启动还原入口（fix116 向导替代无插件弹窗）");
 ok(mine.includes("含令牌") && mine.includes("请勿公开分享"),

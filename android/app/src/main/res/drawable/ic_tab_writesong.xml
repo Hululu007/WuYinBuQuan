@@ -1,11 +1,10 @@
-<!-- fix179 写歌底部菜单图标：音符+铅笔，描边与其它 tab 一致。 -->
+<!-- fix183 写歌定版图标：实物钢笔头（后端封口、外轮廓折点与实心点同线、无多余两线、音符在A前、AI穿五线谱、笔尖停I末笔），按定版脚本坐标 1:1 移植，viewBox 64。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M9,18.5a3,3 0,1 1,-6,0a3,3 0,1 1,6 0M9,18.5V5l9,-2v11.5a3,3 0,1 1,-2,-2.83V6.2L11,7.4v11.1"
-        android:strokeColor="#FF000000" android:strokeWidth="1.8"
-        android:fillColor="#00000000" android:strokeLineCap="round"
-        android:strokeLineJoin="round"/>
-    <path android:pathData="M15.5,20.5l4.2,-4.2a1.8,1.8 0,0 1,2.5 0l0,0a1.8,1.8 0,0 1,0 2.5L18,23l-3.2,0.7z"
-        android:fillColor="#FF000000"/>
+    android:viewportWidth="64" android:viewportHeight="64">
+    <path android:pathData="M3.43,26.86 L58.29,26.86 M3.43,32.57 L58.29,32.57 M3.43,38.29 L58.29,38.29 M3.43,44 L58.29,44 M3.43,49.71 L58.29,49.71"
+        android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.3" android:strokeLineCap="round"/>
+    <path android:pathData="M10.74,41.71 L10.74,28 L11.81,28.27 L12.71,29.1 L13.45,30.47 L14.03,32.39 L14.46,34.86 M17.14,45.14 L22.29,32.57 L27.43,45.14 M19.14,40.57 L25.43,40.57 M33.14,32.57 L33.14,45.14 M30.86,32.57 L35.43,32.57 M30.86,45.14 L35.43,45.14 M35.43,45.14 L49.97,36.93 L52.94,31.27 M35.43,45.14 L39.88,29.04 L44.65,24.8 M52.94,31.27 L53.58,28.87 M44.65,24.8 L46.83,23.59 M46.33,23.21 L54.08,29.26 M47.74,21.4 L55.48,27.45 M54.99,27.07 L61.64,19.21 M48.23,21.79 L54.25,13.44 L61.64,19.21 M52.84,15.24 L60.23,21.01 M43.87,34.34 L36.13,44.24 M44.21,28.8 L47.74,29.38 L49.16,32.67"
+        android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M3.71,42.86a3.71,2.74 0,1 1,7.43 0a3.71,2.74 0,1 1,-7.43 0Z M35.15,45.5 L37.86,43.42 L36.51,42.36 Z M43.44,32.98a1.49,1.49 0,1 1,2.97 0a1.49,1.49 0,1 1,-2.97 0Z" android:fillColor="#FF000000"/>
 </vector>

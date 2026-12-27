@@ -1,7 +1,11 @@
+<!-- fix183 K歌定版图标：手握无线话筒 E 倾斜版 v2（头上大下小弧度外拉、头40柄60、逆时针42°与演奏吉他镜面、无线波纹），按定版脚本坐标 1:1 移植，viewBox 64。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M12,3a3,3 0 0,1 3,3v5a3,3 0 0,1 -6,0V6a3,3 0 0,1 3,-3Z" android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
-    <path android:pathData="M5.5,11a6.5,6.5 0 0,0 13,0" android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
-    <path android:pathData="M12,17.5V21" android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    android:viewportWidth="64" android:viewportHeight="64">
+    <group android:rotation="-42" android:pivotX="32" android:pivotY="32">
+        <path android:pathData="M32,8 C21.69,8.19 22.2,17.98 27.2,27.2 M36.8,27.2 C41.8,17.98 42.31,8.19 32,8 M23.58,13.76 C28.63,15.68 35.37,15.68 40.42,13.76 M24.44,18.56 C28.98,20.48 35.02,20.48 39.56,18.56 M25.68,22.98 C29.47,24.9 34.53,24.9 38.32,22.98 M27.99,9.15 C26.51,16.64 28.62,23.36 29.89,26.2 M32,9.15 L32,26.2 M36.01,9.15 C37.49,16.64 35.38,23.36 34.11,26.2 M26.82,28.2 L37.18,28.2 M28.16,29.2 C28.47,41.6 28.74,52 28.93,56 M35.07,56 C35.26,52 35.53,41.6 35.84,29.2 M28.93,56 L35.07,56 M47.46,13.23 A3.6,3.6 0 0 1 47.46,18.9 M49.09,11.15 A6.24,6.24 0 0 1 49.09,20.98"
+            android:fillColor="#00000000" android:strokeColor="#FF000000"
+            android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+        <path android:pathData="M45.25,14.96a1.1,1.1 0,1 1,0 2.2a1.1,1.1 0,1 1,0 -2.2Z" android:fillColor="#FF000000"/>
+    </group>
 </vector>

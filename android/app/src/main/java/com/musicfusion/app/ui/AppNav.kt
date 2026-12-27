@@ -2981,6 +2981,83 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             }
                             }
                         },
+                        onCloudBackup = {
+                            // fix183 云端加密备份：复用加密导出，
+                            // 只上传密文，服务端不见明文/令牌
+                            scope.launch {
+                                mineMessage = runCatching {
+                                    val client = container.syncManager
+                                        .client()
+                                        ?: throw IllegalStateException(
+                                            "未连接服务器，无法云端备份")
+                                    val subSettings = container
+                                        .pluginSubscriptionSettingsStore
+                                        .state.value
+                                    val export = container.pluginManager
+                                        .exportBackup(
+                                            com.musicfusion.app.plugin
+                                                .PluginBackupSettings(
+                                                subscriptions =
+                                                    subSettings
+                                                        .subscriptions
+                                                        .map { url ->
+                                                            com.musicfusion
+                                                                .app.plugin
+                                                                .PluginBackupSettings
+                                                                .Subscription(
+                                                                url = url,
+                                                                name = subSettings
+                                                                    .subscriptionNames[url],
+                                                                token = subSettings
+                                                                    .subscriptionTokens[url],
+                                                            )
+                                                        },
+                                                customProxies =
+                                                    subSettings.customProxies,
+                                                selectedProxy =
+                                                    subSettings.selectedProxy,
+                                                autoUpdateMode =
+                                                    subSettings
+                                                        .autoUpdateMode.name,
+                                                nasServerUrl =
+                                                    serverConfig?.serverUrl,
+                                                nasUsername =
+                                                    serverConfig?.username,
+                                                nasToken =
+                                                    serverConfig?.token,
+                                            ))
+                                    client.putCloudBackup(export.json)
+                                    "云端加密备份成功（${export.pluginCount} 个插件及订阅/NAS设置）"
+                                }.getOrElse {
+                                    "云端备份失败：${it.message ?: "未知错误"}"
+                                }
+                            }
+                        },
+                        onCloudRestore = {
+                            // fix183 从云端还原：下载密文走现有
+                            // 导入合并（冲突明示），不覆盖本机独有项
+                            scope.launch {
+                                mineMessage = runCatching {
+                                    val client = container.syncManager
+                                        .client()
+                                        ?: throw IllegalStateException(
+                                            "未连接服务器，无法云端还原")
+                                    val ciphertext = client
+                                        .getCloudBackup()
+                                        .optString("ciphertext")
+                                    if (ciphertext.isBlank()) {
+                                        "云端暂无加密备份"
+                                    } else {
+                                        val result = container
+                                            .pluginManager
+                                            .importBackup(ciphertext)
+                                        "云端还原完成：新增 ${result.added.size}、覆盖 ${result.overwritten.size}、失败 ${result.failures.size}（合并保留本机独有项）"
+                                    }
+                                }.getOrElse {
+                                    "云端还原失败：${it.message ?: "未知错误"}"
+                                }
+                            }
+                        },
                         onOneKeyRestore = {
                             // fix133 一键还原：选加密备份合并导入，
                             // 导入后自动服务器同步，冲突明示

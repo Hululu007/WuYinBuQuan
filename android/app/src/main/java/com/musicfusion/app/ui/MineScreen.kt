@@ -282,6 +282,8 @@ fun MineScreen(
     onOpenWizard: () -> Unit = {},
     /** fix133 一键备份：服务器同步 + 本地加密备份文件（AppNav）。 */
     onOneKeyBackup: () -> Unit = {},
+    onCloudBackup: () -> Unit = {},
+    onCloudRestore: () -> Unit = {},
     /** fix133 一键还原：选加密备份合并导入 + 服务器同步合并。 */
     onOneKeyRestore: () -> Unit = {},
     /** fix80 设备连接开关变更。 */
@@ -655,7 +657,7 @@ fun MineScreen(
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
-                                "欢迎 · 场景模式 · 音乐来源 · 设备连接" +
+                                "场景模式 · 导入插件/订阅 · 主题 · NAS/备份可选" +
                                     " · 外观主题 · 配置摘要",
                                 fontSize = tokens.captionSize,
                                 color = tokens.onSurfaceMuted,
@@ -1158,6 +1160,31 @@ fun MineScreen(
                     fontWeight = FontWeight.SemiBold,
                     color = tokens.primary,
                 )
+                // fix183 场景预设独立入口完善：当前场景显示 +
+                // 自定义组合保存（开关本身已落盘，保存即标记当前组合）
+                val currentScene = WizardScene.entries.firstOrNull {
+                    it != WizardScene.CUSTOM &&
+                        it.discover == state.navDiscoverEnabled &&
+                        it.library == state.navLibraryEnabled &&
+                        it.mv == state.navMvEnabled &&
+                        it.karaoke == state.navKaraokeEnabled &&
+                        it.performance == state.navPerformanceEnabled &&
+                        it.writeSong == state.navWriteSongEnabled &&
+                        it.radio == state.navRadioEnabled
+                }
+                var customSceneSaved by remember {
+                    mutableStateOf(false)
+                }
+                Text(
+                    "当前场景：" + (currentScene?.label
+                        ?: if (customSceneSaved) "自定义（已保存）"
+                        else "自定义组合"),
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+                OutlinedButton(onClick = { customSceneSaved = true }) {
+                    Text("保存当前组合为自定义", maxLines = 1)
+                }
                 Row(
                     horizontalArrangement =
                         Arrangement.spacedBy(tokens.chipSpacing),
@@ -1166,7 +1193,7 @@ fun MineScreen(
                         .filter { it != WizardScene.CUSTOM }
                         .take(4).forEach { scene ->
                             FilterChip(
-                                selected = false,
+                                selected = scene == currentScene,
                                 onClick = {
                                     onNavTabToggle(
                                         Tab.DISCOVER, scene.discover)
@@ -1195,7 +1222,7 @@ fun MineScreen(
                         .filter { it != WizardScene.CUSTOM }
                         .drop(4).forEach { scene ->
                             FilterChip(
-                                selected = false,
+                                selected = scene == currentScene,
                                 onClick = {
                                     onNavTabToggle(
                                         Tab.DISCOVER, scene.discover)
@@ -2868,6 +2895,27 @@ fun MineScreen(
                                 onClick = onOneKeyRestore,
                                 modifier = Modifier.weight(1f),
                             ) { Text("一键还原", maxLines = 1) }
+                        }
+                        Text(
+                            "云端加密备份：订阅/NAS配置/歌单收藏/" +
+                                "常用顺序/界面设置加密后存服务器，" +
+                                "令牌密码云端加密不见明文；还原时" +
+                                "按清单合并（冲突明示，可覆盖或保留本机）。",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                        Row(
+                            horizontalArrangement =
+                                Arrangement.spacedBy(tokens.itemSpacing),
+                        ) {
+                            Button(
+                                onClick = onCloudBackup,
+                                modifier = Modifier.weight(1f),
+                            ) { Text("备份到云端", maxLines = 1) }
+                            OutlinedButton(
+                                onClick = onCloudRestore,
+                                modifier = Modifier.weight(1f),
+                            ) { Text("从云端还原", maxLines = 1) }
                         }
                         Text(
                             "高级选项（原入口保留）",
