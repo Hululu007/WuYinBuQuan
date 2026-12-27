@@ -65,6 +65,16 @@ fun DownloadQualitySheet(
     defaultQuality: QualityTier,
     availableQualities: Set<QualityTier>?,
     autoDowngrade: Boolean,
+    /** fix194 当前本机保存位置显示名（默认/自定义目录）。 */
+    downloadDirLabel: String = "Download/五音不全（默认）",
+    /** fix194 从下载设置返回恢复时已选音质/默认勾选。 */
+    initialQuality: QualityTier? = null,
+    initialSetAsDefault: Boolean = false,
+    /** fix194 点保存位置「修改」：带当前选择跳设置，返回恢复。 */
+    onOpenDownloadSettings: (
+        target: DownloadTarget, quality: QualityTier,
+        setAsDefault: Boolean,
+    ) -> Unit = { _, _, _ -> },
     onDismiss: () -> Unit,
     onConfirm: (
         target: DownloadTarget, quality: QualityTier,
@@ -75,12 +85,14 @@ fun DownloadQualitySheet(
     var target by remember(track.title, initialTarget) {
         mutableStateOf(initialTarget)
     }
-    val initialQuality = QualityLogic.preselect(
+    val preselectedQuality = QualityLogic.preselect(
         defaultQuality, availableQualities)
-    var quality by remember(track.title, defaultQuality) {
-        mutableStateOf(initialQuality)
+    var quality by remember(track.title, defaultQuality, initialQuality) {
+        mutableStateOf(initialQuality ?: preselectedQuality)
     }
-    var setAsDefault by remember(track.title) { mutableStateOf(false) }
+    var setAsDefault by remember(track.title, initialSetAsDefault) {
+        mutableStateOf(initialSetAsDefault)
+    }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -123,6 +135,9 @@ fun DownloadQualitySheet(
                 enabled = true,
                 onClick = { target = DownloadTarget.DEVICE },
             )
+            SaveLocationRow(downloadDirLabel) {
+                onOpenDownloadSettings(target, quality, setAsDefault)
+            }
             Spacer(Modifier.height(11.dp))
             DestOption(
                 title = "存 NAS",
@@ -143,7 +158,7 @@ fun DownloadQualitySheet(
             Spacer(Modifier.height(9.dp))
             Text(
                 qualityNote(
-                    sourceLabel, defaultQuality, initialQuality,
+                    sourceLabel, defaultQuality, preselectedQuality,
                     availableQualities, autoDowngrade),
                 fontSize = 12.sp, color = tokens.onSurfaceMuted,
                 modifier = Modifier.padding(start = 2.dp, end = 2.dp),
@@ -351,4 +366,133 @@ private fun qualityNote(
                 "自动换档（先更高、再更低）并在下载任务行明示实际音质。"
             else "因自动换档已关会直接失败并提示换音质/换来源。") +
             preselectNote
+}
+
+/** fix194 保存位置快捷入口（歌曲/MV 下载弹窗共用）：
+ *  显示当前目录 +「修改 ›」，点击跳设置改路径。 */
+@Composable
+private fun SaveLocationRow(
+    downloadDirLabel: String,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(tokens.card)
+            .border(1.dp, tokens.outline, RoundedCornerShape(15.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "保存位置", fontSize = 13.sp,
+                color = tokens.onSurfaceMuted,
+            )
+            Text(
+                downloadDirLabel, fontSize = 14.sp,
+                color = tokens.onSurface,
+            )
+        }
+        Text(
+            "修改 ›", fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = tokens.primary,
+        )
+    }
+}
+
+/**
+ * fix194 MV 下载弹窗：与歌曲下载弹窗同构——选去向
+ * （存本机/存 NAS）+ 保存位置快捷入口，确认后提交；
+ * 跳设置改路径返回恢复已选去向。清晰度沿用当前 MV
+ * 候选/画质选择，弹窗不另选。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MvDownloadSheet(
+    title: String,
+    artistText: String,
+    initialLocal: Boolean,
+    nasAvailable: Boolean,
+    nasNote: String,
+    downloadDirLabel: String,
+    onOpenDownloadSettings: (local: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: (local: Boolean) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    var local by remember(title, initialLocal) {
+        mutableStateOf(initialLocal)
+    }
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = tokens.dialogSurface,
+        contentColor = tokens.onSurface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier.padding(top = 12.dp, bottom = 16.dp)
+                    .size(width = 42.dp, height = 5.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(tokens.outline),
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, bottom = 22.dp),
+        ) {
+            Text(
+                "下载 MV", fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                color = tokens.onSurface,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "《$title》· $artistText。先选去向，再确认下载。",
+                fontSize = 12.5.sp, color = tokens.onSurfaceMuted,
+            )
+            Spacer(Modifier.height(16.dp))
+            SectionLabel("下载去向", first = true)
+            DestOption(
+                title = "存本机",
+                note = "下载到本机保存位置，离线可看",
+                selected = local,
+                enabled = true,
+                onClick = { local = true },
+            )
+            SaveLocationRow(downloadDirLabel) {
+                onOpenDownloadSettings(local)
+            }
+            Spacer(Modifier.height(11.dp))
+            DestOption(
+                title = "存 NAS",
+                note = nasNote,
+                selected = !local,
+                enabled = nasAvailable,
+                onClick = { local = false },
+            )
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = { onConfirm(local) },
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(99.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.primary,
+                    contentColor = tokens.onPrimary,
+                ),
+            ) {
+                Text(
+                    if (local) "开始下载 MV → 存本机"
+                    else "开始下载 MV → 存 NAS",
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
 }

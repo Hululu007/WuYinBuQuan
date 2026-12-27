@@ -18,3 +18,23 @@ for(const file of ["PerformanceScreen.kt","WriteSongScreen.kt"]){
 ok(read("server/src/version.ts").includes('"0.5.14"')&&read("server/src/version.ts").includes('"fix194"'),"期望服务器 v0.5.14");
 ok(read("docs/decisions.md").includes("fix194（v0.5.14"),"decisions 记录");
 console.log(`fix194-verify ${n} 项全过`);
+// 追加：下载弹窗保存位置入口+跳转+返回恢复
+const sheet=read("android/app/src/main/java/com/musicfusion/app/ui/DownloadQualitySheet.kt");
+ok(sheet.includes('"保存位置"')&&sheet.includes('"修改 ›"')&&sheet.includes("downloadDirLabel"),"下载弹窗保存位置入口显示当前目录+修改");
+ok(sheet.includes("onOpenDownloadSettings(\n                            target, quality, setAsDefault)")||sheet.includes("target, quality, setAsDefault"),"点修改带已选去向/音质/默认勾选跳转");
+ok(sheet.includes("initialQuality ?: preselectedQuality")&&sheet.includes("initialSetAsDefault"),"返回恢复已选音质/默认勾选");
+const nav=read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
+ok(nav.includes("savedTarget")&&nav.includes("savedQuality")&&nav.includes("savedSetAsDefault"),"PendingDownload 暂存已选状态");
+ok(nav.includes("downloadReturn = pending.copy(")&&nav.includes("current = Tab.MINE")&&nav.includes("highlightDownloadSettingsNonce++"),"跳转设置并暂存待下载");
+ok(nav.includes("返回继续下载")&&nav.includes("restoreDownloadSheet")&&nav.includes("pendingDownload = back"),"底栏返回/系统返回自动重开原弹窗");
+ok((nav.match(/pendingDownload = PendingDownload\(/g)||[]).length===3&&nav.includes("downloadSheetHost"),"三入口共用单宿主同一返回逻辑");
+const mine=read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
+ok(mine.includes("highlightDownloadSettingsNonce")&&mine.includes("expandStorageCard = true")&&mine.includes("expandDownloadSettingsCard = true")&&mine.includes("settingsPage = SettingsPage.LIBRARY"),"设置展开存储管理+下载设置并定位");
+console.log(`fix194-verify 追加 ${n} 项累计全过`);
+// 追加2：MV 下载弹窗同构入口+全部入口统一
+ok(sheet.includes("fun MvDownloadSheet(")&&sheet.includes('"下载 MV"')&&sheet.includes("SaveLocationRow(downloadDirLabel)"),"MV下载弹窗含保存位置入口");
+ok((sheet.match(/SaveLocationRow\(downloadDirLabel\)/g)||[]).length===2,"歌曲/MV弹窗共用保存位置行");
+ok(nav.includes("pendingMvDownload = PendingMvDownload(")&&nav.includes("downloadReturnMv = pendingMv.copy(local = local)"),"MV弹窗跳转暂存已选去向");
+ok((nav.match(/PendingMvDownload\(/g)||[]).length>=6,"MV全部入口先开弹窗（发现/MV详情/播放候选/频道候选）");
+ok(nav.includes("pendingMv.submit(local)")&&nav.includes("downloadReturnMv?.title"),"MV返回恢复弹窗确认提交+底栏标题");
+console.log(`fix194-verify 追加2 ${n} 项累计全过`);

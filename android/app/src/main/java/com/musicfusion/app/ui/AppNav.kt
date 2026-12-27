@@ -1,5 +1,6 @@
 package com.musicfusion.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -152,6 +154,18 @@ private data class PendingDownload(
     /** 菜单已选去向（播放页为 null，按默认去向口径预选）。 */
     val explicitTarget: DownloadTarget?,
     val fromDiscover: Boolean,
+    /** fix194 跳下载设置前已选去向/音质/默认勾选，返回恢复。 */
+    val savedTarget: DownloadTarget? = null,
+    val savedQuality: QualityTier? = null,
+    val savedSetAsDefault: Boolean = false,
+)
+
+/** fix194 待确认 MV 下载（弹窗选去向后提交，submit 带去向）。 */
+private data class PendingMvDownload(
+    val title: String,
+    val artistText: String,
+    val local: Boolean,
+    val submit: (Boolean) -> Unit,
 )
 
 @Composable
@@ -219,6 +233,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     var highlightNasNonce by rememberSaveable { mutableStateOf(0) }
     var highlightVisualizerNonce by rememberSaveable { mutableStateOf(0) }
     var highlightPluginsNonce by rememberSaveable { mutableStateOf(0) }
+    var highlightDownloadSettingsNonce by rememberSaveable {
+        mutableStateOf(0)
+    }
     var showNasConnect by rememberSaveable { mutableStateOf(false) }
     var recognitionOpen by rememberSaveable { mutableStateOf(false) }
     var karaokeFullscreen by rememberSaveable { mutableStateOf(false) }
@@ -401,6 +418,39 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     var pendingDownload by remember {
         mutableStateOf<PendingDownload?>(null)
     }
+    // fix194 下载弹窗跳设置改保存位置：暂存待下载与原页面，
+    // 返回（底栏按钮/系统返回）自动重开弹窗恢复已选状态，
+    // 所有入口共用 pendingDownload 单宿主，同一返回逻辑
+    var downloadReturn by remember {
+        mutableStateOf<PendingDownload?>(null)
+    }
+    var downloadReturnMv by remember {
+        mutableStateOf<PendingMvDownload?>(null)
+    }
+    var pendingMvDownload by remember {
+        mutableStateOf<PendingMvDownload?>(null)
+    }
+    var downloadReturnTab by remember { mutableStateOf(Tab.DISCOVER) }
+    var downloadReturnPlayerExpanded by remember {
+        mutableStateOf(false)
+    }
+    val restoreDownloadSheet: () -> Unit = {
+        val back = downloadReturn
+        val backMv = downloadReturnMv
+        if (back != null || backMv != null) {
+            downloadReturn = null
+            downloadReturnMv = null
+            current = downloadReturnTab
+            playerExpanded = downloadReturnPlayerExpanded
+            if (back != null) pendingDownload = back
+            if (backMv != null) pendingMvDownload = backMv
+        }
+    }
+    BackHandler(enabled = (downloadReturn != null ||
+        downloadReturnMv != null) &&
+        current == Tab.MINE && !playerExpanded) {
+        restoreDownloadSheet()
+    }
     // fix150 添加到歌单选择（收藏行/推荐歌单每首共用）
     var performanceSeedTitle by rememberSaveable {
         mutableStateOf<String?>(null)
@@ -581,20 +631,59 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             DownloadQualitySheet(
                 track = pending.track,
                 sourceLabel = badge?.label ?: "在线音乐",
-                initialTarget = QualityLogic.resolveDest(
-                    mode = qualitySettings.destMode,
-                    lastDest = qualitySettings.lastDest,
-                    explicit = pending.explicitTarget,
-                    nasAvailable = nasDownloadAvailable,
-                ),
+                initialTarget = pending.savedTarget
+                    ?: QualityLogic.resolveDest(
+                        mode = qualitySettings.destMode,
+                        lastDest = qualitySettings.lastDest,
+                        explicit = pending.explicitTarget,
+                        nasAvailable = nasDownloadAvailable,
+                    ),
                 nasAvailable = nasDownloadAvailable,
                 nasNote = nasDownloadNote,
                 defaultQuality = qualitySettings.downloadQuality,
                 availableQualities = QualityLogic.availableTiers(
                     badge?.qualities.orEmpty()),
                 autoDowngrade = qualitySettings.autoDowngrade,
+                downloadDirLabel = downloadDirSettings.displayLabel,
+                initialQuality = pending.savedQuality,
+                initialSetAsDefault = pending.savedSetAsDefault,
+                onOpenDownloadSettings = { t, q, d ->
+                    downloadReturn = pending.copy(
+                        savedTarget = t, savedQuality = q,
+                        savedSetAsDefault = d)
+                    downloadReturnTab = current
+                    downloadReturnPlayerExpanded = playerExpanded
+                    pendingDownload = null
+                    playerExpanded = false
+                    current = Tab.MINE
+                    highlightDownloadSettingsNonce++
+                },
                 onDismiss = { pendingDownload = null },
                 onConfirm = confirmPendingDownload,
+            )
+        }
+        pendingMvDownload?.let { pendingMv ->
+            MvDownloadSheet(
+                title = pendingMv.title,
+                artistText = pendingMv.artistText,
+                initialLocal = pendingMv.local,
+                nasAvailable = nasDownloadAvailable,
+                nasNote = nasDownloadNote,
+                downloadDirLabel = downloadDirSettings.displayLabel,
+                onOpenDownloadSettings = { local ->
+                    downloadReturnMv = pendingMv.copy(local = local)
+                    downloadReturnTab = current
+                    downloadReturnPlayerExpanded = playerExpanded
+                    pendingMvDownload = null
+                    playerExpanded = false
+                    current = Tab.MINE
+                    highlightDownloadSettingsNonce++
+                },
+                onDismiss = { pendingMvDownload = null },
+                onConfirm = { local ->
+                    pendingMvDownload = null
+                    pendingMv.submit(local)
+                },
             )
         }
     }
@@ -1562,8 +1651,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             onSelectMvQuality = container.playerViewModel::selectMvQuality,
             onCycleMvSpeed = container.playerViewModel::cycleMvSpeed,
             onDownloadMv = { local ->
-                downloadMvDetail(container, local) { message ->
-                    discoverDownloadMessage = message
+                pendingMvDownload = PendingMvDownload(
+                    title = mvDetailState.title,
+                    artistText = mvDetailState.artistText,
+                    local = local,
+                ) { chosenLocal ->
+                    downloadMvDetail(container, chosenLocal) { message ->
+                        discoverDownloadMessage = message
+                    }
                 }
             },
             onPlayMvCandidate =
@@ -1660,15 +1755,29 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 onDismiss = container.playerViewModel::dismissMvPicker,
                 onPlayCandidate = container.playerViewModel::playMvCandidate,
                 onDownloadLocal = { candidate ->
-                    downloadPlayerMvCandidate(container, candidate, local = true) { message ->
-                        mineMessage = message
-                        container.playerViewModel.showMvPickerMessage(message)
+                    pendingMvDownload = PendingMvDownload(
+                        candidate.title, candidate.artistText, true,
+                    ) { local ->
+                        downloadPlayerMvCandidate(
+                            container, candidate, local = local,
+                        ) { message ->
+                            mineMessage = message
+                            container.playerViewModel
+                                .showMvPickerMessage(message)
+                        }
                     }
                 },
                 onDownloadNas = { candidate ->
-                    downloadPlayerMvCandidate(container, candidate, local = false) { message ->
-                        mineMessage = message
-                        container.playerViewModel.showMvPickerMessage(message)
+                    pendingMvDownload = PendingMvDownload(
+                        candidate.title, candidate.artistText, false,
+                    ) { local ->
+                        downloadPlayerMvCandidate(
+                            container, candidate, local = local,
+                        ) { message ->
+                            mineMessage = message
+                            container.playerViewModel
+                                .showMvPickerMessage(message)
+                        }
                     }
                 },
             )
@@ -1773,6 +1882,32 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         containerColor = Color.Transparent,
         bottomBar = {
             Column {
+                // fix194 改保存位置后一键返回原下载弹窗继续
+                (downloadReturn?.track?.title
+                    ?: downloadReturnMv?.title)?.let { backTitle ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .background(tokens.primary.copy(alpha = 0.14f))
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = restoreDownloadSheet,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                "返回继续下载《$backTitle》 ›",
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        TextButton(onClick = {
+                            downloadReturn = null
+                            downloadReturnMv = null
+                        }) {
+                            Text("放弃")
+                        }
+                    }
+                }
                 if (current != Tab.DISCOVER) miniPlayerBar(false)
                 if (!isTv && tokens.style == ThemeStyle.PROTOTYPE) {
                     HorizontalDivider(thickness = 1.dp, color = tokens.outline)
@@ -1869,8 +2004,18 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 track, explicitTarget = target,
                                 fromDiscover = true)
                         } else {
+                        // fix194 MV 目标先开 MV 下载弹窗（去向+
+                        // 保存位置入口），确认后才提交
+                        pendingMvDownload = PendingMvDownload(
+                            title = track.title,
+                            artistText = track.artistText,
+                            local = target == DownloadTarget.MV_LOCAL,
+                        ) { local ->
+                        val mvTarget = if (local)
+                            DownloadTarget.MV_LOCAL
+                            else DownloadTarget.MV
                         // 防重复提交：同曲同目标在途时只提示、不再提交
-                        val key = discoverDownloadKey(track, target)
+                        val key = discoverDownloadKey(track, mvTarget)
                         if (key in discoverDownloadingKeys) {
                             discoverDownloadMessage =
                                 "正在提交下载，请勿重复点击：${track.title}"
@@ -1879,11 +2024,11 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 discoverDownloadingKeys + key
                             discoverDownloadMessage =
                                 "正在提交下载：${track.title}" +
-                                    "（${downloadTargetLabel(target)}）"
+                                    "（${downloadTargetLabel(mvTarget)}）"
                             container.discoverViewModel
-                                .rememberDownloadTarget(target)
+                                .rememberDownloadTarget(mvTarget)
                             downloadTrack(
-                                container, track, target,
+                                container, track, mvTarget,
                                 onMessage = { message ->
                                     // 发现页内可见，同时保留「设置」页回显
                                     discoverDownloadMessage = message
@@ -1894,6 +2039,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                         discoverDownloadingKeys - key
                                 },
                             )
+                        }
                         }
                         }
                     },
@@ -2501,13 +2647,27 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         )
                     },
                     onDownloadLocal = { candidate ->
-                        downloadMvCandidate(container, candidate, local = true) {
-                            container.mvChannelViewModel.showMessage(it)
+                        pendingMvDownload = PendingMvDownload(
+                            candidate.title, candidate.artistText, true,
+                        ) { local ->
+                            downloadMvCandidate(
+                                container, candidate, local = local,
+                            ) {
+                                container.mvChannelViewModel
+                                    .showMessage(it)
+                            }
                         }
                     },
                     onDownloadNas = { candidate ->
-                        downloadMvCandidate(container, candidate, local = false) {
-                            container.mvChannelViewModel.showMessage(it)
+                        pendingMvDownload = PendingMvDownload(
+                            candidate.title, candidate.artistText, false,
+                        ) { local ->
+                            downloadMvCandidate(
+                                container, candidate, local = local,
+                            ) {
+                                container.mvChannelViewModel
+                                    .showMessage(it)
+                            }
                         }
                     },
                     onPlayLocal = { mv ->
@@ -3536,11 +3696,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         highlightNasNonce = highlightNasNonce,
                         highlightVisualizerNonce = highlightVisualizerNonce,
                         highlightPluginsNonce = highlightPluginsNonce,
+                        highlightDownloadSettingsNonce =
+                            highlightDownloadSettingsNonce,
                         onHighlightNonceConsumed = {
                             // fix138 处理后清零，重进设置不重复弹
                             highlightNasNonce = 0
                             highlightVisualizerNonce = 0
                             highlightPluginsNonce = 0
+                            highlightDownloadSettingsNonce = 0
                         },
                         onOpenWizard = {
                             wizardDismissed = false

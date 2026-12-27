@@ -278,6 +278,9 @@ fun MineScreen(
     onOpenVisualizer: () -> Unit = {},
     /** fix116 向导来源步指路：nonce 变化时进插件与音源子页。 */
     highlightPluginsNonce: Int = 0,
+    /** fix194 下载弹窗直达：nonce 变化时进曲库与存储展开
+     *  存储管理（自定义下载目录）+下载设置卡并高亮定位。 */
+    highlightDownloadSettingsNonce: Int = 0,
     /** fix116 设置一级「新手向导」重跑入口（AppNav 开向导）。 */
     onOpenWizard: () -> Unit = {},
     /** fix133 一键备份：服务器同步 + 本地加密备份文件（AppNav）。 */
@@ -406,6 +409,18 @@ fun MineScreen(
         if (highlightPluginsNonce > 0) {
             settingsPage = SettingsPage.PLUGINS
             highlightItem(sectionBase + 1)
+            onHighlightNonceConsumed()
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(
+        highlightDownloadSettingsNonce) {
+        if (highlightDownloadSettingsNonce > 0) {
+            // 自定义下载目录在存储管理卡、默认音质/去向在
+            // 下载设置卡，两卡都展开，定位高亮存储管理
+            settingsPage = SettingsPage.LIBRARY
+            expandStorageCard = true
+            expandDownloadSettingsCard = true
+            highlightItem(sectionBase + 2)
             onHighlightNonceConsumed()
         }
     }
