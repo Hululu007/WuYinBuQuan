@@ -1788,6 +1788,20 @@ export async function runRecognitionTask(
       throw new Error("recognition clip file missing");
     }
     const bytes = readFileSync(filePath);
+    // fix176 识曲诊断日志：只记时长/RMS/平台/结果，不记音频
+    const clipRmsDb = (() => {
+      try {
+        if (bytes.length < 44 ||
+            bytes.toString("ascii", 0, 4) !== "RIFF") return null;
+        let sum = 0; let count = 0;
+        for (let i = 44; i + 1 < bytes.length; i += 2) {
+          const v = bytes.readInt16LE(i) / 32768;
+          sum += v * v; count++;
+        }
+        return count ? Math.round(
+          10 * Math.log10(sum / count) * 10) / 10 : null;
+      } catch { return null; }
+    })();
     const format = String(row.format) as RecognitionFormat;
     const durationMs =
       row.duration_ms == null ? undefined : Number(row.duration_ms);
@@ -1801,6 +1815,11 @@ export async function runRecognitionTask(
       durationMs,
     });
     const candidates = normalizeRecognitionCandidates(rawCandidates);
+    console.log(
+      `[recognition] provider=${provider} engine=${selectedEngine.name}` +
+      ` durationMs=${durationMs ?? "unknown"} rmsDb=${clipRmsDb ?? "unknown"}` +
+      ` candidates=${candidates.length}` +
+      (candidates.length === 0 ? " reason=no_match" : ""));
     const doneTs = ctx.nowIso();
     ctx.db
       .prepare(
@@ -1822,6 +1841,9 @@ export async function runRecognitionTask(
         id,
       );
   } catch (err) {
+    console.log(
+      `[recognition] provider=${provider} engine=${selectedEngine.name}` +
+      ` failed reason=${err instanceof Error ? err.message : "unknown"}`);
     const failTs = ctx.nowIso();
     ctx.db
       .prepare(

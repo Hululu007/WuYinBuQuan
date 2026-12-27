@@ -526,7 +526,7 @@ fun DiscoverScreen(
                             putExtra(RecognizerIntent.EXTRA_PROMPT, "说出歌名或歌手")
                         }
                         runCatching { voiceLauncher.launch(intent) }
-                    }) { VoiceMicIcon(color = tokens.onSurfaceMuted) }
+                    }) { VoiceMicIcon(color = tokens.primary) }
                     TextButton(onClick = onSearch) { Text("搜索") }
                 }
             },
@@ -2056,7 +2056,7 @@ private fun SearchResultsPage(
                             putExtra(RecognizerIntent.EXTRA_PROMPT, "说出歌名或歌手")
                         }
                         runCatching { voiceLauncher.launch(intent) }
-                    }) { VoiceMicIcon(color = tokens.onSurfaceMuted) }
+                    }) { VoiceMicIcon(color = tokens.primary) }
                     TextButton(onClick = onSearch) { Text("搜索") }
                 }
             },

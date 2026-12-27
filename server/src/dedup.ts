@@ -22,24 +22,36 @@ title: string;
 artists: string[];
 durationMs: number | null;
 isrc: string | null;
+/** fix176 已有文件来源子分类（插件子分类名），无标注为空。 */
+sourceLabels?: string[];
 }
 
 export type DedupMatchType = "isrc" | "title-artist-duration";
 
 export function matchDuplicate(
-incoming: { title: string; artists: string[]; durationMs?: number | null; isrc?: string | null},
+incoming: { title: string; artists: string[]; durationMs?: number | null; isrc?: string | null; sourceLabel?: string | null},
 candidates: DedupCandidate[],
 ): { candidate: DedupCandidate; matchType: DedupMatchType} | null {
+// fix176 来源维度：同歌不同在线插件子分类允许重复下载作
+// 备选；同一子分类才判重。已有无来源标注不误拦已知来源
+// 新下载；双方都无标注保持旧判重。
+const incomingLabel = normalizeText(incoming.sourceLabel ?? "");
+const sameSource = (c: DedupCandidate): boolean => {
+const labels = (c.sourceLabels ?? []).map(normalizeText).filter(Boolean);
+if (!incomingLabel) return true; // 来源未知不能证明不同，保持判重
+return labels.includes(incomingLabel);
+};
 const isrc = incoming.isrc?.trim().toUpperCase();
 if (isrc) {
 const hit = candidates.find(
-(c) => c.isrc?.trim().toUpperCase() === isrc);
+(c) => c.isrc?.trim().toUpperCase() === isrc && sameSource(c));
 if (hit) return { candidate: hit, matchType: "isrc"};
 }
 const title = normalizeText(incoming.title);
 const artists = new Set(incoming.artists.map(normalizeText).filter(Boolean));
 if (!title || artists.size === 0) return null;
 for (const c of candidates) {
+if (!sameSource(c)) continue;
 if (normalizeText(c.title)!== title) continue;
 const overlap = c.artists.some((a) => artists.has(normalizeText(a)));
 if (!overlap) continue;

@@ -140,15 +140,19 @@ fun RecognitionScreen(
         for (currentAttempt in 1..2) {
             attempt = currentAttempt; elapsed = 0
             phase = RecognitionPhase.LISTENING
-            val wav = try {
+            val clip = try {
                 recordWavClip(seconds = 9) { elapsed = it }
             } catch (e: Exception) {
                 lastFailure = "录音失败：${e.message ?: "麦克风不可用"}"
                 continue
             }
+            if (clip.lowLevel) {
+                detail = "录音声音偏小，已自动放大；" +
+                    "如未识别请靠近声源再试"
+            }
             phase = RecognitionPhase.RECOGNIZING
             try {
-                var task = client.uploadRecognition(wav, durationMs = 9_000,
+                var task = client.uploadRecognition(clip.wav, durationMs = 9_000,
                     provider = provider, experimental = experimental)
                 var polls = 0
                 while (task.status in setOf("queued", "running") && polls < 60) {
@@ -437,10 +441,15 @@ private fun RecCancel(onClick: () -> Unit) {
     }
 }
 
+/** fix176 录音片段 + 电平是否过低（提示靠近声源）。 */
+private data class RecognitionClip(
+    val wav: ByteArray, val lowLevel: Boolean,
+)
+
 /** 录单声道 44.1kHz PCM16 并封装 WAV；MIC 原始源避免语音降噪削弱音乐指纹。 */
 private suspend fun recordWavClip(
     seconds: Int, onSecond: (Int) -> Unit,
-): ByteArray = withContext(Dispatchers.IO) {
+): RecognitionClip = withContext(Dispatchers.IO) {
     val sampleRate = 44_100
     val minBuffer = AudioRecord.getMinBufferSize(
         sampleRate, AudioFormat.CHANNEL_IN_MONO,
@@ -472,8 +481,45 @@ private suspend fun recordWavClip(
     } finally {
         runCatching { recorder.stop() }; recorder.release()
     }
-    val data = pcm.toByteArray()
-    check(data.isNotEmpty()) { "没录到声音" }
+    val raw = pcm.toByteArray()
+    check(raw.isNotEmpty()) { "没录到声音" }
+    // fix176 电平归一化：MIC 无 AGC 信噪比差，算峰值/RMS
+    // 增益到峰值 -3dB 再上传（增益封顶防噪声爆音）；
+    // 峰值低于 -30dBFS 判电平过低提示靠近声源。
+    var peak = 0
+    var sumSquares = 0.0
+    var sampleCount = 0
+    var i = 0
+    while (i + 1 < raw.size) {
+        val v = (raw[i].toInt() and 0xFF) or (raw[i + 1].toInt() shl 8)
+        val sample = if (v >= 32768) v - 65536 else v
+        if (kotlin.math.abs(sample) > peak) {
+            peak = kotlin.math.abs(sample)
+        }
+        sumSquares += sample.toDouble() * sample
+        sampleCount++
+        i += 2
+    }
+    val lowLevel = peak < 1036
+    val targetPeak = 23197.0 // -3dBFS
+    val gain = if (peak > 0) {
+        minOf(targetPeak / peak, 20.0)
+    } else 1.0
+    val data = if (gain == 1.0) raw else {
+        val scaled = ByteArray(raw.size)
+        var j = 0
+        while (j + 1 < raw.size) {
+            val v = (raw[j].toInt() and 0xFF) or
+                (raw[j + 1].toInt() shl 8)
+            val sample = if (v >= 32768) v - 65536 else v
+            val outSample = (sample * gain).toInt()
+                .coerceIn(-32768, 32767)
+            scaled[j] = (outSample and 0xFF).toByte()
+            scaled[j + 1] = ((outSample shr 8) and 0xFF).toByte()
+            j += 2
+        }
+        scaled
+    }
     val out = ByteArrayOutputStream()
     fun str(s: String) = out.write(s.toByteArray(Charsets.US_ASCII))
     fun int32(v: Int) { repeat(4) { out.write(v shr (it * 8) and 0xFF) } }
@@ -482,7 +528,7 @@ private suspend fun recordWavClip(
     int32(16); int16(1); int16(1); int32(sampleRate)
     int32(sampleRate * 2); int16(2); int16(16)
     str("data"); int32(data.size); out.write(data)
-    out.toByteArray()
+    RecognitionClip(out.toByteArray(), lowLevel)
 }
 
 /** 原型 i-shazam 路径原样：M3.5 10v4M7.5 7v10M11.5 4.5v15M15.5 7.5v9M19.5 10v4 */

@@ -273,12 +273,16 @@ class SyncManager(
      */
     suspend fun nasDuplicateTitle(
         title: String, artists: List<String>, durationMs: Long?,
-    ): String? = duplicateTitle("nas_file", title, artists, durationMs)
+        sourceLabel: String? = null, pluginId: String? = null,
+    ): String? = duplicateTitle(
+        "nas_file", title, artists, durationMs, sourceLabel, pluginId)
 
     /** fix170 本地下载去重预检（与 NAS 同口径查 local_file）。 */
     suspend fun localDuplicateTitle(
         title: String, artists: List<String>, durationMs: Long?,
-    ): String? = duplicateTitle("local_file", title, artists, durationMs)
+        sourceLabel: String? = null, pluginId: String? = null,
+    ): String? = duplicateTitle(
+        "local_file", title, artists, durationMs, sourceLabel, pluginId)
 
     /**
      * fix170 下载去重预检通用：标题+歌手归一化相同且时长差
@@ -288,7 +292,22 @@ class SyncManager(
     suspend fun duplicateTitle(
         kind: String, title: String, artists: List<String>,
         durationMs: Long?,
+        sourceLabel: String? = null, pluginId: String? = null,
     ): String? {
+        // fix176 来源维度：同歌不同子分类允许备选下载；
+        // 同一子分类才判重。已有无来源标注不误拦已知来源，
+        // 双方无标注保持旧判重。已有标注存 sources.plugin_id
+        // （NAS 为子分类名，本地旧记录为插件 id，两者都认）。
+        val incomingLabels = listOfNotNull(
+            sourceLabel?.takeIf { it.isNotBlank() },
+            pluginId?.takeIf { it.isNotBlank() },
+        ).map { it.lowercase() }.toSet()
+        fun sameSource(existingLabel: String?): Boolean {
+            val label = existingLabel?.takeIf { it.isNotBlank() }
+                ?.lowercase()
+            return if (incomingLabels.isEmpty()) true
+                else label != null && label in incomingLabels
+        }
         fun norm(s: String) = s.lowercase()
             .replace(Regex("[\\s\\p{Punct}]+"), "")
         val escaped = title.replace("\\", "\\\\")
@@ -308,7 +327,8 @@ class SyncManager(
             if (!artistOk || !durationOk) continue
             val hasKind = database.sources().ofRecording(row.id)
                 .any { it.kind == kind &&
-                    it.availability != "unavailable" }
+                    it.availability != "unavailable" &&
+                    sameSource(it.pluginId) }
             if (hasKind) return row.title
         }
         // 进行中任务同曲：第一份还没入库镜像查不到，也算已存在
@@ -318,6 +338,7 @@ class SyncManager(
                 (target == null || task.target == target) &&
                 (target != null || task.target !in setOf("nas", "mv")) &&
                 norm(task.title) == norm(title) &&
+                sameSource(task.pluginId) &&
                 runCatching {
                     val arr = JSONArray(task.artistsJson)
                     (0 until arr.length()).map { arr.optString(it) }
@@ -447,6 +468,7 @@ class SyncManager(
         /** fix88 选定/实际音质档名（任务行明示，实际随服务端回读）。 */
         requestedQuality: String? = null,
         actualQuality: String? = null,
+        sourceLabel: String? = null,
     ): Result<String> {
         val client = client()
             ?: return Result.failure(IllegalStateException("未连接服务端"))
@@ -458,6 +480,7 @@ class SyncManager(
                 songDurationMs = songDurationMs, mvMeta = mvMeta,
                 lyricsLinesJson = lyricsLinesJson,
                 quality = actualQuality?.lowercase(),
+                sourceLabel = sourceLabel,
             )
             // fix48 服务端判重命中：不建任务不下载，回显已存在
             if (task.optBoolean("duplicate")) {
@@ -484,6 +507,7 @@ class SyncManager(
                     createdAt = now, updatedAt = now,
                     requestedQuality = requestedQuality,
                     actualQuality = actualQuality,
+                    pluginId = sourceLabel,
                 ))
                 ensureNasPolling()
             }

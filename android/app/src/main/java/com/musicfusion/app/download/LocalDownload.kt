@@ -57,6 +57,8 @@ data class DownloadRequest(
     /** true=MV 本机下载：落 kind='mv' 来源，离线在 MV 页播放。 */
     val isMv: Boolean = false,
     val pluginId: String? = null,
+    /** fix176 来源子分类名（判重来源维度，入库写 sources.plugin_id）。 */
+    val sourceLabel: String? = null,
     /** fix87：在线来源定位，失败重新取链用（MV 候选无此项）。 */
     val sourceLocator: String? = null,
     /** fix87：原始插件歌曲对象 JSON，重新取链原样回传。 */

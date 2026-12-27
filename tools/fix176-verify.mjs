@@ -17,4 +17,14 @@ ok(mine.includes("查看各平台状态")&&mine.includes("服务器没更新时"
 ok(read("server/src/index.ts").includes("libraryDeleteMatch"),"服务端删除接口在仓");
 ok(read("docs/deploy.md").includes("更新服务器步骤"),"部署文档更新步骤");
 ok(read("docs/decisions.md").includes("fix176"),"decisions fix176");
+ok(read("server/src/dedup.ts").includes("sameSource")&&read("server/src/dedup.ts").includes("sourceLabels"),"服务端判重来源维度");
+ok(read("server/src/index.ts").includes("body.sourceLabel")&&read("server/src/index.ts").includes("taskSourceLabel"),"服务端来源标注入库");
+ok(sync.includes("sameSource")&&sync.includes("sourceLabel = badge.label")===false,"客户端判重来源维度");
+ok(nav.includes("sourceLabel = badge.label"),"下载入口传子分类");
+ok(read("android/app/src/main/java/com/musicfusion/app/ui/LibraryScreen.kt").includes("trackSourceLabels"),"疑似重复按来源区分");
+ok(read("android/app/src/main/java/com/musicfusion/app/ui/RecognitionScreen.kt").includes("23197"),"录音峰值-3dB归一化");
+ok(read("server/tools/shazam-recognize.py").includes("loudnorm")&&read("server/tools/shazam-recognize.py").includes("silenceremove"),"Shazam包装预处理入仓");
+ok(read("server/Dockerfile").includes("shazamio")&&read("server/Dockerfile").includes("chromaprint"),"Docker正式装识曲依赖");
+ok(read("server/src/recognition.ts").includes("rmsDb"),"服务端识曲日志RMS");
+ok(read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt").includes("VoiceMicIcon(color = tokens.primary)"),"语音图标与搜索同绿色");
 console.log(`fix176 verify ${n} checks passed`);

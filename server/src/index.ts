@@ -1983,10 +1983,12 @@ async function ingestMvDownload(
 /** NAS 曲库已有 nas_file 来源的 Recording 候选（fix48 下载前判重）。 */
 function nasDedupCandidates(): DedupCandidate[] {
   const rows = db.prepare(
-    `SELECT DISTINCT r.id, r.title, r.artists_json, r.duration_ms, r.isrc
+    `SELECT r.id, r.title, r.artists_json, r.duration_ms, r.isrc,
+       GROUP_CONCAT(DISTINCT s.plugin_id) AS source_labels
      FROM recordings r JOIN sources s ON s.recording_id = r.id
      WHERE r.deleted = 0 AND s.kind = 'nas_file' AND s.deleted = 0
-       AND s.availability = 'available'`,
+       AND s.availability = 'available'
+     GROUP BY r.id`,
   ).all() as Row[];
   return rows.map((r) => ({
     id: String(r.id),
@@ -1999,6 +2001,8 @@ function nasDedupCandidates(): DedupCandidate[] {
     })(),
     durationMs: r.duration_ms == null ? null : Number(r.duration_ms),
     isrc: r.isrc == null ? null : String(r.isrc),
+    sourceLabels: String(r.source_labels ?? "").split(",")
+      .map((v) => v.trim()).filter(Boolean),
   }));
 }
 
@@ -2166,12 +2170,25 @@ async function runDownloadTask(id: string): Promise<void> {
       contentHash = await hashFile(finalPath).catch(() => null);
       if (contentHash) {
         const existing = db.prepare(
-          `SELECT s.id, s.recording_id FROM sources s
+          `SELECT s.id, s.recording_id, s.plugin_id FROM sources s
            JOIN recordings r ON r.id = s.recording_id
            WHERE s.kind = 'nas_file' AND s.deleted = 0 AND r.deleted = 0
              AND s.content_hash = ? ORDER BY s.created_at ASC LIMIT 1`,
         ).get(contentHash) as Row | undefined;
-        if (existing) {
+        // fix176 哈希相同但来源子分类不同允许保留备选；
+        // 同来源/双方无标注才跳过，已有无标注不拦已知来源。
+        const hashSourceLabel = (() => {
+          try {
+            const meta = JSON.parse(String(task.meta_json ?? "{}")) as unknown;
+            return isRecord(meta) && typeof meta.sourceLabel === "string"
+              ? meta.sourceLabel.trim().toLowerCase() : "";
+          } catch { return ""; }
+        })();
+        const existingLabel = existing?.plugin_id == null
+          ? "" : String(existing.plugin_id).trim().toLowerCase();
+        if (existing && (hashSourceLabel
+            ? existingLabel === hashSourceLabel
+            : existingLabel === "")) {
           // fix50：哈希判重命中也回填歌词到既有 Recording
           try {
             const meta = JSON.parse(String(task.meta_json ?? "{}")) as unknown;
@@ -2214,6 +2231,13 @@ async function runDownloadTask(id: string): Promise<void> {
         const meta = JSON.parse(String(task.meta_json ?? "{}")) as unknown;
         return isRecord(meta) && typeof meta.durationMs === "number"
           ? meta.durationMs : null;
+      } catch { return null; }
+    })();
+    const taskSourceLabel = (() => {
+      try {
+        const meta = JSON.parse(String(task.meta_json ?? "{}")) as unknown;
+        return isRecord(meta) && typeof meta.sourceLabel === "string"
+          ? meta.sourceLabel : null;
       } catch { return null; }
     })();
     const ts = nowIso();
@@ -2269,9 +2293,10 @@ async function runDownloadTask(id: string): Promise<void> {
         );
       }
       db.prepare(
-        `INSERT INTO sources (id, recording_id, kind, locator, format, size_bytes, content_hash, availability, created_at, updated_at, sync_seq)
-         VALUES (?, ?, 'nas_file', ?, ?, ?, ?, 'available', ?, ?, ?)
+        `INSERT INTO sources (id, recording_id, kind, locator, plugin_id, format, size_bytes, content_hash, availability, created_at, updated_at, sync_seq)
+         VALUES (?, ?, 'nas_file', ?, ?, ?, ?, ?, 'available', ?, ?, ?)
          ON CONFLICT(kind, locator) DO UPDATE SET recording_id = excluded.recording_id,
+           plugin_id = COALESCE(excluded.plugin_id, sources.plugin_id),
            format = excluded.format, size_bytes = excluded.size_bytes,
            content_hash = COALESCE(excluded.content_hash, sources.content_hash),
            availability = 'available', deleted = 0,
@@ -2280,6 +2305,7 @@ async function runDownloadTask(id: string): Promise<void> {
         hashId("src_", "nas_file:" + relPath),
         recordingId,
         relPath,
+        taskSourceLabel,
         extension,
         size,
         contentHash,
@@ -5801,6 +5827,10 @@ const server = createServer((req, res) => {
           metaJson = JSON.stringify({
             ...(isRecord(body.lyrics) ? { lyrics: body.lyrics } : {}),
             ...(dur != null ? { durationMs: dur } : {}),
+            // fix176 来源子分类随任务存，入库写 sources.plugin_id
+            ...(typeof body.sourceLabel === "string" &&
+                body.sourceLabel.trim()
+              ? { sourceLabel: body.sourceLabel.trim() } : {}),
           });
         }
         if (target === "mv") {
@@ -5855,6 +5885,7 @@ const server = createServer((req, res) => {
                   Number.isFinite(body.durationMs)
                 ? body.durationMs : null,
               isrc: strOrNull(body.isrc),
+              sourceLabel: strOrNull(body.sourceLabel),
             },
             nasDedupCandidates(),
           );

@@ -294,6 +294,8 @@ class ServerClient(
         lyricsLinesJson: String? = null,
         /** fix88 音频实际音质档 wire 值（地址已按档取链，服务端记录展示）。 */
         quality: String? = null,
+        /** fix176 来源子分类（判重来源维度）。 */
+        sourceLabel: String? = null,
     ): JSONObject {
         val body = JSONObject()
             .put("target", target)
@@ -310,6 +312,8 @@ class ServerClient(
         songDurationMs?.let { body.put("durationMs", it) }
         mvMeta?.let { body.put("mv", it) }
         quality?.let { body.put("quality", it) }
+        sourceLabel?.takeIf { it.isNotBlank() }
+            ?.let { body.put("sourceLabel", it) }
         // fix50：随下载任务带歌词入库（LyricLine[] -> {lines}）
         lyricsLinesJson?.let { json ->
             runCatching { JSONArray(json) }.getOrNull()

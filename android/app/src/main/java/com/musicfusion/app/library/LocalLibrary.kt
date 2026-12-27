@@ -232,7 +232,7 @@ class LocalLibraryImporter(
             preferredRecordingId = request.track.recordingId,
             coverUrl = request.coverUrl,
             kind = if (request.isMv) "mv" else "local_file",
-            pluginId = request.pluginId,
+            pluginId = request.sourceLabel ?: request.pluginId,
             // fix149 实际档优先，文件码率兜底识别
             quality = request.actualQuality ?: request.quality
                 ?: fileMeta.bitrateKbps?.let { "${it}k" },

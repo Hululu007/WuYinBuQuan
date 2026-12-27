@@ -2116,6 +2116,28 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         var favoriteSourceLabels by remember {
                             mutableStateOf<Map<String, String>>(emptyMap())
                         }
+                        var trackSourceLabels by remember {
+                            mutableStateOf<Map<String, String>>(emptyMap())
+                        }
+                        LaunchedEffect(localTracks, nasTracks) {
+                            trackSourceLabels = runCatching {
+                                val rows = localTracks + nasTracks
+                                if (rows.isEmpty()) emptyMap() else
+                                    container.database.sources()
+                                        .ofRecordings(rows.map { it.id })
+                                        .filter {
+                                            it.kind == "local_file" ||
+                                                it.kind == "nas_file"
+                                        }
+                                        .groupBy { it.recordingId }
+                                        .mapValues { (_, srcs) ->
+                                            srcs.firstNotNullOfOrNull {
+                                                it.pluginId?.takeIf { v ->
+                                                    v.isNotBlank() }
+                                            }.orEmpty()
+                                        }
+                            }.getOrDefault(emptyMap())
+                        }
                         LaunchedEffect(favorites) {
                             favoriteSourceLabels = runCatching {
                                 val sourcesById = if (favorites.isEmpty())
@@ -2142,6 +2164,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 },
                                 favorites = favorites,
                                 favoriteSourceLabels = favoriteSourceLabels,
+                                trackSourceLabels = trackSourceLabels,
                                 downloads = downloads,
                                 message = libraryMessage,
                                 jellyfinConfig = jellyfinConfig,
@@ -3494,18 +3517,21 @@ private fun downloadTrack(
             // 漏检），本地查 local_file+进行中任务同口径
             if (target == DownloadTarget.NAS) {
                 container.syncManager.refreshNasLibrary()
-                val dup = track.sources.any {
-                    it.kind == com.musicfusion.app.data.BadgeKind.NAS_FILE
-                }.takeIf { it }?.let { track.title }
-                    ?: container.syncManager.nasDuplicateTitle(
-                        track.title, track.artists, track.durationMs)
+                // fix176 来源维度：badge.label 为具体子分类，
+                // 不同子分类允许备选下载，不再 NAS 有文件就拦
+                val dup = container.syncManager.nasDuplicateTitle(
+                    track.title, track.artists, track.durationMs,
+                    sourceLabel = badge.label,
+                    pluginId = badge.pluginId)
                 if (dup != null) {
                     onMessage("NAS 曲库已存在，未重复下载：$dup")
                     return@launch
                 }
             } else if (target == DownloadTarget.DEVICE) {
                 val dup = container.syncManager.localDuplicateTitle(
-                    track.title, track.artists, track.durationMs)
+                    track.title, track.artists, track.durationMs,
+                    sourceLabel = badge.label,
+                    pluginId = badge.pluginId)
                 if (dup != null) {
                     onMessage("本地已存在，未重复下载：$dup")
                     return@launch
@@ -3577,6 +3603,7 @@ private fun downloadTrack(
                     lyricsLinesJson = lyricsJson,
                     requestedQuality = quality.name,
                     actualQuality = actualQuality.name,
+                    sourceLabel = badge.label,
                 ).fold(
                     onSuccess = { result ->
                         if (result.startsWith("duplicate:")) {
@@ -3599,6 +3626,7 @@ private fun downloadTrack(
                         coverUrl = track.coverUrl,
                         // fix87：保存插件定位信息，失败重试重新取链
                         pluginId = badge.pluginId,
+                        sourceLabel = badge.label,
                         sourceLocator = badge.locator,
                         rawJson = pluginTrack.rawJson,
                         // fix88：选定/实际音质落任务行明示

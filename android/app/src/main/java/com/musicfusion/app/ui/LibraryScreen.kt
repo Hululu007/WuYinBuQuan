@@ -72,6 +72,8 @@ data class LibraryUiState(
     val favorites: List<RecordingRow> = emptyList(),
     /** fix170 收藏每首来源印戳（recordingId -> 具体插件子分类/本地/NAS）。 */
     val favoriteSourceLabels: Map<String, String> = emptyMap(),
+    /** fix176 本地/NAS 每首来源子分类标注（疑似重复按来源区分）。 */
+    val trackSourceLabels: Map<String, String> = emptyMap(),
     val downloads: List<DownloadTaskRow> = emptyList(),
     /** fix76 Jellyfin/Navidrome 只读浏览（null 未连接）。 */
     val jellyfinConfig: JellyfinConfig? = null,
@@ -175,8 +177,11 @@ fun LibraryScreen(
     fun duplicateIds(rows: List<RecordingRow>): Set<String> {
         fun norm(v: String) = v.lowercase()
             .replace(Regex("[\\s\\p{Punct}]+"), "")
+        // fix176 不同来源子分类是备选资源不标疑似重复；
+        // 同来源/双方无标注才同组
         val groups = rows.groupBy { norm(it.title) + "|" +
-            norm(it.artistsJson) }
+            norm(it.artistsJson) + "|" +
+            norm(state.trackSourceLabels[it.id].orEmpty()) }
         return groups.values.filter { group ->
             group.size > 1 && group.any { a -> group.any { b ->
                 a.id != b.id && (a.durationMs == null ||

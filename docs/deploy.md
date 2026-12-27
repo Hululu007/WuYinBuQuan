@@ -125,7 +125,7 @@ Node ≥ 22.6（推荐 24）可直接跑：`cd server && MUSIC_DIR=/path/to/musi
 
 ## 听歌识曲多平台（fix172）
 
-- Shazam 实验通道（免费非官方接口，可能失效）：服务端安装 SongRec 或 ShazamIO 后，设 `SHAZAM_RECOGNITION_COMMAND` 为包装命令模板（`{file}` 为片段路径，stdout 输出 JSON：`{"candidates":[{"title":"歌名","artists":["歌手"],"confidence":0.9}]}`，无结果输出 `{"candidates":[]}`）。许可证：ShazamIO 为 MIT、SongRec 为 GPL-3.0，本仓 AGPL-3.0；服务端只以外部命令调用、不复制其代码，部署时保留各自许可证声明。
+- Shazam 实验通道（免费非官方接口，可能失效）：Docker 镜像已正式装 python3+shazamio+chromaprint，仓库包装脚本 `server/tools/shazam-recognize.py`（ffmpeg 转 16k 单声道+loudnorm+去头尾静音后 ShazamIO）随镜像拷入，compose/Dockerfile 默认 `SHAZAM_RECOGNITION_COMMAND=python3 /app/tools/shazam-recognize.py {file}`、`RECOGNITION_FPCALC_COMMAND=fpcalc -json {file}`，重建镜像即生效、不再启动时重装。本地直跑需自备 python3+shazamio+ffmpeg 并设同名 env。stdout JSON 契约：`{"candidates":[{"title":"歌名","artists":["歌手"],"confidence":0.9}]}`，无结果 `{"candidates":[]}`。许可证：ShazamIO 为 MIT、SongRec 为 GPL-3.0，本仓 AGPL-3.0；服务端只以外部命令调用、不复制其代码，部署时保留各自许可证声明。客户端录音已做峰值 -3dB 增益归一化，电平过低提示靠近声源；服务端日志记时长/RMS/平台失败原因不记音频。真机复测为准，未声称已修好。
 - AcoustID 兜底：`ACOUSTID_API_KEY`（只存服务端）+ `RECOGNITION_FPCALC_COMMAND`（如 `fpcalc -json {file}`）。
 - 自动模式先 Shazam、未识别切 AcoustID；App 设置›播放「识曲服务」可指定平台/关实验通道。
 - ACRCloud/AudD 预留 `ACRCLOUD_ACCESS_KEY`/`AUDD_API_TOKEN` 服务端 env，适配器后续接入，密钥不进 App。
