@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.1"')&&read("android/app/build.gradle.kts").includes("?: 501000"),"version 0.5.1/501000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.2"')&&read("android/app/build.gradle.kts").includes("?: 502000"),"version 0.5.2/502000");
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 const fs=ps.slice(ps.indexOf("private fun FullscreenLyricPlayer"),ps.indexOf("private fun LyricOffsetPanel"));
 ok(fs.includes("titleLeading = {")&&fs.includes("ic_player_back"),"歌词全屏返回图标在歌名行左侧槽位");

@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.1"')&&read("android/app/build.gradle.kts").includes("?: 501000"),"version 0.5.1/501000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.2"')&&read("android/app/build.gradle.kts").includes("?: 502000"),"version 0.5.2/502000");
 const nav=read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 ok(nav.includes("val label: String = runCatching {"),"识曲标签显式String变量");
 ok(nav.includes("recognitionProvidersLabel = label"),"标签赋值String变量");

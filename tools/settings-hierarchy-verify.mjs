@@ -32,8 +32,8 @@ check("子页状态机", mine.includes("enum class SettingsPage") &&
   mine.includes("SettingsPage.UI_NAV") && mine.includes("SettingsPage.LEGAL"));
 check("子页返回行", mine.includes("‹ 返回"));
 
-// 2) 界面与导航子页：底部菜单/发现页（MV预览+来源）/主题与播放控制，旧项不丢
-check("底部菜单开关保留", mine.includes("NavTabToggleRow") &&
+// 2) 界面与导航子页：发现页（MV预览+来源）/主题与播放控制；底部菜单开关 fix182 移应用模块
+check("底部菜单开关保留在应用模块", mine.includes("AppModuleOrderEditor") &&
   mine.includes("Tab.MV") && mine.includes("Tab.KARAOKE") &&
   mine.includes("Tab.RADIO"));
 check("MV预览开关+持久化", mine.includes('"MV预览"') &&

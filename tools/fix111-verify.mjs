@@ -11,8 +11,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.1"') && gradle.includes("?: 501000"),
-  "version 0.5.1/501000");
+ok(gradle.includes('?: "0.5.2"') && gradle.includes("?: 502000"),
+  "version 0.5.2/502000");
 const mine = read(
   "android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 // 默认展开口径
@@ -58,9 +58,9 @@ ok(mine.includes("onImportSubscription(") &&
    mine.includes("已保存订阅（"),
   "订阅清单导入与已保存列表保留");
 // 导入文件胶囊
-ok(/FilterChip\([\s\S]{0,300}label = \{ Text\("本地音源插件"\) \},/
-  .test(mine) && mine.includes("showImportFileChooser = true"),
-  "本地音源插件胶囊按钮（fix112改名）");
+ok(mine.includes('CollapsibleTitle(\n                        "本地音源插件", expandLocalPlugin,') &&
+   mine.includes("showImportFileChooser = true"),
+  "本地音源插件胶囊可收缩板块（fix182）");
 // 黄金路径
 ok(mine.includes("onUpdateSubscription(sub)") &&
    mine.includes("onSyncPlugins") &&

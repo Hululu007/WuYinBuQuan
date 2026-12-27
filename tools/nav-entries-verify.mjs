@@ -59,12 +59,12 @@ check("TV 左栏可见集参数", tv.includes("visibleTabs: List<Tab> = Tab.entr
   nav.includes("visibleTabs = visibleTabs,"));
 
 // 5) 设置页三开关（发现/我的/设置常驻无开关）
-check("我的页底部菜单卡", mine.includes('"底部菜单"') &&
-  mine.includes("NavTabToggleRow("));
-check("五开关拖放接线", mine.includes("NavTabOrderEditor(") &&
-  mine.includes("detectDragGesturesAfterLongPress"));
-check("设置固定无开关", mine.includes("设置（固定最后）") &&
-  mine.includes("enabled = false"));
+check("应用模块开关排序唯一入口（fix182）", mine.includes("AppModuleOrderEditor(") &&
+  !mine.includes("NavTabToggleRow") && !mine.includes("expandNavMenu"));
+check("模块拖放接线", mine.includes("detectDragGesturesAfterLongPress") &&
+  mine.includes("onOrderChange(localOrder)"));
+check("设置固定无开关", mine.includes('"固定最后 · 不可开关排序"') &&
+  mine.includes("switchEnabled = false"));
 check("AppNav 开关分发", nav.includes("setLibraryEnabled(enabled)") &&
   nav.includes("setMvEnabled(enabled)") &&
   nav.includes("setKaraokeEnabled(enabled)") &&

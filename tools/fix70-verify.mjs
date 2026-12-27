@@ -17,7 +17,7 @@ const nav=readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app
 const store=readFileSync(new URL("../android/app/src/main/java/com/musicfusion/app/settings/NavSettingsStore.kt",import.meta.url),"utf8");
 ok(mine.includes('"我的音乐我做主"'),"my library entry renamed fix138");
 ok(mine.includes("detectDragGesturesAfterLongPress"),"drag reorder");
-ok(mine.includes("设置（固定最后）"),"settings fixed last");
+ok(mine.includes("固定最后 · 不可开关排序"),"settings fixed last fix182");
 ok(nav.includes("current = visibleTabs.first()"),"fallback first visible");
 ok(store.includes("nav.tab_order")&&store.includes("nav.discover_enabled"),"order+discover persisted");
 console.log(`fix70 extra ${n} checks ok`);

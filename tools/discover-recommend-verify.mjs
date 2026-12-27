@@ -47,11 +47,14 @@ const groupIdx = ['"界面与导航"', '"插件与音源"', '"曲库与存储"',
   '"播放"', '"关于"'].map((g) => mine.indexOf(g));
 check("设置一级目录五类齐全且有序", groupIdx.every((i) => i >= 0) &&
   groupIdx.every((v, i) => i === 0 || groupIdx[i - 1] < v));
-check("分组归属：底部菜单+主题在界面与导航子页",
+check("分组归属：主题在界面与导航子页、应用模块在插件与音源子页（fix182 底部菜单去重）",
   mine.indexOf("SettingsPage.UI_NAV) {") <
-    mine.indexOf('"底部菜单", expandNavMenu') &&
+    mine.indexOf('"主题", expandThemeCard') &&
   mine.indexOf('"主题", expandThemeCard') <
-    mine.indexOf("SettingsPage.PLUGINS) {"));
+    mine.indexOf("SettingsPage.PLUGINS) {") &&
+  mine.indexOf("SettingsPage.PLUGINS) {") <
+    mine.indexOf("AppModuleOrderEditor(") &&
+  !mine.includes("expandNavMenu"));
 check("分组归属：NAS+存储在曲库与存储组",
   mine.indexOf("SettingsPage.LIBRARY) {") <
     mine.indexOf('"NAS服务器", expandNasCard') &&

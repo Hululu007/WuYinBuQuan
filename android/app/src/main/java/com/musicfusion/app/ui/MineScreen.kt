@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -307,8 +308,8 @@ fun MineScreen(
     var expandUpdate by rememberPersistedExpand("fix135-expandUpdate")
     var expandBackup by rememberPersistedExpand("fix135-expandBackup")
     var expandPluginList by rememberPersistedExpand("fix135-expandPluginList")
+    var expandLocalPlugin by rememberPersistedExpand("fix182-expandLocalPlugin")
     // fix123 设置各板块伸缩一致（▸/▾ 在标题前）；fix135 默认收起
-    var expandNavMenu by rememberPersistedExpand("fix135-expandNavMenu")
     var expandDiscoverPage by rememberPersistedExpand("fix135-expandDiscoverPage")
     var expandThemeCard by rememberPersistedExpand("fix135-expandThemeCard")
     var expandVisualizerCard by rememberPersistedExpand("fix135-expandVisualizerCard")
@@ -395,7 +396,7 @@ fun MineScreen(
     androidx.compose.runtime.LaunchedEffect(highlightVisualizerNonce) {
         if (highlightVisualizerNonce > 0) {
             settingsPage = SettingsPage.UI_NAV
-            highlightItem(sectionBase + 4)
+            highlightItem(sectionBase + 3)
             onHighlightNonceConsumed()
         }
     }
@@ -429,28 +430,25 @@ fun MineScreen(
         SettingsEntry("备份与还原", "设置 › 备份与还原",
             "备份 还原 一键备份 一键还原 加密备份 服务器同步 冲突 合并",
             SettingsPage.BACKUP, sectionBase + 1),
-        SettingsEntry("底部菜单", "设置 › 界面与导航",
-            "底部菜单 我的 MV K歌 演奏 写歌 电台 入口开关 导航 默认不显示",
-            SettingsPage.UI_NAV, sectionBase + 1),
         SettingsEntry("发现页", "设置 › 界面与导航",
             "发现页 MV预览 搜索来源 在线音乐 本地音乐 NAS曲库 拖放排序",
-            SettingsPage.UI_NAV, sectionBase + 2),
+            SettingsPage.UI_NAV, sectionBase + 1),
         SettingsEntry("主题", "设置 › 界面与导航 › 主题与播放控制",
             "主题 风格 颜色 白天 黑夜 强调色 预设 封面效果 留声机 黑胶 打碟 音响 进度条 形状 动态 波浪 流光 绑定 一键组合",
-            SettingsPage.UI_NAV, sectionBase + 3),
+            SettingsPage.UI_NAV, sectionBase + 2),
         SettingsEntry("播放可视化", "设置 › 界面与导航 › 主题与播放控制",
-            "可视化 频谱 波形", SettingsPage.UI_NAV, sectionBase + 4),
+            "可视化 频谱 波形", SettingsPage.UI_NAV, sectionBase + 3),
         SettingsEntry("播放控制", "设置 › 界面与导航 › 主题与播放控制",
             "播放控制 进度条 滑块 时间标签",
-            SettingsPage.UI_NAV, sectionBase + 5),
+            SettingsPage.UI_NAV, sectionBase + 4),
         SettingsEntry("常用插件", "设置 › 界面与导航 › 发现页 › 搜索",
             "常用插件 搜索优先 优先顺序 推荐歌单 MV推荐 榜单 常用优先排序 加载成功先后 发现页显示",
-            SettingsPage.UI_NAV, sectionBase + 2),
+            SettingsPage.UI_NAV, sectionBase + 1),
         SettingsEntry("榜单常用平台", "设置 › 界面与导航 › 发现页 › 榜单",
             "榜单常用平台 榜单墙 发现页显示 优先顺序",
-            SettingsPage.UI_NAV, sectionBase + 2),
+            SettingsPage.UI_NAV, sectionBase + 1),
         SettingsEntry("应用模块", "设置 › 插件与音源 › 应用模块",
-            "应用模块 发现 MV K歌 演奏 写歌 电台 模块 安装 停用 场景模式",
+            "应用模块 底部菜单 排序 拖放 我的 发现 MV K歌 演奏 写歌 电台 模块 安装 停用 场景模式 入口开关 导航 默认不显示",
             SettingsPage.PLUGINS, sectionBase + 1),
         SettingsEntry("音源插件", "设置 › 插件与音源",
             "插件 音源 导入 MusicFree LX 备份 订阅 GitHub Gitee " +
@@ -672,7 +670,7 @@ fun MineScreen(
             }
             listOf(
                 Triple(SettingsPage.UI_NAV, "界面与导航",
-                    "底部菜单 · 发现页（搜索/继续听/推荐/MV/榜单/最近）· 主题"),
+                    "发现页（搜索/继续听/推荐/MV/榜单/最近）· 主题"),
                 Triple(SettingsPage.PLUGINS, "插件与音源",
                     "应用模块 · 音源插件导入 · 启停 · 备份"),
                 Triple(SettingsPage.LIBRARY, "曲库与存储",
@@ -768,55 +766,12 @@ fun MineScreen(
             }
         }
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 1)),
-                shape = cardShape, colors = cardColors,
-            ) {
-                Column(
-                    modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
-                ) {
-                    CollapsibleTitle(
-                        "底部菜单", expandNavMenu,
-                    ) { expandNavMenu = !expandNavMenu }
-                    if (expandNavMenu) {
-                    Text(
-                        "除设置固定最后不可开关外，其余可开关显隐、" +
-                            "长按拖放排序（电视左栏同步）；" +
-                            "「我的」默认不显示，可在此开启；" +
-                            "只隐藏入口不删功能",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    NavTabOrderEditor(
-                        order = state.navTabOrder,
-                        enabled = mapOf(
-                            Tab.DISCOVER to state.navDiscoverEnabled,
-                            Tab.LIBRARY to state.navLibraryEnabled,
-                            Tab.MV to state.navMvEnabled,
-                            Tab.KARAOKE to state.navKaraokeEnabled,
-                            Tab.PERFORMANCE to
-                                state.navPerformanceEnabled,
-                            Tab.WRITESONG to
-                                state.navWriteSongEnabled,
-                            Tab.RADIO to state.navRadioEnabled,
-                        ),
-                        onToggle = onNavTabToggle,
-                        onOrderChange = onNavOrderChange,
-                    )
-                    NavTabToggleRow("设置（固定最后）", true, enabled = false) {}                    }
-
-                }
-            }
-        }
-        item {
             // fix132 发现页设置归类（用户定）：常用插件/榜单常用
             // 并入发现页板块，子板块按搜索/继续听/推荐歌单/
             // MV歌单/榜单/最近播放顺序排列，不再独立成卡
             Card(
                 modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 2)),
+                    .then(highlightModifier(sectionBase + 1)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -1010,7 +965,7 @@ fun MineScreen(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 3)),
+                    .then(highlightModifier(sectionBase + 2)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -1085,7 +1040,7 @@ fun MineScreen(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 4)),
+                    .then(highlightModifier(sectionBase + 3)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -1115,7 +1070,7 @@ fun MineScreen(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 5)),
+                    .then(highlightModifier(sectionBase + 4)),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
@@ -1154,8 +1109,10 @@ fun MineScreen(
         }
         item {
             // fix179 应用模块板块（原型01）：全包内置只启用/
-            // 停用不下载，停用只隐藏底部菜单不删数据；
-            // 我的/设置核心不可停用不在此列
+            // 停用不下载，停用只隐藏底部菜单不删数据。
+            // fix182 去重：开关+拖放排序只此一处（原界面与
+            // 导航›底部菜单已删）；设置固定最后不可开关，
+            // 「我的」默认不显示可在此开启
             Column(
                 verticalArrangement =
                     Arrangement.spacedBy(tokens.itemSpacing),
@@ -1167,41 +1124,39 @@ fun MineScreen(
                 )
                 Text(
                     "安装包已包含全部模块，开关只启用/停用" +
-                        "底部菜单，不用下载；停用不删数据，" +
-                        "发现停用后搜索仍可从设置等入口到达。",
+                        "底部菜单，不用下载；长按拖放排序" +
+                        "（电视左栏同步）；设置固定最后不可" +
+                        "开关；「我的」默认不显示，可在此开启；" +
+                        "停用不删数据，发现停用后搜索仍可" +
+                        "从设置等入口到达。",
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
                 )
-                AppModuleCard("发", "发现", "听歌 · 搜索/推荐/榜单",
-                    state.navDiscoverEnabled) {
-                    onNavTabToggle(Tab.DISCOVER, it)
-                }
-                AppModuleCard("M", "MV", "看 MV · 推荐/搜索/播放",
-                    state.navMvEnabled) {
-                    onNavTabToggle(Tab.MV, it)
-                }
-                AppModuleCard("K", "K歌", "KTV点唱 · 伴奏/打分",
-                    state.navKaraokeEnabled) {
-                    onNavTabToggle(Tab.KARAOKE, it)
-                }
-                AppModuleCard("演", "演奏", "曲谱/练谱/模拟演奏",
-                    state.navPerformanceEnabled) {
-                    onNavTabToggle(Tab.PERFORMANCE, it)
-                }
-                AppModuleCard("写", "写歌",
-                    "自己写歌/AI写歌词曲管理",
-                    state.navWriteSongEnabled) {
-                    onNavTabToggle(Tab.WRITESONG, it)
-                }
-                AppModuleCard("电", "电台", "听收音机 · 直播电台",
-                    state.navRadioEnabled) {
-                    onNavTabToggle(Tab.RADIO, it)
-                }
+                AppModuleOrderEditor(
+                    order = state.navTabOrder,
+                    enabled = mapOf(
+                        Tab.DISCOVER to state.navDiscoverEnabled,
+                        Tab.LIBRARY to state.navLibraryEnabled,
+                        Tab.MV to state.navMvEnabled,
+                        Tab.KARAOKE to state.navKaraokeEnabled,
+                        Tab.PERFORMANCE to
+                            state.navPerformanceEnabled,
+                        Tab.WRITESONG to state.navWriteSongEnabled,
+                        Tab.RADIO to state.navRadioEnabled,
+                    ),
+                    onToggle = onNavTabToggle,
+                    onOrderChange = onNavOrderChange,
+                )
+                AppModuleCard(
+                    "设", "设置", "固定最后 · 不可开关排序",
+                    enabled = true, switchEnabled = false,
+                ) {}
+                // fix182 三标题并列同级：与「应用模块」一模一样
                 Text(
                     "场景模式一键组合",
-                    fontSize = tokens.bodySize,
-                    fontWeight = FontWeight.Medium,
-                    color = tokens.onSurface,
+                    fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.primary,
                 )
                 Row(
                     horizontalArrangement =
@@ -1264,22 +1219,44 @@ fun MineScreen(
             }
         }
         item {
-            Row(
+            // fix182 与「应用模块」同级同样式；本地音源插件
+            // 不再右侧按钮，改下方胶囊可收缩板块
+            Text(
+                "音源插件", fontSize = tokens.sectionTitleSize,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.primary,
+            )
+        }
+        item {
+            // fix182 本地音源插件与在线订阅地址并列同级：
+            // 胶囊卡 + ▸/▾ 可收缩，展开选导入方式
+            Card(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                shape = cardShape, colors = cardColors,
             ) {
-                Text(
-                    "音源插件", fontSize = tokens.sectionTitleSize,
-                    fontWeight = FontWeight.SemiBold, color = tokens.onBackground,
-                )
-                // fix111 导入本地文件胶囊按钮；导入 URL 已合并进
-                // 在线订阅地址板块的「单个插件 URL」模式。
-                // fix112 改名「本地音源插件」：批量包与单文件同入口
-                FilterChip(
-                    selected = false,
-                    onClick = { showImportFileChooser = true },
-                    label = { Text("本地音源插件") },
-                )
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    CollapsibleTitle(
+                        "本地音源插件", expandLocalPlugin,
+                        summary = "批量导入本地包 / 单个插件文件",
+                    ) { expandLocalPlugin = !expandLocalPlugin }
+                    if (expandLocalPlugin) {
+                    Text(
+                        "批量导入本地包（zip / 清单 json）一次装齐，" +
+                            "或导入单个插件文件（系统/MT/MP 文件选择器）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { showImportFileChooser = true },
+                        label = { Text("选择导入方式") },
+                    )
+                    }
+                }
             }
         }
         item {
@@ -2176,65 +2153,52 @@ fun MineScreen(
             }
         }
         item {
-            // fix103 插件清单醒目标题与上方板块区分；说明降为
-            // caption 独占一行，同步按钮在标题行右端单行完整
-            // 显示（旧版说明占满行宽把按钮挤成竖排，真机反馈）
-            Column(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(top = tokens.cardPadding),
-                verticalArrangement =
-                    Arrangement.spacedBy(tokens.itemSpacing),
+            // fix182 插件清单与在线订阅地址并列同级：胶囊卡
+            // + ▸/▾ 可收缩；展开保留统计/同步清单/列表
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
             ) {
-                // fix105 同步清单进度/结果在标题上方就近显示
-                inlineNotice?.takeIf { isSyncNotice(it) }
-                    ?.let { TransientNotice(it) }
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .clickable {
-                            expandPluginList = !expandPluginList
-                        },
-                    verticalAlignment =
-                        androidx.compose.ui.Alignment.CenterVertically,
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    Text(
-                        if (expandPluginList) "▾" else "▸",
-                        fontSize = tokens.sectionTitleSize,
-                        color = tokens.primary,
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
-                    // fix111 标题行只留伸展按钮+「插件清单」，
-                    // 统计与同步清单按钮下移单独一行
-                    Text(
-                        "插件清单",
-                        fontSize = tokens.sectionTitleSize,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment =
-                        androidx.compose.ui.Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "（共 ${state.plugins.size} 个，" +
-                            "已启用 ${state.plugins.count { it.enabled }} 个）",
-                        fontSize = tokens.bodySize,
-                        color = tokens.onSurfaceMuted,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (state.serverConnected) {
-                        TextButton(onClick = onSyncPlugins) {
-                            Text("同步清单", maxLines = 1)
+                    // fix105 同步清单进度/结果在标题上方就近显示
+                    inlineNotice?.takeIf { isSyncNotice(it) }
+                        ?.let { TransientNotice(it) }
+                    CollapsibleTitle(
+                        "插件清单", expandPluginList,
+                        summary = "共 ${state.plugins.size} 个，" +
+                            "已启用 ${state.plugins.count { it.enabled }} 个",
+                    ) { expandPluginList = !expandPluginList }
+                    if (expandPluginList) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "（共 ${state.plugins.size} 个，" +
+                                "已启用 ${state.plugins.count { it.enabled }} 个）",
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurfaceMuted,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (state.serverConnected) {
+                            TextButton(onClick = onSyncPlugins) {
+                                Text("同步清单", maxLines = 1)
+                            }
                         }
                     }
-                }
-                if (state.serverConnected) {
-                    Text(
-                        "插件清单与服务端同步，启停双向、更新只提示",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
+                    if (state.serverConnected) {
+                        Text(
+                            "插件清单与服务端同步，启停双向、更新只提示",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    }
                 }
             }
         }
@@ -3317,11 +3281,14 @@ private fun AppModuleCard(
     title: String,
     description: String,
     enabled: Boolean,
+    switchEnabled: Boolean = true,
+    dragHandle: Boolean = false,
+    modifier: Modifier = Modifier,
     onToggle: (Boolean) -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(tokens.cardRadius),
         colors = CardDefaults.cardColors(
             containerColor = tokens.card,
@@ -3336,6 +3303,9 @@ private fun AppModuleCard(
             horizontalArrangement =
                 Arrangement.spacedBy(tokens.itemSpacing),
         ) {
+            if (dragHandle) {
+                Text("≡", color = tokens.onSurfaceMuted)
+            }
             androidx.compose.foundation.layout.Box(
                 modifier = Modifier
                     .size(48.dp)
@@ -3370,34 +3340,68 @@ private fun AppModuleCard(
                     color = tokens.primary,
                 )
             }
-            Switch(checked = enabled, onCheckedChange = onToggle)
+            Switch(
+                checked = enabled, onCheckedChange = onToggle,
+                enabled = switchEnabled,
+            )
         }
     }
 }
 
-/** 底部菜单拖放排序：长按行拖动，越过半行与相邻项交换。 */
+/**
+ * fix182 应用模块拖放排序：长按模块卡拖动，越过相邻卡
+ * 半高交换；顺序即底部菜单顺序（电视左栏共用 visibleTabs
+ * 同步），存量 nav.tab_order 不变只换编辑入口。
+ */
 @Composable
-private fun NavTabOrderEditor(
+private fun AppModuleOrderEditor(
     order: List<Tab>,
     enabled: Map<Tab, Boolean>,
     onToggle: (Tab, Boolean) -> Unit,
     onOrderChange: (List<Tab>) -> Unit,
 ) {
+    val tokens = LocalMusicFusionTokens.current
     var localOrder by remember(order) { mutableStateOf(order) }
     var dragTab by remember { mutableStateOf<Tab?>(null) }
     var dragOffset by remember { mutableStateOf(0f) }
-    val rowHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) {
-        52.dp.toPx()
-    }
-    Column {
+    var cardHeights by remember { mutableStateOf(mapOf<Tab, Int>()) }
+    val spacingPx = with(
+        androidx.compose.ui.platform.LocalDensity.current,
+    ) { tokens.itemSpacing.toPx() }
+    fun moduleMeta(tab: Tab): Triple<String, String, String> =
+        when (tab) {
+            Tab.DISCOVER -> Triple("发", "发现", "听歌 · 搜索/推荐/榜单")
+            Tab.MV -> Triple("M", "MV", "看 MV · 推荐/搜索/播放")
+            Tab.KARAOKE -> Triple("K", "K歌", "KTV点唱 · 伴奏/打分")
+            Tab.PERFORMANCE ->
+                Triple("演", "演奏", "曲谱/练谱/模拟演奏")
+            Tab.WRITESONG ->
+                Triple("写", "写歌", "自己写歌/AI写歌词曲管理")
+            Tab.RADIO -> Triple("电", "电台", "听收音机 · 直播电台")
+            Tab.LIBRARY -> Triple(
+                "我", "我的", "我的音乐我做主 · 默认不显示")
+            Tab.MINE -> Triple("设", "设置", "固定最后")
+        }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+    ) {
         localOrder.forEach { tab -> key(tab) {
             val isDragging = dragTab == tab
-            Row(
-                modifier = Modifier.fillMaxWidth().height(52.dp)
+            val (badge, title, description) = moduleMeta(tab)
+            AppModuleCard(
+                badge, title, description,
+                enabled = enabled[tab] ?: true,
+                dragHandle = true,
+                modifier = Modifier
                     .zIndex(if (isDragging) 1f else 0f)
                     .offset {
                         androidx.compose.ui.unit.IntOffset(
                             0, if (isDragging) dragOffset.toInt() else 0)
+                    }
+                    .onSizeChanged { size ->
+                        if (cardHeights[tab] != size.height) {
+                            cardHeights = cardHeights + (tab to size.height)
+                        }
                     }
                     .pointerInput(tab) {
                         detectDragGesturesAfterLongPress(
@@ -3416,61 +3420,32 @@ private fun NavTabOrderEditor(
                             change.consume()
                             dragOffset += dragAmount.y
                             val idx = localOrder.indexOf(tab)
+                            val step = (cardHeights[tab] ?: 0) + spacingPx
                             when {
-                                dragOffset > rowHeightPx / 2 &&
+                                step > spacingPx &&
+                                    dragOffset > step / 2 &&
                                     idx < localOrder.lastIndex -> {
                                     localOrder = localOrder.toMutableList()
                                         .also {
                                             it[idx] = it[idx + 1]
                                             it[idx + 1] = tab
                                         }
-                                    dragOffset -= rowHeightPx
+                                    dragOffset -= step
                                 }
-                                dragOffset < -rowHeightPx / 2 && idx > 0 -> {
+                                step > spacingPx &&
+                                    dragOffset < -step / 2 && idx > 0 -> {
                                     localOrder = localOrder.toMutableList()
                                         .also {
                                             it[idx] = it[idx - 1]
                                             it[idx - 1] = tab
                                         }
-                                    dragOffset += rowHeightPx
+                                    dragOffset += step
                                 }
                             }
                         }
                     },
-                verticalAlignment =
-                    androidx.compose.ui.Alignment.CenterVertically,
-            ) {
-                Text("≡", modifier = Modifier.padding(end = 10.dp))
-                Text(
-                    tab.label, modifier = Modifier.weight(1f),
-                )
-                Switch(
-                    checked = enabled[tab] ?: true,
-                    onCheckedChange = { onToggle(tab, it) },
-                )
-            }
+            ) { onToggle(tab, it) }
         } }
-    }
-}
-
-/** 底部菜单入口开关行：名称 + Switch，长名让出开关固定宽度。 */
-@Composable
-private fun NavTabToggleRow(
-    label: String,
-    checked: Boolean,
-    enabled: Boolean = true,
-    onToggle: (Boolean) -> Unit,
-) {
-    val tokens = LocalMusicFusionTokens.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            label, fontSize = tokens.bodySize,
-            modifier = Modifier.weight(1f).padding(end = 8.dp),
-        )
-        Switch(checked = checked, onCheckedChange = onToggle, enabled = enabled)
     }
 }
 
