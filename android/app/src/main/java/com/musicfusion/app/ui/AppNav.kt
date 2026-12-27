@@ -2178,18 +2178,6 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     if (started) playerExpanded = true
                                 }
                             },
-                            onRenamePlaylist = { playlist, name ->
-                                scope.launch {
-                                    libraryMessage = runCatching {
-                                        val ok = container
-                                            .renamePlaylist(playlist.id, name)
-                                        if (ok) "已改名为歌单「$name」"
-                                        else "改名失败：歌单不存在"
-                                    }.getOrElse {
-                                        "改名失败：${it.message ?: "未知错误"}"
-                                    }
-                                }
-                            },
                             onDownloadTrack = openDownloadForRecording,
                             onRemoveTrack = { track ->
                                 detailViewModel.removeTrack(track.id)
@@ -2389,6 +2377,18 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                         "已删除歌单「${playlist.name}」"
                                     }.getOrElse {
                                         "删除歌单失败：${it.message ?: "未知错误"}"
+                                    }
+                                }
+                            },
+                            onRenamePlaylist = { playlist, name ->
+                                scope.launch {
+                                    libraryMessage = runCatching {
+                                        val ok = container
+                                            .renamePlaylist(playlist.id, name)
+                                        if (ok) "已改名为歌单「$name」"
+                                        else "改名失败：歌单不存在"
+                                    }.getOrElse {
+                                        "改名失败：${it.message ?: "未知错误"}"
                                     }
                                 }
                             },
