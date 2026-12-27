@@ -56,7 +56,7 @@ import kotlin.math.sin
  * 再改：图标淡水印作背景，先逐字出宫商角徵羽五音（带律动
  * 条），「五音不全」四字逐字东倒西歪出现（各字不同倾角+
  * 上下错位）再全部摆正正常显示（无删除横线），随后浮现
- * 「十项全能」趣味文案与功能简介、五类功能胶囊。插件恢复
+ * 「十项全能」趣味文案与功能简介、六类功能胶囊。插件恢复
  * 与发现页三段（推荐歌单/MV推荐/榜单）打开即在后台加载，
  * 主界面在开屏后同步组装；动态播完且就绪才揭开（最长兜底
  * 防长尾插件困住用户），进发现页时内容尽量已刷新直出。
@@ -251,7 +251,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                "听歌、看 MV、K歌、演奏、电台\n一款软件全都有",
+                "听歌、看 MV、K歌、演奏、写歌、电台\n一款软件全都有",
                 fontSize = 16.sp, lineHeight = 24.sp, color = Color(0xFF7FE3C3),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.graphicsLayer {
@@ -273,7 +273,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.height(18.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.onGloballyPositioned {
                     val bottom =
                         it.positionInRoot().y + it.size.height
@@ -282,7 +282,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                     }
                 },
             ) {
-                listOf("听歌", "MV", "K歌", "演奏", "电台")
+                listOf("听歌", "MV", "K歌", "演奏", "写歌", "电台")
                     .forEachIndexed { i, label ->
                         Text(
                             label, fontSize = 13.sp,
@@ -296,7 +296,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                                 }
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(Color(0x332FD6A3))
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                         )
                     }
             }
