@@ -485,6 +485,9 @@ class AppContainer(context: Context) {
             queue = playbackQueue,
             pluginManager = pluginManager,
             trackOf = { badge -> discoverViewModel.trackOf(badge) },
+            registerTrack = { locator, track ->
+                discoverViewModel.registerTrack(locator, track)
+            },
             favoriteStore = LocalFavoriteStore(database) { badge ->
                 discoverViewModel.trackOf(badge)
             },

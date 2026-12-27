@@ -1484,10 +1484,20 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         // fix94 动态背景开着切回听歌作背景，否则退 MV
                         container.playerViewModel.onMusicModeSelected()
                     com.musicfusion.app.ui.PlayMode.KARAOKE -> {
-                        // 当前曲点入 K 歌队列（重复点歌由 ViewModel
-                        // message 提示），退出播放页切到 K歌 tab
-                        container.playerViewModel.currentTrack()?.let { track ->
-                            container.karaokeViewModel.enterFromPlayer(track)
+                        // fix189 MV直播切K歌用 MV 本身歌名入队并暂停 MV，
+                        // 不拿上一首歌点歌、不叠播；听歌态走原路径
+                        val seed = container.playerViewModel
+                            .prepareKaraokeFromMv()
+                        if (seed != null) {
+                            container.karaokeViewModel.enqueue(
+                                null, seed.title, seed.artists,
+                                seed.durationMs)
+                        } else {
+                            container.playerViewModel.currentTrack()
+                                ?.let { track ->
+                                    container.karaokeViewModel
+                                        .enterFromPlayer(track)
+                                }
                         }
                         playerExpanded = false
                         karaokeFullscreen = true
