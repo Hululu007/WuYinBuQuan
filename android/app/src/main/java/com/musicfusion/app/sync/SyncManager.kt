@@ -95,7 +95,7 @@ class SyncManager(
 
     /** 期望服务器版本与本版同号；低于/无字段明示还没更新先别测。 */
     private fun serverVersionLabel(info: ServerHealthInfo): String {
-        val expected = "0.5.5"
+        val expected = "0.5.6"
         fun parts(v: String) = v.removePrefix("v").split(".")
             .map { it.toIntOrNull() ?: 0 }
         val actual = parts(info.version)

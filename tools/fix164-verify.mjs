@@ -1,9 +1,9 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.5"')&&read("android/app/build.gradle.kts").includes("?: 505000"),"version 0.5.5/505000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.6"')&&read("android/app/build.gradle.kts").includes("?: 506000"),"version 0.5.6/506000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 const idx=x=>sp.indexOf(x);
-ok(idx("logo_splash")<idx('listOf("宫"')&&idx('listOf("宫"')<idx('listOf("五", "音", "不", "全")')&&idx('listOf("五", "音", "不", "全")')<idx('"十项全能", fontSize')&&idx('"十项全能", fontSize')<idx('listOf("听歌", "MV"'),"按上下顺序Logo五音不全逐字十项全能胶囊依次加载");
+ok(idx("logo_splash")<idx('listOf("宫"')&&idx('listOf("宫"')<idx('listOf("五", "音", "不", "全")')&&idx('listOf("五", "音", "不", "全")')<idx('"十项全能", fontSize')&&idx('"十项全能", fontSize')<idx('listOf("搜听歌曲/电台", "看MV"'),"按上下顺序Logo五音不全逐字十项全能胶囊依次加载");
 ok(sp.includes("label, fontSize = 44.sp")&&sp.includes("color = Color(0xFF2FD6A3)"),"五音不全44sp主Logo绿色加粗");
 ok(sp.includes('"十项全能", fontSize = 30.sp'),"十项全能30sp小字");
 ok(!sp.includes("width(248.dp)")&&!sp.includes("0xFFFF6B6B"),"删除横线已去掉");

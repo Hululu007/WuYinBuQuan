@@ -262,7 +262,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "在线插件 · 本地音乐 · NAS 曲库\n搜 · 听 · 看 · 演 · 唱 · 存",
+                "在线插件 · 本地音乐 · NAS 曲库\n搜 · 听 · 看 · 唱 · 演 · 写 · 存",
                 fontSize = 14.sp, color = Color(0xFFB8C6D9),
                 textAlign = TextAlign.Center, lineHeight = 22.sp,
                 modifier = Modifier.graphicsLayer {
@@ -273,7 +273,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.height(18.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier.onGloballyPositioned {
                     val bottom =
                         it.positionInRoot().y + it.size.height
@@ -282,10 +282,10 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                     }
                 },
             ) {
-                listOf("听歌", "MV", "K歌", "演奏", "写歌", "电台")
+                listOf("搜听歌曲/电台", "看MV", "K歌", "演奏", "写歌", "NAS存储")
                     .forEachIndexed { i, label ->
                         Text(
-                            label, fontSize = 13.sp,
+                            label, fontSize = 12.sp,
                             color = Color(0xFFD9FFF2),
                             modifier = Modifier
                                 .graphicsLayer {
@@ -296,7 +296,7 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                                 }
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(Color(0x332FD6A3))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
                         )
                     }
             }

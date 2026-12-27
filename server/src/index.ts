@@ -3805,7 +3805,7 @@ const LOGIN_HTML = `<!doctype html>
 <body data-login-page="music-fusion">
 <form class="card" id="login-form">
   <h1>五音不全</h1>
-  <p class="sub">搜 · 听 · 看 · 演 · 唱 · 存 — 登录后进入管理后台</p>
+  <p class="sub">搜 · 听 · 看 · 唱 · 演 · 写 · 存 — 登录后进入管理后台</p>
   <label for="login-username">账号</label>
   <input id="login-username" name="username" autocomplete="username" required>
   <label for="login-password">密码</label>
