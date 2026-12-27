@@ -58,6 +58,8 @@ import com.musicfusion.app.ui.theme.themeGlowBackground
 @Composable
 fun CollectionDetailScreen(
     detail: CollectionDetailUi,
+    /** fix170 收藏 id 集：每首爱心实心/空心同步。 */
+    favoriteIds: Set<String> = emptySet(),
     serverConnected: Boolean,
     downloadingKeys: Set<String>,
     onBack: () -> Unit,
@@ -256,6 +258,7 @@ fun CollectionDetailScreen(
                 DetailTrackRow(
                     rank = index + 1,
                     track = track,
+                    isFavorite = track.isFavoriteIn(favoriteIds),
                     serverConnected = serverConnected,
                     downloadingKeys = downloadingKeys,
                     onPlay = { onPlay(index) },
@@ -295,6 +298,7 @@ fun CollectionDetailScreen(
 private fun DetailTrackRow(
     rank: Int,
     track: MergedTrackUi,
+    isFavorite: Boolean = false,
     serverConnected: Boolean,
     downloadingKeys: Set<String>,
     onPlay: () -> Unit,
@@ -382,6 +386,7 @@ private fun DetailTrackRow(
                 onEnqueue = onEnqueue,
                 onAddToPlaylist = onAddToPlaylist,
                 onFavorite = onFavorite,
+                isFavorite = isFavorite,
                 onDownload = { downloadMenuExpanded = true },
                 downloadMenu = {
                     DropdownMenu(

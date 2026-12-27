@@ -439,17 +439,10 @@ class DiscoverViewModel(
                 // 不再笼统「在线音乐」；插件已删才回落
                 val pluginNames = db.installedPlugins().list()
                     .associate { it.id to it.name }
-                val labels = rows.associate { row ->
-                    val sources = sourcesById[row.id].orEmpty()
-                    val kinds = sources.map { it.kind }
-                    row.id to when {
-                        "local_file" in kinds -> "本地音乐"
-                        "nas_file" in kinds -> "NAS曲库"
-                        else -> sources.firstNotNullOfOrNull {
-                            pluginNames[it.pluginId]
-                        } ?: "在线音乐"
-                    }
-                }
+                // fix170 与收藏/歌单详情共用印戳解析
+                val labels = com.musicfusion.app.ui
+                    .RecordingSourceLabels.labelsFor(
+                        rows, sourcesById, pluginNames)
                 _state.update {
                     it.copy(recentTracks = rows, recentSourceLabels = labels)
                 }
@@ -460,6 +453,14 @@ class DiscoverViewModel(
                 .collect { rows ->
                     _state.update { it.copy(favoriteTracks = rows) }
                 }
+        }
+        viewModelScope.launch {
+            // fix170 全部收藏 id：搜索/集合/最近爱心同步
+            db.favorites().observeFavorites("local").collect { rows ->
+                _state.update {
+                    it.copy(favoriteIds = rows.map { r -> r.id }.toSet())
+                }
+            }
         }
         viewModelScope.launch {
             // 本地歌曲只认 local_file 来源：在线物化行（最近播放）

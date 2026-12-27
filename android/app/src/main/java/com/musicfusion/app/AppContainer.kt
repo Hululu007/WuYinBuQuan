@@ -712,6 +712,26 @@ class AppContainer(context: Context) {
         database.playlists().deleteById(playlistId)
     }
 
+    /**
+     * fix170 删除本地文件：真删 local_file 文件+来源行，
+     * 无剩余来源删 Recording；文件删失败抛错不假删。
+     * 收藏/歌单引用随 Recording 删除级联清理。
+     */
+    suspend fun deleteLocalTrack(recordingId: String) {
+        val sources = database.sources().ofRecording(recordingId)
+            .filter { it.kind == "local_file" }
+        if (sources.isEmpty())
+            throw IllegalStateException("没有本地文件可删")
+        for (source in sources) {
+            if (!downloader.deletePublished(source.locator))
+                throw IllegalStateException("本地文件删除失败：${source.locator}")
+            database.sources().deleteById(source.id)
+        }
+        if (database.sources().ofRecording(recordingId).isEmpty()) {
+            database.recordings().deleteById(recordingId)
+        }
+    }
+
     /** 曲库页取消收藏（与播放页收藏同一 favorites 表，列表 Flow 即时刷新）。 */
     suspend fun removeFavorite(recordingId: String) {
         database.favorites().remove("local", recordingId)
@@ -991,6 +1011,21 @@ class LocalFavoriteStore(
         { null },
 ) : PlayerViewModel.FavoriteStore {
 
+    /**
+     * fix170 收藏时把具体插件子分类名存入 raw_json：
+     * 插件日后被删，收藏卡印戳仍能还原（如网易云音乐），
+     * 不回落笼统「在线音乐」。
+     */
+    private fun rawWithSourceLabel(raw: String?, label: String): String? {
+        if (label.isBlank()) return raw
+        return runCatching {
+            val obj = if (raw.isNullOrBlank()) org.json.JSONObject()
+                else org.json.JSONObject(raw)
+            obj.put("_wuyinSourceLabel", label)
+            obj.toString()
+        }.getOrDefault(raw)
+    }
+
     /** 在线曲物化 id（与最近播放同一口径 online:locator）。 */
     private fun onlineId(track: MergedTrackUi): String? =
         track.sources.firstOrNull { it.kind == BadgeKind.ONLINE }
@@ -1021,7 +1056,7 @@ class LocalFavoriteStore(
                     recordingId = track.recordingId, kind = "online",
                     locator = onlineBadge.locator,
                     pluginId = onlineBadge.pluginId,
-                    rawJson = freshRaw,
+                    rawJson = rawWithSourceLabel(freshRaw, onlineBadge.label),
                     createdAt = java.time.Instant.now().toString(),
                     updatedAt = java.time.Instant.now().toString(),
                 ),
@@ -1052,7 +1087,8 @@ class LocalFavoriteStore(
                     id = "online-src:" + badge.locator,
                     recordingId = onlineId, kind = "online",
                     locator = badge.locator, pluginId = badge.pluginId,
-                    rawJson = trackOf(badge)?.rawJson,
+                    rawJson = rawWithSourceLabel(
+                        trackOf(badge)?.rawJson, badge.label),
                     createdAt = now, updatedAt = now,
                 ),
             )

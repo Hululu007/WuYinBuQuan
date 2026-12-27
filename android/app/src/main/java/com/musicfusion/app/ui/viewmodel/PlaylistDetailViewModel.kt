@@ -37,6 +37,9 @@ data class PlaylistDetailUiState(
     val loaded: Boolean = false,
     /** 操作反馈（如曲目文件不可用未能起播），详情页顶部展示。 */
     val message: String? = null,
+    /** fix170 收藏 id 集与每首来源印戳（爱心/印戳同步）。 */
+    val favoriteIds: Set<String> = emptySet(),
+    val sourceLabels: Map<String, String> = emptyMap(),
 )
 
 class PlaylistDetailViewModel(
@@ -74,13 +77,34 @@ class PlaylistDetailViewModel(
         }
         jobs += scope.launch {
             database.playlists().observeTracks(playlistId).collect { tracks ->
+                // fix170 每首来源印戳（在线具体子分类/本地/NAS）
+                val labels = runCatching {
+                    val sourcesById = if (tracks.isEmpty()) emptyMap()
+                    else database.sources()
+                        .ofRecordings(tracks.map { it.id })
+                        .groupBy { it.recordingId }
+                    val pluginNames = database.installedPlugins().list()
+                        .associate { it.id to it.name }
+                    com.musicfusion.app.ui.RecordingSourceLabels
+                        .labelsFor(tracks, sourcesById, pluginNames)
+                }.getOrDefault(emptyMap())
                 _state.update {
                     it.copy(
                         tracks = tracks,
+                        sourceLabels = labels,
                         libraryCandidates = candidates(tracks),
                     )
                 }
             }
+        }
+        jobs += scope.launch {
+            database.favorites().observeFavorites("local")
+                .collect { rows ->
+                    _state.update {
+                        it.copy(favoriteIds =
+                            rows.map { r -> r.id }.toSet())
+                    }
+                }
         }
         jobs += scope.launch {
             database.recordings().observeAll().collect { recordings ->

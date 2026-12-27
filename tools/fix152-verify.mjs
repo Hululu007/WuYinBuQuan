@@ -1,8 +1,9 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.4.82"')&&read("android/app/build.gradle.kts").includes("?: 482000"),"version 0.4.82/482000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.83"')&&read("android/app/build.gradle.kts").includes("?: 483000"),"version 0.4.83/483000");
 const act=read("android/app/src/main/java/com/musicfusion/app/ui/TrackCardActions.kt");
-for(const t of ["添加到播放列表","添加到歌单","添加到收藏","下载"])ok(act.includes(`contentDescription = "${t}"`),"图标直达 "+t);
+for(const t of ["添加到播放列表","添加到歌单","下载"])ok(act.includes(`contentDescription = "${t}"`),"图标直达 "+t);
+ok(act.includes('"取消收藏" else "添加到收藏"'),"图标直达 添加到收藏（fix170实心空心）");
 ok(read("android/app/src/main/res/drawable/ic_track_add_playlist.xml").includes("添加到歌单"),"歌单图标资源");
 const d=read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 ok(!d.includes("更多 ▾"),"发现/最近无更多菜单");

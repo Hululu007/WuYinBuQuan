@@ -231,3 +231,46 @@ fun BoxScope.SourceStampRowWatermark(
             },
     )
 }
+
+/**
+ * fix170 Recording 来源印戳文案（收藏/最近/歌单详情共用）：
+ * 本地文件标「本地音乐」、NAS 文件标「NAS曲库」、在线标具体
+ * 插件子分类名（如网易云音乐/QQ音乐，不用笼统「在线音乐」）。
+ * 插件已删时回落收藏时存入 raw_json 的来源名
+ * （_wuyinSourceLabel/platform），实在无来源才标「在线音乐」，
+ * 不编造子分类。
+ */
+object RecordingSourceLabels {
+    fun labelFor(
+        sources: List<com.musicfusion.app.data.db.SourceRow>,
+        pluginNames: Map<String, String>,
+    ): String {
+        val kinds = sources.map { it.kind }
+        return when {
+            "local_file" in kinds -> "本地音乐"
+            "nas_file" in kinds -> "NAS曲库"
+            else -> sources.firstNotNullOfOrNull {
+                pluginNames[it.pluginId]
+            } ?: sources.firstNotNullOfOrNull { source ->
+                source.rawJson?.let { raw ->
+                    runCatching {
+                        val obj = org.json.JSONObject(raw)
+                        obj.optString("_wuyinSourceLabel")
+                            .takeIf { it.isNotBlank() }
+                            ?: obj.optString("platform")
+                                .takeIf { it.isNotBlank() }
+                    }.getOrNull()
+                }
+            } ?: "在线音乐"
+        }
+    }
+
+    fun labelsFor(
+        rows: List<com.musicfusion.app.data.db.RecordingRow>,
+        sourcesById: Map<String,
+            List<com.musicfusion.app.data.db.SourceRow>>,
+        pluginNames: Map<String, String>,
+    ): Map<String, String> = rows.associate { row ->
+        row.id to labelFor(sourcesById[row.id].orEmpty(), pluginNames)
+    }
+}

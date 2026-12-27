@@ -155,6 +155,8 @@ data class DiscoverUiState(
     val recentTracks: List<RecordingRow> = emptyList(),
     /** 空载推荐：收藏（前 10）。 */
     val favoriteTracks: List<RecordingRow> = emptyList(),
+    /** fix170 全部收藏 recordingId 集：各列表爱心实心/空心同步。 */
+    val favoriteIds: Set<String> = emptySet(),
     /** 空载推荐：本地歌曲（曲库前 10）。 */
     val localTracks: List<RecordingRow> = emptyList(),
     /** 最近播放每首真实来源标记（recordingId -> 在线音乐/本地音乐/NAS曲库）。 */
@@ -198,6 +200,11 @@ data class DiscoverUiState(
             chartCards.isNotEmpty() || recommendedPlaylists.isNotEmpty() ||
             mvRecommendations.isNotEmpty()
 }
+
+/** fix170 曲目收藏态：recordingId 或在线物化 id 任一命中。 */
+fun MergedTrackUi.isFavoriteIn(favoriteIds: Set<String>): Boolean =
+    (recordingId != null && recordingId in favoriteIds) ||
+        sources.any { "online:" + it.locator in favoriteIds }
 
 /** 榜单卡（插件名 + 榜名 + 封面），点按进集合详情页。 */
 data class ChartCardUi(
@@ -1029,6 +1036,7 @@ fun DiscoverScreen(
                 recommendationSection(
                     title = "最近播放", rows = state.recentTracks,
                     sourceLabels = state.recentSourceLabels,
+                    favoriteIds = state.favoriteIds,
                     onPlayRecording = onPlayRecording,
                     onEnqueueRecording = onRecordingEnqueue,
                     onFavoriteRecording = onRecordingFavorite,
@@ -1059,6 +1067,7 @@ fun DiscoverScreen(
     state.detail?.let { detail ->
         CollectionDetailScreen(
             detail = detail,
+            favoriteIds = state.favoriteIds,
             serverConnected = state.serverConnected,
             downloadingKeys = state.downloadingKeys,
             onBack = onCloseDetail,
@@ -1116,6 +1125,7 @@ fun DiscoverScreen(
 @Composable
 private fun DiscoverTrackCard(
     track: MergedTrackUi,
+    isFavorite: Boolean = false,
     serverConnected: Boolean,
     downloadingKeys: Set<String>,
     onPlay: () -> Unit,
@@ -1199,6 +1209,7 @@ private fun DiscoverTrackCard(
                     onEnqueue = onEnqueue,
                     onAddToPlaylist = onAddToPlaylist,
                     onFavorite = onFavorite,
+                    isFavorite = isFavorite,
                     onDownload = { downloadMenuExpanded = true },
                     downloadMenu = {
                     DropdownMenu(
@@ -1634,6 +1645,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
     title: String,
     rows: List<RecordingRow>,
     sourceLabels: Map<String, String> = emptyMap(),
+    favoriteIds: Set<String> = emptySet(),
     onPlayRecording: (List<RecordingRow>, RecordingRow) -> Unit,
     onEnqueueRecording: (RecordingRow) -> Unit = {},
     onFavoriteRecording: (RecordingRow) -> Unit = {},
@@ -1698,6 +1710,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
                         onEnqueue = { onEnqueueRecording(row) },
                         onAddToPlaylist = { onAddRecordingToPlaylist(row) },
                         onFavorite = { onFavoriteRecording(row) },
+                        isFavorite = row.id in favoriteIds,
                         onDownload = { onDownloadRecording(row) },
                     )
                     // fix163 最近播放补竖三点更多下拉 MV/K歌/演奏
@@ -2151,6 +2164,7 @@ private fun SearchResultsPage(
             items(visibleResults) { (index, track) ->
                 DiscoverTrackCard(
                     track = track,
+                    isFavorite = track.isFavoriteIn(state.favoriteIds),
                     serverConnected = state.serverConnected,
                     downloadingKeys = state.downloadingKeys,
                     onPlay = { onPlay(track, index) },

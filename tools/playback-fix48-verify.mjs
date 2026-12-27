@@ -28,7 +28,7 @@ const server = readFileSync(join(here, "..", "server/src/index.ts"), "utf8");
 const dedup = readFileSync(join(here, "..", "server/src/dedup.ts"), "utf8");
 const syncMgr = read("sync/SyncManager.kt");
 check("判重三级口径", dedup.includes("title-artist-duration") &&
-  dedup.includes("3000") && dedup.includes("hashFile"));
+  dedup.includes("4000") && dedup.includes("hashFile"));
 check("下载前判重不建任务", server.includes("duplicate: true") &&
   server.includes("nasDedupCandidates()"));
 check("入库哈希兜底删重复文件", server.includes("曲库已存在相同文件") &&

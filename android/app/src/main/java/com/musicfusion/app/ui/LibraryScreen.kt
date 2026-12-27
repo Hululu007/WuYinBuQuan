@@ -70,6 +70,8 @@ data class LibraryUiState(
     /** 歌单曲目数（playlistId → 首数，PlaylistDao.observeCounts）。 */
     val playlistCounts: Map<String, Int> = emptyMap(),
     val favorites: List<RecordingRow> = emptyList(),
+    /** fix170 收藏每首来源印戳（recordingId -> 具体插件子分类/本地/NAS）。 */
+    val favoriteSourceLabels: Map<String, String> = emptyMap(),
     val downloads: List<DownloadTaskRow> = emptyList(),
     /** fix76 Jellyfin/Navidrome 只读浏览（null 未连接）。 */
     val jellyfinConfig: JellyfinConfig? = null,
@@ -97,13 +99,15 @@ fun LibraryScreen(
     onScanLocal: () -> Unit = {},
     onCreatePlaylist: (String) -> Unit = {},
     onDeletePlaylist: (PlaylistRow) -> Unit = {},
-    onRemoveFavorite: (RecordingRow) -> Unit = {},
     /** fix120 收藏行直接下载（在线来源取链存本机/NAS）。 */
     onDownloadTrack: (RecordingRow) -> Unit = {},
     onAddFavoriteToPlaylist: (RecordingRow) -> Unit = {},
     onEnqueueRecording: (RecordingRow) -> Unit = {},
     onFavoriteRecording: (RecordingRow) -> Unit = {},
     /** fix163 收藏/本地/NAS 更多下拉 MV/K歌/演奏。 */
+    /** fix170 更多下拉删除自有文件（本地/NAS，二次确认后回调）。 */
+    onDeleteLocalTrack: (RecordingRow) -> Unit = {},
+    onDeleteNasTrack: (RecordingRow) -> Unit = {},
     onPlayMvRecording: (RecordingRow) -> Unit = {},
     onKaraokeRecording: (RecordingRow) -> Unit = {},
     onPerformRecording: (RecordingRow) -> Unit = {},
@@ -120,6 +124,10 @@ fun LibraryScreen(
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var pendingDeletePlaylist by remember { mutableStateOf<PlaylistRow?>(null) }
     var pendingDeleteDownload by remember { mutableStateOf<DownloadTaskRow?>(null) }
+    // fix170 待删自有文件（曲目 + 位置说明，二次确认）
+    var pendingDeleteTrack by remember {
+        mutableStateOf<Pair<RecordingRow, String>?>(null)
+    }
     val tokens = LocalMusicFusionTokens.current
     val pagerState = rememberPagerState(pageCount = { LibraryTab.entries.size })
     val scope = rememberCoroutineScope()
@@ -162,6 +170,23 @@ fun LibraryScreen(
         matches(it.title, it.artistsJson, it.album)
     }
     val visibleDownloads = state.downloads.filter { matches(it.title) }
+    // fix170 已存重复检测标识：归一标题+歌手相同（时长差<=4s
+    // 或缺时长）多于一首标疑似重复，不自动删用户文件
+    fun duplicateIds(rows: List<RecordingRow>): Set<String> {
+        fun norm(v: String) = v.lowercase()
+            .replace(Regex("[\\s\\p{Punct}]+"), "")
+        val groups = rows.groupBy { norm(it.title) + "|" +
+            norm(it.artistsJson) }
+        return groups.values.filter { group ->
+            group.size > 1 && group.any { a -> group.any { b ->
+                a.id != b.id && (a.durationMs == null ||
+                    b.durationMs == null ||
+                    kotlin.math.abs(a.durationMs - b.durationMs) <= 4_000)
+            } }
+        }.flatten().map { it.id }.toSet()
+    }
+    val localDuplicateIds = duplicateIds(state.localTracks)
+    val nasDuplicateIds = duplicateIds(state.nasTracks)
     Column(
         modifier = Modifier.fillMaxSize().padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
@@ -290,11 +315,14 @@ fun LibraryScreen(
                             }
                         }
                         items(visibleFavorites, key = { "fav-" + it.id }) { track ->
+                            // fix170 收藏卡无「取消收藏」文字：
+                            // 实心爱心=已收藏，再点取消；补来源印戳
                             TrackRow(
                                 track,
+                                stampLabel = state.favoriteSourceLabels[track.id]
+                                    ?: "在线音乐",
+                                isFavorite = true,
                                 onPlay = { onPlayLocal(track) },
-                                actionLabel = "取消收藏",
-                                onAction = { onRemoveFavorite(track) },
                                 downloadLabel = "下载",
                                 onDownload = { onDownloadTrack(track) },
                                 addToPlaylistLabel = "加歌单",
@@ -323,6 +351,9 @@ fun LibraryScreen(
                         items(visibleLocal, key = { "local-" + it.id }) { track ->
                             TrackRow(
                                 track, stampLabel = "本地音乐",
+                                isFavorite = state.favorites.any {
+                                    it.id == track.id
+                                },
                                 addToPlaylistLabel = "加歌单",
                                 onAddToPlaylist = {
                                     onAddFavoriteToPlaylist(track)
@@ -334,6 +365,10 @@ fun LibraryScreen(
                                 onPlayMv = { onPlayMvRecording(track) },
                                 onKaraoke = { onKaraokeRecording(track) },
                                 onPerform = { onPerformRecording(track) },
+                                duplicate = track.id in localDuplicateIds,
+                                onDelete = {
+                                    pendingDeleteTrack = track to "本地文件"
+                                },
                             ) { onPlayLocal(track) }
                         }
                     }
@@ -390,7 +425,11 @@ fun LibraryScreen(
                             items(visibleNas, key = { "nas-" + it.id }) { track ->
                                 TrackRow(
                                     track,
-                                    stampLabel = "五音不全服务器",
+                                    // fix170 NAS 印戳与最近播放同口径
+                                    stampLabel = "NAS曲库",
+                                    isFavorite = state.favorites.any {
+                                        it.id == track.id
+                                    },
                                     addToPlaylistLabel = "加歌单",
                                     onAddToPlaylist = {
                                         onAddFavoriteToPlaylist(track)
@@ -414,6 +453,11 @@ fun LibraryScreen(
                                     onPerform = {
                                         onPerformRecording(track)
                                     },
+                                    duplicate = track.id in nasDuplicateIds,
+                                    onDelete = {
+                                        pendingDeleteTrack =
+                                            track to "NAS 服务器文件"
+                                    },
                                 ) { onPlayLocal(track) }
                             }
                         }
@@ -431,6 +475,12 @@ fun LibraryScreen(
                             DownloadCard(
                                 task = task,
                                 onRetry = { onRetryDownload(task) },
+                                onDeleteMenu = {
+                                    if (task.status == "done" &&
+                                        task.target !in setOf("nas", "mv"))
+                                        pendingDeleteDownload = task
+                                    else onRemoveDownload(task)
+                                },
                                 onRemove = {
                                     // NAS 完成只移除记录，不删 NAS 文件
                                     if (task.status == "done" &&
@@ -476,6 +526,28 @@ fun LibraryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showCreatePlaylist = false }) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+    pendingDeleteTrack?.let { (track, where) ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteTrack = null },
+            title = { Text("删除$where") },
+            text = {
+                Text("确定删除「${track.title}」的$where？文件将真删、" +
+                    "移出曲库，不可恢复。收藏/歌单中的这首也会一并移除。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (where == "本地文件") onDeleteLocalTrack(track)
+                    else onDeleteNasTrack(track)
+                    pendingDeleteTrack = null
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteTrack = null }) {
                     Text("取消")
                 }
             },
@@ -607,6 +679,8 @@ private fun DownloadCard(
     task: DownloadTaskRow,
     onRetry: () -> Unit,
     onRemove: () -> Unit,
+    /** fix170 下载卡更多下拉删除（与行内按钮同口径确认）。 */
+    onDeleteMenu: () -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     Card(
@@ -698,6 +772,7 @@ private fun DownloadCard(
                         else -> "移除"
                     })
                 }
+                            TrackMoreMenu(onDelete = onDeleteMenu)
             }
         }
     }
@@ -722,8 +797,8 @@ private fun SectionTitle(text: String) {
 private fun TrackRow(
     track: RecordingRow,
     stampLabel: String = "",
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
+    /** fix170 爱心实心=已收藏、空心=未收藏，点按切换。 */
+    isFavorite: Boolean = false,
     downloadLabel: String? = null,
     onDownload: (() -> Unit)? = null,
     addToPlaylistLabel: String? = null,
@@ -733,6 +808,10 @@ private fun TrackRow(
     onPlayMv: (() -> Unit)? = null,
     onKaraoke: (() -> Unit)? = null,
     onPerform: (() -> Unit)? = null,
+    /** fix170 疑似重复标识（不自动删，更多里手动删除兜底）。 */
+    duplicate: Boolean = false,
+    /** fix170 更多下拉删除（仅自有文件卡传入）。 */
+    onDelete: (() -> Unit)? = null,
     onPlay: () -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
@@ -769,6 +848,13 @@ private fun TrackRow(
                     color = tokens.onSurfaceMuted,
                 )
             }
+            if (duplicate) {
+                Text(
+                    "疑似重复 · 可在更多里删除一份",
+                    fontSize = tokens.captionSize,
+                    color = androidx.compose.ui.graphics.Color(0xFFFFB74D),
+                )
+            }
             // fix152 四图标直达卡片，不藏菜单/不用文字按钮
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TrackCardIconActions(
@@ -776,6 +862,7 @@ private fun TrackRow(
                     onAddToPlaylist = if (addToPlaylistLabel != null)
                         onAddToPlaylist else null,
                     onFavorite = onFavorite,
+                    isFavorite = isFavorite,
                     onDownload = if (downloadLabel != null)
                         onDownload else null,
                 )
@@ -786,10 +873,8 @@ private fun TrackRow(
                         onPlayMv = onPlayMv,
                         onKaraoke = onKaraoke,
                         onPerform = onPerform,
+                        onDelete = onDelete,
                     )
-                }
-                if (actionLabel != null && onAction != null) {
-                    TextButton(onClick = onAction) { Text(actionLabel) }
                 }
             }
         }

@@ -273,6 +273,21 @@ class SyncManager(
      */
     suspend fun nasDuplicateTitle(
         title: String, artists: List<String>, durationMs: Long?,
+    ): String? = duplicateTitle("nas_file", title, artists, durationMs)
+
+    /** fix170 本地下载去重预检（与 NAS 同口径查 local_file）。 */
+    suspend fun localDuplicateTitle(
+        title: String, artists: List<String>, durationMs: Long?,
+    ): String? = duplicateTitle("local_file", title, artists, durationMs)
+
+    /**
+     * fix170 下载去重预检通用：标题+歌手归一化相同且时长差
+     * <=4s（任一缺时长也判重，防入库未回填时长漏检）；
+     * 另查进行中下载任务同名同歌手，防两份并发下载都过预检。
+     */
+    suspend fun duplicateTitle(
+        kind: String, title: String, artists: List<String>,
+        durationMs: Long?,
     ): String? {
         fun norm(s: String) = s.lowercase()
             .replace(Regex("[\\s\\p{Punct}]+"), "")
@@ -291,12 +306,47 @@ class SyncManager(
             val durationOk = durationMs == null || row.durationMs == null ||
                 kotlin.math.abs(durationMs - row.durationMs) <= 4_000
             if (!artistOk || !durationOk) continue
-            val hasNas = database.sources().ofRecording(row.id)
-                .any { it.kind == "nas_file" &&
+            val hasKind = database.sources().ofRecording(row.id)
+                .any { it.kind == kind &&
                     it.availability != "unavailable" }
-            if (hasNas) return row.title
+            if (hasKind) return row.title
         }
-        return null
+        // 进行中任务同曲：第一份还没入库镜像查不到，也算已存在
+        val target = if (kind == "nas_file") "nas" else null
+        val inFlight = database.downloadTasks().listAll().any { task ->
+            task.status in setOf("pending", "downloading", "tagging") &&
+                (target == null || task.target == target) &&
+                (target != null || task.target !in setOf("nas", "mv")) &&
+                norm(task.title) == norm(title) &&
+                runCatching {
+                    val arr = JSONArray(task.artistsJson)
+                    (0 until arr.length()).map { arr.optString(it) }
+                }.getOrDefault(emptyList()).let { taskArtists ->
+                    artists.isEmpty() || taskArtists.isEmpty() ||
+                        artists.any { a ->
+                            taskArtists.any { norm(it) == norm(a) }
+                        }
+                }
+        }
+        return if (inFlight) title else null
+    }
+
+    /**
+     * fix170 删除 NAS 曲库文件：服务端真删文件+墓碑来源，
+     * 成功后清本地镜像（nas 来源行；无剩余来源删 Recording），
+     * 失败抛错明示不假删。
+     */
+    suspend fun deleteNasTrack(recordingId: String) {
+        val client = client()
+            ?: throw IllegalStateException("未连接 NAS 服务器")
+        client.deleteLibraryRecording(recordingId)
+        val sources = database.sources().ofRecording(recordingId)
+        sources.filter { it.kind == "nas_file" || it.kind == "mv" }
+            .forEach { database.sources().deleteById(it.id) }
+        if (database.sources().ofRecording(recordingId).isEmpty()) {
+            database.recordings().deleteById(recordingId)
+        }
+        refreshNasLibrary()
     }
 
     suspend fun refreshNasDownloads(): Boolean {

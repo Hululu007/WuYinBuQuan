@@ -2,6 +2,7 @@ package com.musicfusion.app.ui
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -130,9 +131,15 @@ fun PlaylistDetailScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
             ) {
+                Box(Modifier.fillMaxWidth()) {
+                    // fix170 歌单详情补来源印戳（右端对齐分色）
+                    SourceStampRowWatermark(
+                        state.sourceLabels[track.id].orEmpty())
                 Column(modifier = Modifier.padding(tokens.cardPadding)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(end = sourceStampReserve(
+                                state.sourceLabels[track.id].orEmpty())),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         TextButton(onClick = { onPlayTrack(track) }) {
@@ -140,6 +147,7 @@ fun PlaylistDetailScreen(
                                 "${index + 1}. ${track.title}",
                                 fontSize = tokens.itemTitleSize,
                                 fontWeight = FontWeight.Medium,
+                                maxLines = 1,
                             )
                         }
                     }
@@ -164,6 +172,7 @@ fun PlaylistDetailScreen(
                                 onAddTrackToPlaylist(track)
                             },
                             onFavorite = { onFavoriteTrack(track) },
+                            isFavorite = track.id in state.favoriteIds,
                             onDownload = { onDownloadTrack(track) },
                         )
                         // fix163 歌单详情补竖三点更多下拉
@@ -176,6 +185,7 @@ fun PlaylistDetailScreen(
                             Text("移除")
                         }
                     }
+                }
                 }
             }
         }

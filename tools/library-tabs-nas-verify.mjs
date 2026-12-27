@@ -124,7 +124,7 @@ check("NAS角标未连接为0", library.includes(
   "if (state.nasState == NasConnectionState.CONNECTED)") &&
   library.includes("state.nasTracks.size else 0"));
 check("NAS页总数与列表印戳", library.includes("NAS曲库 · 共") &&
-  library.includes('stampLabel = "五音不全服务器"'));
+  library.includes('stampLabel = "NAS曲库"'));
 check("NAS页未连接引导直达", library.includes("还没配置 NAS 服务器") &&
   library.includes("配置NAS服务器"));
 check("NAS曲目同源nas_file", daos.includes("observeNasRecordings") &&

@@ -138,6 +138,8 @@ fun AppNav(container: AppContainer) {
                         splashDone = true
                     }
                 }
+                // fix170 歌曲卡图标点按 3 秒说明提示浮层
+                IconActionTipHost()
             }
         }
     }
@@ -2001,6 +2003,26 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             container.syncManager.refreshNasDownloads()
                             container.syncManager.refreshNasLibrary()
                         }
+                        // fix170 收藏卡来源印戳：在线标具体插件
+                        // 子分类，本地/NAS 标本地/NAS（共用解析）
+                        var favoriteSourceLabels by remember {
+                            mutableStateOf<Map<String, String>>(emptyMap())
+                        }
+                        LaunchedEffect(favorites) {
+                            favoriteSourceLabels = runCatching {
+                                val sourcesById = if (favorites.isEmpty())
+                                    emptyMap() else container.database
+                                    .sources()
+                                    .ofRecordings(favorites.map { it.id })
+                                    .groupBy { it.recordingId }
+                                val pluginNames = container.database
+                                    .installedPlugins().list()
+                                    .associate { it.id to it.name }
+                                com.musicfusion.app.ui
+                                    .RecordingSourceLabels.labelsFor(
+                                        favorites, sourcesById, pluginNames)
+                            }.getOrDefault(emptyMap())
+                        }
                         LibraryScreen(
                             state = LibraryUiState(
                                 nasState = nasState,
@@ -2010,7 +2032,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 playlistCounts = playlistCounts.associate {
                                     it.playlistId to it.trackCount
                                 },
-                                favorites = favorites, downloads = downloads,
+                                favorites = favorites,
+                                favoriteSourceLabels = favoriteSourceLabels,
+                                downloads = downloads,
                                 message = libraryMessage,
                                 jellyfinConfig = jellyfinConfig,
                                 jellyfinBrowse = jellyfinBrowse,
@@ -2122,13 +2146,25 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             onPlayMvRecording = playMvRecording,
                             onKaraokeRecording = karaokeRecording,
                             onPerformRecording = performRecording,
-                            onRemoveFavorite = { track ->
+                            // fix170 更多下拉删除自有文件（二次确认后）
+                            onDeleteLocalTrack = { track ->
                                 scope.launch {
                                     libraryMessage = runCatching {
-                                        container.removeFavorite(track.id)
-                                        "已取消收藏「${track.title}」"
+                                        container.deleteLocalTrack(track.id)
+                                        "已删除本地文件：${track.title}"
                                     }.getOrElse {
-                                        "取消收藏失败：${it.message ?: "未知错误"}"
+                                        "删除失败：${it.message ?: "未知错误"}"
+                                    }
+                                }
+                            },
+                            onDeleteNasTrack = { track ->
+                                scope.launch {
+                                    libraryMessage = runCatching {
+                                        container.syncManager
+                                            .deleteNasTrack(track.id)
+                                        "已删除 NAS 曲库文件：${track.title}"
+                                    }.getOrElse {
+                                        "删除失败：${it.message ?: "未知错误"}"
                                     }
                                 }
                             },
@@ -3303,7 +3339,10 @@ private fun downloadTrack(
         try {
             // fix149 NAS下载去重预检：已在NAS曲库直接提示，
             // 不取链不重复下载；镜像漏检服务端duplicate兜底
+            // fix170 去重预检：NAS 先刷镜像再查（防镜像未同步
+            // 漏检），本地查 local_file+进行中任务同口径
             if (target == DownloadTarget.NAS) {
+                container.syncManager.refreshNasLibrary()
                 val dup = track.sources.any {
                     it.kind == com.musicfusion.app.data.BadgeKind.NAS_FILE
                 }.takeIf { it }?.let { track.title }
@@ -3311,6 +3350,13 @@ private fun downloadTrack(
                         track.title, track.artists, track.durationMs)
                 if (dup != null) {
                     onMessage("NAS 曲库已存在，未重复下载：$dup")
+                    return@launch
+                }
+            } else if (target == DownloadTarget.DEVICE) {
+                val dup = container.syncManager.localDuplicateTitle(
+                    track.title, track.artists, track.durationMs)
+                if (dup != null) {
+                    onMessage("本地已存在，未重复下载：$dup")
                     return@launch
                 }
             }

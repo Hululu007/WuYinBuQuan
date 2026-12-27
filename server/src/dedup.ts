@@ -43,10 +43,13 @@ for (const c of candidates) {
 if (normalizeText(c.title)!== title) continue;
 const overlap = c.artists.some((a) => artists.has(normalizeText(a)));
 if (!overlap) continue;
-// 时长双方都有才按 ±3s 判重；缺时长不拦截（防同名不同版误杀，
-// 入库后内容哈希仍兜底完全相同文件）。
-if (incoming.durationMs == null || c.durationMs == null) continue;
-if (Math.abs(incoming.durationMs - c.durationMs) <= 3000) {
+// fix170 缺时长也判重：NAS 入库曾不写 duration_ms，存量
+// 候选时长为空致判重恒跳过、重复入库（天地龙鳞两份）。
+// 标题+歌手归一化全等已足够强；双方时长都有才按 ±4s 放行不同版。
+if (incoming.durationMs == null || c.durationMs == null) {
+return { candidate: c, matchType: "title-artist-duration"};
+}
+if (Math.abs(incoming.durationMs - c.durationMs) <= 4000) {
 return { candidate: c, matchType: "title-artist-duration"};
 }
 }

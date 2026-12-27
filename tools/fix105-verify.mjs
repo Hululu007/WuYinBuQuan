@@ -14,8 +14,8 @@ const gradle = read("android/app/build.gradle.kts");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.82"') && gradle.includes("?: 482000"),
-  "version 0.4.82/482000");
+ok(gradle.includes('?: "0.4.83"') && gradle.includes("?: 483000"),
+  "version 0.4.83/483000");
 
 // 枚举全部水印调用点：父 Box 必须 fillMaxWidth
 const files = readdirSync(join(r, ui)).filter((f) => f.endsWith(".kt"));
@@ -32,7 +32,7 @@ for (const f of files) {
       `${f}:${i + 1} 水印父 Box 撑满卡片宽`);
   });
 }
-ok(watermarkSites === 7, `水印调用点共 7 处（实测 ${watermarkSites}）`);
+ok(watermarkSites === 8, `水印调用点共 8 处含fix170歌单详情（实测 ${watermarkSites}）`);
 
 // 榜单大卡印戳 TopEnd 的父 Box 同样撑满
 const discover = read(ui + "DiscoverScreen.kt");

@@ -2208,6 +2208,13 @@ async function runDownloadTask(id: string): Promise<void> {
     updateDownloadTask(id, { status: "ingesting", progress: 0.99 });
     const relPath = relative(musicDir, finalPath);
     const size = statSync(finalPath).size;
+    const taskDurationMs = (() => {
+      try {
+        const meta = JSON.parse(String(task.meta_json ?? "{}")) as unknown;
+        return isRecord(meta) && typeof meta.durationMs === "number"
+          ? meta.durationMs : null;
+      } catch { return null; }
+    })();
     const ts = nowIso();
     const isrc = task.isrc == null ? null : String(task.isrc);
     let recordingId = hashId("rec_", relPath);
@@ -2229,7 +2236,8 @@ async function runDownloadTask(id: string): Promise<void> {
         db.prepare(
           `UPDATE recordings SET title = ?, artists_json = ?,
              album = COALESCE(?, album), isrc = COALESCE(?, isrc),
-             cover_url = COALESCE(?, cover_url), deleted = 0,
+             cover_url = COALESCE(?, cover_url),
+             duration_ms = COALESCE(duration_ms, ?), deleted = 0,
              updated_at = ?, sync_seq = ? WHERE id = ?`,
         ).run(
           isrcMatched ? String(existingRec.title) : String(task.title),
@@ -2237,14 +2245,15 @@ async function runDownloadTask(id: string): Promise<void> {
           task.album == null ? null : String(task.album),
           isrc,
           task.cover_url == null ? null : String(task.cover_url),
+          taskDurationMs,
           ts,
           nextSyncSeq(),
           recordingId,
         );
       } else {
         db.prepare(
-          `INSERT INTO recordings (id, title, artists_json, album, isrc, cover_url, created_at, updated_at, sync_seq)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO recordings (id, title, artists_json, album, isrc, cover_url, duration_ms, created_at, updated_at, sync_seq)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           recordingId,
           String(task.title),
@@ -2252,6 +2261,7 @@ async function runDownloadTask(id: string): Promise<void> {
           task.album == null ? null : String(task.album),
           isrc,
           task.cover_url == null ? null : String(task.cover_url),
+          taskDurationMs,
           ts,
           ts,
           nextSyncSeq(),
@@ -4783,6 +4793,60 @@ const server = createServer((req, res) => {
         return;
       }
 
+      // fix170 删除 NAS 曲库文件：真删 nas_file/mv 文件并墓碑
+      // 来源；无存活来源墓碑 Recording。路径越界拒绝。
+      const libraryDeleteMatch =
+        /^\/api\/library\/recordings\/([^/]+)$/.exec(path);
+      if (libraryDeleteMatch && method === "DELETE") {
+        if (!requireAuth(req, res)) return;
+        const recordingId = decodeURIComponent(libraryDeleteMatch[1]);
+        const rec = db.prepare(
+          "SELECT id FROM recordings WHERE id = ? AND deleted = 0",
+        ).get(recordingId) as Row | undefined;
+        if (!rec) {
+          sendJson(res, 404, { ok: false, error: {
+            code: "not_found", message: "recording not found" } });
+          return;
+        }
+        const fileSources = db.prepare(
+          `SELECT id, locator FROM sources WHERE recording_id = ?
+             AND kind IN ('nas_file', 'mv') AND deleted = 0`,
+        ).all(recordingId) as Row[];
+        if (fileSources.length === 0) {
+          sendJson(res, 404, { ok: false, error: {
+            code: "not_found", message: "no NAS file for recording" } });
+          return;
+        }
+        let deletedFiles = 0;
+        for (const src of fileSources) {
+          const abs = join(musicDir, String(src.locator));
+          if (!abs.startsWith(musicDir)) {
+            sendJson(res, 400, { ok: false, error: {
+              code: "bad_request", message: "locator out of library" } });
+            return;
+          }
+          if (existsSync(abs)) { rmSync(abs, { force: true }); deletedFiles++; }
+          const ts = nowIso();
+          db.prepare(
+            `UPDATE sources SET deleted = 1,
+               availability = 'unavailable', updated_at = ?,
+               sync_seq = ? WHERE id = ?`,
+          ).run(ts, nextSyncSeq(), String(src.id));
+        }
+        const refs = db.prepare(
+          "SELECT COUNT(*) AS n FROM sources WHERE recording_id = ? AND deleted = 0",
+        ).get(recordingId) as Row;
+        if (Number(refs.n) === 0) {
+          const ts = nowIso();
+          db.prepare(
+            `UPDATE recordings SET deleted = 1, updated_at = ?,
+               sync_seq = ? WHERE id = ? AND deleted = 0`,
+          ).run(ts, nextSyncSeq(), recordingId);
+        }
+        sendJson(res, 200, { ok: true, deletedFiles });
+        return;
+      }
+
       if (path === "/api/library" && method === "GET") {
         sendJson(res, 200, { ok: true, recordings: listLibrary() });
         return;
@@ -5725,8 +5789,18 @@ const server = createServer((req, res) => {
         // fix50：NAS 下载随任务带歌词（body.lyrics={lines}），存 meta_json
         // 入库时写 lyrics 表；重复判重命中也回填存量无歌词歌曲。
         let metaJson: string | null = null;
-        if (target === "nas" && isRecord(body.lyrics)) {
-          metaJson = JSON.stringify({ lyrics: body.lyrics });
+        if (target === "nas") {
+          // fix170 时长随任务存 meta，入库写 duration_ms，
+          // 否则存量候选缺时长、判重恒跳过重复入库
+          const dur = typeof body.durationMs === "number" &&
+              Number.isFinite(body.durationMs) ? body.durationMs
+            : typeof body.songDurationMs === "number" &&
+              Number.isFinite(body.songDurationMs)
+              ? body.songDurationMs : null;
+          metaJson = JSON.stringify({
+            ...(isRecord(body.lyrics) ? { lyrics: body.lyrics } : {}),
+            ...(dur != null ? { durationMs: dur } : {}),
+          });
         }
         if (target === "mv") {
           if (body.songDurationMs !== undefined &&

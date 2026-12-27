@@ -309,6 +309,14 @@ class ServerClient(
         return request("POST", "/api/downloads", body, auth = true)
     }
 
+    /** fix170 删除 NAS 曲库文件（服务端真删文件+墓碑）。 */
+    suspend fun deleteLibraryRecording(recordingId: String): JSONObject =
+        request(
+            "DELETE",
+            "/api/library/recordings/" + encodeSegment(recordingId),
+            body = null, auth = true,
+        )
+
     /** NAS 下载任务列表（GET /api/downloads，fix43 跟踪进度/结果）。 */
     suspend fun listDownloadTasks(): List<JSONObject> {
         val json = request("GET", "/api/downloads", body = null, auth = true)
