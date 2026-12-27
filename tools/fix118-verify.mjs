@@ -9,8 +9,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.19"') && gradle.includes("?: 519000"),
-  "version 0.5.6/519000");
+ok(gradle.includes('?: "0.5.20"') && gradle.includes("?: 520000"),
+  "version 0.5.6/520000");
 const store = read(
   "android/app/src/main/java/com/musicfusion/app/settings/" +
   "DownloadDirSettingsStore.kt");

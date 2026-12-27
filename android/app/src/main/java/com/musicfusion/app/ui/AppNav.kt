@@ -1325,26 +1325,33 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         (radioIsPlayingSession || !playerState.isPlaying)
     val desktopKaraokeActive = karaokeState.title.isNotBlank() &&
         (karaokeState.isPlayingAccompaniment || karaokeFullscreen)
+    // fix200 MV 会话绝不回落听歌歌词：MV 直播已清旧歌词，
+    // lyricLines 只可能是同歌 MV 歌词或 MV 在线匹配歌词；
+    // 无歌词时只显 MV 歌名·歌手。演奏同理不串听歌歌词。
     val desktopCurrentLine = when {
-        desktopMvActive &&
-            playerState.title != mvDetailState.title ->
-            mvDetailState.title + " · MV"
+        desktopMvActive -> playerState.lyricLines
+            .getOrNull(currentLyricIndex)?.text
+            ?: (mvDetailState.title + " · MV")
         desktopRadioActive ->
             (radioPlayingSession?.name ?: "电台") + " · 直播"
-        desktopKaraokeActive && !desktopMvActive ->
+        desktopKaraokeActive ->
             karaokeState.currentLyric.ifBlank {
                 karaokeState.title + " · K歌" }
+        current == Tab.PERFORMANCE &&
+            !performanceSeedTitle.isNullOrBlank() ->
+            performanceSeedTitle + " · 演奏"
         else -> playerState.lyricLines
             .getOrNull(currentLyricIndex)?.text
             ?: playerState.title
     }
     val desktopNextLine = when {
-        desktopMvActive &&
-            playerState.title != mvDetailState.title ->
-            mvDetailState.artistText
+        desktopMvActive -> playerState.lyricLines
+            .getOrNull(currentLyricIndex + 1)?.text
+            ?: mvDetailState.artistText
         desktopRadioActive -> ""
-        desktopKaraokeActive && !desktopMvActive ->
-            karaokeState.nextLyric
+        desktopKaraokeActive -> karaokeState.nextLyric
+        current == Tab.PERFORMANCE &&
+            !performanceSeedTitle.isNullOrBlank() -> ""
         else -> playerState.lyricLines
             .getOrNull(currentLyricIndex + 1)?.text ?: ""
     }

@@ -1,0 +1,23 @@
+/** fix200：桌面歌词 MV 串歌修复。 */
+import assert from "node:assert";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const r = join(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => readFileSync(join(r, p), "utf8");
+let n = 0;
+const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.20"') && read("android/app/build.gradle.kts").includes("?: 520000"), "version 0.5.20/520000");
+ok(read("server/src/version.ts").includes('"0.5.20"') && read("server/src/version.ts").includes('"fix200"'), "期望服务器 v0.5.20");
+const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
+ok(vm.includes("private fun clearLyricForMvDirect()") && vm.includes("lyricLines = emptyList()") && vm.includes("lyricJob?.cancel()"), "MV直播清旧歌词+取消在途Job");
+ok((vm.match(/clearLyricForMvDirect\(\)/g) || []).length >= 4, "三入口接管前清歌词(begin/playDirect/detailCandidate)");
+ok(vm.includes("private fun loadMvLyric(") && vm.includes("matchOnlineLyric(track)") && vm.includes("MV歌词（在线匹配）"), "MV歌词在线匹配");
+ok((vm.match(/loadMvLyric\(/g) || []).length >= 3, "直播/相关切换触发MV歌词匹配");
+ok(vm.includes("mvLyricJob?.cancel()"), "退出MV取消MV歌词Job");
+const nav = read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
+ok(!nav.includes("playerState.title != mvDetailState.title"), "桌面歌词不再按标题相等回落旧歌词");
+ok(nav.includes('mvDetailState.title + " · MV"') && nav.includes("desktopMvActive -> playerState.lyricLines"), "MV无歌词只显MV标题");
+ok(nav.includes('performanceSeedTitle + " · 演奏"'), "演奏桌面歌词不串听歌歌词");
+ok(!read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt").includes("已收藏到我的收藏") && read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt").includes('"已取消收藏" else "已收藏"'), "收藏提示简洁 已收藏/已取消收藏");
+console.log(`fix200-verify ${n} 项全过`);

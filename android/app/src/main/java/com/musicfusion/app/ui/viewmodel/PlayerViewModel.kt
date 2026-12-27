@@ -186,6 +186,56 @@ class PlayerViewModel(
         lyricJob = viewModelScope.launch { loadLyric(track, badge) }
     }
 
+    /** fix200 MV 直播歌词 Job：按 MV 歌名/歌手在线匹配，取不到不显示。 */
+    private var mvLyricJob: Job? = null
+
+    /**
+     * fix200 MV 直播（与当前听歌无关）接管前清旧歌词：旧实现只换
+     * title 不清 lyricLines，桌面歌词按标题相等误用上一首听歌歌词
+     * 串歌。在途听歌歌词一并取消，迟到结果不回填。
+     */
+    private fun clearLyricForMvDirect() {
+        lyricJob?.cancel()
+        lyricJob = null
+        lyricJobLocator = null
+        mvLyricJob?.cancel()
+        mvLyricJob = null
+        _state.update {
+            it.copy(
+                lyricLines = emptyList(),
+                lyricStatus = com.musicfusion.app.ui.LyricStatus.NONE,
+                lyricSourceLabel = null,
+                lyricOffsetMs = 0L,
+                lyricOffsetSavedMs = 0L,
+            )
+        }
+    }
+
+    /** fix200 MV 歌词在线匹配：同名命中才用，取不到保持无歌词。 */
+    private fun loadMvLyric(title: String, artistText: String) {
+        mvLyricJob?.cancel()
+        mvLyricJob = viewModelScope.launch {
+            val track = MergedTrackUi(
+                title = title,
+                artists = listOf(artistText).filter { it.isNotBlank() },
+                sources = emptyList(),
+            )
+            val json = matchOnlineLyric(track)
+            if (!mvDirect || _state.value.title != title) return@launch
+            val lines = json?.let {
+                runCatching { parseLyricJson(it) }.getOrNull()
+            }
+            if (!lines.isNullOrEmpty()) _state.update {
+                it.copy(
+                    lyricLines = withPseudoWords(lines),
+                    lyricStatus =
+                        com.musicfusion.app.ui.LyricStatus.LOADED,
+                    lyricSourceLabel = "MV歌词（在线匹配）",
+                )
+            }
+        }
+    }
+
     private val _sleepTimer = MutableStateFlow<SleepTimerState?>(null)
     /** 歌曲睡眠定时（null = 未设定），Mine 页播放设置区收集展示。 */
     val sleepTimer: StateFlow<SleepTimerState?> = _sleepTimer
@@ -932,6 +982,7 @@ class PlayerViewModel(
             )
             applyMvEvent(MvEvent.MvReady(audioMode))
             if (shouldPauseSongAudio(_state.value.mvState)) queue.pause()
+            if (!sameMv) clearLyricForMvDirect()
             _state.update {
                 it.copy(
                     title = candidate.title.ifBlank { candidateUi.title },
@@ -950,6 +1001,9 @@ class PlayerViewModel(
                     plugin = plugin, candidate = candidate,
                 ),
             )
+            if (!sameMv) loadMvLyric(
+                candidate.title.ifBlank { candidateUi.title },
+                candidateUi.artistText)
             startProgressPolling()
         }
     }
@@ -1263,6 +1317,7 @@ class PlayerViewModel(
         title: String, artistText: String, seed: MvDetailSeed,
     ) {
         mvDirect = true
+        clearLyricForMvDirect()
         queue.pause()
         if (_state.value.mvState.mode != MvMode.AUDIO) exitMv()
         applyMvEvent(MvEvent.EnterMv("loading:" + title, 0))
@@ -1305,6 +1360,7 @@ class PlayerViewModel(
             return
         }
         if (_state.value.mvState.mode != MvMode.AUDIO) exitMv()
+        clearLyricForMvDirect()
         applyMvEvent(MvEvent.EnterMv(sourceKey, offsetMs))
         val audioMode = decideAudioTakeover(
             hasAudioTrack = hasAudioTrack, alignConfidence = alignConfidence,
@@ -1327,6 +1383,7 @@ class PlayerViewModel(
             )
         }
         setMvDetail(title, artistText, seed)
+        loadMvLyric(title, artistText)
         startProgressPolling()
     }
 
@@ -1346,6 +1403,8 @@ class PlayerViewModel(
             if (!_state.value.isPlaying) queue.togglePlay()
         }
         mvPlayer?.stop()
+        mvLyricJob?.cancel()
+        mvLyricJob = null
         if (!resumeSong || mvDirect) queue.pause()
         if (mvDirect) _state.update { it.copy(isPlaying = false) }
         mvDirect = false

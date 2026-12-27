@@ -2830,7 +2830,7 @@ private fun PlayerControls(
         ) {
             IconButton(
                 onClick = {
-                    showControlHint("favorite", if (state.favorite) "已取消收藏" else "已收藏到我的收藏")
+                    showControlHint("favorite", if (state.favorite) "已取消收藏" else "已收藏")
                     onToggleFavorite()
                 },
                 modifier = Modifier.size(width = 56.dp, height = 52.dp),

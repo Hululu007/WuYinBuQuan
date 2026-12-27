@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.19"')&&read("android/app/build.gradle.kts").includes("?: 519000"),"version 0.5.6/519000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.20"')&&read("android/app/build.gradle.kts").includes("?: 520000"),"version 0.5.6/520000");
 const lib=read("android/app/src/main/java/com/musicfusion/app/ui/LibraryScreen.kt");
 ok(!lib.includes('actionLabel = "取消收藏"')&&!lib.includes("onRemoveFavorite"),"收藏卡无取消收藏文字按钮");
 ok(lib.includes("favoriteSourceLabels[track.id]")&&lib.includes("isFavorite = true"),"收藏卡补印戳+实心爱心");
@@ -9,7 +9,7 @@ ok((lib.match(/state\.favorites\.any/g)||[]).length===2,"本地/NAS爱心同步�
 const act=read("android/app/src/main/java/com/musicfusion/app/ui/TrackCardActions.kt");
 ok(act.includes("ic_player_favorite_filled")&&act.includes("isFavorite: Boolean"),"爱心实心空心切换");
 ok(act.includes("object IconActionTip")&&act.includes("TransientNotice(current.first)")&&act.includes("key(current.second)"),"3秒说明提示浮层连点重计时");
-for(const t of ["已添加到播放列表","添加到歌单","已收藏，再点一次取消","已取消收藏","更多：MV / K歌 / 演奏"])ok(act.includes(t),"提示文案 "+t);
+for(const t of ["已添加到播放列表","添加到歌单","已收藏","已取消收藏","更多：MV / K歌 / 演奏"])ok(act.includes(t),"提示文案 "+t);
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/TransientNotice.kt").includes("NOTICE_DELAY_MS = 3_000L"),"提示满3秒淡出同套计时");
 const stamp=read("android/app/src/main/java/com/musicfusion/app/ui/SourceStamp.kt");
 ok(stamp.includes("object RecordingSourceLabels")&&stamp.includes("_wuyinSourceLabel")&&stamp.includes('"NAS曲库"'),"印戳解析具体子分类/本地/NAS");

@@ -116,7 +116,7 @@ fun TrackCardIconActions(
                 onClick = {
                     IconActionTip.show(
                         if (isFavorite) "已取消收藏"
-                        else "已收藏，再点一次取消",
+                        else "已收藏",
                     )
                     it()
                 },
