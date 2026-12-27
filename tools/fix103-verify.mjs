@@ -12,8 +12,8 @@ const mine = read(
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.4.92"') && gradle.includes("?: 492000"),
-  "version 0.4.92/492000");
+ok(gradle.includes('?: "0.5.0"') && gradle.includes("?: 500000"),
+  "version 0.5.0/500000");
 
 // 1 输入区与已保存列表分区
 ok(mine.includes("HorizontalDivider(color = tokens.outline)") &&
