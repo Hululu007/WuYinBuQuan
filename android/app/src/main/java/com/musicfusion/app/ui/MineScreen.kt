@@ -451,7 +451,7 @@ fun MineScreen(
             "发现页 MV预览 搜索来源 在线音乐 本地音乐 NAS曲库 拖放排序",
             SettingsPage.UI_NAV, sectionBase + 1),
         SettingsEntry("主题", "设置 › 界面与导航 › 主题与播放控制",
-            "主题 风格 颜色 白天 黑夜 强调色 预设 封面效果 留声机 黑胶 打碟 音响 进度条 形状 动态 波浪 流光 绑定 一键组合",
+            "主题 风格 颜色 白天 黑夜 强调色 预设 封面效果 黑胶 光晕 进度条 形状 动态 波浪 流光 绑定 一键组合",
             SettingsPage.UI_NAV, sectionBase + 2),
         SettingsEntry("播放可视化", "设置 › 界面与导航 › 主题与播放控制",
             "可视化 频谱 波形", SettingsPage.UI_NAV, sectionBase + 3),

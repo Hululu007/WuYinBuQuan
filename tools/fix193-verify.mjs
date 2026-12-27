@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.16"')&&read("android/app/build.gradle.kts").includes("?: 516000"),"v0.5.16/516000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.17"')&&read("android/app/build.gradle.kts").includes("?: 517000"),"v0.5.17/517000");
 const nav=read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 const libCall=nav.indexOf("LibraryScreen(");const renameArg=nav.indexOf("onRenamePlaylist =");
 ok(renameArg>libCall&&nav.indexOf("onRenamePlaylist =",renameArg+1)<0,"onRenamePlaylist 只在 LibraryScreen 调用接线一次");
@@ -14,6 +14,6 @@ ok(ds.includes('".".repeat(dots)')&&ds.includes("已成功${state.chartCards.siz
 ok(read("tools/fix190-verify.mjs").includes('\'".".repeat(dots)\'')&&!read("tools/fix190-verify.mjs").includes('"·".repeat(dots)'),"fix190旧断言已同步新实现");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(sp.includes("const val MIN_MS = 15_000L")&&sp.includes("dots = dots % 6 + 1")&&sp.includes("写歌、NAS存储\\n一款软件让你享受音乐的自由"),"fix196开屏15s/六点/简介不变");
-ok(read("server/src/version.ts").includes('"0.5.16"')&&read("server/src/version.ts").includes('"fix196"'),"期望服务器 v0.5.16");
+ok(read("server/src/version.ts").includes('"0.5.17"')&&read("server/src/version.ts").includes('"fix197"'),"期望服务器 v0.5.17");
 ok(read("docs/decisions.md").includes("fix193（v0.5.13"),"decisions 记录");
 console.log(`fix193-verify ${n} 项全过`);

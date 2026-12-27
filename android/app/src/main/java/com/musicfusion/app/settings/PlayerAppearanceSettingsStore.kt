@@ -21,13 +21,10 @@ import kotlinx.coroutines.launch
  * 进度条本体复用 PlayerControlSettings，本店只管封面与绑定。
  */
 
-/** 封面效果（原位呈现，name 即落盘值勿改名）。 */
+/** 封面效果（原位呈现，name 即落盘值勿改名）。fix197 去掉三项设计有问题的旧封面特效；存量落盘值读不到枚举时 load 回退 ORIGINAL、主题绑定回退不绑定，不崩。 */
 enum class CoverEffect(val label: String) {
     ORIGINAL("原图方形"),
     VINYL("黑胶旋转"),
-    GRAMOPHONE("老式留声机"),
-    SPEAKER("音响振动"),
-    DJ("打碟"),
     GLOW("光晕封面"),
     HIDDEN("隐藏"),
 }
@@ -77,15 +74,15 @@ val APPEARANCE_COMBOS: List<AppearanceCombo> = listOf(
         VisualizerEffect.BARS, ProgressStyle.SLIM, ProgressDynamic.FLOW,
     ),
     AppearanceCombo(
-        "复古留声机", ThemeStyle.CLASSIC, CoverEffect.GRAMOPHONE,
+        "黑胶经典", ThemeStyle.CLASSIC, CoverEffect.VINYL,
         VisualizerEffect.WAVE, ProgressStyle.CAPSULE, ProgressDynamic.STATIC,
     ),
     AppearanceCombo(
-        "清新音响", ThemeStyle.ROUNDED, CoverEffect.SPEAKER,
+        "清新光晕", ThemeStyle.ROUNDED, CoverEffect.GLOW,
         VisualizerEffect.CIRCULAR, ProgressStyle.THICK, ProgressDynamic.BREATH,
     ),
     AppearanceCombo(
-        "舞台打碟", ThemeStyle.STAGE, CoverEffect.DJ,
+        "舞台黑胶", ThemeStyle.STAGE, CoverEffect.VINYL,
         VisualizerEffect.BARS, ProgressStyle.WAVE, ProgressDynamic.BEAT,
     ),
 )

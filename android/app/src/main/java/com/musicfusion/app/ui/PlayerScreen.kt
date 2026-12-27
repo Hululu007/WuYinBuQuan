@@ -1152,8 +1152,7 @@ private fun PlayerVisualizerOverlay(
 
 /**
  * fix73 封面效果（原位呈现，与可视化独立）：原图方形 / 黑胶旋转 /
- * 老式留声机（喇叭弧+唱针）/ 音响振动（箱体+声波圈随播放脉动）/
- * 打碟（双盘）/ 光晕 / 隐藏。全部 Canvas/Box 线描，不用 emoji。
+ * 光晕 / 隐藏（fix197 去掉三项旧特效）。
  */
 @Composable
 private fun CoverEffectView(
@@ -1171,13 +1170,6 @@ private fun CoverEffectView(
             tween(9000, easing = LinearEasing), RepeatMode.Restart,
         ),
         label = "coverRotation",
-    )
-    val pulse by transition.animateFloat(
-        initialValue = 0.96f, targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(
-            tween(520, easing = LinearEasing), RepeatMode.Reverse,
-        ),
-        label = "coverPulse",
     )
     val spin = if (state.isPlaying) rotation else 0f
     Box(
@@ -1208,19 +1200,7 @@ private fun CoverEffectView(
                     onPlaceholderClick = onOpenCoverSearch,
                 )
             }
-            CoverEffect.VINYL, CoverEffect.DJ -> {
-                if (effect == CoverEffect.DJ) {
-                    // 打碟双盘：左右小盘垫底，主盘居中
-                    listOf(Alignment.CenterStart, Alignment.CenterEnd)
-                        .forEach { align ->
-                            Box(
-                                Modifier.size(size * 0.52f).align(align)
-                                    .graphicsLayer { rotationZ = -spin }
-                                    .background(Color(0xFF17181F), CircleShape)
-                                    .border(2.dp, tokens.primary, CircleShape),
-                            )
-                        }
-                }
+            CoverEffect.VINYL -> {
                 Box(
                     Modifier.size(size * 0.94f)
                         .graphicsLayer { rotationZ = spin }
@@ -1235,59 +1215,6 @@ private fun CoverEffectView(
                         corner = size * 0.26f,
                         onPlaceholderClick = onOpenCoverSearch,
                     )
-                }
-            }
-            CoverEffect.GRAMOPHONE -> {
-                CoverImage(
-                    state.coverSource, state.title, size * 0.78f,
-                    modifier = Modifier.size(size * 0.78f)
-                        .align(Alignment.BottomStart),
-                    corner = 12.dp,
-                    onPlaceholderClick = onOpenCoverSearch,
-                )
-                Canvas(Modifier.fillMaxSize()) {
-                    val horn = Offset(this.size.width * 0.78f, this.size.height * 0.20f)
-                    // 喇叭口双弧 + 唱针臂线描
-                    drawCircle(
-                        color = Color(0xFFC9A227), radius = this.size.minDimension * 0.17f,
-                        center = horn, style = Stroke(width = 5f),
-                    )
-                    drawCircle(
-                        color = Color(0xFFC9A227), radius = this.size.minDimension * 0.10f,
-                        center = horn, style = Stroke(width = 4f),
-                    )
-                    drawLine(
-                        color = Color(0xFFC9A227), start = horn,
-                        end = Offset(this.size.width * 0.42f, this.size.height * 0.62f),
-                        strokeWidth = 5f,
-                    )
-                }
-            }
-            CoverEffect.SPEAKER -> {
-                Box(
-                    Modifier.size(size * 0.92f)
-                        .background(tokens.card, RoundedCornerShape(20.dp))
-                        .border(1.dp, tokens.outline, RoundedCornerShape(20.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier.size(size * 0.72f)
-                            .graphicsLayer {
-                                val sc = if (state.isPlaying) pulse else 1f
-                                scaleX = sc; scaleY = sc
-                            }
-                            .background(Color.Transparent, CircleShape)
-                            .border(3.dp, tokens.primary, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CoverImage(
-                            state.coverSource, state.title, size * 0.52f,
-                            modifier = Modifier.size(size * 0.52f)
-                                .clip(CircleShape),
-                            corner = size * 0.26f,
-                            onPlaceholderClick = onOpenCoverSearch,
-                        )
-                    }
                 }
             }
             CoverEffect.HIDDEN -> Unit
@@ -1612,10 +1539,10 @@ private fun LyricSearchDialog(
 
 /**
  * fix75 可视化特效自定义面板：藏在顶部「K歌」最右侧可视化
- * 按钮里（详情页不再单独占行）。fix196 标题改「可视化特效
- * 自定义」，设置项按播放详情页从上到下归类排序：动态背景
- * （全页背景）/ 播放封面 / 歌词展现特效 / 音频可视化（控制
- * 条正上方）/ 进度条样式，与设置同一套选择、两处同步保存。
+ * 按钮里（详情页不再单独占行）。fix196 标题改「可视化特效自定义」并按页从上到下排序；
+ * fix197 参考 MusicFree 修改版改分类卡片（标题+右侧当前值、
+ * 预览图卡片、选中描边打勾、恢复默认/完成），与设置同一套
+ * 选择、两处同步保存。
  */
 /**
  * fix98 可视化设置独立浮层：半透明遮罩 + 底部抽屉，覆盖在
@@ -1686,13 +1613,16 @@ private fun CustomizePanel(
     onDynamicBackgroundChange: (Boolean) -> Unit = {},
     onClose: () -> Unit = {},
 ) {
+    // fix197 参考 MusicFree 修改版「播放样式」：分类标题+右侧当前值，
+    // 选项卡片带小预览图横排，选中描边+右上角勾，底部恢复默认/完成。
+    // 分类顺序按播放详情页从上到下；点选即时生效，完成=关闭。
+    val dynamicOn = dynamicBackgroundEnabled ||
+        state.mvState.mode == MvMode.MV_BACKGROUND
     Card(
         modifier = Modifier.fillMaxWidth()
             .padding(vertical = tokens.itemSpacing),
         shape = RoundedCornerShape(tokens.cardRadius),
         // fix129 弹窗实体色与其他弹窗一致：dialogSurface 实底
-        // （fix78 口径），原 tokens.card 在原型玻璃主题仅 5.5%
-        // 白，抽屉透明透出歌词看不清
         colors = CardDefaults.cardColors(
             containerColor = tokens.dialogSurface,
             contentColor = tokens.onSurface,
@@ -1701,8 +1631,7 @@ private fun CustomizePanel(
     ) {
         Column(
             modifier = Modifier.fillMaxWidth()
-                .heightIn(max = 380.dp)
-                .verticalScroll(rememberScrollState())
+                .heightIn(max = 620.dp)
                 .padding(tokens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
         ) {
@@ -1713,140 +1642,532 @@ private fun CustomizePanel(
             ) {
                 Text(
                     "可视化特效自定义",
-                    fontSize = tokens.bodySize,
+                    fontSize = tokens.sectionTitleSize,
                     fontWeight = FontWeight.Bold,
                 )
                 TextButton(onClick = onClose) { Text("关闭") }
             }
-            // fix98 动态背景开关从播放详情页移入本面板（详情页
-            // 开关行挤出控制行且无说明）；无 MV 时置灰说明
-            // fix129 有当前曲即可开：未加载 MV 时自动搜索候选，
-            // 选定后自动进背景，不再要求先去 MV 页签手动加载
-            val dynamicAvailable = state.title.isNotBlank() ||
-                state.mvState.mode == MvMode.MV_BACKGROUND
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
+            ) {
+                // 背景（全页背景，页面最上层）
+                CustomizeCategoryHeader(
+                    tokens, "背景", if (dynamicOn) "动态背景开" else "动态背景关",
+                )
+                val dynamicAvailable = state.title.isNotBlank() ||
+                    state.mvState.mode == MvMode.MV_BACKGROUND
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("动态背景", fontSize = tokens.bodySize,
+                            color = if (dynamicAvailable) tokens.onSurface
+                                else tokens.onSurfaceMuted)
+                        Text(
+                            if (dynamicAvailable)
+                                "开启后 MV 作听歌背景静音续播，歌曲出声；" +
+                                    "未加载 MV 时自动搜索候选，选定即生效"
+                            else "先播放一首歌，再开启动态背景",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = dynamicOn,
+                        onCheckedChange = onDynamicBackgroundChange,
+                        enabled = dynamicAvailable,
+                    )
+                }
+                // 播放封面（原位置不动，只换呈现）
+                CustomizeCategoryHeader(
+                    tokens, "播放封面", appearance.coverEffect.label,
+                )
+                FlowRow(horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing)) {
+                    CoverEffect.entries.forEach { effect ->
+                        CustomizeOptionCard(
+                            tokens, effect.label,
+                            selected = appearance.coverEffect == effect,
+                            onClick = { onCoverEffectChange(effect) },
+                        ) { CoverEffectPreview(tokens, effect) }
+                    }
+                }
+                // 歌词展现特效
+                CustomizeCategoryHeader(
+                    tokens, "歌词展现特效", appearance.lyricEffect.label,
+                )
+                FlowRow(horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing)) {
+                    LyricEffect.entries.forEach { effect ->
+                        CustomizeOptionCard(
+                            tokens, effect.label,
+                            selected = appearance.lyricEffect == effect,
+                            onClick = { onLyricEffectChange(effect) },
+                        ) { LyricEffectPreview(tokens, effect) }
+                    }
+                }
+                // 音频可视化（播放控制条正上方）
+                CustomizeCategoryHeader(
+                    tokens, "音频可视化",
+                    if (!visualizerEnabled) "关闭" else when (visualizerParams.effect) {
+                        VisualizerEffect.BARS -> "频谱柱"
+                        VisualizerEffect.WAVE -> "波形"
+                        VisualizerEffect.CIRCULAR -> "声波圈"
+                    },
+                )
+                FlowRow(horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing)) {
+                    listOf(
+                        VisualizerEffect.BARS to "频谱柱",
+                        VisualizerEffect.WAVE to "波形",
+                        VisualizerEffect.CIRCULAR to "声波圈",
+                    ).forEach { (effect, label) ->
+                        CustomizeOptionCard(
+                            tokens, label,
+                            selected = visualizerEnabled &&
+                                visualizerParams.effect == effect,
+                            onClick = { onVisualizerEffectChange(effect) },
+                        ) { VisualizerPreview(tokens, effect) }
+                    }
+                    CustomizeOptionCard(
+                        tokens, "关闭",
+                        selected = !visualizerEnabled,
+                        onClick = { onVisualizerEffectChange(null) },
+                    ) { VisualizerPreview(tokens, null) }
+                }
+                // 进度条样式（形状/动态/滑块三子类保留）
+                CustomizeCategoryHeader(
+                    tokens, "进度条样式（形状）",
+                    controlSettings.progressStyle.label,
+                )
+                FlowRow(horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing)) {
+                    ProgressStyle.entries.forEach { style ->
+                        CustomizeOptionCard(
+                            tokens, style.label,
+                            selected = controlSettings.progressStyle == style,
+                            onClick = {
+                                onPlayerControlSettingsChange(
+                                    controlSettings.copy(progressStyle = style))
+                            },
+                        ) { ProgressStylePreview(tokens, style) }
+                    }
+                }
+                CustomizeCategoryHeader(
+                    tokens, "进度条样式（动态）",
+                    controlSettings.progressDynamic.label,
+                )
+                FlowRow(horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing)) {
+                    ProgressDynamic.entries.forEach { dynamic ->
+                        CustomizeOptionCard(
+                            tokens, dynamic.label,
+                            selected = controlSettings.progressDynamic == dynamic,
+                            onClick = {
+                                onPlayerControlSettingsChange(
+                                    controlSettings.copy(
+                                        progressDynamic = dynamic))
+                            },
+                        ) { ProgressDynamicPreview(tokens, dynamic) }
+                    }
+                }
+                CustomizeCategoryHeader(
+                    tokens, "进度条样式（滑块）",
+                    controlSettings.thumbStyle.label,
+                )
+                FlowRow(horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing)) {
+                    ProgressThumbStyle.entries.forEach { thumb ->
+                        CustomizeOptionCard(
+                            tokens, thumb.label,
+                            selected = controlSettings.thumbStyle == thumb,
+                            onClick = {
+                                onPlayerControlSettingsChange(
+                                    controlSettings.copy(thumbStyle = thumb))
+                            },
+                        ) { ProgressThumbPreview(tokens, thumb) }
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("动态背景", fontSize = tokens.bodySize,
-                        color = if (dynamicAvailable) tokens.onSurface
-                            else tokens.onSurfaceMuted)
-                    Text(
-                        if (dynamicAvailable)
-                            "开启后 MV 作听歌背景静音续播，歌曲出声；" +
-                                "未加载 MV 时自动搜索候选，选定即生效"
-                        else "先播放一首歌，再开启动态背景",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
+                OutlinedButton(
+                    onClick = {
+                        // 恢复本面板全部默认：动态背景关/原图方形/逐字扫光/
+                        // 可视化开频谱柱/简洁细线/静止/圆点（与各 store 默认一致）
+                        if (dynamicOn) onDynamicBackgroundChange(false)
+                        onCoverEffectChange(CoverEffect.ORIGINAL)
+                        onLyricEffectChange(LyricEffect.SWEEP)
+                        onVisualizerEffectChange(VisualizerEffect.BARS)
+                        onPlayerControlSettingsChange(
+                            controlSettings.copy(
+                                progressStyle = ProgressStyle.SLIM,
+                                progressDynamic = ProgressDynamic.STATIC,
+                                thumbStyle = ProgressThumbStyle.DOT,
+                            ),
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("恢复默认") }
+                Button(
+                    onClick = onClose,
+                    modifier = Modifier.weight(1f),
+                ) { Text("完成") }
+            }
+        }
+    }
+}
+
+/** fix197 分类标题行：左分类名、右当前值。 */
+@Composable
+private fun CustomizeCategoryHeader(
+    tokens: MusicFusionTokens,
+    title: String,
+    current: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, fontSize = tokens.bodySize,
+            fontWeight = FontWeight.Medium, color = tokens.onSurfaceMuted)
+        Text(current, fontSize = tokens.bodySize, color = tokens.onSurface)
+    }
+}
+
+/** fix197 选项卡片：小预览图+名称，选中描边+右上角勾。 */
+@Composable
+private fun CustomizeOptionCard(
+    tokens: MusicFusionTokens,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    preview: @Composable () -> Unit,
+) {
+    Column(
+        modifier = Modifier.width(72.dp).clickable { onClick() },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth().height(60.dp)
+                .background(tokens.card, RoundedCornerShape(14.dp))
+                .then(
+                    if (selected) Modifier.border(
+                        2.dp, tokens.onSurface, RoundedCornerShape(14.dp),
+                    ) else Modifier,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            preview()
+            if (selected) {
+                Box(
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .offset(x = 6.dp, y = (-6).dp)
+                        .size(20.dp)
+                        .background(tokens.onSurface, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.size(12.dp)) {
+                        val w = size.width; val h = size.height
+                        drawLine(tokens.dialogSurface,
+                            Offset(w * 0.18f, h * 0.55f),
+                            Offset(w * 0.42f, h * 0.78f), strokeWidth = 2.5f)
+                        drawLine(tokens.dialogSurface,
+                            Offset(w * 0.42f, h * 0.78f),
+                            Offset(w * 0.84f, h * 0.24f), strokeWidth = 2.5f)
+                    }
                 }
-                androidx.compose.material3.Switch(
-                    checked = dynamicBackgroundEnabled ||
-                        state.mvState.mode == MvMode.MV_BACKGROUND,
-                    onCheckedChange = onDynamicBackgroundChange,
-                    enabled = dynamicAvailable,
+            }
+        }
+        Text(
+            label, fontSize = tokens.captionSize,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) tokens.onSurface else tokens.onSurfaceMuted,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** fix197 封面效果小预览（Compose 形状画，不用 emoji）。 */
+@Composable
+private fun CoverEffectPreview(tokens: MusicFusionTokens, effect: CoverEffect) {
+    Canvas(Modifier.size(44.dp)) {
+        val w = size.width; val h = size.height
+        when (effect) {
+            CoverEffect.ORIGINAL -> drawRoundRect(
+                brush = Brush.linearGradient(
+                    listOf(tokens.primary, tokens.secondary)),
+                topLeft = Offset(w * 0.14f, h * 0.14f),
+                size = androidx.compose.ui.geometry.Size(w * 0.72f, h * 0.72f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f),
+            )
+            CoverEffect.VINYL -> {
+                drawCircle(Color(0xFF101116), w * 0.42f, center)
+                drawCircle(tokens.outline, w * 0.42f, center,
+                    style = Stroke(width = 2f))
+                drawCircle(tokens.primary, w * 0.15f, center)
+                drawCircle(Color.White, w * 0.045f, center)
+            }
+            CoverEffect.GLOW -> {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(tokens.primary.copy(alpha = 0.65f),
+                            Color.Transparent)),
+                    radius = w * 0.5f, center = center,
+                )
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        listOf(tokens.primary, tokens.secondary)),
+                    topLeft = Offset(w * 0.24f, h * 0.24f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.52f, h * 0.52f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f),
                 )
             }
-            Text("播放封面（原位置不动，只换呈现）",
-                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
-            FlowRow(horizontalArrangement =
-                Arrangement.spacedBy(tokens.chipSpacing)) {
-                CoverEffect.entries.forEach { effect ->
-                    FilterChip(
-                        selected = appearance.coverEffect == effect,
-                        onClick = { onCoverEffectChange(effect) },
-                        label = { Text(effect.label,
-                            fontSize = tokens.bodySize) },
-                    )
-                }
-            }
-            Text("歌词展现特效",
-                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
-            FlowRow(horizontalArrangement =
-                Arrangement.spacedBy(tokens.chipSpacing)) {
-                LyricEffect.entries.forEach { effect ->
-                    FilterChip(
-                        selected = appearance.lyricEffect == effect,
-                        onClick = { onLyricEffectChange(effect) },
-                        label = { Text(effect.label,
-                            fontSize = tokens.bodySize) },
-                    )
-                }
-            }
-            // fix196 按页面从上到下：音频可视化在歌词之后、进度条之前
-            Text("音频可视化（播放控制条正上方）",
-                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
-            FlowRow(horizontalArrangement =
-                Arrangement.spacedBy(tokens.chipSpacing)) {
-                listOf(
-                    VisualizerEffect.BARS to "频谱柱",
-                    VisualizerEffect.WAVE to "波形",
-                    VisualizerEffect.CIRCULAR to "声波圈",
-                ).forEach { (effect, label) ->
-                    FilterChip(
-                        selected = visualizerEnabled &&
-                            visualizerParams.effect == effect,
-                        onClick = { onVisualizerEffectChange(effect) },
-                        label = { Text(label, fontSize = tokens.bodySize) },
-                    )
-                }
-                FilterChip(
-                    selected = !visualizerEnabled,
-                    onClick = { onVisualizerEffectChange(null) },
-                    label = { Text("关闭", fontSize = tokens.bodySize) },
+            CoverEffect.HIDDEN -> {
+                drawRoundRect(
+                    color = tokens.onSurfaceMuted,
+                    topLeft = Offset(w * 0.16f, h * 0.16f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.68f, h * 0.68f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f),
+                    style = Stroke(width = 2.5f),
                 )
+                drawLine(tokens.onSurfaceMuted,
+                    Offset(w * 0.16f, h * 0.84f),
+                    Offset(w * 0.84f, h * 0.16f), strokeWidth = 2.5f)
             }
-            Text("进度条样式（形状）",
-                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
-            FlowRow(horizontalArrangement =
-                Arrangement.spacedBy(tokens.chipSpacing)) {
-                ProgressStyle.entries.forEach { style ->
-                    FilterChip(
-                        selected = controlSettings.progressStyle == style,
-                        onClick = {
-                            onPlayerControlSettingsChange(
-                                controlSettings.copy(progressStyle = style))
-                        },
-                        label = { Text(style.label,
-                            fontSize = tokens.bodySize) },
-                    )
+        }
+    }
+}
+
+/** fix197 歌词特效小预览：三行横线示意当前行效果。 */
+@Composable
+private fun LyricEffectPreview(tokens: MusicFusionTokens, effect: LyricEffect) {
+    Canvas(Modifier.size(width = 52.dp, height = 44.dp)) {
+        val w = size.width; val h = size.height
+        fun line(y: Float, frac: Float, color: Color, thick: Float) {
+            drawLine(color, Offset(w * (0.5f - frac / 2), y),
+                Offset(w * (0.5f + frac / 2), y),
+                strokeWidth = thick,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+        line(h * 0.22f, 0.55f, tokens.onSurfaceMuted.copy(alpha = 0.5f), 5f)
+        line(h * 0.78f, 0.55f, tokens.onSurfaceMuted.copy(alpha = 0.5f), 5f)
+        when (effect) {
+            LyricEffect.SWEEP -> {
+                line(h * 0.5f, 0.8f, tokens.onSurfaceMuted.copy(alpha = 0.4f), 7f)
+                drawLine(tokens.primary, Offset(w * 0.1f, h * 0.5f),
+                    Offset(w * 0.55f, h * 0.5f), strokeWidth = 7f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            LyricEffect.LINE -> line(h * 0.5f, 0.8f, tokens.primary, 7f)
+            LyricEffect.FOCUS -> line(h * 0.5f, 0.95f, tokens.primary, 11f)
+            LyricEffect.GLOW -> {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(tokens.primary.copy(alpha = 0.55f),
+                            Color.Transparent)),
+                    radius = w * 0.42f, center = center,
+                )
+                line(h * 0.5f, 0.8f, tokens.primary, 7f)
+            }
+            LyricEffect.BOUNCE -> {
+                for (i in 0..4) {
+                    val x = w * (0.18f + i * 0.16f)
+                    val y = h * (0.5f - listOf(0f, 0.12f, 0.2f, 0.12f, 0f)[i])
+                    drawCircle(tokens.primary, 5f, Offset(x, y))
                 }
             }
-            Text("进度条样式（动态）",
-                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
-            FlowRow(horizontalArrangement =
-                Arrangement.spacedBy(tokens.chipSpacing)) {
-                ProgressDynamic.entries.forEach { dynamic ->
-                    FilterChip(
-                        selected = controlSettings.progressDynamic == dynamic,
-                        onClick = {
-                            onPlayerControlSettingsChange(
-                                controlSettings.copy(
-                                    progressDynamic = dynamic))
-                        },
-                        label = { Text(dynamic.label,
-                            fontSize = tokens.bodySize) },
-                    )
+            LyricEffect.PLAIN -> line(h * 0.5f, 0.8f, tokens.onSurface, 6f)
+        }
+    }
+}
+
+/** fix197 音频可视化小预览。 */
+@Composable
+private fun VisualizerPreview(
+    tokens: MusicFusionTokens,
+    effect: VisualizerEffect?,
+) {
+    Canvas(Modifier.size(width = 52.dp, height = 44.dp)) {
+        val w = size.width; val h = size.height
+        when (effect) {
+            VisualizerEffect.BARS -> {
+                val heights = listOf(0.35f, 0.7f, 1f, 0.55f, 0.85f, 0.45f)
+                heights.forEachIndexed { i, frac ->
+                    val x = w * (0.14f + i * 0.145f)
+                    drawLine(tokens.primary, Offset(x, h * 0.85f),
+                        Offset(x, h * (0.85f - frac * 0.65f)),
+                        strokeWidth = 6f,
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round)
                 }
             }
-            Text("进度条样式（滑块）",
-                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
-            FlowRow(horizontalArrangement =
-                Arrangement.spacedBy(tokens.chipSpacing)) {
-                ProgressThumbStyle.entries.forEach { thumb ->
-                    FilterChip(
-                        selected = controlSettings.thumbStyle == thumb,
-                        onClick = {
-                            onPlayerControlSettingsChange(
-                                controlSettings.copy(thumbStyle = thumb))
-                        },
-                        label = { Text(thumb.label,
-                            fontSize = tokens.bodySize) },
-                    )
+            VisualizerEffect.WAVE -> {
+                val path = androidx.compose.ui.graphics.Path()
+                for (i in 0..40) {
+                    val x = w * i / 40f
+                    val y = h * 0.5f +
+                        kotlin.math.sin(i / 40f * 6.28f * 1.5f) * h * 0.28f
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, tokens.primary, style = Stroke(width = 4f))
+            }
+            VisualizerEffect.CIRCULAR -> {
+                drawCircle(tokens.primary, w * 0.3f, center,
+                    style = Stroke(width = 4f))
+                for (i in 0..7) {
+                    val a = i * 6.283f / 8f
+                    drawCircle(tokens.primary, 3.5f, Offset(
+                        center.x + kotlin.math.cos(a) * w * 0.42f,
+                        center.y + kotlin.math.sin(a) * w * 0.42f))
                 }
             }
+            null -> drawLine(
+                tokens.onSurfaceMuted.copy(alpha = 0.5f),
+                Offset(w * 0.15f, h * 0.5f), Offset(w * 0.85f, h * 0.5f),
+                strokeWidth = 4f,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+    }
+}
+
+/** fix197 进度条形状小预览。 */
+@Composable
+private fun ProgressStylePreview(
+    tokens: MusicFusionTokens,
+    style: ProgressStyle,
+) {
+    Canvas(Modifier.size(width = 52.dp, height = 44.dp)) {
+        val w = size.width; val h = size.height; val y = h * 0.5f
+        val track = tokens.onSurfaceMuted.copy(alpha = 0.35f)
+        when (style) {
+            ProgressStyle.SLIM -> {
+                drawLine(track, Offset(w * 0.08f, y), Offset(w * 0.92f, y),
+                    strokeWidth = 4f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(tokens.primary, Offset(w * 0.08f, y),
+                    Offset(w * 0.6f, y), strokeWidth = 4f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawCircle(tokens.primary, 6f, Offset(w * 0.6f, y))
+            }
+            ProgressStyle.THICK -> {
+                drawLine(track, Offset(w * 0.1f, y), Offset(w * 0.9f, y),
+                    strokeWidth = 14f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(tokens.primary, Offset(w * 0.1f, y),
+                    Offset(w * 0.6f, y), strokeWidth = 14f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            ProgressStyle.WAVE -> {
+                val path = androidx.compose.ui.graphics.Path()
+                for (i in 0..40) {
+                    val x = w * (0.08f + 0.84f * i / 40f)
+                    val yy = y + kotlin.math.sin(i / 40f * 6.28f * 2f) * h * 0.16f
+                    if (i == 0) path.moveTo(x, yy) else path.lineTo(x, yy)
+                }
+                drawPath(path, tokens.primary, style = Stroke(width = 5f))
+            }
+            ProgressStyle.SEGMENT -> {
+                for (i in 0..5) {
+                    val x = w * (0.1f + i * 0.15f)
+                    drawLine(
+                        if (i < 4) tokens.primary else track,
+                        Offset(x, y - h * 0.14f), Offset(x, y + h * 0.14f),
+                        strokeWidth = 6f,
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                }
+            }
+            ProgressStyle.CAPSULE -> {
+                drawRoundRect(track, Offset(w * 0.06f, y - 11f),
+                    androidx.compose.ui.geometry.Size(w * 0.88f, 22f),
+                    androidx.compose.ui.geometry.CornerRadius(11f, 11f))
+                drawRoundRect(tokens.primary, Offset(w * 0.06f, y - 11f),
+                    androidx.compose.ui.geometry.Size(w * 0.55f, 22f),
+                    androidx.compose.ui.geometry.CornerRadius(11f, 11f))
+            }
+        }
+    }
+}
+
+/** fix197 进度条动态小预览。 */
+@Composable
+private fun ProgressDynamicPreview(
+    tokens: MusicFusionTokens,
+    dynamic: ProgressDynamic,
+) {
+    Canvas(Modifier.size(width = 52.dp, height = 44.dp)) {
+        val w = size.width; val h = size.height; val y = h * 0.5f
+        val track = tokens.onSurfaceMuted.copy(alpha = 0.35f)
+        drawLine(track, Offset(w * 0.08f, y), Offset(w * 0.92f, y),
+            strokeWidth = 6f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        when (dynamic) {
+            ProgressDynamic.STATIC -> drawLine(
+                tokens.primary, Offset(w * 0.08f, y), Offset(w * 0.6f, y),
+                strokeWidth = 6f,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            ProgressDynamic.FLOW -> drawLine(
+                brush = Brush.horizontalGradient(
+                    listOf(tokens.primary, tokens.secondary, tokens.primary)),
+                start = Offset(w * 0.08f, y), end = Offset(w * 0.75f, y),
+                strokeWidth = 6f,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            ProgressDynamic.BREATH -> {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(tokens.primary.copy(alpha = 0.6f),
+                            Color.Transparent)),
+                    radius = w * 0.3f, center = Offset(w * 0.6f, y))
+                drawLine(tokens.primary, Offset(w * 0.08f, y),
+                    Offset(w * 0.6f, y), strokeWidth = 6f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            ProgressDynamic.BEAT -> {
+                drawLine(tokens.primary, Offset(w * 0.08f, y),
+                    Offset(w * 0.6f, y), strokeWidth = 6f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                listOf(0.14f, 0.24f, 0.34f).forEachIndexed { i, r ->
+                    drawCircle(tokens.primary.copy(alpha = 0.7f - i * 0.2f),
+                        w * r, Offset(w * 0.6f, y), style = Stroke(width = 3f))
+                }
+            }
+        }
+        drawCircle(tokens.primary, 6f, Offset(w * 0.6f, y))
+    }
+}
+
+/** fix197 进度滑块小预览。 */
+@Composable
+private fun ProgressThumbPreview(
+    tokens: MusicFusionTokens,
+    thumb: ProgressThumbStyle,
+) {
+    Canvas(Modifier.size(width = 52.dp, height = 44.dp)) {
+        val w = size.width; val h = size.height; val y = h * 0.5f
+        drawLine(tokens.onSurfaceMuted.copy(alpha = 0.35f),
+            Offset(w * 0.08f, y), Offset(w * 0.92f, y), strokeWidth = 5f,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawLine(tokens.primary, Offset(w * 0.08f, y),
+            Offset(w * 0.58f, y), strokeWidth = 5f,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        when (thumb) {
+            ProgressThumbStyle.DOT ->
+                drawCircle(tokens.primary, 6f, Offset(w * 0.58f, y))
+            ProgressThumbStyle.LARGE ->
+                drawCircle(tokens.primary, 12f, Offset(w * 0.58f, y))
+            ProgressThumbStyle.RING -> {
+                drawCircle(tokens.dialogSurface, 11f, Offset(w * 0.58f, y))
+                drawCircle(tokens.primary, 11f, Offset(w * 0.58f, y),
+                    style = Stroke(width = 4f))
+            }
+            ProgressThumbStyle.HIDDEN -> Unit
         }
     }
 }

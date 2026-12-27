@@ -1,0 +1,39 @@
+import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
+const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.17"')&&read("android/app/build.gradle.kts").includes("?: 517000"),"v0.5.17/517000");
+ok(read("server/src/version.ts").includes('"0.5.17"')&&read("server/src/version.ts").includes('"fix197"'),"期望服务器 v0.5.17");
+ok(read("docs/decisions.md").includes("fix197（v0.5.17"),"decisions 记录");
+const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
+const store=read("android/app/src/main/java/com/musicfusion/app/settings/PlayerAppearanceSettingsStore.kt");
+const mine=read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
+const panel=ps.slice(ps.indexOf("private fun CustomizePanel"),ps.indexOf("/** 顶栏"));
+// 卡片面板结构：分类标题+右侧当前值、选项卡片、选中描边打勾、恢复默认/完成
+ok(ps.includes("private fun CustomizeCategoryHeader("),"分类标题行组件");
+ok(ps.includes("private fun CustomizeOptionCard("),"选项卡片组件");
+ok(panel.includes('Text("恢复默认")')&&panel.includes('Text("完成")'),"底部恢复默认/完成");
+ok(ps.includes("2.dp, tokens.onSurface, RoundedCornerShape(14.dp)"),"选中卡片描边");
+for(const fn of ["CoverEffectPreview","LyricEffectPreview","VisualizerPreview","ProgressStylePreview","ProgressDynamicPreview","ProgressThumbPreview"])
+  ok(ps.includes(`private fun ${fn}(`),`小预览图 ${fn}`);
+// 分类顺序按播放详情页从上到下
+const order=["背景","播放封面","歌词展现特效","音频可视化","进度条样式（形状）","进度条样式（动态）","进度条样式（滑块）"];
+let prev=-1;
+for(const label of order){
+  const idx=panel.indexOf(`tokens, "${label}"`);
+  ok(idx>prev,`分类顺序含且递增：${label}`);
+  prev=idx;
+}
+// 现有设置项一个不丢
+for(const token of ["onDynamicBackgroundChange","CoverEffect.entries","LyricEffect.entries","VisualizerEffect.BARS","VisualizerEffect.WAVE","VisualizerEffect.CIRCULAR","onVisualizerEffectChange(null)","ProgressStyle.entries","ProgressDynamic.entries","ProgressThumbStyle.entries"])
+  ok(panel.includes(token),`设置项保留 ${token}`);
+// 三特效清零：枚举/渲染/设置页/组合
+for(const bad of ["GRAMOPHONE","CoverEffect.SPEAKER","CoverEffect.DJ","老式留声机","音响振动","复古留声机","清新音响","舞台打碟"])
+  ok(!store.includes(bad)&&!ps.includes(bad)&&!mine.includes(bad),`三特效清零 ${bad}`);
+ok(!mine.includes("留声机")&&!mine.includes("打碟"),"设置搜索关键词清零");
+for(const e of ["ORIGINAL","VINYL","GLOW","HIDDEN"])
+  ok(store.includes(`${e}(`),`保留封面效果 ${e}`);
+// 存量回退：读不到枚举回退默认/不绑定
+ok(store.includes("it.name == dao.get(KEY_COVER)")&&store.includes("?: CoverEffect.ORIGINAL"),"存量封面回退原图方形");
+// 恢复默认口径与各 store 默认一致
+for(const token of ["onDynamicBackgroundChange(false)","onCoverEffectChange(CoverEffect.ORIGINAL)","onLyricEffectChange(LyricEffect.SWEEP)","onVisualizerEffectChange(VisualizerEffect.BARS)","progressStyle = ProgressStyle.SLIM","progressDynamic = ProgressDynamic.STATIC","thumbStyle = ProgressThumbStyle.DOT"])
+  ok(panel.includes(token),`恢复默认 ${token}`);
+console.log(`fix197-verify ${n} 项全过`);
