@@ -55,7 +55,6 @@ import com.musicfusion.app.plugin.resourceLabels
 import com.musicfusion.app.player.VisualizerEffect
 import com.musicfusion.app.settings.PlaybackSettingsStore
 import com.musicfusion.app.settings.DownloadDestMode
-import com.musicfusion.app.settings.QualityLogic
 import com.musicfusion.app.settings.DownloadDirSettings
 import com.musicfusion.app.settings.QualitySettings
 import com.musicfusion.app.plugin.QualityTier

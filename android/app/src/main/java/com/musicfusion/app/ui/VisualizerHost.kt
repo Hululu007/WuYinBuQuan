@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.musicfusion.app.player.AndroidVisualizerFrameSource
-import com.musicfusion.app.player.VisualizerEffect
 import com.musicfusion.app.player.VisualizerFrameSource
 import com.musicfusion.app.player.VisualizerParams
 import com.musicfusion.app.settings.VisualizerSettings

@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
-import com.musicfusion.app.data.DownloadTarget
 import com.musicfusion.app.data.MergedTrackUi
 import com.musicfusion.app.data.db.DownloadTaskDao
 import com.musicfusion.app.data.db.DownloadTaskRow

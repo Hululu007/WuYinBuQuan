@@ -10,7 +10,6 @@ import com.musicfusion.app.player.MvAudioMode
 import com.musicfusion.app.player.MvEvent
 import com.musicfusion.app.player.MvMode
 import com.musicfusion.app.player.MvPlayer
-import com.musicfusion.app.player.MvState
 import com.musicfusion.app.player.decideAudioTakeover
 import com.musicfusion.app.player.estimateOffsetMs
 import com.musicfusion.app.player.mvToSongPositionMs

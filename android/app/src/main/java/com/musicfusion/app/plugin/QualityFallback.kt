@@ -1,7 +1,6 @@
 package com.musicfusion.app.plugin
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.withLock
 
 /**
  * fix89 多档音质回退链（播放与下载共用，纯逻辑 JVM 单测覆盖）。
