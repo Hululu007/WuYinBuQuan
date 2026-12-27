@@ -1191,6 +1191,28 @@ class PlayerViewModel(
      * 频道页候选/NAS MV 直播（二期）：无当前歌曲上下文时亦可播，
      * 标题先行展示；有当前曲时按 offset 与歌曲进度同频（状态机同 enterMv）。
      */
+    /** fix190 点击即进MV详情骨架：暂停听歌不阻塞跳转，后台取链。 */
+    fun beginMvDetailLoading(
+        title: String, artistText: String, seed: MvDetailSeed,
+    ) {
+        mvDirect = true
+        queue.pause()
+        if (_state.value.mvState.mode != MvMode.AUDIO) exitMv()
+        applyMvEvent(MvEvent.EnterMv("loading:" + title, 0))
+        _state.update {
+            it.copy(title = title, artistText = artistText,
+                durationMs = 0, isPlaying = false, positionMs = 0)
+        }
+        setMvDetail(title, artistText, seed)
+        _mvDetail.value = _mvDetail.value.copy(
+            loading = true, message = "正在取播放地址…")
+    }
+
+    fun failMvDetailLoading(message: String) {
+        _mvDetail.value = _mvDetail.value.copy(
+            loading = false, message = message)
+    }
+
     fun playMvDirect(
         title: String,
         artistText: String,

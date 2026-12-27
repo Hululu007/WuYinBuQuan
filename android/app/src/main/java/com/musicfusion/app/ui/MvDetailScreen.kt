@@ -93,6 +93,8 @@ data class MvDetailUiState(
     /** 画质切换取链中。 */
     val switchingQuality: Boolean = false,
     val message: String? = null,
+    /** fix190 点击即进详情骨架：取链中加载态。 */
+    val loading: Boolean = false,
 )
 
 private fun formatMs(ms: Long): String {
@@ -189,6 +191,16 @@ fun MvDetailScreen(
             onTogglePlay = onTogglePlay, onSeek = onSeek,
             onEnterTheatre = onEnterTheatre,
         )
+        if (detail.loading) {
+            Text(
+                "正在取播放地址…",
+                fontSize = tokens.bodySize,
+                color = tokens.primary,
+                modifier = Modifier.padding(
+                    horizontal = tokens.screenPadding,
+                    vertical = tokens.itemSpacing),
+            )
+        }
         Column(
             // fix156 标题/歌手/印戳区与下方内容同背景（主题底），
             // 不再透出视频黑底成黑屏带

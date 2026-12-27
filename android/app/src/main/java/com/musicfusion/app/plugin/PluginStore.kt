@@ -1310,6 +1310,12 @@ class PluginManager(
     @Volatile var pluginsRestored: Boolean = false
         private set
 
+    /** fix190 恢复进度（榜单按钮括号 已加载x/y插件）。 */
+    @Volatile var pluginRestoreLoaded: Int = 0
+        private set
+    @Volatile var pluginRestoreTotal: Int = 0
+        private set
+
     /** 启动时恢复：只加载 enabled 的插件，单个失败不阻塞其余与 App 启动。 */
     suspend fun restoreEnabled(): List<InstalledPlugin> {
         try {
@@ -1321,8 +1327,17 @@ class PluginManager(
             // 开屏动画同期 83 插件 eval 抢 CPU 是卡顿主因之一，
             // 限并发与动画错峰，仍打开即后台加载、最长 12s 揭开
             val gate = Semaphore(4)
+            // fix190 常用平台先恢复先可用，其余后台补齐
+            val commonFirst = listOf("网易云", "QQ", "酷狗", "汽水",
+                "酷我", "咪咕", "B站", "哔哩")
+            val ordered = all.filter { it.enabled }.sortedBy { r ->
+                commonFirst.indexOfFirst { r.name.contains(it) }
+                    .let { if (it < 0) commonFirst.size else it }
+            }
+            pluginRestoreTotal = ordered.size
+            pluginRestoreLoaded = 0
             coroutineScope {
-                all.filter { it.enabled }.map { record ->
+                ordered.map { record ->
                     async {
                         gate.withPermit {
                             runCatching {
@@ -1331,6 +1346,9 @@ class PluginManager(
                                 engine.loadPlugin(
                                     script, record.format,
                                     pluginIdHint = record.id)
+                            }
+                            synchronized(this@PluginManager) {
+                                pluginRestoreLoaded++
                             }
                         }
                     }

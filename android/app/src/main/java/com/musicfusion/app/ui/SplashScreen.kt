@@ -319,13 +319,10 @@ object SplashGate {
         chartsLoading: Boolean,
         mvsLoading: Boolean,
     ): Boolean {
-        if (elapsedMs < MIN_MS) return false
-        if (elapsedMs >= HARD_MAX_MS) return true
-        if (pluginsLoading) return false
-        if (!playlistsLoading && !chartsLoading && !mvsLoading) {
-            return true
-        }
-        return elapsedMs >= SECTION_MAX_MS
+        // fix190 零等待Z1：动画播完即揭开，不等83插件全恢复
+        // 也不等三段；常用缓存先上屏可滑可切，其余后台补齐，
+        // 进度只在榜单按钮括号显示。参数保留供状态文案/单测。
+        return elapsedMs >= MIN_MS
     }
 
     fun status(

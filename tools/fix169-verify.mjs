@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.9"')&&read("android/app/build.gradle.kts").includes("?: 509000"),"version 0.5.6/509000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.10"')&&read("android/app/build.gradle.kts").includes("?: 510000"),"version 0.5.6/510000");
 const ad=read("android/app/src/main/java/com/musicfusion/app/plugin/Adapters.kt");
 ok(ad.includes("fun mvCandidatePlayable")&&ad.includes("manifest.hasMvUrl"),"MV候选可播性过滤(有mvUrl或自带视频地址)");
 ok((ad.match(/mvCandidatePlayable\(it, manifest\.hasMvUrl\)/g)||[]).length===3,"mvSearch/related/recommended三处过滤");
@@ -15,7 +15,7 @@ ok(!sp.includes("phaseState")&&!sp.includes("rememberInfiniteTransition"),"fix18
 ok(sp.indexOf("seg(0.06f")>sp.indexOf("宫商角徵羽逐字")&&sp.slice(sp.indexOf("seg(0.06f")-200,sp.indexOf("seg(0.06f")).includes("graphicsLayer"),"宫商seg移入graphicsLayer");
 ok(sp.includes(".height(40.dp)")&&sp.includes("listOf(18f, 30f, 40f,")&&!sp.includes(".height(h.dp)"),"音柱固定高低scaleY不改height布局");
 ok(sp.includes("splashStateFlow")&&sp.includes("key != last"),"覆盖层状态只取开屏字段distinct");
-ok(sp.includes("SECTION_MAX_MS = 12_000")&&sp.includes("HARD_MAX_MS = 25_000")&&sp.includes("if (pluginsLoading) return false"),"揭开门控插件恢复为前提+三段长尾+硬兜底");
+ok(sp.includes("SECTION_MAX_MS = 12_000")&&sp.includes("HARD_MAX_MS = 25_000")&&sp.includes("return elapsedMs >= MIN_MS"),"fix190动画完即揭开不等插件");
 ok(sp.includes('pluginsLoading -> "正在加载插件…"')&&sp.includes("榜单 $chartLoaded/$chartTotal")&&!sp.includes("个插件\""),"计数文案如实标注榜单");
 ok(sp.includes("十项全能")&&sp.includes("tween(3_200")&&sp.includes("MIN_MS = 3_600"),"开屏动画效果时序文案不变");
 const ps=read("android/app/src/main/java/com/musicfusion/app/plugin/PluginStore.kt");

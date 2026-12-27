@@ -140,6 +140,15 @@ class DiscoverViewModel(
         // 一次，两路并发重复 eval 同一插件队列（fix66 去重）。
         refreshSources()
         observeLocalRecommendations()
+        // fix190 后台恢复进度轮询：常用先可用、计数渐进上屏，
+        // 不阻塞滑动/切页；恢复完正式刷新一次（缓存新鲜不重拉）
+        viewModelScope.launch {
+            while (!pluginManager.pluginsRestored) {
+                refreshSources(reloadOnline = false)
+                kotlinx.coroutines.delay(500)
+            }
+            refreshSources()
+        }
     }
 
     /**
@@ -1565,6 +1574,8 @@ class DiscoverViewModel(
         _state.update {
             it.copy(
                 pluginsLoading = !pluginManager.pluginsRestored,
+                pluginLoadedCount = pluginManager.pluginRestoreLoaded,
+                pluginTotalCount = pluginManager.pluginRestoreTotal,
                 sourceNames = names,
                 // 保留用户已取消勾选的来源，仅新出现的来源默认勾选
                 selectedSources = (it.selectedSources intersect names.toSet()) +

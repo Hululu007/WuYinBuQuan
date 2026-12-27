@@ -484,8 +484,50 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     Column {
                         Text("「$addTitle」加入哪个歌单？")
                         if (addPlaylists.isEmpty()) {
-                            Text("还没有歌单，先到「我的音乐我做主」新建歌单")
+                            Text("还没有歌单，在下面新建并加入")
                         }
+                        // fix190 新建歌单并加入：填名保存即建+加入
+                        var newPlaylistName by remember {
+                            mutableStateOf("")
+                        }
+                        androidx.compose.material3.OutlinedTextField(
+                            value = newPlaylistName,
+                            onValueChange = { newPlaylistName = it },
+                            label = { Text("新建歌单名称") },
+                            singleLine = true,
+                        )
+                        TextButton(
+                            enabled = newPlaylistName.isNotBlank(),
+                            onClick = {
+                                val track = pendingAddTrack
+                                val row = pendingAddRecording
+                                val name = newPlaylistName.trim()
+                                pendingAddTrack = null
+                                pendingAddRecording = null
+                                scope.launch {
+                                    val ok = runCatching {
+                                        val pid = container
+                                            .createPlaylist(name)
+                                        if (pid == null) false
+                                        else when {
+                                            track != null -> container
+                                                .addTrackToPlaylist(
+                                                    pid, track)
+                                            row != null -> container
+                                                .addRecordingToPlaylist(
+                                                    pid, row.id)
+                                            else -> false
+                                        }
+                                    }.getOrDefault(false)
+                                    val msg = if (ok)
+                                        "已新建歌单「$name」并加入：$addTitle"
+                                    else "新建歌单失败，请重试"
+                                    libraryMessage = msg
+                                    container.discoverViewModel
+                                        .showDetailMessage(msg)
+                                }
+                            },
+                        ) { Text("新建歌单并加入") }
                         addPlaylists.forEach { playlist ->
                             TextButton(onClick = {
                                 val track = pendingAddTrack
@@ -1912,12 +1954,30 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         container.discoverViewModel::onLoadMoreSearch,
                     // MV 推荐卡直接播 MV（与 MV 页共用 mvUrl 取链）
                     onPlayMvCard = { index ->
+                        // fix190 点击即进详情骨架+暂停听歌，后台取链
+                        val card = container.discoverViewModel
+                            .state.value.mvRecommendations
+                            .getOrNull(index)
+                        if (card != null) {
+                            container.playerViewModel
+                                .beginMvDetailLoading(
+                                    card.title, card.artistText,
+                                    com.musicfusion.app.ui.viewmodel
+                                        .MvDetailSeed(
+                                            pluginName = card.pluginName,
+                                            coverUrl = card.coverUrl,
+                                        ),
+                                )
+                            playerExpanded = true
+                        }
                         scope.launch {
                             val resolved = container.discoverViewModel
                                 .resolveMvCard(index)
                             if (resolved == null) {
-                                discoverDownloadMessage =
-                                    "这个 MV 没取到播放地址：可能是插件不支持 MV 取链，或上游失效/需登录，换一个试试"
+                                val msg = "这个 MV 没取到播放地址：可能是插件不支持 MV 取链，或上游失效/需登录，换一个试试"
+                                discoverDownloadMessage = msg
+                                container.playerViewModel
+                                    .failMvDetailLoading(msg)
                             } else {
                                 val (mvPlugin, candidate, result) = resolved
                                 container.playerViewModel.playMvDirect(

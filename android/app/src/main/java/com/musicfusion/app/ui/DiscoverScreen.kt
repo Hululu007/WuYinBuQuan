@@ -52,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,6 +116,9 @@ data class DiscoverUiState(
      * 不误报无插件；恢复完成且真无可搜索插件才提示导入。
      */
     val pluginsLoading: Boolean = true,
+    /** fix190 插件恢复进度（榜单按钮括号显示）。 */
+    val pluginLoadedCount: Int = 0,
+    val pluginTotalCount: Int = 0,
     val selectedSources: Set<String> = emptySet(),
     /** 上次刷新见过的来源名（区分新来源与用户主动取消勾选）。 */
     val knownSources: Set<String> = emptySet(),
@@ -497,28 +501,8 @@ fun DiscoverScreen(
         // 缓存的歌单/榜单已先展示，后台刷新后替换
         // fix134 推荐歌单与 MV 已出内容后，顶部转圈撤下，
         // 榜单加载提示就近移到「更多在线音乐平台榜单」按钮前
-        val chartHintNearButton = state.chartsLoading &&
-            state.recommendedPlaylists.isNotEmpty() &&
-            (!mvPreviewEnabled || state.mvRecommendations.isNotEmpty())
-        if (state.pluginsLoading && state.sourceNames.isEmpty() &&
-            !chartHintNearButton) {
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(top = tokens.itemSpacing),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    color = tokens.primary, strokeWidth = 2.dp,
-                )
-                Text(
-                    "正在加载插件…",
-                    fontSize = tokens.bodySize,
-                    color = tokens.onSurfaceMuted,
-                )
-            }
-        }
+        // fix190 只开屏页显示正在加载插件提示；进发现页不出现，
+        // 进度改在榜单「更多…」按钮括号里（见下）
         // 无可搜索插件常驻提示：只装 LX 时搜索必然无结果，
         // 先说清 LX 只能取链、搜索需 MusicFree，并给直达入口。
         // 插件恢复完成（pluginsLoading=false）后才判定真无插件。
@@ -594,7 +578,8 @@ fun DiscoverScreen(
             else 0
         val showMoreChartsButton =
             state.selectedOnlinePlugin == null &&
-                state.chartCards.size > state.chartFavoriteCount
+                (state.chartCards.size > state.chartFavoriteCount ||
+                    state.pluginsLoading || state.chartsLoading)
         val showAllChartsButton = state.selectedOnlinePlugin != null &&
             state.chartCards.size > 6
         val continueEntryCount = listOf(
@@ -941,32 +926,6 @@ fun DiscoverScreen(
                             }
                         }
                     }
-                    if (chartHintNearButton) {
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth()
-                                    .padding(top = tokens.chipSpacing),
-                                verticalAlignment =
-                                    Alignment.CenterVertically,
-                                horizontalArrangement =
-                                    Arrangement.Center,
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    color = tokens.primary,
-                                    strokeWidth = 2.dp,
-                                )
-                                Text(
-                                    "  榜单加载中 · 已加载 " +
-                                        "${state.chartLoadedPluginCount}" +
-                                        "/${state.chartTotalPluginCount}" +
-                                        " 个插件",
-                                    fontSize = tokens.bodySize,
-                                    color = tokens.onSurfaceMuted,
-                                )
-                            }
-                        }
-                    }
                     if (showMoreChartsButton) {
                         item {
                             TextButton(
@@ -975,12 +934,34 @@ fun DiscoverScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
+                                // fix190 加载中括号报进度+三点跑马灯，
+                                // 完成后刷新为总数（74个样式）
+                                var dots by remember { mutableStateOf(1) }
+                                LaunchedEffect(state.pluginsLoading,
+                                    state.chartsLoading) {
+                                    while (state.pluginsLoading ||
+                                        state.chartsLoading) {
+                                        kotlinx.coroutines.delay(400)
+                                        dots = dots % 3 + 1
+                                    }
+                                }
                                 Text(
-                                    if (chartsExpanded)
-                                        "收起更多在线音乐平台榜单"
-                                    else "更多在线音乐平台榜单" +
-                                        "（还有 ${state.chartCards.size -
-                                            state.chartFavoriteCount} 个）›",
+                                    when {
+                                        chartsExpanded ->
+                                            "收起更多在线音乐平台榜单"
+                                        state.pluginsLoading ||
+                                            state.chartsLoading ->
+                                            "更多在线音乐平台榜单" +
+                                                "（已加载" +
+                                                "${state.pluginLoadedCount}/" +
+                                                "${state.pluginTotalCount}" +
+                                                "插件" +
+                                                ".".repeat(dots) + "）›"
+                                        else ->
+                                            "更多在线音乐平台榜单" +
+                                                "（${state.chartCards.size}" +
+                                                "个）›"
+                                    },
                                 )
                             }
                         }

@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.9"')&&read("android/app/build.gradle.kts").includes("?: 509000"),"v0.5.6/509000 包名 wuyinbuquan-v0.5.6-debug.apk");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.10"')&&read("android/app/build.gradle.kts").includes("?: 510000"),"v0.5.6/510000 包名 wuyinbuquan-v0.5.6-debug.apk");
 const k=read("android/app/src/main/res/drawable/ic_tab_karaoke.xml");
 ok(k.includes("空心无网格")&&k.includes('android:rotation="-42"')&&k.includes("A6.24,6.24"),"K歌空心版倾斜波纹保留");
 ok(!k.includes("M23.58,13.76")&&!k.includes("M32,9.15 L32,26.2")&&!k.includes("M36.01,9.15"),"话筒头网格线已去");
@@ -8,6 +8,6 @@ ok(k.includes("M32,8")&&k.includes("M26.82,28.2")&&k.includes("M28.93,56"),"头�
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(sp.includes("搜听歌曲/电台、看MV、K歌、演奏、写歌、NAS存储"),"开屏简介补写歌");
 ok(sp.includes('listOf("发现", "MV", "K歌", "演奏", "写歌", "电台")'),"开屏六胶囊与底部序一致");
-ok(read("server/src/version.ts").includes('"0.5.9"')&&read("server/src/version.ts").includes('"fix189"'),"期望服务器版本 v0.5.6");
+ok(read("server/src/version.ts").includes('"0.5.10"')&&read("server/src/version.ts").includes('"fix190"'),"期望服务器版本 v0.5.6");
 ok(read("docs/decisions.md").includes("fix185（v0.5.5"),"decisions 记录");
 console.log(`fix185-verify ${n} 项全过`);

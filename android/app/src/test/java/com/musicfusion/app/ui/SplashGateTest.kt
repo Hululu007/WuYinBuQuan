@@ -13,19 +13,19 @@ class SplashGateTest {
         assertTrue(SplashGate.ready(3_600, false, false, false, false))
     }
 
-    @Test fun waitsForPluginsAndSections() {
-        assertFalse(SplashGate.ready(4_000, true, false, false, false))
-        assertFalse(SplashGate.ready(4_000, false, true, false, false))
-        assertFalse(SplashGate.ready(4_000, false, false, true, false))
-        assertFalse(SplashGate.ready(4_000, false, false, false, true))
+    @Test fun revealsAfterAnimationEvenWhileLoading() {
+        assertTrue(SplashGate.ready(4_000, true, false, false, false))
+        assertTrue(SplashGate.ready(4_000, false, true, false, false))
+        assertTrue(SplashGate.ready(4_000, false, false, true, false))
+        assertTrue(SplashGate.ready(4_000, false, false, false, true))
     }
 
     // fix169 插件未恢复完 12s 不再无条件揭开（旧口径进发现页
     // 插件还没加载完）；插件已完、三段长尾超 12s 先揭开后台
     // 继续；插件恢复卡死 25s 硬兜底防困住。
-    @Test fun pluginsGateBeforeSectionFallback() {
-        assertFalse(SplashGate.ready(12_000, true, true, true, true))
-        assertFalse(SplashGate.ready(20_000, true, false, false, false))
+    @Test fun zeroWaitReveal() {
+        assertTrue(SplashGate.ready(12_000, true, true, true, true))
+        assertTrue(SplashGate.ready(20_000, true, false, false, false))
         assertTrue(SplashGate.ready(12_000, false, true, true, true))
         assertTrue(SplashGate.ready(25_000, true, true, true, true))
     }

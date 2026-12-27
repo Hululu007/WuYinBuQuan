@@ -335,7 +335,8 @@ fun PlayerScreen(
             return@MusicFusionTheme
         }
         // fix94 MV详情页：视频区固定 + 信息/推荐滚动
-        if (state.mvState.mode == MvMode.MV_DETAIL && mvPlayer != null) {
+        if ((state.mvState.mode == MvMode.MV_DETAIL ||
+            state.mvState.mode == MvMode.MV_LOADING) && mvPlayer != null) {
             Surface(modifier = Modifier.fillMaxSize(),
                 color = Color.Transparent) {
                 BackHandler { onCollapse() }
@@ -2441,7 +2442,8 @@ private fun PlayerControls(
         // 可视化与进度条整体下移、歌词多显几行。提示仍
         // 锚定被点按钮位置：上一首靠左、播放居中、下一首靠右
         Box(modifier = Modifier.fillMaxWidth().height(controlRowGap)) {
-            Box(modifier = Modifier.offset(y = (-26).dp)) {
+            // fix190 提示浮层上移至波形上方，不再压进度条成黑段
+            Box(modifier = Modifier.offset(y = (-54).dp)) {
                 ControlHintBox(
                     visible = controlSettings.controlHintEnabled &&
                         controlHint != null,
