@@ -1,0 +1,20 @@
+/** fix202：fix201 CacheWriter 编译修复。 */
+import assert from "node:assert";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const r = join(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => readFileSync(join(r, p), "utf8");
+let n = 0;
+const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.22"') && read("android/app/build.gradle.kts").includes("?: 522000"), "version 0.5.22/522000");
+ok(read("server/src/version.ts").includes('"0.5.22"') && read("server/src/version.ts").includes('"fix202"'), "期望服务器 v0.5.22/fix202");
+const q = read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt");
+ok(q.includes("val cacheDataSource = CacheDataSource.Factory()") && q.includes(".setUpstreamDataSourceFactory(factory)"), "预缓冲经Factory建CacheDataSource带防盗链头");
+ok(/CacheWriter\(\s*cacheDataSource,/.test(q) && !/CacheWriter\(\s*mediaCache,/.test(q), "CacheWriter首参CacheDataSource非SimpleCache");
+ok(!q.includes("factory.createDataSource(),\n                    null,"), "CacheWriter第三参不再误传http DataSource");
+ok(q.includes("PREBUFFER_BYTES = 1_048_576L") && q.includes("prebufferWriter?.cancel()"), "Z2预缓冲1MB与切歌取消保留");
+ok(q.includes("private fun upcomingIndices(count: Int = 2)"), "Z2下2首预取保留");
+const ds = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
+ok(ds.includes("state.chartCards.size -") && ds.includes("整卡可点"), "榜单还有N个口径与胶囊卡片保留");
+console.log(`fix202-verify ${n} 项全过`);

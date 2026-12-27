@@ -409,14 +409,22 @@ class PlaybackQueue(
             try {
                 val factory = DefaultHttpDataSource.Factory()
                     .setDefaultRequestProperties(headers)
+                // fix202 CacheWriter 签名 (CacheDataSource, DataSpec,
+                // ByteArray?, ProgressListener?)：先经 Factory 建带
+                // 该曲防盗链头的 CacheDataSource 再传入
+                val cacheDataSource = CacheDataSource.Factory()
+                    .setCache(mediaCache)
+                    .setUpstreamDataSourceFactory(factory)
+                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                    .createDataSource()
                 val writer = CacheWriter(
-                    mediaCache,
+                    cacheDataSource,
                     DataSpec.Builder()
                         .setUri(Uri.parse(url))
                         .setPosition(0)
                         .setLength(PREBUFFER_BYTES)
                         .build(),
-                    factory.createDataSource(),
+                    null,
                     null,
                 )
                 prebufferWriter = writer

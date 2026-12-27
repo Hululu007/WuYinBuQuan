@@ -1,7 +1,7 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.21"')&&read("android/app/build.gradle.kts").includes("?: 521000"),"v0.5.17/521000");
-ok(read("server/src/version.ts").includes('"0.5.21"')&&read("server/src/version.ts").includes('"fix201"'),"期望服务器 v0.5.17");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.22"')&&read("android/app/build.gradle.kts").includes("?: 522000"),"v0.5.17/522000");
+ok(read("server/src/version.ts").includes('"0.5.22"')&&read("server/src/version.ts").includes('"fix202"'),"期望服务器 v0.5.17");
 ok(read("docs/decisions.md").includes("fix197（v0.5.17"),"decisions 记录");
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 const store=read("android/app/src/main/java/com/musicfusion/app/settings/PlayerAppearanceSettingsStore.kt");
