@@ -41,7 +41,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Brush
@@ -53,10 +52,11 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.sin
 
 /**
- * fix155 开屏品牌动态页，fix162/164 按用户定版改序：图标淡水印作
- * 背景，先逐字出宫商角徵羽五音（带律动条），原「正在加载
- * 插件」位置换成「五音不全」，随后删除横线自左向右划过，
- * 再浮现「五音齐全」名称与功能简介、五类功能胶囊。插件恢复
+ * fix155 开屏品牌动态页，fix162/164 按用户定版改序，fix168
+ * 再改：图标淡水印作背景，先逐字出宫商角徵羽五音（带律动
+ * 条），「五音不全」四字逐字东倒西歪出现（各字不同倾角+
+ * 上下错位）再全部摆正正常显示（无删除横线），随后浮现
+ * 「十项全能」趣味文案与功能简介、五类功能胶囊。插件恢复
  * 与发现页三段（推荐歌单/MV推荐/榜单）打开即在后台加载，
  * 主界面在开屏后同步组装；动态播完且就绪才揭开（最长兜底
  * 防长尾插件困住用户），进发现页时内容尽量已刷新直出。
@@ -74,8 +74,8 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
         ),
         label = "splashPhase",
     )
-    // fix162 入场时序（约3.2s）：五音逐字→五音不全→删除线
-    // →五音齐全+简介→功能胶囊；seg 为该段 0→1 进度。
+    // fix168 入场时序（约3.2s）：五音逐字→五音不全逐字歪出
+    // →四字摆正→十项全能+简介→功能胶囊；seg 为该段进度。
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         enter.animateTo(1f, tween(3_200, easing = FastOutSlowInEasing))
@@ -187,35 +187,40 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                     }
             }
             Spacer(Modifier.height(20.dp))
-            // 第二段：原加载提示位置出「五音不全」，删除线划过
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    // fix164 与五音齐全字号对换：原名大、Logo绿加粗
-                    "五音不全", fontSize = 44.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF2FD6A3), letterSpacing = 8.sp,
-                    modifier = Modifier.graphicsLayer {
-                        val a = seg(0.50f, 0.60f)
-                        alpha = a
-                        translationY = 20f * (1f - a)
-                    },
-                )
-                Box(
-                    modifier = Modifier.width(248.dp).height(3.dp)
-                        .graphicsLayer {
-                            val a = seg(0.62f, 0.72f)
-                            alpha = if (a > 0f) 1f else 0f
-                            scaleX = a
-                            transformOrigin = TransformOrigin(0f, 0.5f)
-                        }
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0xFFFF6B6B)),
-                )
+            // 第二段：「五音不全」逐字东倒西歪出现再全部摆正
+            // fix168 去删除横线：每字不同倾角+上下错位（可读
+            // 范围内），四字出齐后在原删除线时序段过渡摆正，
+            // 44sp 主 Logo 绿色加粗整齐一行保持到开屏结束。
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val tilts = listOf(-14f, 10f, -8f, 16f)
+                val drops = listOf(-26f, 30f, -16f, 36f)
+                listOf("五", "音", "不", "全")
+                    .forEachIndexed { i, label ->
+                        Text(
+                            label, fontSize = 44.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF2FD6A3),
+                            modifier = Modifier.graphicsLayer {
+                                val a = seg(0.48f + i * 0.025f,
+                                    0.54f + i * 0.025f)
+                                val settle = seg(0.62f, 0.72f)
+                                alpha = a
+                                rotationZ = tilts[i] * (1f - settle)
+                                translationY = drops[i] * (1f - settle) +
+                                    20f * (1f - a)
+                                val sc = 0.8f + 0.2f * a
+                                scaleX = sc; scaleY = sc
+                            },
+                        )
+                    }
             }
             Spacer(Modifier.height(14.dp))
-            // 第三段：五音齐全名称与简介浮现
+            // 第三段：十项全能趣味文案与简介浮现
             Text(
-                "五音齐全", fontSize = 30.sp, fontWeight = FontWeight.Bold,
+                "十项全能", fontSize = 30.sp, fontWeight = FontWeight.Bold,
                 color = Color.White, letterSpacing = 6.sp,
                 modifier = Modifier.graphicsLayer {
                     val a = seg(0.74f, 0.84f)

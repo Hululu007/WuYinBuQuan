@@ -1,0 +1,16 @@
+import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
+const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
+ok(read("android/app/build.gradle.kts").includes('?: "0.4.81"')&&read("android/app/build.gradle.kts").includes("?: 481000"),"version 0.4.81/481000");
+const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
+ok(!sp.includes("0xFFFF6B6B")&&!sp.includes("width(248.dp)")&&!sp.includes("TransformOrigin"),"开屏无删除横线");
+ok(sp.includes('listOf("五", "音", "不", "全")')&&sp.includes("seg(0.48f + i * 0.025f"),"五音不全逐字出现");
+ok(sp.includes("val tilts = listOf(-14f, 10f, -8f, 16f)")&&sp.includes("val drops = listOf(-26f, 30f, -16f, 36f)"),"每字不同倾角上下错位东倒西歪");
+ok(sp.includes("val settle = seg(0.62f, 0.72f)")&&sp.includes("rotationZ = tilts[i] * (1f - settle)")&&sp.includes("drops[i] * (1f - settle)"),"四字出齐后过渡摆正非跳变");
+ok(sp.includes("label, fontSize = 44.sp")&&sp.includes("FontWeight.Bold")&&sp.includes("color = Color(0xFF2FD6A3)"),"摆正后44sp绿色加粗正常显示");
+ok(sp.includes('"十项全能", fontSize = 30.sp')&&sp.includes("seg(0.74f, 0.84f)")&&!sp.includes("五音齐全"),"五音齐全改十项全能同时序小字");
+ok(sp.includes("听歌、看 MV、K歌、演奏、电台")&&sp.includes('listOf("听歌", "MV", "K歌", "演奏", "电台")'),"简介胶囊不变");
+ok(sp.includes('listOf("宫", "商", "角", "徵", "羽")')&&sp.includes("capsuleBottomPx")&&sp.includes(".border(3.dp, Color(0xFF2FD6A3)"),"Logo宫商角徵羽背景对齐不变");
+ok(sp.includes("tween(3_200")&&sp.includes("MIN_MS = 3_600")&&sp.includes("MAX_MS = 12_000"),"时序3.2s最短3.6s最长12s后台加载不变");
+ok(sp.includes("R.drawable.ic_launcher_foreground")&&!sp.includes("R.mipmap.ic_launcher"),"开屏仍用前景PNG不崩");
+ok(read("docs/decisions.md").includes("fix168"),"decisions fix168");
+console.log(`fix168 verify ${n} checks passed`);

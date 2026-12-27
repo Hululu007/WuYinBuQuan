@@ -15,8 +15,8 @@ let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.4.80"') && gradle.includes("?: 480000"),
-  "version 0.4.80/480000");
+ok(gradle.includes('?: "0.4.81"') && gradle.includes("?: 481000"),
+  "version 0.4.81/481000");
 
 const priority = read(base + "settings/SearchPriority.kt");
 ok(priority.includes("object ChartPriority"), "榜单常用纯逻辑");
