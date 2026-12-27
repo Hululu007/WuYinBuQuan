@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -205,6 +206,14 @@ fun MvTheatreScreen(
                             onSeek((fraction * state.durationMs).toLong())
                     },
                     modifier = Modifier.weight(1f),
+                    // fix187 未播放段半透明白，不用默认深色黑段
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor =
+                            LocalMusicFusionTokens.current.primary,
+                        inactiveTrackColor =
+                            Color.White.copy(alpha = 0.35f),
+                    ),
                 )
                 Text(
                     "%d:%02d".format(

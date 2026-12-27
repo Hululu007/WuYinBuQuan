@@ -2363,8 +2363,10 @@ private fun PlayerControls(
                                 if (i == 0) wave.moveTo(x, y)
                                 else wave.lineTo(x, y)
                             }
+                            // fix187 未播放段用弱化色，outline 深色在
+                            // 切歌进度归零时整段像黑色横线
                             drawPath(
-                                wave, tokens.outline,
+                                wave, mutedColor.copy(alpha = 0.35f),
                                 style = Stroke(width = 3.dp.toPx()),
                             )
                             clipRect(right = size.width * fraction) {
@@ -2382,7 +2384,7 @@ private fun PlayerControls(
                             Box(
                                 Modifier.fillMaxWidth().height(trackHeight)
                                     .background(
-                                        tokens.outline,
+                                        mutedColor.copy(alpha = 0.28f),
                                         RoundedCornerShape(trackHeight / 2),
                                     ),
                             )
@@ -2422,7 +2424,7 @@ private fun PlayerControls(
             LinearProgressIndicator(
                 progress = { 0f },
                 color = accentColor,
-                trackColor = tokens.outline,
+                trackColor = mutedColor.copy(alpha = 0.28f),
                 modifier = Modifier.fillMaxWidth(),
             )
         }

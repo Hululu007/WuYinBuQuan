@@ -841,9 +841,12 @@ class PlayerViewModel(
             if (_state.value.mvState.mode == MvMode.AUDIO) {
                 applyMvEvent(MvEvent.EnterMv(candidateUi.key, 0))
             }
+            // fix187 同歌重进保留续播，新歌从 0 起播不串上一首进度
+            val sameMv = detailCandidate?.platformMvId ==
+                candidate.platformMvId
             player.load(
                 result.url, result.headers, 0, audioMode,
-                startPositionMs = 0,
+                startPositionMs = if (sameMv) player.positionMs else 0,
             )
             applyMvEvent(MvEvent.MvReady(audioMode))
             if (shouldPauseSongAudio(_state.value.mvState)) queue.pause()
@@ -851,8 +854,9 @@ class PlayerViewModel(
                 it.copy(
                     title = candidate.title.ifBlank { candidateUi.title },
                     artistText = candidateUi.artistText,
-                    durationMs = candidate.durationMs ?: it.durationMs,
-                    positionMs = 0, isPlaying = true,
+                    durationMs = candidate.durationMs ?: 0,
+                    positionMs = if (sameMv) player.positionMs else 0,
+                    isPlaying = true,
                 )
             }
             setMvDetail(
@@ -1079,27 +1083,35 @@ class PlayerViewModel(
         val player = mvPlayer ?: return
         takeoverFromRadio()
         closeMvPicker()
-        if (_state.value.mvState.mode != MvMode.AUDIO) exitMv()
-        if (current == null) {
-            _state.update { it.copy(title = title, artistText = artistText) }
+        // fix187 同歌重进保留续播：不退出不重载，进度原地保留
+        val sameMv = _state.value.mvState.mode != MvMode.AUDIO &&
+            _state.value.mvState.mvSourceId == sourceKey
+        if (sameMv) {
+            setMvDetail(title, artistText, seed)
+            startProgressPolling()
+            return
         }
+        if (_state.value.mvState.mode != MvMode.AUDIO) exitMv()
         applyMvEvent(MvEvent.EnterMv(sourceKey, offsetMs))
         val audioMode = decideAudioTakeover(
             hasAudioTrack = hasAudioTrack, alignConfidence = alignConfidence,
-            // 频道/MV推荐无当前曲时无歌曲可播，只能 MV 出声（fix93）
-            hasSongAudio = current != null)
-        player.load(url, headers, offsetMs, audioMode)
+            // fix187 直播 MV 是独立新歌，与当前歌曲无关，MV 出声为准，
+            // 不按上一首歌曲进度对齐（旧口径串进度根因）
+            hasSongAudio = false)
+        player.load(
+            url, headers, offsetMs, audioMode,
+            startPositionMs = 0,
+        )
         applyMvEvent(MvEvent.MvReady(audioMode))
         if (shouldPauseSongAudio(_state.value.mvState)) queue.pause()
-        // fix94 入口直接落 MV详情；无当前曲时时长以候选为准进度才走
-        if (current == null) {
-            _state.update {
-                it.copy(
-                    durationMs = seed.candidate?.durationMs
-                        ?: it.durationMs,
-                    isPlaying = true, positionMs = 0,
-                )
-            }
+        // fix187 新 MV 状态全重置：标题/时长用新歌，进度 0，
+        // 时长未知先 0 等播放器就绪后轮询补新歌时长，不沿用上一首
+        _state.update {
+            it.copy(
+                title = title, artistText = artistText,
+                durationMs = seed.candidate?.durationMs ?: 0,
+                isPlaying = true, positionMs = 0,
+            )
         }
         setMvDetail(title, artistText, seed)
         startProgressPolling()
@@ -1522,6 +1534,13 @@ class PlayerViewModel(
                             positionMs = mvToSongPositionMs(
                                 mvPlayer.positionMs, mvState.offsetMs,
                                 it.durationMs.takeIf { d -> d > 0 }),
+                            // fix187 MV详情/影院时长以新 MV 播放器为准
+                            durationMs = if (mvState.mode ==
+                                MvMode.MV_DETAIL ||
+                                mvState.mode == MvMode.MV_THEATRE)
+                                mvPlayer.durationMs.takeIf { d -> d > 0 }
+                                    ?: it.durationMs
+                            else it.durationMs,
                             isPlaying = mvPlayer.playWhenReady,
                         )
                     } else {

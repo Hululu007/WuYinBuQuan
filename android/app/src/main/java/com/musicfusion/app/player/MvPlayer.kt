@@ -93,7 +93,8 @@ class MvPlayer(
         player.prepare()
         val target = startPositionMs
             ?: songToMvPositionMs(songPositionMs(), offsetMs)
-        if (target > 0) player.seekTo(target)
+        // fix187 显式 seek（含 0）清上一首 seek 状态，新 MV 从头播
+        player.seekTo(target)
         if (audioMode == MvAudioMode.SONG_AUDIO && hasSongClock() &&
             !isSongPlaying()
         ) {
