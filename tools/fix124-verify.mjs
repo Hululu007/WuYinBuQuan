@@ -9,8 +9,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.4.91"') && gradle.includes("?: 491000"),
-  "version 0.4.91/491000");
+ok(gradle.includes('?: "0.4.92"') && gradle.includes("?: 492000"),
+  "version 0.4.92/492000");
 
 const perf = read(
   "android/app/src/main/java/com/musicfusion/app/ui/PerformanceScreen.kt");
@@ -51,12 +51,12 @@ ok(store.includes('"discover", "mv", "karaoke", "performance"'),
 
 const wizard = read(
   "android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt");
-ok(wizard.includes("PERFORMANCE(") && wizard.includes('"演奏"'),
+ok(wizard.includes("PERFORMANCE_WRITE(") && wizard.includes('"演奏写歌"'),
   "向导场景含演奏");
 ok(!wizard.includes("演奏（乐器演奏）尚未上线"), "删演奏未上线旧文案");
 ok((wizard.match(/library = false/g) || []).length >= 6,
   "各场景我的默认关");
-ok(wizard.includes("Suno 不开发"), "向导 Suno 不开发明示");
+ok(read("android/app/src/main/java/com/musicfusion/app/ui/WriteSongScreen.kt").includes("Suno 不开发"), "写歌页 Suno 不开发明示");
 
 const mine = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 ok(mine.includes("Tab.PERFORMANCE to"), "设置底部菜单含演奏开关行");

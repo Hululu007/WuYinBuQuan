@@ -24,6 +24,8 @@ data class NavSettings(
     val mvEnabled: Boolean = true,
     val karaokeEnabled: Boolean = true,
     val performanceEnabled: Boolean = true,
+    /** fix179 写歌模块（全包内置，存量默认启用）。 */
+    val writeSongEnabled: Boolean = true,
     val radioEnabled: Boolean = true,
     /** 底部菜单顺序（设置固定最后不在内）。 */
     val tabOrder: List<String> = DEFAULT_ORDER,
@@ -31,8 +33,20 @@ data class NavSettings(
     companion object {
         val DEFAULT_ORDER = listOf(
             "discover", "mv", "karaoke", "performance",
-            "radio", "library",
+            "writesong", "radio", "library",
         )
+
+        /** 存量顺序补新模块：按默认位置插入，不甩到末尾。 */
+        fun normalizeOrder(order: List<String>): List<String> {
+            val result = order.filter { it in DEFAULT_ORDER }
+                .distinct().toMutableList()
+            DEFAULT_ORDER.forEachIndexed { index, key ->
+                if (key !in result) {
+                    result.add(index.coerceAtMost(result.size), key)
+                }
+            }
+            return result
+        }
     }
 }
 
@@ -61,8 +75,7 @@ class NavSettingsStore(
     suspend fun load() {
         // 落盘值只有 "false" 视为关闭，其余（缺键/脏值）默认启用
         val order = dao.get(KEY_ORDER)?.split(",")
-            ?.filter { it in NavSettings.DEFAULT_ORDER }?.distinct()
-            ?.let { it + NavSettings.DEFAULT_ORDER.filterNot { k -> k in it } }
+            ?.let { NavSettings.normalizeOrder(it) }
             ?: NavSettings.DEFAULT_ORDER
         // fix127「我的」默认关：仅手动开启落盘 "true" 才显示
         val loaded = NavSettings(
@@ -71,6 +84,7 @@ class NavSettingsStore(
             mvEnabled = dao.get(KEY_MV) != "false",
             karaokeEnabled = dao.get(KEY_KARAOKE) != "false",
             performanceEnabled = dao.get(KEY_PERFORMANCE) != "false",
+            writeSongEnabled = dao.get(KEY_WRITESONG) != "false",
             radioEnabled = dao.get(KEY_RADIO) != "false",
             tabOrder = order,
         )
@@ -81,9 +95,7 @@ class NavSettingsStore(
         update(KEY_DISCOVER, enabled) { it.copy(discoverEnabled = enabled) }
 
     fun setTabOrder(order: List<String>) {
-        val clean = order.filter { it in NavSettings.DEFAULT_ORDER }
-            .distinct()
-            .let { it + NavSettings.DEFAULT_ORDER.filterNot { k -> k in it } }
+        val clean = NavSettings.normalizeOrder(order)
         userChanged = true
         _state.update { it.copy(tabOrder = clean) }
         scope.launch {
@@ -105,6 +117,11 @@ class NavSettingsStore(
     fun setPerformanceEnabled(enabled: Boolean) =
         update(KEY_PERFORMANCE, enabled) {
             it.copy(performanceEnabled = enabled)
+        }
+
+    fun setWriteSongEnabled(enabled: Boolean) =
+        update(KEY_WRITESONG, enabled) {
+            it.copy(writeSongEnabled = enabled)
         }
 
     fun setRadioEnabled(enabled: Boolean) =
@@ -129,6 +146,7 @@ class NavSettingsStore(
         const val KEY_MV = "nav.mv_enabled"
         const val KEY_KARAOKE = "nav.karaoke_enabled"
         const val KEY_PERFORMANCE = "nav.performance_enabled"
+        const val KEY_WRITESONG = "nav.writesong_enabled"
         const val KEY_RADIO = "nav.radio_enabled"
     }
 }

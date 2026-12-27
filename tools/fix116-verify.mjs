@@ -12,8 +12,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.4.91"') && gradle.includes("?: 491000"),
-  "version 0.4.91/491000");
+ok(gradle.includes('?: "0.4.92"') && gradle.includes("?: 492000"),
+  "version 0.4.92/492000");
 const wizard = read(
   "android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt");
 for (const title of ["欢迎使用五音不全", "场景模式", "音乐来源",
@@ -31,9 +31,9 @@ for (const scene of ["全功能", "听歌", "MV", "K歌", "收音机"]) {
 }
 ok(/LISTEN\([\s\S]{0,200}mv = false/.test(wizard) &&
    /RADIO\([\s\S]{0,200}radio = true/.test(wizard) &&
-   wizard.includes("未启用的按钮直接隐藏"),
+   wizard.includes("将自动启用对应底部菜单"),
   "场景落底部菜单开关，未启用隐藏");
-ok(wizard.includes("演奏已上线骨架") && wizard.includes("PERFORMANCE("),
+ok(wizard.includes("演奏写歌") && wizard.includes("PERFORMANCE_WRITE("),
   "fix124 演奏场景可选（旧未上线口径作废）");
 ok(wizard.includes("填订阅地址导入") &&
    wizard.includes("批量导入本地包") &&

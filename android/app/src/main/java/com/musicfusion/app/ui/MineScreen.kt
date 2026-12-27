@@ -153,10 +153,11 @@ data class MineUiState(
     val navLibraryEnabled: Boolean = false,
     val navTabOrder: List<Tab> = listOf(
         Tab.DISCOVER, Tab.MV, Tab.KARAOKE, Tab.PERFORMANCE,
-        Tab.RADIO, Tab.LIBRARY),
+        Tab.WRITESONG, Tab.RADIO, Tab.LIBRARY),
     val navMvEnabled: Boolean = true,
     val navKaraokeEnabled: Boolean = true,
     val navPerformanceEnabled: Boolean = true,
+    val navWriteSongEnabled: Boolean = true,
     val navRadioEnabled: Boolean = true,
     /** fix80 设备连接开关（车载蓝牙四开关 + DLNA）。 */
     val deviceConnection: DeviceConnectionSettings =
@@ -427,7 +428,7 @@ fun MineScreen(
             "备份 还原 一键备份 一键还原 加密备份 服务器同步 冲突 合并",
             SettingsPage.BACKUP, sectionBase + 1),
         SettingsEntry("底部菜单", "设置 › 界面与导航",
-            "底部菜单 我的 MV K歌 演奏 电台 入口开关 导航 默认不显示",
+            "底部菜单 我的 MV K歌 演奏 写歌 电台 入口开关 导航 默认不显示",
             SettingsPage.UI_NAV, sectionBase + 1),
         SettingsEntry("发现页", "设置 › 界面与导航",
             "发现页 MV预览 搜索来源 在线音乐 本地音乐 NAS曲库 拖放排序",
@@ -446,6 +447,9 @@ fun MineScreen(
         SettingsEntry("榜单常用平台", "设置 › 界面与导航 › 发现页 › 榜单",
             "榜单常用平台 榜单墙 发现页显示 优先顺序",
             SettingsPage.UI_NAV, sectionBase + 2),
+        SettingsEntry("应用模块", "设置 › 插件与音源 › 应用模块",
+            "应用模块 发现 MV K歌 演奏 写歌 电台 模块 安装 停用 场景模式",
+            SettingsPage.PLUGINS, sectionBase + 1),
         SettingsEntry("音源插件", "设置 › 插件与音源",
             "插件 音源 导入 MusicFree LX 备份 订阅 GitHub Gitee " +
                 "加速代理 自动更新 一键更新",
@@ -668,7 +672,7 @@ fun MineScreen(
                 Triple(SettingsPage.UI_NAV, "界面与导航",
                     "底部菜单 · 发现页（搜索/继续听/推荐/MV/榜单/最近）· 主题"),
                 Triple(SettingsPage.PLUGINS, "插件与音源",
-                    "音源插件导入 · 启停 · 备份"),
+                    "应用模块 · 音源插件导入 · 启停 · 备份"),
                 Triple(SettingsPage.LIBRARY, "曲库与存储",
                     "NAS服务器 · 下载设置 · 存储管理"),
                 Triple(SettingsPage.PLAYBACK, "播放",
@@ -792,6 +796,8 @@ fun MineScreen(
                             Tab.KARAOKE to state.navKaraokeEnabled,
                             Tab.PERFORMANCE to
                                 state.navPerformanceEnabled,
+                            Tab.WRITESONG to
+                                state.navWriteSongEnabled,
                             Tab.RADIO to state.navRadioEnabled,
                         ),
                         onToggle = onNavTabToggle,
@@ -1142,6 +1148,117 @@ fun MineScreen(
                     "插件与音源", fontSize = tokens.sectionTitleSize,
                     fontWeight = FontWeight.Bold, color = tokens.onBackground,
                 )
+            }
+        }
+        item {
+            // fix179 应用模块板块（原型01）：全包内置只启用/
+            // 停用不下载，停用只隐藏底部菜单不删数据；
+            // 我的/设置核心不可停用不在此列
+            Column(
+                verticalArrangement =
+                    Arrangement.spacedBy(tokens.itemSpacing),
+            ) {
+                Text(
+                    "应用模块", fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.primary,
+                )
+                Text(
+                    "安装包已包含全部模块，开关只启用/停用" +
+                        "底部菜单，不用下载；停用不删数据，" +
+                        "发现停用后搜索仍可从设置等入口到达。",
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+                AppModuleCard("发", "发现", "听歌 · 搜索/推荐/榜单",
+                    state.navDiscoverEnabled) {
+                    onNavTabToggle(Tab.DISCOVER, it)
+                }
+                AppModuleCard("M", "MV", "看 MV · 推荐/搜索/播放",
+                    state.navMvEnabled) {
+                    onNavTabToggle(Tab.MV, it)
+                }
+                AppModuleCard("K", "K歌", "KTV点唱 · 伴奏/打分",
+                    state.navKaraokeEnabled) {
+                    onNavTabToggle(Tab.KARAOKE, it)
+                }
+                AppModuleCard("演", "演奏", "曲谱/练谱/模拟演奏",
+                    state.navPerformanceEnabled) {
+                    onNavTabToggle(Tab.PERFORMANCE, it)
+                }
+                AppModuleCard("写", "写歌",
+                    "自己写歌/AI写歌词曲管理",
+                    state.navWriteSongEnabled) {
+                    onNavTabToggle(Tab.WRITESONG, it)
+                }
+                AppModuleCard("电", "电台", "听收音机 · 直播电台",
+                    state.navRadioEnabled) {
+                    onNavTabToggle(Tab.RADIO, it)
+                }
+                Text(
+                    "场景模式一键组合",
+                    fontSize = tokens.bodySize,
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.onSurface,
+                )
+                Row(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(tokens.chipSpacing),
+                ) {
+                    WizardScene.entries
+                        .filter { it != WizardScene.CUSTOM }
+                        .take(4).forEach { scene ->
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    onNavTabToggle(
+                                        Tab.DISCOVER, scene.discover)
+                                    onNavTabToggle(
+                                        Tab.LIBRARY, scene.library)
+                                    onNavTabToggle(Tab.MV, scene.mv)
+                                    onNavTabToggle(
+                                        Tab.KARAOKE, scene.karaoke)
+                                    onNavTabToggle(
+                                        Tab.PERFORMANCE,
+                                        scene.performance)
+                                    onNavTabToggle(
+                                        Tab.WRITESONG, scene.writeSong)
+                                    onNavTabToggle(
+                                        Tab.RADIO, scene.radio)
+                                },
+                                label = { Text(scene.label) },
+                            )
+                        }
+                }
+                Row(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(tokens.chipSpacing),
+                ) {
+                    WizardScene.entries
+                        .filter { it != WizardScene.CUSTOM }
+                        .drop(4).forEach { scene ->
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    onNavTabToggle(
+                                        Tab.DISCOVER, scene.discover)
+                                    onNavTabToggle(
+                                        Tab.LIBRARY, scene.library)
+                                    onNavTabToggle(Tab.MV, scene.mv)
+                                    onNavTabToggle(
+                                        Tab.KARAOKE, scene.karaoke)
+                                    onNavTabToggle(
+                                        Tab.PERFORMANCE,
+                                        scene.performance)
+                                    onNavTabToggle(
+                                        Tab.WRITESONG, scene.writeSong)
+                                    onNavTabToggle(
+                                        Tab.RADIO, scene.radio)
+                                },
+                                label = { Text(scene.label) },
+                            )
+                        }
+                }
             }
         }
         item {
@@ -3189,6 +3306,71 @@ fun MineScreen(
     }
 }
 
+
+/** fix179 应用模块卡（原型01）：圆标+名称说明+内置已安装+开关。 */
+@Composable
+private fun AppModuleCard(
+    badge: String,
+    title: String,
+    description: String,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(tokens.cardRadius),
+        colors = CardDefaults.cardColors(
+            containerColor = tokens.card,
+            contentColor = tokens.onSurface,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .padding(tokens.cardPadding),
+            verticalAlignment =
+                androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement =
+                Arrangement.spacedBy(tokens.itemSpacing),
+        ) {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(
+                        tokens.primary.copy(alpha = 0.18f),
+                        androidx.compose.foundation.shape.CircleShape,
+                    ),
+                contentAlignment =
+                    androidx.compose.ui.Alignment.Center,
+            ) {
+                Text(
+                    badge, fontSize = tokens.itemTitleSize,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.primary,
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing),
+            ) {
+                Text(
+                    title, fontSize = tokens.itemTitleSize,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    description, fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+                Text(
+                    "内置 · 已安装", fontSize = tokens.captionSize,
+                    color = tokens.primary,
+                )
+            }
+            Switch(checked = enabled, onCheckedChange = onToggle)
+        }
+    }
+}
 
 /** 底部菜单拖放排序：长按行拖动，越过半行与相邻项交换。 */
 @Composable

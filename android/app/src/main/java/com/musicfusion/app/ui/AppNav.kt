@@ -96,6 +96,7 @@ enum class Tab(val label: String, val iconRes: Int) {
     MV("MV", com.musicfusion.app.R.drawable.ic_tab_mv),
     KARAOKE("K歌", com.musicfusion.app.R.drawable.ic_tab_karaoke),
     PERFORMANCE("演奏", com.musicfusion.app.R.drawable.ic_tab_performance),
+    WRITESONG("写歌", com.musicfusion.app.R.drawable.ic_tab_writesong),
     RADIO("电台", com.musicfusion.app.R.drawable.ic_tab_radio),
     MINE("设置", com.musicfusion.app.R.drawable.ic_tab_settings),
 }
@@ -286,7 +287,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val tabByKey = mapOf(
         "discover" to Tab.DISCOVER, "library" to Tab.LIBRARY,
         "mv" to Tab.MV, "karaoke" to Tab.KARAOKE,
-        "performance" to Tab.PERFORMANCE, "radio" to Tab.RADIO,
+        "performance" to Tab.PERFORMANCE,
+        "writesong" to Tab.WRITESONG, "radio" to Tab.RADIO,
     )
     val visibleTabs = navSettings.tabOrder.mapNotNull { tabByKey[it] }
         .filter { tab ->
@@ -296,6 +298,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 Tab.MV -> navSettings.mvEnabled
                 Tab.KARAOKE -> navSettings.karaokeEnabled
                 Tab.PERFORMANCE -> navSettings.performanceEnabled
+                Tab.WRITESONG -> navSettings.writeSongEnabled
                 Tab.RADIO -> navSettings.radioEnabled
                 Tab.MINE -> true
             }
@@ -1044,18 +1047,47 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             themeMode = themeSettings.themeMode,
             pluginCount = installedPluginCount.coerceAtLeast(0),
             onSceneChange = { scene ->
-                // 场景落底部菜单开关，未启用按钮直接隐藏
-                container.navSettingsStore
-                    .setDiscoverEnabled(scene.discover)
-                container.navSettingsStore
-                    .setLibraryEnabled(scene.library)
-                container.navSettingsStore.setMvEnabled(scene.mv)
-                container.navSettingsStore
-                    .setKaraokeEnabled(scene.karaoke)
-                container.navSettingsStore
-                    .setPerformanceEnabled(scene.performance)
-                container.navSettingsStore
-                    .setRadioEnabled(scene.radio)
+                // fix179 场景只启用全包内置模块不下载；
+                // 启用失败回退听歌模式可重试
+                runCatching {
+                    container.navSettingsStore
+                        .setDiscoverEnabled(scene.discover)
+                    container.navSettingsStore
+                        .setLibraryEnabled(scene.library)
+                    container.navSettingsStore.setMvEnabled(scene.mv)
+                    container.navSettingsStore
+                        .setKaraokeEnabled(scene.karaoke)
+                    container.navSettingsStore
+                        .setPerformanceEnabled(scene.performance)
+                    container.navSettingsStore
+                        .setWriteSongEnabled(scene.writeSong)
+                    container.navSettingsStore.setRadioEnabled(scene.radio)
+                }.onFailure {
+                    container.navSettingsStore.setDiscoverEnabled(true)
+                    container.navSettingsStore.setMvEnabled(false)
+                    container.navSettingsStore.setKaraokeEnabled(false)
+                    container.navSettingsStore
+                        .setPerformanceEnabled(false)
+                    container.navSettingsStore
+                        .setWriteSongEnabled(false)
+                    container.navSettingsStore.setRadioEnabled(false)
+                }
+            },
+            onModuleToggle = { key, enabled ->
+                when (key) {
+                    "discover" -> container.navSettingsStore
+                        .setDiscoverEnabled(enabled)
+                    "mv" -> container.navSettingsStore
+                        .setMvEnabled(enabled)
+                    "karaoke" -> container.navSettingsStore
+                        .setKaraokeEnabled(enabled)
+                    "performance" -> container.navSettingsStore
+                        .setPerformanceEnabled(enabled)
+                    "writesong" -> container.navSettingsStore
+                        .setWriteSongEnabled(enabled)
+                    "radio" -> container.navSettingsStore
+                        .setRadioEnabled(enabled)
+                }
             },
             onDiscoverSourceChange =
                 container.discoverSourceSettingsStore::set,
@@ -2470,6 +2502,11 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     onNasStatusClick = onNasStatusClick,
                     seedTrackTitle = performanceSeedTitle,
                 )
+                Tab.WRITESONG -> WriteSongScreen(
+                    nasState = nasState,
+                    onNasStatusClick = onNasStatusClick,
+                    settingsDao = container.database.settings(),
+                )
                 Tab.RADIO -> {
                     val stations by container.radioRepository.observeStations()
                         .collectAsState(initial = emptyList())
@@ -2763,6 +2800,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             navKaraokeEnabled = navSettings.karaokeEnabled,
                             navPerformanceEnabled =
                                 navSettings.performanceEnabled,
+                            navWriteSongEnabled =
+                                navSettings.writeSongEnabled,
                             navRadioEnabled = navSettings.radioEnabled,
                             deviceConnection = deviceConnection,
                             pluginSubscription = pluginSubscription,
@@ -3357,6 +3396,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 Tab.PERFORMANCE ->
                                     container.navSettingsStore
                                         .setPerformanceEnabled(enabled)
+                                Tab.WRITESONG ->
+                                    container.navSettingsStore
+                                        .setWriteSongEnabled(enabled)
                                 Tab.RADIO -> container.navSettingsStore
                                     .setRadioEnabled(enabled)
                                 Tab.MINE -> Unit // 设置固定不可关
