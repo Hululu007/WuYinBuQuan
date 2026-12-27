@@ -280,13 +280,27 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                     }
             }
             Spacer(Modifier.height(22.dp))
-            // 状态行预留高度防跳版；插件加载中不再显示该文案
+            // 状态行预留高度防跳版；fix191「正在加载插件…」
+            // 三点跑马灯逐点循环，避免用户以为开屏卡死。
+            var dots by remember { mutableStateOf(1) }
+            LaunchedEffect(status) {
+                dots = 1
+                while (status.endsWith("…")) {
+                    kotlinx.coroutines.delay(400)
+                    dots = dots % 3 + 1
+                }
+            }
+            val statusText = if (status.endsWith("…")) {
+                status.removeSuffix("…") + ".".repeat(dots) +
+                    " ".repeat(3 - dots)
+            } else status
             Box(
                 modifier = Modifier.height(20.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    status, fontSize = 13.sp, color = Color(0xFF8FA6BE),
+                    statusText, fontSize = 13.sp,
+                    color = Color(0xFF8FA6BE),
                     modifier = Modifier.graphicsLayer {
                         alpha = seg(0.92f, 1f)
                     },

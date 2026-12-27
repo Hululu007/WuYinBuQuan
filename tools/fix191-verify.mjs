@@ -1,0 +1,11 @@
+import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
+const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.11"')&&read("android/app/build.gradle.kts").includes("?: 511000"),"v0.5.11/511000");
+const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
+ok(sp.includes('pluginsLoading -> "正在加载插件…"'),"开屏加载插件文案");
+ok(sp.includes("dots = dots % 3 + 1")&&sp.includes("kotlinx.coroutines.delay(400)"),"三点跑马灯逐点循环");
+ok(sp.includes('".".repeat(dots)'),"三点动态渲染");
+ok(sp.includes("statusText"),"状态行用动态文案");
+ok(read("server/src/version.ts").includes('"0.5.11"')&&read("server/src/version.ts").includes('"fix191"'),"期望服务器 v0.5.11");
+ok(read("docs/decisions.md").includes("fix191（v0.5.11"),"decisions 记录");
+console.log(`fix191-verify ${n} 项全过`);
