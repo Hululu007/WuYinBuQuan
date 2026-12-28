@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -2087,6 +2088,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     painter = androidx.compose.ui.res
                                         .painterResource(tab.iconRes),
                                     contentDescription = tab.label,
+                                    // fix230 写歌图标宽而矮，放大一圈
+                                    // （24→30dp），造型坐标不变。
+                                    modifier = Modifier.size(
+                                        if (tab == Tab.WRITESONG) 30.dp
+                                        else 24.dp,
+                                    ),
                                 )
                             },
                             // 仅选中项显示功能文字，未选中只显示图标

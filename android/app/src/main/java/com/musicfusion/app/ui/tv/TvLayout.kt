@@ -178,7 +178,10 @@ fun TvNavRail(
                         painter = androidx.compose.ui.res
                             .painterResource(tab.iconRes),
                         contentDescription = tab.label,
-                        modifier = Modifier.size(34.dp),
+                        // fix230 写歌图标放大一圈（34→42dp），与手机底部同步。
+                        modifier = Modifier.size(
+                            if (tab == Tab.WRITESONG) 42.dp else 34.dp,
+                        ),
                         tint = when {
                             focused -> tokens.onPrimary
                             selected -> tokens.primary

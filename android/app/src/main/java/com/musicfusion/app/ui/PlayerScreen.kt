@@ -527,7 +527,10 @@ private fun ClassicPlayer(
             onToggleCustomize = { customizeOpen = !customizeOpen },
             customizeOpen = customizeOpen)
         // fix156 封面以上整体上移：顶栏下保留 itemSpacing 不重叠
-        Spacer(Modifier.height(tokens.itemSpacing))
+        // fix230 歌名到歌词整体再上移 8dp：只收顶栏下间距，
+        // 歌词区 weight 底部不变，可视化及以下位置不变。
+        Spacer(Modifier.height(
+            maxOf(tokens.itemSpacing - 8.dp, 0.dp)))
         PlayerTitleBlock(state, tokens, muted = tokens.onSurfaceMuted,
             playQuality = playQuality,
             onPlayQualityChange = onPlayQualityChange,
@@ -676,7 +679,9 @@ private fun StagePlayer(
             PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected,
                 onToggleCustomize = { customizeOpen = !customizeOpen },
                 customizeOpen = customizeOpen)
-            Spacer(Modifier.height(tokens.itemSpacing))
+            // fix230 歌名到歌词整体上移 8dp，可视化及以下不变
+            Spacer(Modifier.height(
+                maxOf(tokens.itemSpacing - 8.dp, 0.dp)))
             // fix156 封面以上整体上移
             PlayerTitleBlock(
                 state, tokens,
