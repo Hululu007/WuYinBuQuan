@@ -409,6 +409,13 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     var backupInFlight by remember { mutableStateOf(false) }
     /** fix133 一键还原进行中：导入后自动服务器同步合并。 */
     var oneKeyRestorePending by remember { mutableStateOf(false) }
+    // fix218 向导内从备份还原：不关向导、不切设置页，进度与
+    // 结果回显向导内，成功以 nonce 通知向导自动进下一步/摘要
+    var wizardRestorePending by remember { mutableStateOf(false) }
+    var wizardRestoreMessage by rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
+    var wizardRestoreDoneNonce by remember { mutableStateOf(0) }
     var pluginSyncHints by remember { mutableStateOf<List<String>>(emptyList()) }
     var pluginUpdatableCount by remember { mutableStateOf(0) }
     val scope = container.appScope
@@ -1111,11 +1118,19 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 oneKeyRestorePending = false
                 mineMessage = "已取消一键还原，未做任何更改"
             }
+            if (wizardRestorePending) {
+                wizardRestorePending = false
+                wizardRestoreMessage =
+                    "已取消从备份还原，可重试或点下一步继续"
+            }
             return@rememberLauncherForActivityResult
         }
         scope.launch {
             mineMessage = "正在导入插件备份…"
-            mineMessage = runCatching {
+            if (wizardRestorePending) {
+                wizardRestoreMessage = "正在导入插件备份…"
+            }
+            val restoreResult = runCatching {
                 val text = withContext(Dispatchers.IO) {
                     readBackupText(context, uri)
                 }
@@ -1215,6 +1230,15 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     importNote
                 }
             }.getOrElse { "备份导入失败：${it.message ?: "未知错误"}" }
+            mineMessage = restoreResult
+            if (wizardRestorePending) {
+                wizardRestorePending = false
+                wizardRestoreMessage = restoreResult
+                // 成功才自动进下一步/摘要；失败留在本步可重试
+                if (!restoreResult.startsWith("备份导入失败")) {
+                    wizardRestoreDoneNonce++
+                }
+            }
         }
     }
 
@@ -1259,6 +1283,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             themeStyle = themeSettings.themeStyle,
             themeMode = themeSettings.themeMode,
             pluginCount = installedPluginCount.coerceAtLeast(0),
+            restoreMessage = wizardRestoreMessage,
+            restoreDoneNonce = wizardRestoreDoneNonce,
             onSceneChange = { scene ->
                 // fix179 场景只启用全包内置模块不下载；
                 // 启用失败回退听歌模式可重试
@@ -1333,8 +1359,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 localBundleLauncher.launch(arrayOf("*/*"))
             },
             onImportBackup = {
-                finishWizard()
-                current = Tab.MINE
+                // fix218 留在向导内还原：wizardOpen 闩锁防插件
+                // 数>0 后自动弹条件失效，不 finish、不切设置页，
+                // 进度回显向导，成功自动进下一步/摘要
+                wizardOpen = true
+                wizardRestorePending = true
+                wizardRestoreMessage = "请选择加密备份文件…"
                 pluginBackupImportLauncher.launch(arrayOf("*/*"))
             },
             onFinish = finishWizard,

@@ -19,6 +19,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -181,8 +182,8 @@ private val WIZARD_STEP_TITLES = listOf(
 /**
  * 向导弹窗宿主：状态全走回调落现有 stores，AppNav 接线。
  * onFinish 在完成/整包跳过时调用（落 wizard.done）；
- * 欢迎步登录/还原与来源步导入走现有 launchers 后关向导，
- * 同样算完成不再自动弹（设置里可重跑）。
+ * fix218 从备份还原留在向导内：进度回显本弹窗，成功
+ * 自动进下一步（NAS/备份步则进配置摘要），不跳设置页。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -193,6 +194,10 @@ fun OnboardingWizardDialog(
     themeStyle: ThemeStyle,
     themeMode: ThemeMode,
     pluginCount: Int,
+    /** fix218 向导内还原进度/结果（null 不显示）。 */
+    restoreMessage: String? = null,
+    /** fix218 还原成功信号：递增即自动进下一步/摘要。 */
+    restoreDoneNonce: Int = 0,
     onSceneChange: (WizardScene) -> Unit,
     onModuleToggle: (String, Boolean) -> Unit = { _, _ -> },
     onDiscoverSourceChange: (DiscoverSourceSettings) -> Unit,
@@ -218,6 +223,11 @@ fun OnboardingWizardDialog(
     val scene = WizardScene.entries
         .firstOrNull { it.name == sceneName } ?: WizardScene.FULL
     val lastStep = WIZARD_STEP_TITLES.lastIndex
+    // fix218 还原成功自动继续：来源步进主题步，NAS/备份步
+    // 进配置摘要；失败不发信号，留在本步看结果可重试
+    LaunchedEffect(restoreDoneNonce) {
+        if (restoreDoneNonce > 0 && step < lastStep) step++
+    }
     AlertDialog(
         // 点外部/返回键等同跳过保留默认，不再自动弹
         onDismissRequest = onFinish,
@@ -246,6 +256,9 @@ fun OnboardingWizardDialog(
                 verticalArrangement =
                     Arrangement.spacedBy(tokens.itemSpacing),
             ) {
+                if (restoreMessage != null) {
+                    WizardBodyText(restoreMessage)
+                }
                 when (step) {
                     0 -> WizardSceneStep(
                         scene = scene,

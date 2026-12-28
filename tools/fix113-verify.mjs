@@ -13,8 +13,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.37"') && gradle.includes("?: 537000"),
-  "version 0.5.6/537000");
+ok(gradle.includes('?: "0.5.38"') && gradle.includes("?: 538000"),
+  "version 0.5.6/538000");
 const nav = read(
   "android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 ok(!nav.includes("plugins/*.js") &&

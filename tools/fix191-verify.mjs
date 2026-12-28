@@ -1,11 +1,11 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.37"')&&read("android/app/build.gradle.kts").includes("?: 537000"),"v0.5.17/537000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.38"')&&read("android/app/build.gradle.kts").includes("?: 538000"),"v0.5.17/538000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(sp.includes('pluginsLoading -> "正在加载插件…"'),"开屏加载插件文案");
 ok(sp.includes("dots = dots % 6 + 1")&&sp.includes("kotlinx.coroutines.delay(600)"),"六点省略号跑马灯逐点循环(fix192)");
 ok(sp.includes('"·".repeat(dots)'),"六点动态渲染");
 ok(sp.includes("status.removeSuffix"),"状态行用动态文案");
-ok(read("server/src/version.ts").includes('"0.5.37"')&&read("server/src/version.ts").includes('"fix217"'),"期望服务器 v0.5.17");
+ok(read("server/src/version.ts").includes('"0.5.38"')&&read("server/src/version.ts").includes('"fix218"'),"期望服务器 v0.5.17");
 ok(read("docs/decisions.md").includes("fix191（v0.5.11"),"decisions 记录");
 console.log(`fix191-verify ${n} 项全过`);

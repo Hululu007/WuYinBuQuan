@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.37"') &&
-  read("android/app/build.gradle.kts").includes("?: 537000"), "version 0.5.37/537000");
-ok(read("server/src/version.ts").includes('"0.5.37"') &&
-  read("server/src/version.ts").includes('"fix217"'), "期望服务器 v0.5.37/fix217");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.38"') &&
+  read("android/app/build.gradle.kts").includes("?: 538000"), "version 0.5.38/538000");
+ok(read("server/src/version.ts").includes('"0.5.38"') &&
+  read("server/src/version.ts").includes('"fix218"'), "期望服务器 v0.5.38/fix217");
 const screen = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 ok(screen.includes("pullDistance.toDp()") && screen.includes(".offset(y ="),
   "下拉内容跟随手指移动");

@@ -1,7 +1,7 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.37"')&&read("android/app/build.gradle.kts").includes("?: 537000"),"v0.5.17/537000");
-ok(read("server/src/version.ts").includes('"0.5.37"')&&read("server/src/version.ts").includes('"fix217"'),"期望服务器 v0.5.17");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.38"')&&read("android/app/build.gradle.kts").includes("?: 538000"),"v0.5.17/538000");
+ok(read("server/src/version.ts").includes('"0.5.38"')&&read("server/src/version.ts").includes('"fix218"'),"期望服务器 v0.5.17");
 ok(read("docs/decisions.md").includes("fix196（v0.5.16"),"decisions 记录");
 // ① 原生开屏图标透明底：ic_launcher_foreground 须 RGBA（PNG color type 6），
 // 旧版 RGB 不透明方图在 Android12+ 开屏成方形黑框；logo_splash 同样 RGBA
