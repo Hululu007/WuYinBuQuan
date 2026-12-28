@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -180,6 +181,8 @@ data class DiscoverUiState(
     val chartLoadedPluginCount: Int = 0,
     val chartTotalPluginCount: Int = 0,
     val mvsLoading: Boolean = false,
+    /** fix211 发现页下拉刷新中（绕缓存拉新三段）。 */
+    val discoverRefreshing: Boolean = false,
     /** MV 推荐横滑（插件有数据才显示，点卡直接播 MV）。 */
     val mvRecommendations: List<MvCardUi> = emptyList(),
     /** 榜单卡片墙（全部=交错，单插件=全部榜单；点卡进详情不展开）。 */
@@ -391,6 +394,8 @@ fun DiscoverScreen(
     onOpenChart: (Int) -> Unit = {},
     /** fix134 榜单加载失败/为空重试。 */
     onRetryCharts: () -> Unit = {},
+    /** fix211 下拉刷新：绕缓存更新推荐歌单/MV/榜单。 */
+    onRefreshDiscover: () -> Unit = {},
     /** 查看全部榜单（单平台超过六个）进单独页 / 返回。 */
     onOpenAllCharts: () -> Unit = {},
     onCloseAllCharts: () -> Unit = {},
@@ -596,9 +601,78 @@ fun DiscoverScreen(
                     1 + (visibleChartCards.size + 1) / 2 +
                         (if (showAllChartsButton ||
                             showMoreChartsButton) 1 else 0) else 0)
+        // fix211 下拉刷新：列表在顶部继续下拉累计距离，
+        // 松手过阈值绕缓存更新推荐歌单/MV/榜单，顶部指示
+        var pullDistance by remember { mutableStateOf(0f) }
+        val pullThresholdPx = with(
+            androidx.compose.ui.platform.LocalDensity.current) {
+            72.dp.toPx()
+        }
+        val pullConnection = remember {
+            object : androidx.compose.ui.input.nestedscroll
+                .NestedScrollConnection {
+                override fun onPostScroll(
+                    consumed: androidx.compose.ui.geometry.Offset,
+                    available: androidx.compose.ui.geometry.Offset,
+                    source: androidx.compose.ui.input.nestedscroll
+                        .NestedScrollSource,
+                ): androidx.compose.ui.geometry.Offset {
+                    val atTop = listState.firstVisibleItemIndex == 0 &&
+                        listState.firstVisibleItemScrollOffset == 0
+                    if (atTop && available.y > 0f) {
+                        pullDistance = (pullDistance + available.y)
+                            .coerceAtMost(pullThresholdPx * 1.6f)
+                    } else if (available.y < 0f && pullDistance > 0f) {
+                        pullDistance = (pullDistance + available.y)
+                            .coerceAtLeast(0f)
+                    }
+                    return androidx.compose.ui.geometry.Offset.Zero
+                }
+
+                override suspend fun onPreFling(
+                    available: androidx.compose.ui.geometry.Velocity,
+                ): androidx.compose.ui.geometry.Velocity {
+                    if (pullDistance >= pullThresholdPx &&
+                        !state.discoverRefreshing) {
+                        onRefreshDiscover()
+                    }
+                    pullDistance = 0f
+                    return androidx.compose.ui.geometry.Velocity.Zero
+                }
+            }
+        }
         Box(modifier = Modifier.fillMaxSize()) {
+        if (state.discoverRefreshing || pullDistance > 0f) {
+            Row(
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .androidx.compose.ui.zIndex(1f)
+                    .padding(top = tokens.chipSpacing)
+                    .background(tokens.card, RoundedCornerShape(999.dp))
+                    .padding(
+                        horizontal = tokens.cardPadding,
+                        vertical = tokens.chipSpacing),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = tokens.primary, strokeWidth = 2.dp)
+                Text(
+                    if (state.discoverRefreshing) "正在更新歌单/MV/榜单…"
+                    else if (pullDistance >= pullThresholdPx)
+                        "松手刷新"
+                    else "下拉刷新",
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+            }
+        }
         LazyColumn(
             state = listState,
+            modifier = Modifier.fillMaxSize()
+                .androidx.compose.ui.input.nestedscroll
+                .nestedScroll(pullConnection),
             // 底部留出透明播放条高度，末尾内容可滚动到播放条上方完整点按
             contentPadding = PaddingValues(bottom = if (miniPlayerVisible) 76.dp else tokens.screenPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),

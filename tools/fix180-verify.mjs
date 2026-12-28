@@ -1,7 +1,7 @@
 import assert from "node:assert";import{readFileSync,readdirSync,statSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
 const g=read("android/app/build.gradle.kts");
-ok(g.includes('?: "0.5.30"')&&g.includes("?: 530000"),"v0.5.2/530000 里程碑版");
+ok(g.includes('?: "0.5.31"')&&g.includes("?: 531000"),"v0.5.2/531000 里程碑版");
 ok(!g.includes("0.4."+"92")&&!g.includes("492"+"000"),"旧 v0.4.92 已清");
 for(const p of ["README.md","docs/decisions.md"]){const t=read(p);
  ok(t.includes("v0.5")&&t.includes("v0.6 MV")&&t.includes("v0.10 电台")&&t.includes("v1.0 全模块齐"),p+" 里程碑路线");

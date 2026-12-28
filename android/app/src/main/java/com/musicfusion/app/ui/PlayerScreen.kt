@@ -1871,6 +1871,10 @@ private fun CustomizePanel(
                         VisualizerEffect.WAVE -> "波形"
                         VisualizerEffect.MIRROR_WAVE -> "镜像波形"
                         VisualizerEffect.CIRCULAR -> "声波圈"
+                        VisualizerEffect.LEGACY_MIRROR_FILL ->
+                            "镜像波形·旧版填充"
+                        VisualizerEffect.LEGACY_BARS -> "频谱柱·旧版方柱"
+                        VisualizerEffect.LEGACY_WAVE_LINE -> "波形线·旧版"
                     },
                 )
                 FlowRow(horizontalArrangement =
@@ -1881,6 +1885,10 @@ private fun CustomizePanel(
                         VisualizerEffect.WAVE to "波形",
             VisualizerEffect.MIRROR_WAVE to "镜像波形",
                         VisualizerEffect.CIRCULAR to "声波圈",
+                        VisualizerEffect.LEGACY_MIRROR_FILL to
+                            "镜像波形·旧版填充",
+                        VisualizerEffect.LEGACY_BARS to "频谱柱·旧版方柱",
+                        VisualizerEffect.LEGACY_WAVE_LINE to "波形线·旧版",
                     ).forEach { (effect, label) ->
                         CustomizeOptionCard(
                             tokens, label,
@@ -2222,6 +2230,41 @@ private fun VisualizerPreview(
                         center.x + kotlin.math.cos(a) * w * 0.42f,
                         center.y + kotlin.math.sin(a) * w * 0.42f))
                 }
+            }
+            VisualizerEffect.LEGACY_MIRROR_FILL -> {
+                val path = androidx.compose.ui.graphics.Path()
+                val hs = listOf(0.2f, 0.6f, 1f, 0.45f, 0.8f, 0.3f)
+                hs.forEachIndexed { i, frac ->
+                    val x = w * (0.08f + i * 0.17f)
+                    if (i == 0) path.moveTo(x, h * (0.5f - frac * 0.4f))
+                    else path.lineTo(x, h * (0.5f - frac * 0.4f))
+                }
+                for (i in hs.indices.reversed()) {
+                    path.lineTo(w * (0.08f + i * 0.17f),
+                        h * (0.5f + hs[i] * 0.4f))
+                }
+                path.close()
+                drawPath(path, tokens.primary)
+            }
+            VisualizerEffect.LEGACY_BARS -> {
+                val heights = listOf(0.35f, 0.7f, 1f, 0.55f, 0.85f, 0.45f)
+                heights.forEachIndexed { i, frac ->
+                    drawRect(tokens.primary,
+                        topLeft = Offset(w * (0.12f + i * 0.145f),
+                            h * (0.85f - frac * 0.65f)),
+                        size = androidx.compose.ui.geometry.Size(
+                            7f, h * frac * 0.65f))
+                }
+            }
+            VisualizerEffect.LEGACY_WAVE_LINE -> {
+                val path = androidx.compose.ui.graphics.Path()
+                for (i in 0..40) {
+                    val x = w * i / 40f
+                    val y = h * 0.5f +
+                        kotlin.math.sin(i / 40f * 6.28f * 2f) * h * 0.3f
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, tokens.primary, style = Stroke(width = 3f))
             }
             null -> drawLine(
                 tokens.onSurfaceMuted.copy(alpha = 0.5f),

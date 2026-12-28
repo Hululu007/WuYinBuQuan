@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import com.musicfusion.app.player.SpectrumFrameState
@@ -87,6 +88,9 @@ val VisualizerEffect.label: String
         VisualizerEffect.WAVE -> "波形"
         VisualizerEffect.MIRROR_WAVE -> "镜像波形"
         VisualizerEffect.CIRCULAR -> "环形"
+        VisualizerEffect.LEGACY_MIRROR_FILL -> "镜像波形·旧版填充"
+        VisualizerEffect.LEGACY_BARS -> "频谱柱·旧版方柱"
+        VisualizerEffect.LEGACY_WAVE_LINE -> "波形线·旧版"
     }
 
 /** 波形包络点数（绘制密度，与帧 PCM 长度无关）。 */
@@ -185,6 +189,14 @@ fun VisualizerView(
                     spectrumState, clamped, barStart, barEnd,
                     peakColor, baselineColor,
                 )
+                VisualizerEffect.LEGACY_MIRROR_FILL ->
+                    drawLegacyMirrorFill(
+                        envelope, barStart, barEnd, baselineColor)
+                VisualizerEffect.LEGACY_BARS -> drawLegacyBars(
+                    spectrumState, barStart, barEnd, baselineColor)
+                VisualizerEffect.LEGACY_WAVE_LINE ->
+                    drawLegacyWaveLine(
+                        envelope, barStart, barEnd, baselineColor)
             }
         }
         // fix100 无真实数据只呈静默基线，不再叠占位文案
@@ -465,6 +477,87 @@ private fun DrawScope.drawCircularBars(
             )
         }
     }
+}
+
+/**
+ * fix211 旧版填充镜像波形：PCM 包络绝对峰值上下对称平滑
+ * 剪影填充（旧截图式），横向渐变；无数据只中线不伪造。
+ */
+private fun DrawScope.drawLegacyMirrorFill(
+    envelope: List<WaveformEnvelopePoint>,
+    startColor: Color, endColor: Color, baselineColor: Color,
+) {
+    if (size.width <= 0f || size.height <= 0f) return
+    val centerY = size.height / 2f
+    drawLine(baselineColor, Offset(0f, centerY),
+        Offset(size.width, centerY), strokeWidth = 1f)
+    if (envelope.isEmpty()) return
+    val amplitude = size.height / 2f
+    val slot = size.width / envelope.size
+    fun half(i: Int): Float {
+        val p = envelope[i]
+        val peak = max(kotlin.math.abs(p.max.toFloat()),
+            kotlin.math.abs(p.min.toFloat())).coerceIn(0f, 1f)
+        return max(peak * amplitude, 1f)
+    }
+    val path = Path()
+    envelope.indices.forEach { i ->
+        val x = (i + 0.5f) * slot
+        if (i == 0) path.moveTo(x, centerY - half(i))
+        else path.lineTo(x, centerY - half(i))
+    }
+    for (i in envelope.indices.reversed()) {
+        path.lineTo((i + 0.5f) * slot, centerY + half(i))
+    }
+    path.close()
+    drawPath(path, brush = Brush.horizontalGradient(
+        listOf(startColor, endColor)))
+}
+
+/** fix211 旧版方柱频谱：直角方柱、无峰值帽、底对齐。 */
+private fun DrawScope.drawLegacyBars(
+    state: SpectrumFrameState,
+    startColor: Color, endColor: Color, baselineColor: Color,
+) {
+    val count = state.values.size
+    if (count == 0 || size.width <= 0f || size.height <= 0f) return
+    drawLine(baselineColor, Offset(0f, size.height),
+        Offset(size.width, size.height), strokeWidth = 1f)
+    val slot = size.width / count
+    val barWidth = max(1f, slot * 0.7f)
+    for (i in 0 until count) {
+        val v = state.values[i].toFloat().coerceIn(0f, 1f)
+        val h = max(v * size.height, 2f)
+        drawRect(
+            color = barColor(startColor, endColor, i, count),
+            topLeft = Offset(i * slot + (slot - barWidth) / 2f,
+                size.height - h),
+            size = Size(barWidth, h),
+        )
+    }
+}
+
+/** fix211 旧版波形线：包络峰值连成一条连续折线。 */
+private fun DrawScope.drawLegacyWaveLine(
+    envelope: List<WaveformEnvelopePoint>,
+    startColor: Color, endColor: Color, baselineColor: Color,
+) {
+    if (size.width <= 0f || size.height <= 0f) return
+    val centerY = size.height / 2f
+    drawLine(baselineColor, Offset(0f, centerY),
+        Offset(size.width, centerY), strokeWidth = 1f)
+    if (envelope.isEmpty()) return
+    val amplitude = size.height / 2f
+    val slot = size.width / envelope.size
+    val path = Path()
+    envelope.forEachIndexed { i, p ->
+        val x = (i + 0.5f) * slot
+        val y = centerY -
+            p.max.toFloat().coerceIn(-1f, 1f) * amplitude
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    drawPath(path, brush = Brush.horizontalGradient(
+        listOf(startColor, endColor)), style = Stroke(width = 3f))
 }
 
 // ---- 演示模式合成数据（仅 demoMode 开启时用，画面明示标注） ----

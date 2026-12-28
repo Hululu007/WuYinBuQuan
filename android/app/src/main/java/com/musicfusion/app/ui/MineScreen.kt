@@ -333,8 +333,12 @@ fun MineScreen(
         "fix203-expandPlayQualityCard", defaultExpanded = true)
     var expandPlaybackSettingsCard by rememberPersistedExpand(
         "fix203-expandPlaybackSettingsCard", defaultExpanded = true)
-    var expandAboutVersion by rememberPersistedExpand("fix135-expandAboutVersion")
-    var expandLicenseCard by rememberPersistedExpand("fix135-expandLicenseCard")
+    // fix211 设置›关于内容默认展开（新键，旧收起持久值不
+    // 覆盖），伸缩保留仍可手动收起
+    var expandAboutVersion by rememberPersistedExpand(
+        "fix211-expandAboutVersion", defaultExpanded = true)
+    var expandLicenseCard by rememberPersistedExpand(
+        "fix211-expandLicenseCard", defaultExpanded = true)
     var showImportFileChooser by remember { mutableStateOf(false) }
     var showConnect by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<InstalledPlugin?>(null) }
@@ -505,6 +509,9 @@ fun MineScreen(
             SettingsPage.DEVICES, sectionBase + 1),
         SettingsEntry("版本与更新", "设置 › 关于",
             "版本 更新 关于 版本号 appVersion", SettingsPage.ABOUT, sectionBase + 1),
+        SettingsEntry("GitHub 仓库", "设置 › 关于",
+            "GitHub 仓库地址 源码 github.com/shanmuxin86/WuYinBuQuan",
+            SettingsPage.ABOUT, sectionBase + 1),
         SettingsEntry("开源许可", "设置 › 关于",
             "开源 许可 AGPL 许可证", SettingsPage.ABOUT, sectionBase + 2),
         SettingsEntry("法律声明", "设置 › 关于 › 法律声明",
@@ -985,6 +992,54 @@ fun MineScreen(
                         color = tokens.onSurfaceMuted,
                     )
                     }
+                }
+            }
+        }
+        item {
+            // fix211 GitHub 仓库地址单独一项（版本与更新下面）：
+            // 点击系统跳转，装有 GitHub App 进已登录页，
+            // 未装/未登录进浏览器登录页
+            val repoContext =
+                androidx.compose.ui.platform.LocalContext.current
+            Card(
+                onClick = {
+                    runCatching {
+                        repoContext.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(
+                                    "https://github.com/" +
+                                        "shanmuxin86/WuYinBuQuan"),
+                            ),
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(tokens.cardPadding),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment =
+                        androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "GitHub 仓库",
+                            fontSize = tokens.sectionTitleSize,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "github.com/shanmuxin86/WuYinBuQuan",
+                            fontSize = tokens.captionSize,
+                            color = tokens.primary,
+                        )
+                    }
+                    Text(
+                        "›", fontSize = tokens.sectionTitleSize,
+                        color = tokens.onSurfaceMuted,
+                    )
                 }
             }
         }
@@ -3866,11 +3921,16 @@ private fun FavoritePluginsEditor(
     onChange: (DiscoverSourceSettings) -> Unit,
 ) = FavoriteEditor(
     names = names,
+    // fix211 已停用/失效但仍在自定义常用名单里的插件也要
+    // 显示出来可取消勾选（旧口径被 effectiveFavorites 过滤
+    // 掉、名单里残留却无处移除）
     favorites = com.musicfusion.app.settings.SearchPriority
         .effectiveFavorites(
             names, settings.favoritePlugins,
             settings.favoritesCustomized,
-        ),
+        ) + if (settings.favoritesCustomized)
+            settings.favoritePlugins.filter { it !in names }
+        else emptyList(),
     max = 8,
     customized = settings.favoritesCustomized,
     emptyText = "暂无可搜索插件，导入后可在此勾选常用",
@@ -3898,7 +3958,9 @@ private fun ChartFavoritesEditor(
         .effectiveFavorites(
             names, settings.chartFavoritePlugins,
             settings.chartFavoritesCustomized,
-        ),
+        ) + if (settings.chartFavoritesCustomized)
+            settings.chartFavoritePlugins.filter { it !in names }
+        else emptyList(),
     max = 6,
     customized = settings.chartFavoritesCustomized,
     emptyText = "暂无已启用插件，导入后可在此勾选榜单常用",
@@ -3937,7 +3999,7 @@ private fun FavoriteEditor(
     }
     fun save(list: List<String>) =
         onSave(list.distinct().take(max))
-    if (names.isEmpty()) {
+    if (names.isEmpty() && localOrder.isEmpty()) {
         Text(
             emptyText,
             fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
@@ -3997,13 +4059,19 @@ private fun FavoriteEditor(
             ) {
                 Text("≡", modifier = Modifier.padding(end = 10.dp))
                 Text(
-                    name, fontSize = tokens.bodySize,
+                    // fix211 失效/已停用插件明示，仍可取消勾选移除
+                    if (name in names) name
+                    else "$name（已停用/失效）",
+                    fontSize = tokens.bodySize,
                     modifier = Modifier.weight(1f),
                 )
                 Checkbox(
                     checked = true,
                     onCheckedChange = {
-                        save(localOrder.filter { it != name })
+                        // fix211 先更新本地名单再保存，取消立即
+                        // 生效不依赖上层状态回流重组
+                        localOrder = localOrder.filter { it != name }
+                        save(localOrder)
                     },
                 )
             }
@@ -4014,7 +4082,7 @@ private fun FavoriteEditor(
         label = { Text(searchLabel) },
         singleLine = true, modifier = Modifier.fillMaxWidth(),
     )
-    val others = names.filter { it !in favorites }
+    val others = names.filter { it !in localOrder }
         .filter {
             query.isBlank() ||
                 it.contains(query.trim(), ignoreCase = true)
@@ -4031,8 +4099,11 @@ private fun FavoriteEditor(
             )
             Checkbox(
                 checked = false,
-                enabled = favorites.size < max,
-                onCheckedChange = { save(favorites + name) },
+                enabled = localOrder.size < max,
+                onCheckedChange = {
+                    localOrder = localOrder + name
+                    save(localOrder)
+                },
             )
         }
     }
@@ -4040,7 +4111,7 @@ private fun FavoriteEditor(
         "还有 ${others.size - 30} 个，输入关键词过滤",
         fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
     )
-    if (favorites.size >= max) Text(
+    if (localOrder.size >= max) Text(
         "已满 $max 个，先取消一个再添加",
         fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
     )
@@ -4275,6 +4346,9 @@ private fun AppearanceEditor(
             VisualizerEffect.WAVE to "波形",
             VisualizerEffect.MIRROR_WAVE to "镜像波形",
             VisualizerEffect.CIRCULAR to "声波圈",
+            VisualizerEffect.LEGACY_MIRROR_FILL to "镜像波形·旧版填充",
+            VisualizerEffect.LEGACY_BARS to "频谱柱·旧版方柱",
+            VisualizerEffect.LEGACY_WAVE_LINE to "波形线·旧版",
         ).forEach { (effect, label) ->
             FilterChip(
                 selected = visualizerSettings.enabled &&
@@ -4414,6 +4488,9 @@ private fun AppearanceEditor(
             VisualizerEffect.WAVE to "波形",
             VisualizerEffect.MIRROR_WAVE to "镜像波形",
             VisualizerEffect.CIRCULAR to "声波圈",
+            VisualizerEffect.LEGACY_MIRROR_FILL to "镜像波形·旧版填充",
+            VisualizerEffect.LEGACY_BARS to "频谱柱·旧版方柱",
+            VisualizerEffect.LEGACY_WAVE_LINE to "波形线·旧版",
         ).forEach { (effect, label) ->
             FilterChip(
                 selected = binding.vizEnabled == true && binding.vizEffect == effect,

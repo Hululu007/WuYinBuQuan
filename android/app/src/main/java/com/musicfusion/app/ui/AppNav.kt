@@ -2036,6 +2036,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         nasState = nasState,
                     ),
                     onRetryCharts = container.discoverViewModel::retryCharts,
+                    onRefreshDiscover =
+                        container.discoverViewModel::refreshDiscover,
                     onKeywordChange = container.discoverViewModel::onKeywordChange,
                     onSearch = container.discoverViewModel::onSearch,
                     onClearSearch = container.discoverViewModel::clearSearch,

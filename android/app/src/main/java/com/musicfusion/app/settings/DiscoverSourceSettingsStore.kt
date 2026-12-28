@@ -88,40 +88,29 @@ class DiscoverSourceSettingsStore(
             else DiscoverSourceSettings()
         userChanged = true
         _state.update { safe }
-        persist(KEY_ALL, safe.showAll)
-        persist(KEY_LOCAL, safe.showLocal)
-        persist(KEY_NAS, safe.showNas)
-        persist(KEY_ONLINE, safe.showOnline)
-        persist(KEY_MV_PREVIEW, safe.mvPreviewEnabled)
-        persist(KEY_COMMON_FIRST, safe.commonFirstEnabled)
-        persist(KEY_FAVORITES_CUSTOM, safe.favoritesCustomized)
-        persist(KEY_CHART_FAVORITES_CUSTOM, safe.chartFavoritesCustomized)
+        // fix211 全部键同一协程顺序落盘：旧口径每键各起协程，
+        // 快速勾选/取消时旧写可能后完成覆盖新值，取消勾选
+        // 重进设置又恢复（失效插件常用取消不掉）
         scope.launch {
             runCatching {
+                dao.put(AppSettingRow(KEY_ALL, safe.showAll.toString()))
+                dao.put(AppSettingRow(KEY_LOCAL, safe.showLocal.toString()))
+                dao.put(AppSettingRow(KEY_NAS, safe.showNas.toString()))
+                dao.put(AppSettingRow(KEY_ONLINE, safe.showOnline.toString()))
                 dao.put(AppSettingRow(
-                    KEY_CHART_FAVORITES,
-                    safe.chartFavoritePlugins.joinToString("\u0001"),
-                ))
-            }
-        }
-        scope.launch {
-            runCatching {
+                    KEY_MV_PREVIEW, safe.mvPreviewEnabled.toString()))
                 dao.put(AppSettingRow(
-                    KEY_FAVORITES,
-                    safe.favoritePlugins.joinToString("\u0001"),
-                ))
-            }
-        }
-        scope.launch {
-            runCatching {
+                    KEY_COMMON_FIRST, safe.commonFirstEnabled.toString()))
+                dao.put(AppSettingRow(KEY_FAVORITES_CUSTOM,
+                    safe.favoritesCustomized.toString()))
+                dao.put(AppSettingRow(KEY_CHART_FAVORITES_CUSTOM,
+                    safe.chartFavoritesCustomized.toString()))
+                dao.put(AppSettingRow(KEY_CHART_FAVORITES,
+                    safe.chartFavoritePlugins.joinToString("\u0001")))
+                dao.put(AppSettingRow(KEY_FAVORITES,
+                    safe.favoritePlugins.joinToString("\u0001")))
                 dao.put(AppSettingRow(KEY_ORDER, safe.order.joinToString(",")))
             }
-        }
-    }
-
-    private fun persist(key: String, value: Boolean) {
-        scope.launch {
-            runCatching { dao.put(AppSettingRow(key, value.toString())) }
         }
     }
 

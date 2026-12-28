@@ -572,7 +572,28 @@ class DiscoverViewModel(
     private var onlineJob: Job? = null
     private var onlineKey: String? = null
 
-    fun loadOnlineSection() {
+    /**
+     * fix211 发现页下拉刷新：清插件内存缓存与落盘缓存套用，
+     * 强制重拉推荐歌单/MV推荐/榜单三段更新资源；旧口径
+     * 6 小时落盘缓存时效内歌单总固定、无手动刷新入口。
+     * 刷新完成三段落盘新缓存，指示随 discoverRefreshing。
+     */
+    fun refreshDiscover() {
+        if (_state.value.discoverRefreshing) return
+        onlineCaches.clear()
+        diskCacheRoot = null
+        onlineJob?.cancel()
+        onlineKey = null
+        _state.update { it.copy(discoverRefreshing = true) }
+        loadOnlineSection(forceRefresh = true)
+        // 插件未恢复/无插件时 loadOnlineSection 直接返回，
+        // 指示不能悬挂
+        if (onlineJob?.isActive != true) {
+            _state.update { it.copy(discoverRefreshing = false) }
+        }
+    }
+
+    fun loadOnlineSection(forceRefresh: Boolean = false) {
         // fix198 恢复未完成不启动在线聚合（缓存先显），避免与
         // 恢复 4 路抢 CPU；恢复完 refreshSources 再进来启动
         if (!pluginManager.pluginsRestored) return
@@ -598,7 +619,8 @@ class DiscoverViewModel(
         // 空加载，恢复完成后 refreshSources 再进来判定缓存/刷新
         if (plugins.isEmpty() && !pluginManager.pluginsRestored) return
         // fix151 缓存时效内且签名未变：直接套用，不重跑全部插件
-        if (selected == null && tryApplyDiskCache(plugins)) {
+        if (!forceRefresh && selected == null &&
+            tryApplyDiskCache(plugins)) {
             onlineKey = key
             return
         }
@@ -1035,6 +1057,10 @@ class DiscoverViewModel(
                         }
                     }
                 }
+            }
+            // fix211 下拉刷新指示在三段全部完成后收起
+            if (onlineKey == key) {
+                _state.update { it.copy(discoverRefreshing = false) }
             }
         }
     }

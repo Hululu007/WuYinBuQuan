@@ -35,6 +35,12 @@ enum class VisualizerEffect(val wire: String) {
     // fix208 恢复旧版镜像波形：上下对称蓝绿渐变（用户旧截图）
     MIRROR_WAVE("mirror_wave"),
     CIRCULAR("circular"),
+    // fix211 旧版样式追加回来逐个试（保留全部现有样式不删，
+    // 用户试完保留好的、不要的再删）：旧版填充镜像波形
+    // （平滑剪影）、旧版方柱频谱、旧版波形线
+    LEGACY_MIRROR_FILL("legacy_mirror_fill"),
+    LEGACY_BARS("legacy_bars"),
+    LEGACY_WAVE_LINE("legacy_wave_line"),
     ;
 
     companion object {
