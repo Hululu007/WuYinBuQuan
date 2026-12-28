@@ -15,13 +15,13 @@ const gradle = read("android/app/build.gradle.kts");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.50"') && gradle.includes("?: 550000"),
+ok(gradle.includes('?: "0.5.51"') && gradle.includes("?: 551000"),
   "version 0.5.6/548000");
 
 const priority = read(base + "settings/SearchPriority.kt");
 ok(priority.includes('"网易云", "汽水", "QQ", "酷狗"'),
   "默认常用网易云第一");
-ok(priority.includes("TIER1_MAX = 6"), "第一梯队封顶 6");
+ok(priority.includes("TIER1_MAX = Int.MAX_VALUE"), "fix231 勾选不限数量");
 ok(priority.includes("fun tiers") && priority.includes("fun ordered"),
   "两梯队+全站顺序纯逻辑");
 

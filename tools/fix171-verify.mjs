@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.50"')&&read("android/app/build.gradle.kts").includes("?: 550000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.51"')&&read("android/app/build.gradle.kts").includes("?: 551000"),"version 0.5.6/548000");
 const eng=read("android/app/src/main/java/com/musicfusion/app/plugin/PluginEngine.kt");
 ok(eng.includes("fun isMvMusicPlatform")&&eng.includes('name.contains("音悦台")'),"音悦台MV本体识别");
 ok(eng.includes("fun PluginManifest.resourceLabels()")&&eng.includes('add("歌曲")')&&eng.includes('add("MV")')&&eng.includes('add("K歌")')&&eng.includes('add("电台")'),"资源标记歌曲/MV/K歌/电台有才标");

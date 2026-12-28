@@ -21,22 +21,22 @@ internal fun bestDefaultMatch(names: List<String>, key: String): String? {
 
 object SearchPriority {
     /** 默认常用匹配词（按序，插件名包含即命中，每词取首个）。 */
-    // fix217 默认常用6个同序：网易云/汽水/QQ/酷狗/拾光酷我/拾光咪咕
+    // fix231 默认常用6个同序（用户定）：网易云/汽水/QQ/酷狗/哔哩/咪咕
     val DEFAULT_FAVORITE_KEYS = listOf(
-        "网易云", "汽水", "QQ", "酷狗", "拾光·酷我", "拾光·咪咕",
+        "网易云", "汽水", "QQ", "酷狗", "哔哩", "咪咕",
     )
 
-    /** 第一梯队上限：太多又回到拥塞，常用贵精不贵多。 */
-    const val TIER1_MAX = 6
+    /** fix231 勾选数量不限（任意数量参与优先搜索）。 */
+    const val TIER1_MAX = Int.MAX_VALUE
 
     /** 未自定义时按默认词从已装插件名里挑常用（保持默认序）。 */
     fun defaultFavorites(names: List<String>): List<String> =
         DEFAULT_FAVORITE_KEYS.mapNotNull { key ->
             bestDefaultMatch(names, key)
-        }.distinct().take(TIER1_MAX)
+        }.distinct().take(6)
 
     /**
-     * 生效常用名单：自定义用用户名单（过滤已卸载、去重、封顶），
+     * 生效常用名单：自定义用用户名单（过滤已卸载、去重、不限数量），
      * 未自定义用默认挑法。手动顺序不被默认强顶回。
      */
     fun effectiveFavorites(
@@ -45,7 +45,7 @@ object SearchPriority {
         customized: Boolean,
     ): List<String> =
         if (customized) custom.filter { it in names }
-            .distinct().take(TIER1_MAX)
+            .distinct()
         else defaultFavorites(names)
 
     /** 分两梯队：常用在前（按常用序），其余保持原序。 */
@@ -80,9 +80,8 @@ object SearchPriority {
  */
 object ChartPriority {
     /** 默认榜单常用匹配词（按序，插件名包含即命中，每词取首个）。 */
-    val DEFAULT_CHART_KEYS = listOf(
-        "网易云", "汽水", "QQ", "酷狗", "拾光·酷我", "拾光·咪咕",
-    )
+    // fix231 与全局常用同名单同序
+    val DEFAULT_CHART_KEYS = SearchPriority.DEFAULT_FAVORITE_KEYS
 
     /** 榜单墙上限：三行 6 个。 */
     const val CHART_MAX = 6
@@ -93,13 +92,13 @@ object ChartPriority {
             bestDefaultMatch(names, key)
         }.distinct().take(CHART_MAX)
 
-    /** 生效名单：自定义用用户名单（过滤已卸载、去重、封顶 6）。 */
+    /** 生效名单：自定义用用户名单（过滤已卸载、去重、不限数量）。 */
     fun effectiveFavorites(
         names: List<String>,
         custom: List<String>,
         customized: Boolean,
     ): List<String> =
         if (customized) custom.filter { it in names }
-            .distinct().take(CHART_MAX)
+            .distinct()
         else defaultFavorites(names)
 }

@@ -76,8 +76,20 @@ class DiscoverSourceSettingsStore(
                 ?.let { it + listOf("LOCAL", "NAS", "ONLINE").filter { k -> k !in it } }
                 ?: listOf("LOCAL", "NAS", "ONLINE"),
         )
+        // fix231 统一一份全局常用：旧榜单常用已自定义时以它为准
+        // 同步到搜索/推荐歌单/MV推荐/榜单，保存与发现页一致；
+        // 只有搜索常用自定义时反向同步榜单。
+        val unified = when {
+            loaded.chartFavoritesCustomized -> loaded.copy(
+                favoritePlugins = loaded.chartFavoritePlugins,
+                favoritesCustomized = true)
+            loaded.favoritesCustomized -> loaded.copy(
+                chartFavoritePlugins = loaded.favoritePlugins,
+                chartFavoritesCustomized = true)
+            else -> loaded
+        }
         if (!userChanged) {
-            _state.value = if (loaded.anyVisible) loaded
+            _state.value = if (unified.anyVisible) unified
                 else DiscoverSourceSettings()
         }
     }

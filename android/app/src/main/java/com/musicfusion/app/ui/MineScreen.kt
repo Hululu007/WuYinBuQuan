@@ -849,9 +849,9 @@ fun MineScreen(
                     ) { expandFavPlugins = !expandFavPlugins }
                     if (expandFavPlugins) {
                     Text(
-                        "勾选的常用插件聚合搜索时先搜先出结果，" +
-                            "其余插件后台补齐；长按拖放调整优先顺序" +
-                            "（最多 8 个）。",
+                        "勾选任意数量常用插件聚合搜索时先搜先出结果，" +
+                            "其余插件后台补齐；长按拖放调整优先顺序。" +
+                            "与推荐歌单、MV推荐、榜单及插件清单全局常用同步。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
@@ -971,8 +971,9 @@ fun MineScreen(
                     ) { expandChartFav = !expandChartFav }
                     if (expandChartFav) {
                     Text(
-                        "发现页榜单默认只显示这几个平台（三行 6 个），" +
-                            "长按拖放调整顺序（最多 6 个）。",
+                        "发现页榜单按此顺序优先显示（默认三行 6 个，" +
+                            "勾选更多全显示，无榜单的常用自动补位）；" +
+                            "长按拖放调整顺序，与全局常用同步。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
@@ -2280,6 +2281,21 @@ fun MineScreen(
                             color = tokens.onSurfaceMuted,
                         )
                     }
+                    // fix231 插件清单设全局常用优先：拖放排序+
+                    // 勾选任意数量+一键全选/取消；无独立设置时
+                    // 发现页搜索/推荐歌单/MV推荐/榜单默认按此全局
+                    Text(
+                        "全局常用优先（长按拖放排序，勾选任意数量；" +
+                            "发现页搜索、推荐歌单、MV推荐、榜单默认按此顺序）",
+                        fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    FavoritePluginsEditor(
+                        names = state.plugins.filter { it.enabled }
+                            .map { it.name }.distinct(),
+                        settings = state.discoverSourceSettings,
+                        onChange = onDiscoverSourceSettingsChange,
+                    )
                     }
                 }
             }
@@ -2446,6 +2462,41 @@ fun MineScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                    }
+                    Row(
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        val enabledNames = state.plugins
+                            .filter { it.enabled }.map { it.name }
+                            .distinct()
+                        val globalFavs = com.musicfusion.app.settings
+                            .SearchPriority.effectiveFavorites(
+                                enabledNames,
+                                state.discoverSourceSettings
+                                    .favoritePlugins,
+                                state.discoverSourceSettings
+                                    .favoritesCustomized)
+                        Checkbox(
+                            checked = plugin.name in globalFavs,
+                            onCheckedChange = { checked ->
+                                val next = if (checked)
+                                    (globalFavs + plugin.name).distinct()
+                                else globalFavs.filter {
+                                    it != plugin.name
+                                }
+                                onDiscoverSourceSettingsChange(
+                                    state.discoverSourceSettings.copy(
+                                        favoritePlugins = next,
+                                        favoritesCustomized = true,
+                                        chartFavoritePlugins = next,
+                                        chartFavoritesCustomized = true))
+                            },
+                        )
+                        Text(
+                            "设为常用优先",
+                            fontSize = tokens.bodySize,
+                        )
                     }
                     Row {
                         if (manifest?.userVariables?.isNotEmpty() == true) {
@@ -3955,22 +4006,27 @@ private fun FavoritePluginsEditor(
         ) + if (settings.favoritesCustomized)
             settings.favoritePlugins.filter { it !in names }
         else emptyList(),
-    max = 8,
+    max = Int.MAX_VALUE,
     customized = settings.favoritesCustomized,
     emptyText = "暂无可搜索插件，导入后可在此勾选常用",
     searchLabel = "搜索插件加入常用",
     onSave = { list ->
+        // fix231 一份全局常用：搜索/推荐/MV/榜单/插件清单同步
         onChange(settings.copy(
-            favoritePlugins = list, favoritesCustomized = true))
+            favoritePlugins = list, favoritesCustomized = true,
+            chartFavoritePlugins = list,
+            chartFavoritesCustomized = true))
     },
     onReset = {
         onChange(settings.copy(
             favoritePlugins = emptyList(),
-            favoritesCustomized = false))
+            favoritesCustomized = false,
+            chartFavoritePlugins = emptyList(),
+            chartFavoritesCustomized = false))
     },
 )
 
-/** fix107 榜单常用平台编辑器（同常用插件手势，封顶 6）。 */
+/** fix107 榜单常用平台编辑器（fix231 与全局常用同一份名单）。 */
 @Composable
 private fun ChartFavoritesEditor(
     names: List<String>,
@@ -3985,19 +4041,22 @@ private fun ChartFavoritesEditor(
         ) + if (settings.chartFavoritesCustomized)
             settings.chartFavoritePlugins.filter { it !in names }
         else emptyList(),
-    max = 6,
+    max = Int.MAX_VALUE,
     customized = settings.chartFavoritesCustomized,
     emptyText = "暂无已启用插件，导入后可在此勾选榜单常用",
     searchLabel = "搜索插件加入榜单常用",
     onSave = { list ->
         onChange(settings.copy(
             chartFavoritePlugins = list,
-            chartFavoritesCustomized = true))
+            chartFavoritesCustomized = true,
+            favoritePlugins = list, favoritesCustomized = true))
     },
     onReset = {
         onChange(settings.copy(
             chartFavoritePlugins = emptyList(),
-            chartFavoritesCustomized = false))
+            chartFavoritesCustomized = false,
+            favoritePlugins = emptyList(),
+            favoritesCustomized = false))
     },
 )
 
@@ -4101,6 +4160,23 @@ private fun FavoriteEditor(
             }
         } }
     }
+    Row {
+        TextButton(onClick = {
+            // fix231 一键全选：已勾顺序保留，其余按名单序补入
+            localOrder = (localOrder + names).distinct()
+            save(localOrder)
+        }) { Text("一键全选") }
+        TextButton(onClick = {
+            localOrder = emptyList()
+            save(localOrder)
+        }) { Text("取消全部") }
+        Text(
+            "已勾选 ${localOrder.size} 个",
+            fontSize = tokens.captionSize,
+            color = tokens.onSurfaceMuted,
+            modifier = Modifier.padding(top = 14.dp),
+        )
+    }
     OutlinedTextField(
         value = query, onValueChange = { query = it },
         label = { Text(searchLabel) },
@@ -4135,7 +4211,7 @@ private fun FavoriteEditor(
         "还有 ${others.size - 30} 个，输入关键词过滤",
         fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
     )
-    if (localOrder.size >= max) Text(
+    if (max != Int.MAX_VALUE && localOrder.size >= max) Text(
         "已满 $max 个，先取消一个再添加",
         fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
     )
