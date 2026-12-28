@@ -1,0 +1,37 @@
+/** fix217：下拉刷新跟手+完成明示，榜单首曲预取缓存保留。 */
+import { readFileSync } from "node:fs";
+const read = (p) => readFileSync(p, "utf8");
+let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.37"') &&
+  read("android/app/build.gradle.kts").includes("?: 537000"), "version 0.5.37/537000");
+ok(read("server/src/version.ts").includes('"0.5.37"') &&
+  read("server/src/version.ts").includes('"fix217"'), "期望服务器 v0.5.37/fix217");
+const screen = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
+ok(screen.includes("pullDistance.toDp()") && screen.includes(".offset(y ="),
+  "下拉内容跟随手指移动");
+ok(screen.includes("64.dp.toPx()") && screen.includes("pullThresholdPx * 2.4f"),
+  "下拉阈值与可拉距离");
+ok(screen.includes("discoverRefreshMessage"), "刷新完成提示显示");
+const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
+ok(vm.includes("finishDiscoverRefresh") && vm.includes("已刷新 $time") &&
+  vm.includes("歌单${st.recommendedPlaylists.size}"), "完成明示时间三段数量");
+const queue = read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt");
+ok(!queue.includes("if (urlCache.size > 64) urlCache.clear()") &&
+  queue.includes("minByOrNull { it.value.atMs }"), "直链缓存只淘汰最旧不整表清空");
+ok(queue.includes("prefetchDetailOne(tracks.first()") &&
+  queue.includes("priority = true"), "榜单首曲优先预取保留");
+ok(read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt")
+  .includes("tracks.take(20)"), "歌词预取前20行含第12首");
+ok(queue.includes("补源前3个来源并行竞速") && queue.includes("delay(800)"),
+  "远行取链失败补源竞速提前多源");
+ok(queue.includes("rest.chunked"), "可见行预取恢复分片串行成功口径");
+ok(read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt")
+  .includes("track.artists.isEmpty()"), "补源优先同歌手");
+ok(queue.includes("badge.trackArtists") && queue.includes("badge.trackCoverUrl"),
+  "换源标题歌手封面同步实际来源");
+ok(read("android/app/src/main/java/com/musicfusion/app/settings/SearchPriority.kt")
+  .includes('"网易云", "汽水", "QQ", "酷狗", "拾光·酷我", "拾光·咪咕"'),
+  "默认常用6个同序恢复默认");
+ok(read("android/app/src/main/java/com/musicfusion/app/plugin/QuickJsPluginEngine.kt")
+  .includes('hasFn("getMvSource")'), "酷狗别名MV取链探测");
+console.log(`fix217-verify ${n} 项全过`);

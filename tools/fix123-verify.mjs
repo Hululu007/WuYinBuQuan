@@ -9,8 +9,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.36"') && gradle.includes("?: 536000"),
-  "version 0.5.6/536000");
+ok(gradle.includes('?: "0.5.37"') && gradle.includes("?: 537000"),
+  "version 0.5.6/537000");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
 ok(vm.includes("val priorityPlugins = if (commonFirst) plugins.sortedBy"), "常用优先排序插件（fix145开关开）");
 ok(vm.includes("SearchPriority") && vm.includes("sourceSettings.favoritePlugins"),
@@ -22,8 +22,8 @@ ok((vm.match(/reorderCachedCards\(/g) || []).length >= 3,
   "歌单/MV缓存恢复均重排");
 ok(vm.includes("favChanged"), "常用变更立即重排");
 const sp = read("android/app/src/main/java/com/musicfusion/app/settings/SearchPriority.kt");
-ok(sp.includes('"网易云", "QQ", "酷狗", "汽水", "酷我", "咪咕", "B站"'),
-  "默认常用序网易云/QQ/酷狗/汽水/酷我/咪咕/B站");
+ok(sp.includes('"网易云", "汽水", "QQ", "酷狗", "拾光·酷我", "拾光·咪咕"'),
+  "默认常用6个同序");
 const mine = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 ok(mine.includes('SettingsEntry("常用插件", "设置 › 界面与导航 › 发现页 › 搜索"'), "常用插件搜索归界面与导航");
 ok(mine.includes('SettingsEntry("榜单常用平台", "设置 › 界面与导航 › 发现页 › 榜单"'), "榜单常用搜索归界面与导航");

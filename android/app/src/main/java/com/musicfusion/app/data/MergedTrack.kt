@@ -20,6 +20,10 @@ data class SourceBadgeUi(
     val reliability: Double = 0.5,
     /** 服务端/本地库 sources.id（NAS 转码接口按 sourceId 取流）。 */
     val sourceId: String? = null,
+    /** fix217 补源实际曲目信息：换源后标题/歌手/封面同步实际来源。 */
+    val trackTitle: String? = null,
+    val trackArtists: List<String> = emptyList(),
+    val trackCoverUrl: String? = null,
 )
 
 data class MergedTrackUi(

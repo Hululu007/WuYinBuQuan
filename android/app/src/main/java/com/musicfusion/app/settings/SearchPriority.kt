@@ -21,12 +21,13 @@ internal fun bestDefaultMatch(names: List<String>, key: String): String? {
 
 object SearchPriority {
     /** 默认常用匹配词（按序，插件名包含即命中，每词取首个）。 */
+    // fix217 默认常用6个同序：网易云/汽水/QQ/酷狗/拾光酷我/拾光咪咕
     val DEFAULT_FAVORITE_KEYS = listOf(
-        "网易云", "QQ", "酷狗", "汽水", "酷我", "咪咕", "B站", "哔哩",
+        "网易云", "汽水", "QQ", "酷狗", "拾光·酷我", "拾光·咪咕",
     )
 
     /** 第一梯队上限：太多又回到拥塞，常用贵精不贵多。 */
-    const val TIER1_MAX = 8
+    const val TIER1_MAX = 6
 
     /** 未自定义时按默认词从已装插件名里挑常用（保持默认序）。 */
     fun defaultFavorites(names: List<String>): List<String> =
@@ -80,7 +81,7 @@ object SearchPriority {
 object ChartPriority {
     /** 默认榜单常用匹配词（按序，插件名包含即命中，每词取首个）。 */
     val DEFAULT_CHART_KEYS = listOf(
-        "网易云", "汽水", "QQ", "酷狗", "酷我", "咪咕",
+        "网易云", "汽水", "QQ", "酷狗", "拾光·酷我", "拾光·咪咕",
     )
 
     /** 榜单墙上限：三行 6 个。 */

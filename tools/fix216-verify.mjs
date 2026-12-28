@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.36"') &&
-  read("android/app/build.gradle.kts").includes("?: 536000"), "version 0.5.36/536000");
-ok(read("server/src/version.ts").includes('"0.5.36"') &&
-  read("server/src/version.ts").includes('"fix216"'), "期望服务器 v0.5.36/fix216");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.37"') &&
+  read("android/app/build.gradle.kts").includes("?: 537000"), "version 0.5.37/537000");
+ok(read("server/src/version.ts").includes('"0.5.37"') &&
+  read("server/src/version.ts").includes('"fix217"'), "期望服务器 v0.5.37/fix216");
 const mine = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 for (const tab of ["DISCOVER", "LIBRARY", "MV", "KARAOKE", "PERFORMANCE", "WRITESONG", "RADIO"]) {
   ok(mine.includes(`Tab.${tab} to`), `应用模块含 ${tab} 手动开关`);

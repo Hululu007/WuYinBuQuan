@@ -15,18 +15,18 @@ let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.36"') && gradle.includes("?: 536000"),
-  "version 0.5.6/536000");
+ok(gradle.includes('?: "0.5.37"') && gradle.includes("?: 537000"),
+  "version 0.5.6/537000");
 
 const priority = read(base + "settings/SearchPriority.kt");
 ok(priority.includes("object ChartPriority"), "榜单常用纯逻辑");
 ok(priority.includes(
-  '"网易云", "汽水", "QQ", "酷狗", "酷我", "咪咕"'),
+  '"网易云", "汽水", "QQ", "酷狗", "拾光·酷我", "拾光·咪咕"'),
   "默认六平台用户指定顺序");
 ok(!priority.split("object ChartPriority")[1].includes('"B站"'),
   "榜单默认无 B站（与搜索常用区分）");
 ok(priority.includes("CHART_MAX = 6"), "榜单墙封顶 6 三行");
-ok(priority.includes('"网易云", "QQ", "酷狗", "汽水"'),
+ok(priority.includes('"网易云", "汽水", "QQ", "酷狗"'),
   "fix106 搜索常用默认序未被混改");
 
 const store = read(base + "settings/DiscoverSourceSettingsStore.kt");

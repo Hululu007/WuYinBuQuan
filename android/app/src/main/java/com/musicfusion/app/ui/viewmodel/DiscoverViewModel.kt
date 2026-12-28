@@ -93,11 +93,15 @@ class DiscoverViewModel(
                         } ?: return@withPermit null
                         val hit = page.tracks.firstOrNull { cand ->
                             normalize(cand.title) == normalize(track.title) &&
+                                // fix217 优先同歌手：旧口径时长接近
+                                // 也算命中，慢冷换源歌名对歌手不同
+                                // 还不更新显示。原歌手为空才退时长
                                 (cand.artists.any { a ->
                                     track.artists.any { b ->
                                         normalize(a) == normalize(b)
                                     }
-                                } || (cand.durationMs != null &&
+                                } || (track.artists.isEmpty() &&
+                                    cand.durationMs != null &&
                                     track.durationMs != null &&
                                     kotlin.math.abs(
                                         cand.durationMs - track.durationMs,
@@ -114,6 +118,9 @@ class DiscoverViewModel(
                                 .maxByOrNull { qualityRank(it) },
                             qualities = hit.qualities,
                             locator = locator,
+                            trackTitle = hit.title,
+                            trackArtists = hit.artists,
+                            trackCoverUrl = hit.coverUrl,
                         )
                     }
                 }
@@ -129,14 +136,17 @@ class DiscoverViewModel(
                 }
             }
             var remaining = jobs.size
-            var winner: SourceBadgeUi? = null
-            while (remaining > 0 && winner == null) {
-                val r = results.receive()
+            val winners = mutableListOf<SourceBadgeUi>()
+            while (remaining > 0 && winners.size < 3) {
+                val r = if (winners.isEmpty()) results.receive()
+                    else withTimeoutOrNull(800L) {
+                        results.receive()
+                    } ?: break
                 remaining--
-                if (r != null) winner = r
+                if (r != null) winners.add(r)
             }
             jobs.forEach { it.cancel() }
-            listOfNotNull(winner)
+            winners
         }
     }
 
@@ -584,12 +594,32 @@ class DiscoverViewModel(
         diskCacheRoot = null
         onlineJob?.cancel()
         onlineKey = null
-        _state.update { it.copy(discoverRefreshing = true) }
+        _state.update { it.copy(discoverRefreshing = true,
+            discoverRefreshMessage = null) }
         loadOnlineSection(forceRefresh = true)
         // 插件未恢复/无插件时 loadOnlineSection 直接返回，
         // 指示不能悬挂
         if (onlineJob?.isActive != true) {
-            _state.update { it.copy(discoverRefreshing = false) }
+            finishDiscoverRefresh()
+        }
+    }
+
+    /** fix217 下拉刷新完成提示：时间+三段数量，4 秒后收起。 */
+    private fun finishDiscoverRefresh() {
+        val st = _state.value
+        val time = java.text.SimpleDateFormat(
+            "HH:mm:ss", java.util.Locale.CHINA)
+            .format(java.util.Date())
+        val msg = "已刷新 $time · 歌单${st.recommendedPlaylists.size}" +
+            " MV${st.mvRecommendations.size} 榜单${st.chartCards.size}"
+        _state.update { it.copy(discoverRefreshing = false,
+            discoverRefreshMessage = msg) }
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(4_000)
+            _state.update {
+                if (it.discoverRefreshMessage == msg)
+                    it.copy(discoverRefreshMessage = null) else it
+            }
         }
     }
 
@@ -1059,8 +1089,11 @@ class DiscoverViewModel(
                 }
             }
             // fix211 下拉刷新指示在三段全部完成后收起
-            if (onlineKey == key) {
-                _state.update { it.copy(discoverRefreshing = false) }
+            // fix217 完成明示时间+三段数量，平台内容没变也
+            // 让用户知道确实刷新过，不再猜没刷新还是没变化
+            if (onlineKey == key &&
+                _state.value.discoverRefreshing) {
+                finishDiscoverRefresh()
             }
         }
     }

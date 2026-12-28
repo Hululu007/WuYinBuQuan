@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.36"') &&
-  read("android/app/build.gradle.kts").includes("?: 536000"), "version 0.5.33/536000");
-ok(read("server/src/version.ts").includes('"0.5.36"') &&
-  read("server/src/version.ts").includes('"fix216"'), "期望服务器 v0.5.33/fix213");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.37"') &&
+  read("android/app/build.gradle.kts").includes("?: 537000"), "version 0.5.33/537000");
+ok(read("server/src/version.ts").includes('"0.5.37"') &&
+  read("server/src/version.ts").includes('"fix217"'), "期望服务器 v0.5.33/fix213");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
 ok(vm.includes("fun refreshDiscover()") && vm.includes("onlineCaches.clear()") &&
   vm.includes("loadOnlineSection(forceRefresh = true)"), "下拉刷新绕缓存重拉");

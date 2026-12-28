@@ -994,6 +994,9 @@ class PlayerViewModel(
         val artist = candidate.artists.firstOrNull()
             ?: artistText.substringBefore(" / ").trim()
         mvDetailJob = viewModelScope.launch {
+            // fix217 相关/作者更多延后让 MV 取链起播先行，
+            // 同插件 eval 不与 mvUrl 抢锁致少年等取链无秒播
+            kotlinx.coroutines.delay(1_500)
             val relatedDeferred = async {
                 withTimeoutOrNull(MV_SEARCH_TIMEOUT_MS) {
                     runCatching { plugin.relatedMvs(candidate) }
@@ -1900,9 +1903,12 @@ class PlayerViewModel(
         // fix210 可见行歌词预取：旧实现只预取首曲歌词，点第十/
         // 十六首歌词现拉久等。现前 10 行歌词并行预取（限 3 路
         // 不抢取链锁），落盘缓存，远行点击走竞速兜底。
-        val lyricTargets = tracks.take(10)
+        val lyricTargets = tracks.take(20) // fix217 与直链预取前20行对齐，第12首歌词也预取
         viewModelScope.launch {
-            val gate = Semaphore(3)
+            // fix217 歌词预取延后让取链先行、限2路：fix210
+            // 起10行歌词与取链同插件抢锁，网易云取链成功率降
+            kotlinx.coroutines.delay(1_200)
+            val gate = Semaphore(2)
             lyricTargets.map { track ->
                 async { gate.withPermit { prefetchOneAssets(track) } }
             }.awaitAll()

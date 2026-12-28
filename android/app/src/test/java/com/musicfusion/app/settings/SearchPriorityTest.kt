@@ -6,13 +6,13 @@ import org.junit.Test
 class SearchPriorityTest {
     private val names = listOf(
         "汽水音乐", "某DJ", "网易云音乐", "QQ音乐", "酷狗音乐",
-        "清风DJ", "酷我音乐",
+        "清风DJ", "拾光·酷我音乐（夏·立夏）", "拾光·咪咕音乐（夏·立夏）",
     )
 
     @Test fun defaultFavoritesNeteaseFirst() {
         assertEquals(
-            listOf("网易云音乐", "QQ音乐", "酷狗音乐", "汽水音乐",
-                "酷我音乐"),
+            listOf("网易云音乐", "汽水音乐", "QQ音乐", "酷狗音乐",
+                "拾光·酷我音乐（夏·立夏）", "拾光·咪咕音乐（夏·立夏）"),
             SearchPriority.defaultFavorites(names),
         )
     }
@@ -28,18 +28,18 @@ class SearchPriorityTest {
         val many = (1..12).map { "插件$it" }
         val fav = SearchPriority.effectiveFavorites(
             many, many + "已卸载", customized = true)
-        assertEquals(8, fav.size)
+        assertEquals(6, fav.size)
     }
 
     @Test fun chartDefaultSixInUserOrder() {
         // fix107 默认序：网易云、汽水、QQ、酷狗、酷我、咪咕（无B站）
         val all = listOf(
-            "猫耳FM", "咪咕音乐", "酷我音乐", "B站", "酷狗音乐",
+            "猫耳FM", "拾光·咪咕音乐（夏·立夏）", "拾光·酷我音乐（夏·立夏）", "B站", "酷狗音乐",
             "QQ音乐", "汽水音乐", "网易云音乐", "清风DJ",
         )
         assertEquals(
             listOf("网易云音乐", "汽水音乐", "QQ音乐", "酷狗音乐",
-                "酷我音乐", "咪咕音乐"),
+                "拾光·酷我音乐（夏·立夏）", "拾光·咪咕音乐（夏·立夏）"),
             ChartPriority.defaultFavorites(all),
         )
     }
@@ -61,7 +61,7 @@ class SearchPriorityTest {
             ChartPriority.defaultFavorites(all),
         )
         assertEquals("QQ音乐",
-            SearchPriority.defaultFavorites(all)[1])
+            SearchPriority.defaultFavorites(all)[2])
     }
 
     @Test fun orderedFavoritesFirst() {

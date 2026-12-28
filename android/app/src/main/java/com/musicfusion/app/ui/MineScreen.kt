@@ -996,54 +996,6 @@ fun MineScreen(
             }
         }
         item {
-            // fix211 GitHub 仓库地址单独一项（版本与更新下面）：
-            // 点击系统跳转，装有 GitHub App 进已登录页，
-            // 未装/未登录进浏览器登录页
-            val repoContext =
-                androidx.compose.ui.platform.LocalContext.current
-            Card(
-                onClick = {
-                    runCatching {
-                        repoContext.startActivity(
-                            android.content.Intent(
-                                android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse(
-                                    "https://github.com/" +
-                                        "shanmuxin86/WuYinBuQuan"),
-                            ),
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardShape, colors = cardColors,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .padding(tokens.cardPadding),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment =
-                        androidx.compose.ui.Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "GitHub 仓库",
-                            fontSize = tokens.sectionTitleSize,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "github.com/shanmuxin86/WuYinBuQuan",
-                            fontSize = tokens.captionSize,
-                            color = tokens.primary,
-                        )
-                    }
-                    Text(
-                        "›", fontSize = tokens.sectionTitleSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                }
-            }
-        }
-        item {
             Card(
                 modifier = Modifier.fillMaxWidth()
                     .then(highlightModifier(sectionBase + 2)),
@@ -3074,7 +3026,7 @@ fun MineScreen(
                     ) { expandAboutVersion = !expandAboutVersion }
                     if (expandAboutVersion) {
                     Text(
-                        "五音不全 · 听歌 / MV / K歌 / 电台融合播放器",
+                        "五音不全 · 发现听歌 / MV / K歌 / 演奏 / 写歌 / 电台六模块融合播放器",
                         fontSize = tokens.bodySize,
                     )
                     // fix89 版本号 PackageManager 实读，不写死
@@ -3091,6 +3043,54 @@ fun MineScreen(
                         color = tokens.onSurfaceMuted,
                     )                    }
 
+                }
+            }
+        }
+        item {
+            // fix211 GitHub 仓库地址单独一项（版本与更新下面）：
+            // 点击系统跳转，装有 GitHub App 进已登录页，
+            // 未装/未登录进浏览器登录页
+            val repoContext =
+                androidx.compose.ui.platform.LocalContext.current
+            Card(
+                onClick = {
+                    runCatching {
+                        repoContext.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(
+                                    "https://github.com/" +
+                                        "shanmuxin86/WuYinBuQuan"),
+                            ),
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(tokens.cardPadding),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment =
+                        androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "GitHub 仓库",
+                            fontSize = tokens.sectionTitleSize,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "github.com/shanmuxin86/WuYinBuQuan",
+                            fontSize = tokens.captionSize,
+                            color = tokens.primary,
+                        )
+                    }
+                    Text(
+                        "›", fontSize = tokens.sectionTitleSize,
+                        color = tokens.onSurfaceMuted,
+                    )
                 }
             }
         }

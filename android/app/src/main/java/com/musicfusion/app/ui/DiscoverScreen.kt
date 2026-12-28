@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -185,6 +186,8 @@ data class DiscoverUiState(
     val mvsLoading: Boolean = false,
     /** fix211 发现页下拉刷新中（绕缓存拉新三段）。 */
     val discoverRefreshing: Boolean = false,
+    /** fix217 下拉刷新完成提示（时间+三段数量，内容不变也明示）。 */
+    val discoverRefreshMessage: String? = null,
     /** MV 推荐横滑（插件有数据才显示，点卡直接播 MV）。 */
     val mvRecommendations: List<MvCardUi> = emptyList(),
     /** 榜单卡片墙（全部=交错，单插件=全部榜单；点卡进详情不展开）。 */
@@ -608,7 +611,7 @@ fun DiscoverScreen(
         var pullDistance by remember { mutableStateOf(0f) }
         val pullThresholdPx = with(
             androidx.compose.ui.platform.LocalDensity.current) {
-            72.dp.toPx()
+            64.dp.toPx()
         }
         val pullConnection = remember {
             object : androidx.compose.ui.input.nestedscroll
@@ -623,7 +626,7 @@ fun DiscoverScreen(
                         listState.firstVisibleItemScrollOffset == 0
                     if (atTop && available.y > 0f) {
                         pullDistance = (pullDistance + available.y)
-                            .coerceAtMost(pullThresholdPx * 1.6f)
+                            .coerceAtMost(pullThresholdPx * 2.4f)
                     } else if (available.y < 0f && pullDistance > 0f) {
                         pullDistance = (pullDistance + available.y)
                             .coerceAtLeast(0f)
@@ -644,7 +647,8 @@ fun DiscoverScreen(
             }
         }
         Box(modifier = Modifier.fillMaxSize()) {
-        if (state.discoverRefreshing || pullDistance > 0f) {
+        if (state.discoverRefreshing || pullDistance > 0f ||
+            state.discoverRefreshMessage != null) {
             Row(
                 modifier = Modifier.align(Alignment.TopCenter)
                     .zIndex(1f)
@@ -664,7 +668,8 @@ fun DiscoverScreen(
                     if (state.discoverRefreshing) "正在更新歌单/MV/榜单…"
                     else if (pullDistance >= pullThresholdPx)
                         "松手刷新"
-                    else "下拉刷新",
+                    else if (pullDistance > 0f) "下拉刷新"
+                    else state.discoverRefreshMessage.orEmpty(),
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
                 )
@@ -673,6 +678,12 @@ fun DiscoverScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize()
+                // fix217 内容跟随手指下拉明显距离（旧版只出指示
+                // 胶囊、列表不动，用户感觉拉不动只能拉很短）
+                .offset(y = with(
+                    androidx.compose.ui.platform.LocalDensity.current) {
+                    pullDistance.toDp()
+                })
                 .nestedScroll(pullConnection),
             // 底部留出透明播放条高度，末尾内容可滚动到播放条上方完整点按
             contentPadding = PaddingValues(bottom = if (miniPlayerVisible) 76.dp else tokens.screenPadding),

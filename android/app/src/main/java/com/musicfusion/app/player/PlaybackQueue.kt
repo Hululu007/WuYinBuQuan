@@ -375,6 +375,8 @@ class PlaybackQueue(
             isInternalChain(firstBadge))
             tracks.drop(1).take(2) else tracks.drop(1).take(19)
         if (rest.isEmpty() || !detailPrefetchAllowed()) return
+        // fix217 恢复成功口径分片串行预取：并行全量预取会
+        // 把同插件取链门队列塞满，前台点播/补源排队失败率升
         rest.chunked((rest.size + 2) / 3).forEach { chunk ->
             scope.launch {
                 delay(250)
@@ -1014,7 +1016,12 @@ class PlaybackQueue(
                     "播放失败：当前来源返回试听/权限提示片段，" +
                         "其他来源也没找到这首歌")
             } else {
-                val updated = track.copy(sources = track.sources + extra)
+                val first = extra.first()
+                val updated = track.copy(
+                    title = first.trackTitle ?: track.title,
+                    artists = first.trackArtists.ifEmpty { track.artists },
+                    coverUrl = first.trackCoverUrl ?: track.coverUrl,
+                    sources = track.sources + extra)
                 queue = queue.toMutableList().also { it[index] = updated }
                 sourceIndex = track.sources.size
                 playCurrent(gen)
@@ -1079,35 +1086,62 @@ class PlaybackQueue(
         }
         if (candidates.size == 1) {
             jobs += launch {
-                if (!slowStart) delay(1_800)
+                if (!slowStart) delay(800) // fix217 补源竞速提前
                 val extra = runCatching { rescueSources(track) }
                     .getOrDefault(emptyList())
                     .filter { b ->
                         track.sources.none { it.locator == b.locator }
                     }
-                val badge = extra.firstOrNull {
+                // fix217 补源前3个来源并行竞速：旧口径只取
+                // 第一个补源，网易云失败时酷狗等快源排不上，
+                // 要手动切歌才自动换源成功
+                val badges = extra.filter {
                     it.kind == BadgeKind.ONLINE
-                } ?: run {
+                }.take(3)
+                if (badges.isEmpty()) {
                     channel.trySend(RaceOutcome(startIndex, null,
                         "补源未找到其他来源"))
                     return@launch
                 }
-                val updated = track.copy(
-                    sources = track.sources + badge)
-                val outcome = try {
-                    val resolved = withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
-                        resolveUrl(updated, badge)
-                    } ?: throw IllegalStateException(
-                        "${badge.label} 取链超时，请重试或换源")
-                    RaceOutcome(track.sources.size, resolved, null,
-                        updated)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    RaceOutcome(track.sources.size, null,
-                        e.message ?: "${badge.label} 取链失败", updated)
+                val rescueFailures =
+                    java.util.concurrent.atomic.AtomicInteger(0)
+                coroutineScope {
+                    badges.forEach { badge ->
+                        launch {
+                            val updated = track.copy(
+                                title = badge.trackTitle ?: track.title,
+                                artists = badge.trackArtists
+                                    .ifEmpty { track.artists },
+                                coverUrl = badge.trackCoverUrl
+                                    ?: track.coverUrl,
+                                sources = track.sources + badge)
+                            val outcome = try {
+                                val resolved = withTimeoutOrNull(
+                                    RESOLVE_TIMEOUT_MS) {
+                                    resolveUrl(updated, badge)
+                                } ?: throw IllegalStateException(
+                                    "${badge.label} 取链超时，请重试或换源")
+                                RaceOutcome(track.sources.size,
+                                    resolved, null, updated)
+                            } catch (e: kotlinx.coroutines
+                                .CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                RaceOutcome(track.sources.size, null,
+                                    e.message
+                                        ?: "${badge.label} 取链失败",
+                                    updated)
+                            }
+                            // 多源只向竞速通道报一次：成功即报，
+                            // 全败才报一次失败，防 remaining 误减
+                            if (outcome.resolved != null ||
+                                rescueFailures.incrementAndGet() >=
+                                    badges.size) {
+                                channel.trySend(outcome)
+                            }
+                        }
+                    }
                 }
-                channel.trySend(outcome)
             }
         }
         var remaining = jobs.size
@@ -1343,7 +1377,14 @@ class PlaybackQueue(
                 foregroundPriority)
         }
         if (fresh != null && badge.kind == BadgeKind.ONLINE) {
-            if (urlCache.size > 64) urlCache.clear()
+            // fix217 直链缓存只淘汰最旧，不整表清空：旧口径
+            // 预取多行后 size>64 一次清光，榜单首曲预取
+            // 直链也被清掉，点播又全程取链等很久
+            while (urlCache.size > 64) {
+                val oldest = urlCache.entries
+                    .minByOrNull { it.value.atMs }?.key ?: break
+                urlCache.remove(oldest)
+            }
             urlCache[badge.locator + "|" + playQuality()] =
                 PrefetchedUrl(badge.locator, playQuality(),
                     fresh.first, fresh.second, fresh.third,

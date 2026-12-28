@@ -210,7 +210,11 @@ class QuickJsPluginEngine(
                   ? p.supportedSearchType.map(function (t) {
                       return String(t).toLowerCase(); })
                   : [], []),
-              hasMvUrl: hasFn("mvUrl"),
+              hasMvUrl: hasFn("mvUrl") || hasFn("getMusicMv") ||
+                hasFn("getMvUrl") || hasFn("getMvSource") ||
+                hasFn("getVideoSource") || hasFn("getVideoUrl") ||
+                hasFn("getMvDetail") || hasFn("mvDetail") ||
+                hasFn("getVideoDetail"), // fix217 酷狗等别名MV取链探测
               hasMvRecommend:
                 hasFn("recommendedMvs") || hasFn("mvSearch") ||
                 hasFn("getMvList") ||
@@ -504,7 +508,7 @@ class QuickJsRuntime(
             // （发现页后台聚合/歌词/详情各占15-20s，旧逻辑只
             // 插队等持锁者跑完，点播取链干等）。取消后其
             // handOffLock 500ms 放锁，残留JS交错面同fix48取舍
-            if (priority >= 10 && evalHolderPriority < 5)
+            if (priority >= 10 && evalHolderPriority <= 5) // fix217 取链抢占歌词/后台，详情用户任务不抢
                 preempt = evalHolderJob?.takeIf { it != self }
             waiter = EvalWaiter(
                 priority, evalSeq.incrementAndGet(), self)

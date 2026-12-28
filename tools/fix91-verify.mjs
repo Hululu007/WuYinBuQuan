@@ -14,8 +14,8 @@ const workflow = read(".github/workflows/android.yml");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.36"') && gradle.includes("?: 536000"),
-  "version 0.5.6/536000");
+ok(gradle.includes('?: "0.5.37"') && gradle.includes("?: 537000"),
+  "version 0.5.6/537000");
 ok(workflow.includes("wuyinbuquan-v<versionName>-debug") ||
   workflow.includes("versionName"),
   "artifact 名动态读 versionName 与 APK 同名含版本");

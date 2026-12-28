@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.36"')&&read("android/app/build.gradle.kts").includes("?: 536000"),"version 0.5.6/536000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.37"')&&read("android/app/build.gradle.kts").includes("?: 537000"),"version 0.5.6/537000");
 const nav=read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 const radio=nav.slice(nav.indexOf("RadioScreen("),nav.indexOf("MineScreen("));
 ok(!radio.includes("onRecognitionProviderChange")&&!radio.includes("onTestRecognitionProviders"),"识曲回调不在RadioScreen调用内");
