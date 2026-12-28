@@ -153,6 +153,13 @@ fun VisualizerView(
                 )
             }
             envelope = when {
+                // fix225 PCM 为空/全零但频谱有数据：用频谱柱
+                // 值合成包络，镜像波形/波形不再整条不显示
+                (pcm == null || pcm.all { kotlin.math.abs(it) < 0.003f }) &&
+                    spectrumState.values.any { it > 0.01 } ->
+                    spectrumState.values.map {
+                        WaveformEnvelopePoint(-it, it, it)
+                    }
                 pcm != null -> waveformEnvelope(pcm, WAVE_POINT_COUNT)
                 demoMode -> waveformEnvelope(demoPcm(nowMs), WAVE_POINT_COUNT)
                 else -> emptyList()

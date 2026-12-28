@@ -36,6 +36,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -195,6 +196,8 @@ data class PlayerUiState(
     val playbackError: String? = null,
     /** fix138 播放方式文案（顺序播放/列表循环/随机播放/单曲循环）。 */
     val playOrderLabel: String = "顺序播放",
+    /** fix225 当前播放直链（分享复制链接用，本地为空）。 */
+    val shareUrl: String? = null,
 )
 
 /** 歌词搜索候选（跨插件）：点选后由 ViewModel 取词绑定当前歌曲。 */
@@ -793,6 +796,9 @@ private fun PlayerTitleBlock(
                     state.artistText.takeIf { it.isNotBlank() },
                     state.sourceName.takeIf { it.isNotBlank() }
                         ?.let { "来源：$it" },
+                    // fix225 分享带播放链接，不只歌名
+                    state.shareUrl?.takeIf { it.isNotBlank() }
+                        ?.let { "播放链接：$it" },
                     "——来自五音不全",
                 ).filter { !it.isNullOrBlank() }
                     .joinToString("\n")
@@ -1878,6 +1884,27 @@ private fun CustomizePanel(
                         VisualizerEffect.LEGACY_WAVE_LINE -> "波形线·旧版"
                     },
                 )
+                // fix225 面板内明示开启开关（与设置页播放可视化
+                // 同一份保存），选特效自动开、关开关即关闭
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        "开启音频可视化",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = visualizerEnabled,
+                        onCheckedChange = { on ->
+                            onVisualizerEffectChange(
+                                if (on) visualizerParams.effect
+                                else null)
+                        },
+                    )
+                }
                 FlowRow(horizontalArrangement =
                     Arrangement.spacedBy(tokens.chipSpacing)) {
                     listOf(
@@ -2501,13 +2528,42 @@ internal fun PlayerTopBar(
         // fix75 可视化按钮在顶部「K歌」标签最右侧，点开
         // 「可视化特效自定义」面板（藏封面/歌词特效/进度条）
         if (showCustomize) IconButton(onClick = onToggleCustomize) {
-            Icon(
-                painterResource(R.drawable.ic_visualizer),
-                contentDescription = "可视化特效自定义",
-                tint = if (customizeOpen) tokens.primary else content,
-                modifier = Modifier.size(24.dp)
+            // fix225 图标边缘加圆形唱片：黑胶圆环+纹路随图标
+            // 同角度转动，一眼看出是唱片在转；图标本体不变
+            Box(
+                modifier = Modifier.size(34.dp)
                     .graphicsLayer { rotationZ = customizeRotation },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val r = size.minDimension / 2f
+                    drawCircle(
+                        color = if (customizeOpen) tokens.primary
+                            else content,
+                        radius = r - 1f,
+                        style = Stroke(width = 2f),
+                    )
+                    drawCircle(
+                        color = (if (customizeOpen) tokens.primary
+                            else content).copy(alpha = 0.45f),
+                        radius = r * 0.72f,
+                        style = Stroke(width = 1.5f),
+                    )
+                    // 唱片标记点：转动时位置变化可见
+                    drawCircle(
+                        color = tokens.primary,
+                        radius = 2.5f,
+                        center = Offset(center.x, center.y - r + 4f),
+                    )
+                }
+                Icon(
+                    painterResource(R.drawable.ic_visualizer),
+                    contentDescription = "可视化特效自定义",
+                    tint = if (customizeOpen) tokens.primary
+                        else content,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         } else {
             Spacer(Modifier.size(48.dp))
         }

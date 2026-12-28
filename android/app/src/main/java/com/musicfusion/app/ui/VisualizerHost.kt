@@ -84,12 +84,18 @@ fun rememberVisualizerFrameSource(
     LaunchedEffect(audioSessionId, permissionGranted, visible,
         trackKey) {
         source?.release()
-        source = if (!visible || !permissionGranted ||
-            audioSessionId <= 0) {
-            null
-        } else {
-            AndroidVisualizerFrameSource.create(audioSessionId)
+        source = null
+        if (!visible || !permissionGranted || audioSessionId <= 0) {
+            return@LaunchedEffect
+        }
+        // fix225 创建失败重试：切歌重建时旧实例刚释放、会话
+        // 尚忙，create 一次失败便整首无帧源（选了镜像波形
+        // 却不显示）；每 2 秒重试至成功，离开/切歌自动取消。
+        while (source == null) {
+            source = AndroidVisualizerFrameSource
+                .create(audioSessionId)
                 ?.also { it.enabled = isPlaying }
+            if (source == null) kotlinx.coroutines.delay(2_000)
         }
     }
     DisposableEffect(Unit) {

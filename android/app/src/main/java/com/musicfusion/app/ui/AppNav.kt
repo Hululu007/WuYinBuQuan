@@ -1410,8 +1410,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         permissionGranted = recordAudioGranted,
         visible = playerExpanded || visualizerOpen,
         isPlaying = playerState.isPlaying,
+        // fix225 trackKey 只用歌名歌手：sourceLabel 起播后
+        // 补实际音质会变，误触发帧源重建整首无可视化
         trackKey = playerState.title + "|" +
-            playerState.artistText + "|" + playerState.sourceLabel,
+            playerState.artistText,
     )
     BackHandler(enabled = visualizerOpen) { visualizerOpen = false }
 

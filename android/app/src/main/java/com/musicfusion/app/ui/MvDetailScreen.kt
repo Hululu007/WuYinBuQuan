@@ -95,6 +95,8 @@ data class MvDetailUiState(
     val message: String? = null,
     /** fix190 点击即进详情骨架：取链中加载态。 */
     val loading: Boolean = false,
+    /** fix225 当前 MV 播放直链（分享复制链接用）。 */
+    val shareUrl: String? = null,
 )
 
 private fun formatMs(ms: Long): String {
@@ -519,6 +521,8 @@ private fun MvDetailActionRow(
                 detail.artistText,
                 detail.pluginName.takeIf { it.isNotBlank() }
                     ?.let { "来源：$it" },
+                detail.shareUrl?.takeIf { it.isNotBlank() }
+                    ?.let { "播放链接：$it" },
                 "——来自五音不全",
             ).filter { !it.isNullOrBlank() }.joinToString("\n")
             val intent = android.content.Intent(

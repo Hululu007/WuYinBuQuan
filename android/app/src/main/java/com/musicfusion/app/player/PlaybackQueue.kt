@@ -928,6 +928,14 @@ class PlaybackQueue(
         player.release()
     }
     val isPlaying: Boolean get() = player.isPlaying
+
+    /** fix225 当前播放直链（分享用）：仅 http(s) 在线/NAS
+     *  地址，本地 file 不外发；无当前项返回 null。 */
+    val currentStreamUrl: String?
+        get() = player.currentMediaItem?.localConfiguration?.uri
+            ?.toString()?.takeIf {
+                it.startsWith("http://") || it.startsWith("https://")
+            }
     val positionMs: Long get() = player.currentPosition.coerceAtLeast(0)
 
     /** 手动换源：切到指定来源并尽量保持进度（同歌同进度）。 */

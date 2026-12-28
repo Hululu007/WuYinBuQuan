@@ -497,7 +497,8 @@ class PlayerViewModel(
                 else com.musicfusion.app.ui.LyricStatus.LOADING,
                 lyricSourceLabel = if (keptLines.isNotEmpty())
                     it.lyricSourceLabel else null,
-                isLoading = false, playbackError = null)
+                isLoading = false, playbackError = null,
+                shareUrl = queue.currentStreamUrl)
         }
         startProgressPolling()
         prefetchNextAssets()
@@ -1166,6 +1167,7 @@ class PlayerViewModel(
                     plugin = plugin, candidate = candidate,
                 ),
             )
+            _mvDetail.update { it.copy(shareUrl = result.url) }
             if (!sameMv) loadMvLyric(
                 candidate.title.ifBlank { candidateUi.title },
                 candidateUi.artistText, plugin.manifest.name,
@@ -1203,6 +1205,7 @@ class PlayerViewModel(
                 it.copy(
                     switchingQuality = false,
                     currentQuality = result.quality ?: quality,
+                    shareUrl = result.url,
                 )
             }
         }
@@ -1532,6 +1535,7 @@ class PlayerViewModel(
         if (sameMv) {
             queue.pause(); player.play()
             setMvDetail(title, artistText, seed)
+            _mvDetail.update { it.copy(shareUrl = url) }
             loadMvLyric(title, artistText,
                 seed.plugin?.manifest?.name ?: seed.pluginName,
                 directPlugin = seed.plugin,
@@ -1568,6 +1572,7 @@ class PlayerViewModel(
             )
         }
         setMvDetail(title, artistText, seed)
+        _mvDetail.update { it.copy(shareUrl = url) }
         loadMvLyric(title, artistText,
             seed.plugin?.manifest?.name ?: seed.pluginName,
             directPlugin = seed.plugin,
@@ -1830,6 +1835,7 @@ class PlayerViewModel(
                     track.sources.any { s -> s.kind == BadgeKind.MV } ||
                     pluginManager.mvPlugins().isNotEmpty(),
                 isLoading = true, playbackError = null,
+                shareUrl = null,
             )
         }
         // fix195 取链阶段即触发歌词加载，详情歌词区显示加载中
