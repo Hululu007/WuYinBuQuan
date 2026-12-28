@@ -7,11 +7,11 @@ const r = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.46"') &&
-  read("android/app/build.gradle.kts").includes("?: 546000"),
-  "version 0.5.29/546000");
-ok(read("server/src/version.ts").includes('"0.5.46"') &&
-  read("server/src/version.ts").includes('"fix226"'),
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.47"') &&
+  read("android/app/build.gradle.kts").includes("?: 547000"),
+  "version 0.5.29/547000");
+ok(read("server/src/version.ts").includes('"0.5.47"') &&
+  read("server/src/version.ts").includes('"fix227"'),
   "期望服务器 v0.5.29/fix205");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 ok(vm.includes("Semaphore(8)") && vm.includes("select {") &&

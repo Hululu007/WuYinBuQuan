@@ -2480,7 +2480,7 @@ class PlayerViewModel(
                 nasJson != null) {
                 runCatching {
                     lyricCache.put(recordingId, nasJson,
-                        wordTimed = nasLines.any { it.words.isNotEmpty() })
+                        wordTimed = nasLines?.any { it.words.isNotEmpty() } == true)
                 }
                 if (currentBadge == badge) _state.update {
                     it.copy(lyricLines = withPseudoWords(nasLines),
@@ -2779,8 +2779,12 @@ class PlayerViewModel(
      * 行尾取 endMs（须大于 startMs），否则取下一行 startMs，末行 +5s。
      */
     private fun withPseudoWords(
-        lines: List<LyricLineUi>,
-    ): List<LyricLineUi> = lines.mapIndexed { index, line ->
+        // fix227 isCompleteLyric 守卫后编译器不认非空，
+        // 入参可空、空返回空表（fix226 android 编译失败）
+        input: List<LyricLineUi>?,
+    ): List<LyricLineUi> {
+        val lines = input.orEmpty()
+        return lines.mapIndexed { index, line ->
         if (line.words.isNotEmpty() || line.text.isEmpty()) return@mapIndexed line
         val rawEnd = when {
             line.endMs > line.startMs -> line.endMs
@@ -2812,6 +2816,7 @@ class PlayerViewModel(
                 endMs = line.startMs + (step * (i + 1)).toLong(),
             )
         })
+        }
     }
 
     private fun parseLyricJson(json: String): List<LyricLineUi> {

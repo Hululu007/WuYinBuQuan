@@ -206,6 +206,7 @@ class PlaybackQueue(
     /** 播放列表点选跳播。 */
     fun playIndex(i: Int) {
         if (i !in queue.indices) return
+        consecutiveTrialSkips = 0 // fix227 手动点播重新计数
         // fix203 手动跳播保留随机预选（目标仍有效，upcoming
         // 会滤掉当前曲补抽），不清计划免预取作废
         autoPausedByCarDisconnect = false
@@ -218,6 +219,12 @@ class PlaybackQueue(
     }
     private var sourceIndex: Int = 0
     private var rescueTriedFor: String? = null
+    /** fix227 连续版权试听自动跳歌计数：防全队列试听时
+     *  无限循环跳；起播成功/手动切歌清零。 */
+    private var consecutiveTrialSkips: Int = 0
+    /** fix227 已见试听片段的曲目键：补源轮次 generic 失败
+     *  时仍按试听自动下一首，不卡住。 */
+    private var trialSeenFor: String? = null
     // 播放代次：每次 setQueue/next/previous/switchSource 自增，
     // 在途取链回来时若代次已变直接丢弃，防止旧曲取链迟到覆盖新点击
     // （真机回归：点新歌却仍显示/播放上一首）。
@@ -790,6 +797,7 @@ class PlaybackQueue(
     }
 
     fun setQueue(tracks: List<MergedTrackUi>, startIndex: Int = 0) {
+        consecutiveTrialSkips = 0 // fix227 新队列重新计数
         autoPausedByCarDisconnect = false
         // fix100 入队即按来源优先级排序：本地 > NAS > 在线，
         // 下载入库合并到在线记录的歌也先播本机文件
@@ -880,6 +888,7 @@ class PlaybackQueue(
             else -> -1
         }
         if (target >= 0) {
+            consecutiveTrialSkips = 0 // fix227 手动下一首清零
             autoPausedByCarDisconnect = false
             index = target; sourceIndex = 0
             val gen = ++generation
@@ -1009,6 +1018,62 @@ class PlaybackQueue(
         }
     }
 
+    /**
+     * fix227 版权试听自动下一首：全部来源/补源都只给试听
+     * 权限片段时旧口径只上报卡住不动，用户真机《陽光》卡
+     * 0:00 不续播队列。现明示提示（5 秒淡出）后按播放
+     * 方式跳下一首继续队列；顺序队尾/单曲队列/连续跳满
+     * 全队列仍上报失败停住，防无限循环。非试听失败口径
+     * 不变（仍上报不跳，免静默跳过用户点播的歌）。
+     */
+    private fun handleAllSourcesFailed(
+        track: MergedTrackUi, message: String,
+    ) {
+        val trial = message.contains("试听") ||
+            message.contains("权限提示")
+        if (!trial || queue.size <= 1 ||
+            consecutiveTrialSkips >= queue.size - 1) {
+            onAllSourcesFailed(track, message)
+            return
+        }
+        val target = when (playOrder) {
+            PlayOrder.SHUFFLE -> {
+                val planned = shufflePlan.firstOrNull {
+                    it in queue.indices && it != index }
+                if (planned != null) {
+                    shufflePlan.remove(planned); planned
+                } else {
+                    var r = index
+                    while (r == index) r = queue.indices.random()
+                    r
+                }
+            }
+            PlayOrder.SEQUENTIAL ->
+                if (index < queue.lastIndex) index + 1 else -1
+            // 列表循环绕回；单曲循环本曲播不了也续下一首
+            PlayOrder.REPEAT_ALL, PlayOrder.REPEAT_ONE ->
+                (index + 1) % queue.size
+        }
+        if (target < 0 || target == index) {
+            onAllSourcesFailed(track, message)
+            return
+        }
+        consecutiveTrialSkips++
+        // 提示须在切歌前发（VM 按当前曲守卫），切歌不清除
+        // 提示，5 秒淡出（fix226）
+        onSourceFallback(track,
+            "《${track.title}》版权试听无法播放，已自动跳到下一首")
+        autoPausedByCarDisconnect = false
+        index = target; sourceIndex = 0
+        rescueTriedFor = null
+        val gen = ++generation
+        stopCurrentImmediately()
+        queue.getOrNull(index)?.let(onTrackLoading)
+        resetHttpRecovery()
+        launchPlay(gen)
+        prefetchUpcoming()
+    }
+
     /** fix150 手动换源但只有一个来源时也自动补源。 */
     fun rescueCurrent(): Boolean {
         val track = queue.getOrNull(index) ?: return false
@@ -1031,7 +1096,7 @@ class PlaybackQueue(
                 .filter { b -> track.sources.none { it.locator == b.locator } }
             if (gen != generation) return@launch
             if (extra.isEmpty()) {
-                onAllSourcesFailed(track,
+                handleAllSourcesFailed(track,
                     "播放失败：当前来源返回试听/权限提示片段，" +
                         "其他来源也没找到这首歌")
             } else {
@@ -1245,6 +1310,9 @@ class PlaybackQueue(
     private suspend fun playCurrent(gen: Int, resumeMs: Long = 0) {
         var track = queue.getOrNull(index) ?: return
         var lastError: String? = null
+        // fix227 本轮任一来源给过试听片段：全败时据此自动
+        // 下一首（补源后 generic 失败也不卡住）
+        var sawTrialClip = false
         // fix208 起始来源标签：竞速/补源胜出来源不同时明示
         // 已换源，显示=实际出声来源，不静默整单换源让用户
         // 以为 QQ 歌单后续都变网易云
@@ -1359,6 +1427,7 @@ class PlaybackQueue(
                         if (prefetched?.locator == badge.locator)
                             prefetched = null
                         stopCurrentImmediately()
+                        sawTrialClip = true
                         lastError = "${badge.label} 返回试听/权限提示片段"
                         sourceIndex++
                         continue
@@ -1385,6 +1454,8 @@ class PlaybackQueue(
                         "${startLabel}取链慢/失败，已换" +
                             "${badge.label}播放")
                 }
+                consecutiveTrialSkips = 0 // fix227 起播成功清零
+                trialSeenFor = null
                 prefetchUpcoming()
                 return
             }
@@ -1392,10 +1463,15 @@ class PlaybackQueue(
         }
         switchingTrack = false
         refreshPhoneMusicRoute()
+        val trackKey = track.recordingId ?: track.title
+        if (sawTrialClip) trialSeenFor = trackKey
         if (gen == generation && !tryRescue(track)) {
-            onAllSourcesFailed(
+            handleAllSourcesFailed(
                 track,
-                "播放失败：${lastError ?: "所有来源均不可用"}",
+                if (sawTrialClip || trialSeenFor == trackKey)
+                    "播放失败：当前来源返回试听/权限提示片段，" +
+                        "其他来源也没找到这首歌"
+                else "播放失败：${lastError ?: "所有来源均不可用"}",
             )
         }
     }

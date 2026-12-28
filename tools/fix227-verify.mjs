@@ -1,0 +1,18 @@
+import fs from 'node:fs';
+const r=p=>fs.readFileSync(p,'utf8');
+const vm=r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt');
+const q=r('android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt');
+const b=r('android/app/build.gradle.kts'); const s=r('server/src/version.ts');
+let n=0; const ok=(c,m)=>{n++; if(!c){console.error('FAIL',m);process.exit(1)}};
+ok(vm.includes('input: List<LyricLineUi>?')&&vm.includes('val lines = input.orEmpty()'),'nullable lyric lines');
+ok(vm.includes('nasLines?.any { it.words.isNotEmpty() } == true'),'nasLines safe call');
+ok(q.includes('fix227 版权试听自动下一首')&&q.includes('handleAllSourcesFailed'),'trial auto next');
+ok(q.includes('版权试听无法播放，已自动跳到下一首'),'skip notice');
+ok(q.includes('consecutiveTrialSkips >= queue.size - 1'),'skip loop cap');
+ok(q.includes('consecutiveTrialSkips = 0 // fix227 起播成功清零'),'reset on success');
+ok(q.includes('sawTrialClip = true')&&q.includes('trialSeenFor == trackKey'),'trial seen across rescue');
+ok(q.includes('PlayOrder.SEQUENTIAL ->')&&q.includes('PlayOrder.REPEAT_ALL, PlayOrder.REPEAT_ONE'),'order aware target');
+ok(!q.includes('onAllSourcesFailed(track,\n                    "播放失败：当前来源返回试听'),'rescue empty funnels to skip');
+ok(b.includes('?: "0.5.47"')&&b.includes('?: 547000'),'version');
+ok(s.includes('"0.5.47"')&&s.includes('"fix227"'),'server version');
+console.log('fix227-verify',n,'ok');

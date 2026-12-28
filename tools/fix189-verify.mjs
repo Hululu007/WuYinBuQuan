@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.46"')&&read("android/app/build.gradle.kts").includes("?: 546000"),"v0.5.17/546000 包名 wuyinbuquan-v0.5.17-debug.apk");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.47"')&&read("android/app/build.gradle.kts").includes("?: 547000"),"v0.5.17/547000 包名 wuyinbuquan-v0.5.17-debug.apk");
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 ok(vm.includes("private var mvDirect = false")&&vm.includes("mvDirect = true // fix189 直播"),"MV直播无当前曲标记");
 ok(vm.includes("mvDirect -> switchMvDirectToMusic()"),"直播切听歌不走旧歌恢复/动态背景");
@@ -11,6 +11,6 @@ ok(vm.includes("fun exitMv(resumeSong: Boolean = true, keepMvLyric: Boolean = fa
 const nav=read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 ok(nav.includes("prepareKaraokeFromMv()")&&nav.includes("seed.title, seed.artists"),"AppNav K歌用MV歌名入队");
 ok(read("android/app/src/main/java/com/musicfusion/app/AppContainer.kt").includes("registerTrack = { locator, track ->"),"同歌注册取链");
-ok(read("server/src/version.ts").includes('"0.5.46"')&&read("server/src/version.ts").includes('"fix226"'),"期望服务器版本 v0.5.17");
+ok(read("server/src/version.ts").includes('"0.5.47"')&&read("server/src/version.ts").includes('"fix227"'),"期望服务器版本 v0.5.17");
 ok(read("docs/decisions.md").includes("fix189（v0.5.9"),"decisions 记录");
 console.log(`fix189-verify ${n} 项全过`);
