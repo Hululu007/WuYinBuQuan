@@ -8,7 +8,7 @@ const r = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const g = read("android/app/build.gradle.kts");
-ok(g.includes('?: "0.5.28"') && g.includes("?: 528000"), "version 0.5.6/528000");
+ok(g.includes('?: "0.5.29"') && g.includes("?: 529000"), "version 0.5.6/529000");
 const m = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 ok(!/expand\w+ by rememberPersistedExpand/.test(m) === false, "板块展开走持久化");
 ok((m.match(/rememberPersistedExpand\("fix135-/g) || []).length >= 15, "全部板块默认收起记住（播放页三卡fix203默认展开）");

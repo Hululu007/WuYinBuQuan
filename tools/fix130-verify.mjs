@@ -9,7 +9,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.28"') && gradle.includes("?: 528000"), "version 0.5.6/528000");
+ok(gradle.includes('?: "0.5.29"') && gradle.includes("?: 529000"), "version 0.5.6/529000");
 const stamp = read("android/app/src/main/java/com/musicfusion/app/ui/SourceStamp.kt");
 ok(stamp.includes(".background(color, shape)"), "平台色不透明实底");
 ok(!stamp.includes("tokens.card.copy(alpha = 0.55f)"), "去除半透明白底");

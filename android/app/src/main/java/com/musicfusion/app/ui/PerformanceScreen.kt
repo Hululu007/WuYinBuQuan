@@ -20,7 +20,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import com.musicfusion.app.sync.NasConnectionState
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
@@ -148,6 +151,8 @@ fun PerformanceScreen(
                             intent, "邀请好友一起演奏"))
                 }
             }) {
+                androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(com.musicfusion.app.R.drawable.ic_share), contentDescription = null, modifier = Modifier.size(18.dp))
+                androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
                 Text("邀请好友一起演奏 ›",
                     fontSize = tokens.bodySize)
             }

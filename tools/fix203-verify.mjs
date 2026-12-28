@@ -7,12 +7,12 @@ const r = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.28"') &&
-  read("android/app/build.gradle.kts").includes("?: 528000"),
-  "version 0.5.28/528000");
-ok(read("server/src/version.ts").includes('"0.5.28"') &&
-  read("server/src/version.ts").includes('"fix208"'),
-  "期望服务器 v0.5.28/fix203");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.29"') &&
+  read("android/app/build.gradle.kts").includes("?: 529000"),
+  "version 0.5.29/529000");
+ok(read("server/src/version.ts").includes('"0.5.29"') &&
+  read("server/src/version.ts").includes('"fix209"'),
+  "期望服务器 v0.5.29/fix203");
 const viz = read("android/app/src/main/java/com/musicfusion/app/player/VisualizerAudioSource.kt");
 ok(viz.includes("fun pcmToMagnitudes") && viz.includes("pcmToMagnitudes(pcm)"),
   "getFft全零时PCM自算FFT兜底频谱柱");

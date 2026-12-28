@@ -25,6 +25,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
@@ -290,6 +292,8 @@ fun KaraokeScreen(
                             intent, "邀请好友一起唱"))
                 }
             }) {
+                androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(com.musicfusion.app.R.drawable.ic_share), contentDescription = null, modifier = Modifier.size(18.dp))
+                androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
                 Text("邀请好友一起唱 ›",
                     fontSize = tokens.bodySize)
             }

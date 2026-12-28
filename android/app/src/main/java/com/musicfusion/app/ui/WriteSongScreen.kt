@@ -24,7 +24,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import com.musicfusion.app.data.db.AppSettingDao
 import com.musicfusion.app.data.db.AppSettingRow
@@ -149,6 +152,8 @@ fun WriteSongScreen(
                         intent, "邀请伙伴一起创作"))
             }
         }) {
+            androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(com.musicfusion.app.R.drawable.ic_share), contentDescription = null, modifier = androidx.compose.ui.Modifier.size(18.dp))
+            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.width(6.dp))
             androidx.compose.material3.Text(
                 "邀请伙伴一起创作 ›",
                 fontSize = tokens.bodySize)

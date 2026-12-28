@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.28"') &&
-  read("android/app/build.gradle.kts").includes("?: 528000"), "version 0.5.28/528000");
-ok(read("server/src/version.ts").includes('"0.5.28"') &&
-  read("server/src/version.ts").includes('"fix208"'), "期望服务器 v0.5.28/fix208");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.29"') &&
+  read("android/app/build.gradle.kts").includes("?: 529000"), "version 0.5.29/529000");
+ok(read("server/src/version.ts").includes('"0.5.29"') &&
+  read("server/src/version.ts").includes('"fix209"'), "期望服务器 v0.5.29/fix208");
 const src = read("android/app/src/main/java/com/musicfusion/app/player/VisualizerAudioSource.kt");
 ok(src.includes("zeroFrameStreak") && src.includes("@Synchronized"), "零帧自愈+同步取帧");
 const host = read("android/app/src/main/java/com/musicfusion/app/ui/VisualizerHost.kt");
@@ -24,7 +24,7 @@ ok(vm.includes("seed.plugin?.manifest?.name") && vm.includes("MV歌词匹配中"
   vm.includes("MV歌词未匹配到"), "MV歌词来源插件优先+诊断状态");
 console.log(`fix207-verify追加 ${n} 项全过`);
 const share = read("android/app/src/main/res/drawable/ic_share.xml");
-ok(share.includes("M8,10.67L16,5.33") && share.includes('strokeLineCap="butt"'),
+ok(share.includes("M8.59,10.96L15.41,6.54") && share.includes('strokeLineCap="butt"'),
   "分享图标直线对准圆心止于圆周不进空心");
 console.log(`fix207-verify分享 ${n} 项全过`);
 ok(player.includes("分享方案C") && player.includes("分享歌曲") &&

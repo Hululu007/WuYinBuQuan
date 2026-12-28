@@ -170,7 +170,7 @@ fun CollectionDetailScreen(
                                     meta,
                                     fontSize = tokens.captionSize,
                                     color = tokens.onSurfaceMuted,
-                                    maxLines = 1,
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }

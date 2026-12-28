@@ -1345,7 +1345,7 @@ class DiscoverViewModel(
                 sheet.playCountText?.takeIf { it.isNotBlank() }
                     ?.let { "播放 $it" },
                 sheet.trackCount?.let { "共 $it 首" },
-            ).joinToString(" · ").takeIf { it.isNotEmpty() },
+            ).joinToString("\n").takeIf { it.isNotEmpty() }, // fix209 作者/播放量分两行
         ) { page -> plugin.playlistTracks(sheet, page) }
     }
 
