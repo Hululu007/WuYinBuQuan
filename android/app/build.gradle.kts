@@ -25,7 +25,7 @@ fun gradlePropertyOrEnv(name: String, envName: String): String? =
         ?: System.getenv(envName)?.takeIf { it.isNotBlank() }
 
 val appVersionName: String =
-    gradlePropertyOrEnv("versionName", "VERSION_NAME") ?: "0.5.27"
+    gradlePropertyOrEnv("versionName", "VERSION_NAME") ?: "0.5.28"
 val appVersionCode: Int =
     gradlePropertyOrEnv("versionCode", "VERSION_CODE")?.let { raw ->
         raw.toIntOrNull()
@@ -33,7 +33,7 @@ val appVersionCode: Int =
                 "versionCode 必须是正整数，收到 \"$raw\"" +
                     "（-PversionCode 或环境变量 VERSION_CODE，推导公式见 docs/release-signing.md）"
             )
-    } ?: 527000
+    } ?: 528000
 if (appVersionCode <= 0) {
     throw GradleException("versionCode 必须 > 0，收到 $appVersionCode")
 }

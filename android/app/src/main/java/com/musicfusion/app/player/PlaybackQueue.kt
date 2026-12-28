@@ -366,7 +366,14 @@ class PlaybackQueue(
             prefetchDetailOne(tracks.first(), prebufferAudio = true,
                 priority = true)
         }
-        val rest = tracks.drop(1).take(19)
+        // fix208 内部整链型同插件取链门串行、单首几十秒，
+        // 预取 19 行只会把门堵满几分钟、拖累首曲与下一首；
+        // 此类只预取首曲+接下来 2 行并给足预算（见下）。
+        val firstBadge = tracks.first().sources.firstOrNull {
+            it.kind == BadgeKind.ONLINE }
+        val rest = if (firstBadge != null &&
+            isInternalChain(firstBadge))
+            tracks.drop(1).take(2) else tracks.drop(1).take(19)
         if (rest.isEmpty() || !detailPrefetchAllowed()) return
         rest.chunked((rest.size + 2) / 3).forEach { chunk ->
             scope.launch {
@@ -407,7 +414,8 @@ class PlaybackQueue(
         try {
             val resolved = runCatching {
                 withTimeoutOrNull(
-                    if (priority) RESOLVE_TIMEOUT_MS
+                    if (priority || isInternalChain(badge))
+                        RESOLVE_TIMEOUT_MS
                     else PREFETCH_TIMEOUT_MS) {
                     resolveUrl(track, badge, forPrefetch = true,
                         foregroundPriority = priority)
@@ -464,7 +472,10 @@ class PlaybackQueue(
                         cached.actualQuality)
                 } else runCatching {
                     // fix145 预取短预算：失败预取不占门整轮75s
-                    withTimeoutOrNull(PREFETCH_TIMEOUT_MS) {
+                    withTimeoutOrNull(
+                        if (isInternalChain(badge))
+                            RESOLVE_TIMEOUT_MS
+                        else PREFETCH_TIMEOUT_MS) {
                         resolveUrl(next, badge, forPrefetch = true)
                     }
                 }.getOrNull() ?: return@launch
@@ -1027,6 +1038,12 @@ class PlaybackQueue(
      * 并行自动补源（跨插件搜同歌）加入竞速。缓存命中直接胜出。
      * 全败返回最后错误，调用方走原补源/报错口径。
      */
+    /** fix208 已判定内部整链型（QQ 等单次调用串行多源）判定。 */
+    private fun isInternalChain(badge: SourceBadgeUi): Boolean =
+        badge.pluginId?.let(resolveBehaviorOf) ==
+            com.musicfusion.app.plugin.PluginResolveBehavior
+                .INTERNAL_CHAIN
+
     private suspend fun resolveWithRace(
         track: MergedTrackUi, startIndex: Int,
     ): RaceOutcome = coroutineScope {
@@ -1034,10 +1051,16 @@ class PlaybackQueue(
             .filter { track.sources[it].kind == BadgeKind.ONLINE }
         val channel = Channel<RaceOutcome>(Channel.UNLIMITED)
         val jobs = mutableListOf<Job>()
+        // fix208 起始来源是内部整链型（QQ 单次取链串行多源
+        // 最坏几十秒）时其余来源/补源零延迟并行竞速，不再
+        // 错峰等它先跑——网易云等快源先成功即胜出，QQ 链
+        // 随后取消；普通插件保持错峰防频控。
+        val slowStart = track.sources.getOrNull(startIndex)
+            ?.let(::isInternalChain) == true
         candidates.forEachIndexed { order, idx ->
             jobs += launch {
-                if (order == 1) delay(800)
-                else if (order >= 2) delay(1_800)
+                if (!slowStart && order == 1) delay(800)
+                else if (!slowStart && order >= 2) delay(1_800)
                 val badge = track.sources[idx]
                 val outcome = try {
                     val resolved = withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
@@ -1056,7 +1079,7 @@ class PlaybackQueue(
         }
         if (candidates.size == 1) {
             jobs += launch {
-                delay(1_800)
+                if (!slowStart) delay(1_800)
                 val extra = runCatching { rescueSources(track) }
                     .getOrDefault(emptyList())
                     .filter { b ->
@@ -1104,6 +1127,10 @@ class PlaybackQueue(
     private suspend fun playCurrent(gen: Int, resumeMs: Long = 0) {
         var track = queue.getOrNull(index) ?: return
         var lastError: String? = null
+        // fix208 起始来源标签：竞速/补源胜出来源不同时明示
+        // 已换源，显示=实际出声来源，不静默整单换源让用户
+        // 以为 QQ 歌单后续都变网易云
+        val startLabel = track.sources.getOrNull(sourceIndex)?.label
         // 逐个来源尝试：取链成功才交给 ExoPlayer，失败直接下一来源
         while (sourceIndex <= track.sources.lastIndex) {
             if (gen != generation) return // 已有更新的点击，旧取链作废
@@ -1234,6 +1261,11 @@ class PlaybackQueue(
                 PlaybackService.ensureStarted(appContext)
                 lastActualQuality = actualQuality
                 onTrackChanged(track, badge, actualQuality)
+                if (startLabel != null && badge.label != startLabel) {
+                    onSourceFallback(track,
+                        "${startLabel}取链慢/失败，已换" +
+                            "${badge.label}播放")
+                }
                 prefetchUpcoming()
                 return
             }
@@ -1364,8 +1396,17 @@ class PlaybackQueue(
                                     plugin.manifest.id),
                                 // fix145 预取只给20s预算，
                                 // 失败不堵塞切歌前台取链
+                                // fix208 内部整链型预取给足
+                                // 单次上限：旧 20s 预算在 QQ
+                                // 链走完前掐断，预取永远落不了
+                                // 缓存、点播仍全程等待
                                 budgetMs = if (forPrefetch &&
-                                    !foregroundPriority)
+                                    !foregroundPriority &&
+                                    resolveBehaviorOf(
+                                        plugin.manifest.id) !=
+                                        com.musicfusion.app.plugin
+                                            .PluginResolveBehavior
+                                            .INTERNAL_CHAIN)
                                     PREFETCH_BUDGET_MS
                                 else com.musicfusion.app.plugin
                                     .QualityFallbackLogic.budgetFor(

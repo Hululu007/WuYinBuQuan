@@ -79,8 +79,12 @@ class DiscoverViewModel(
         val keyword = (track.title + " " +
             track.artists.joinToString(" ")).trim()
         val gate = Semaphore(4)
+        // fix208 首命中即返回：旧 awaitAll 等齐 8 个插件
+        // （单插件上限 12s），网易云 1s 命中也要陪慢插件
+        // 等满，QQ 慢链竞速补源形同虚设。现任一插件命中
+        // 立即胜出、其余取消；全未命中才返回空。
         return coroutineScope {
-            plugins.map { plugin ->
+            val jobs = plugins.map { plugin ->
                 async {
                     gate.withPermit {
                         val page = withTimeoutOrNull(12_000L) {
@@ -113,7 +117,26 @@ class DiscoverViewModel(
                         )
                     }
                 }
-            }.awaitAll().filterNotNull()
+            }
+            // 收集各插件结果：首个非空命中胜出
+            val results = kotlinx.coroutines.channels
+                .Channel<SourceBadgeUi?>(
+                    kotlinx.coroutines.channels.Channel.UNLIMITED)
+            jobs.forEach { d ->
+                launch {
+                    results.trySend(
+                        runCatching { d.await() }.getOrNull())
+                }
+            }
+            var remaining = jobs.size
+            var winner: SourceBadgeUi? = null
+            while (remaining > 0 && winner == null) {
+                val r = results.receive()
+                remaining--
+                if (r != null) winner = r
+            }
+            jobs.forEach { it.cancel() }
+            listOfNotNull(winner)
         }
     }
 

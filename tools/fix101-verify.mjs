@@ -18,8 +18,8 @@ const mvDetail = read(ui + "MvDetailScreen.kt");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.27"') && gradle.includes("?: 527000"),
-  "version 0.5.6/527000");
+ok(gradle.includes('?: "0.5.28"') && gradle.includes("?: 528000"),
+  "version 0.5.6/528000");
 
 // 2026-12-25 用户拍板色表
 for (const [name, hex] of [

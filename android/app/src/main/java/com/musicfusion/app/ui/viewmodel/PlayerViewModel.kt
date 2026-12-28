@@ -1685,6 +1685,10 @@ class PlayerViewModel(
             it.copy(
                 title = track.title, artistText = track.artistText,
                 sourceLabel = track.sources.firstOrNull()?.label ?: "",
+                // fix208 切歌同步 sourceName：旧只更新
+                // sourceLabel，音质行平台名残留上一首来源
+                // （QQ 歌单切歌仍显示网易云）
+                sourceName = track.sources.firstOrNull()?.label ?: "",
                 loadingLabel = com.musicfusion.app.player
                     .SourcePriority.loadingLabel(
                         track.sources.firstOrNull()),
