@@ -290,3 +290,4 @@
  追加（同包 v0.5.31）：设置›关于内容默认展开（版本与更新/开源许可新键默认展开，伸缩保留）；GitHub 仓库地址单独一项放版本与更新下面，点击系统跳转 GitHub App 已登录页或未登录登录页，设置搜索可直达。
 - fix212（v0.5.32，fix211 android CI 失败修复+两项）：fix211 失败根因 DiscoverScreen 下拉刷新两处 Modifier 后全限定扩展名（.androidx.compose.ui.zIndex/.nestedScroll）Kotlin 无法解析，改正规 import；内容完整保留。分享图标按 MusicFree 截图量测重做为空心小圆圈+细线（圆心 (6.56,12)/(18.07,6.56)/(18.07,17.44) r1.95 线宽0.9），前版实心估几何走形。MV 胶囊桌面歌词回归（少年/倔强此前成功过）：fix210 同插件直查优先占锁致竞速排队超时，恢复跨插件竞速优先、直查兜底。期望服务器版本 v0.5.32。
  追加（同包 v0.5.32）：封面音响振动又不动（酷狗白日梦醒）根因 RMS 恒定偏高 target 恒定收敛静止，改真实电平与脉冲混合始终律动。
+- fix213（v0.5.33，fix212 android CI 失败修复+本地/下载）：fix212 失败根因 DiscoverScreen onPreFling 的 Velocity 写成 androidx.compose.ui.geometry.Velocity，正确为 androidx.compose.ui.unit.Velocity，签名不匹配致 overrides nothing/未解析；fix211/212 内容完整保留。本地音乐：本地页标题行加「扫描下载目录/刷新列表」，进本地选项卡自动扫描 MediaStore+默认 Download/五音不全+自定义目录刷新列表。下载去重：确认下载前不限来源查同歌名歌手时长已存在，弹窗提醒可选取消/仍下载（仍下载跳过预检），不再静默生成 (1) 文件；实际格式以直链扩展名为准，插件报 FLAC 但直链 mp3 时纠正实际音质与文件名格式并明示实际文件。期望服务器版本 v0.5.33。

@@ -99,6 +99,8 @@ fun LibraryScreen(
     onRetryDownload: (DownloadTaskRow) -> Unit,
     onRemoveDownload: (DownloadTaskRow) -> Unit,
     onScanLocal: () -> Unit = {},
+    /** fix213 进本地选项卡自动扫描默认下载目录刷新列表。 */
+    onLocalTabShown: () -> Unit = {},
     onCreatePlaylist: (String) -> Unit = {},
     onDeletePlaylist: (PlaylistRow) -> Unit = {},
     /** fix192 歌单卡编辑改名。 */
@@ -143,6 +145,10 @@ fun LibraryScreen(
     LaunchedEffect(pagerState.currentPage) {
         if (LibraryTab.entries[pagerState.currentPage] == LibraryTab.NAS) {
             onNasTabShown()
+        }
+        // fix213 进本地页自动扫描下载目录，列表自动刷新
+        if (LibraryTab.entries[pagerState.currentPage] == LibraryTab.LOCAL) {
+            onLocalTabShown()
         }
     }
     val activeDownloads = state.downloads.count {
@@ -352,7 +358,25 @@ fun LibraryScreen(
                     }
                     LibraryTab.LOCAL -> {
                         // 选项卡两字「本地」，页内标题保留全称（fix43）
-                        item { SectionTitle("本地歌曲") }
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement =
+                                    Arrangement.SpaceBetween,
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
+                            ) {
+                                SectionTitle("本地歌曲")
+                                Row {
+                                    TextButton(onClick = onScanLocal) {
+                                        Text("扫描下载目录")
+                                    }
+                                    TextButton(onClick = onScanLocal) {
+                                        Text("刷新列表")
+                                    }
+                                }
+                            }
+                        }
                         if (visibleLocal.isEmpty()) {
                             item {
                                 EmptyHint(

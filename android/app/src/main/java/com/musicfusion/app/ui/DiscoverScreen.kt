@@ -632,14 +632,14 @@ fun DiscoverScreen(
                 }
 
                 override suspend fun onPreFling(
-                    available: androidx.compose.ui.geometry.Velocity,
-                ): androidx.compose.ui.geometry.Velocity {
+                    available: androidx.compose.ui.unit.Velocity,
+                ): androidx.compose.ui.unit.Velocity {
                     if (pullDistance >= pullThresholdPx &&
                         !state.discoverRefreshing) {
                         onRefreshDiscover()
                     }
                     pullDistance = 0f
-                    return androidx.compose.ui.geometry.Velocity.Zero
+                    return androidx.compose.ui.unit.Velocity.Zero
                 }
             }
         }

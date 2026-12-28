@@ -476,7 +476,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         else ->
             "NAS服务器未配置，配置后可由 NAS 服务器下载、刮削并入库"
     }
-    val confirmPendingDownload:
+    var downloadForceOnce by remember { mutableStateOf(false) }
+    val submitPendingDownload:
         (DownloadTarget, QualityTier, Boolean) -> Unit =
         { target, quality, setAsDefault ->
             val pending = pendingDownload
@@ -502,6 +503,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         downloadTrack(
                             container, pending.track, target,
                             quality = quality,
+                            force = downloadForceOnce.also {
+                                downloadForceOnce = false },
                             onMessage = { message ->
                                 discoverDownloadMessage = message
                                 mineMessage = message
@@ -524,6 +527,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     downloadTrack(
                         container, pending.track, target,
                         quality = quality,
+                        force = downloadForceOnce.also {
+                            downloadForceOnce = false },
                     ) { message ->
                         mineMessage = message
                         discoverDownloadMessage = message
@@ -532,7 +537,70 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 }
             }
         }
+    // fix213 下载去重弹窗：同歌名歌手时长已存在（不限来源）
+    // 先提醒，用户可选取消/仍下载，不再静默生成 (1) 文件
+    var duplicatePrompt by remember {
+        mutableStateOf<Triple<DownloadTarget, QualityTier, Boolean>?>(null)
+    }
+    var duplicateTitle by remember { mutableStateOf("") }
+    val confirmPendingDownload:
+        (DownloadTarget, QualityTier, Boolean) -> Unit =
+        { target, quality, setAsDefault ->
+            val pending = pendingDownload
+            if (pending == null) {
+                submitPendingDownload(target, quality, setAsDefault)
+            } else {
+                scope.launch {
+                    val dup = runCatching {
+                        if (target == DownloadTarget.NAS)
+                            container.syncManager.nasDuplicateTitle(
+                                pending.track.title,
+                                pending.track.artists,
+                                pending.track.durationMs)
+                        else container.syncManager.localDuplicateTitle(
+                            pending.track.title, pending.track.artists,
+                            pending.track.durationMs)
+                    }.getOrNull()
+                    if (dup != null) {
+                        duplicateTitle = dup
+                        duplicatePrompt =
+                            Triple(target, quality, setAsDefault)
+                    } else {
+                        submitPendingDownload(
+                            target, quality, setAsDefault)
+                    }
+                }
+            }
+        }
     val downloadSheetHost: @Composable () -> Unit = {
+        duplicatePrompt?.let { (target, quality, setAsDefault) ->
+            AlertDialog(
+                onDismissRequest = {
+                    duplicatePrompt = null; pendingDownload = null
+                },
+                title = { Text("已存在这首歌") },
+                text = {
+                    Text("「$duplicateTitle」已在" +
+                        if (target == DownloadTarget.NAS)
+                            " NAS 曲库" else "本地" +
+                        "，重复下载会多一份文件。还要下载吗？")
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        duplicatePrompt = null
+                        downloadForceOnce = true
+                        submitPendingDownload(
+                            target, quality, setAsDefault)
+                    }) { Text("仍下载") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        duplicatePrompt = null
+                        pendingDownload = null
+                    }) { Text("取消") }
+                },
+            )
+        }
         if (pendingAddTrack != null || pendingAddRecording != null) {
             val addPlaylists by container.database.playlists()
                 .observeAll().collectAsState(initial = emptyList())
@@ -2474,6 +2542,60 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                         favorites, sourcesById, pluginNames)
                             }.getOrDefault(emptyMap())
                         }
+                        // fix213 本地扫描：MediaStore+默认下载目录
+                        // Download/五音不全+自定义目录，手动/进页自动共用
+                        val scanLocalNow: (Boolean) -> Unit = { manual ->
+                            scope.launch {
+                                if (manual) libraryMessage = "正在扫描本地歌曲…"
+                                libraryMessage = runCatching {
+                                    val report = container.libraryImporter
+                                        .scanMediaStore()
+                                    val pubDir = java.io.File(
+                                        android.os.Environment
+                                            .getExternalStoragePublicDirectory(
+                                                android.os.Environment
+                                                    .DIRECTORY_DOWNLOADS),
+                                        "五音不全")
+                                    val pub = if (pubDir.isDirectory)
+                                        runCatching {
+                                            container.libraryImporter
+                                                .scanDirectory(pubDir)
+                                        }.getOrNull() else null
+                                    val custom = container
+                                        .downloadDirSettingsStore
+                                        .state.value.customTreeUri
+                                    val tree = custom?.let {
+                                        runCatching {
+                                            container.libraryImporter
+                                                .scanTree(it)
+                                        }.getOrNull()
+                                    }
+                                    val scanned = report.scanned +
+                                        (pub?.scanned ?: 0) +
+                                        (tree?.scanned ?: 0)
+                                    val added = report.added +
+                                        (pub?.added ?: 0) +
+                                        (tree?.added ?: 0)
+                                    val merged = report.merged +
+                                        (pub?.merged ?: 0) +
+                                        (tree?.merged ?: 0)
+                                    val skipped = report.skipped +
+                                        (pub?.skipped ?: 0) +
+                                        (tree?.skipped ?: 0)
+                                    if (!manual && added == 0 &&
+                                        merged == 0) libraryMessage
+                                    else "扫描完成：共 $scanned 首，" +
+                                        "新增 $added，合并 $merged" +
+                                        if (skipped > 0)
+                                            "，跳过 $skipped" else ""
+                                }.getOrElse {
+                                    if (manual)
+                                        "扫描失败：${it.message ?: "未知错误"}" +
+                                            "（可能未授予音频读取权限）"
+                                    else libraryMessage
+                                }
+                            }
+                        }
                         LibraryScreen(
                             state = LibraryUiState(
                                 nasState = nasState,
@@ -2532,40 +2654,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     }
                                 }
                             },
-                            onScanLocal = {
-                                scope.launch {
-                                    libraryMessage = "正在扫描本地歌曲…"
-                                    libraryMessage = runCatching {
-                                        val report = container.libraryImporter
-                                            .scanMediaStore()
-                                        // fix118 自定义下载目录一并递归扫描
-                                        val custom = container
-                                            .downloadDirSettingsStore
-                                            .state.value.customTreeUri
-                                        val tree = custom?.let {
-                                            runCatching {
-                                                container.libraryImporter
-                                                    .scanTree(it)
-                                            }.getOrNull()
-                                        }
-                                        val scanned = report.scanned +
-                                            (tree?.scanned ?: 0)
-                                        val added = report.added +
-                                            (tree?.added ?: 0)
-                                        val merged = report.merged +
-                                            (tree?.merged ?: 0)
-                                        val skipped = report.skipped +
-                                            (tree?.skipped ?: 0)
-                                        "扫描完成：共 $scanned 首，" +
-                                            "新增 $added，合并 $merged" +
-                                            if (skipped > 0)
-                                                "，跳过 $skipped" else ""
-                                    }.getOrElse {
-                                        "扫描失败：${it.message ?: "未知错误"}" +
-                                            "（可能未授予音频读取权限）"
-                                    }
-                                }
-                            },
+                            onScanLocal = { scanLocalNow(true) },
+                            onLocalTabShown = { scanLocalNow(false) },
                             onOpenPlaylist = { playlist ->
                                 openPlaylistId = playlist.id
                             },
@@ -3918,6 +4008,7 @@ private fun downloadTrack(
     // onFinished 置于 onMessage 之前：播放页旧调用以尾随 lambda 传 onMessage
     onFinished: () -> Unit = {},
     onMessage: (String) -> Unit = {},
+    force: Boolean = false,
 ) {
     if (target == DownloadTarget.MV || target == DownloadTarget.MV_LOCAL) {
         downloadTrackMv(container, track, onMessage,
@@ -3958,7 +4049,9 @@ private fun downloadTrack(
             // 不取链不重复下载；镜像漏检服务端duplicate兜底
             // fix170 去重预检：NAS 先刷镜像再查（防镜像未同步
             // 漏检），本地查 local_file+进行中任务同口径
-            if (target == DownloadTarget.NAS) {
+            if (force) {
+                // fix213 用户在去重弹窗选仍下载，跳过预检
+            } else if (target == DownloadTarget.NAS) {
                 container.syncManager.refreshNasLibrary()
                 // fix176 来源维度：badge.label 为具体子分类，
                 // 不同子分类允许备选下载，不再 NAS 有文件就拦
@@ -4027,7 +4120,16 @@ private fun downloadTrack(
                 plugin.recentPluginLogs(), resolution.behavior,
                 plugin.requestTraceSince(traceMark))
             val link = resolution.result
-            val actualQuality = resolution.actualTier
+            // fix213 实际格式以直链扩展名为准：插件报 FLAC
+            // 但直链是 mp3 时不假标，实际音质纠正为标准档
+            val urlExt = link.url.substringBefore('?')
+                .substringAfterLast('.', "").lowercase()
+                .takeIf { it in setOf("mp3","flac","m4a","aac",
+                    "ogg","opus","wav","ape","wma") }
+            val actualQuality = if (urlExt in setOf("mp3","aac","m4a") &&
+                resolution.actualTier.ordinal >
+                QualityTier.STANDARD.ordinal)
+                QualityTier.STANDARD else resolution.actualTier
             val downgradeNote = if (actualQuality != quality)
                 "（选定 ${QualityLogic.label(quality)} 不可用，" +
                     "已自动换档，实际 " +
@@ -4075,9 +4177,11 @@ private fun downloadTrack(
                         // fix88：选定/实际音质落任务行明示
                         requestedQuality = quality.name,
                         actualQuality = actualQuality.name,
+                        format = urlExt ?: "mp3",
                     ),
                 )
-                onMessage("已加入本机下载：${track.title}$downgradeNote")
+                onMessage("已加入本机下载：${track.title}$downgradeNote" +
+                    (urlExt?.let { " · 实际文件 $it" } ?: ""))
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
