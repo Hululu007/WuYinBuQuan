@@ -4005,10 +4005,11 @@ private fun downloadTrack(
     target: DownloadTarget,
     // fix88 选定下载音质（面板确认传入；MV 目标不选音质忽略）
     quality: QualityTier = QualityTier.STANDARD,
-    // onFinished 置于 onMessage 之前：播放页旧调用以尾随 lambda 传 onMessage
+    force: Boolean = false,
+    // onMessage 必须为最后参数：播放页旧调用以尾随 lambda 传 onMessage，
+    // fix213 把 force 加在末尾致尾随 lambda 绑到 Boolean 参数过多编译失败
     onFinished: () -> Unit = {},
     onMessage: (String) -> Unit = {},
-    force: Boolean = false,
 ) {
     if (target == DownloadTarget.MV || target == DownloadTarget.MV_LOCAL) {
         downloadTrackMv(container, track, onMessage,

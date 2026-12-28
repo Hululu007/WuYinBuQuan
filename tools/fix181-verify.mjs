@@ -1,7 +1,7 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
 const g=read("android/app/build.gradle.kts");
-ok(g.includes('?: "0.5.33"')&&g.includes("?: 533000"),"v0.5.2/533000");
+ok(g.includes('?: "0.5.34"')&&g.includes("?: 534000"),"v0.5.2/534000");
 ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"包名 wuyinbuquan-v0.5.6-debug.apk");
 const mine=read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 for(const s of ['ThemePreset("原型推荐", "圆角•背景光晕", ThemeStyle.PROTOTYPE, ThemeMode.DARK)',
@@ -20,7 +20,7 @@ ok(theme.includes("ClassicDarkTokens")&&theme.includes("ThemeStyle.CLASSIC -> if
 ok(read("docs/decisions.md").includes("fix181（v0.5.1"),"decisions 记录");
 const health=read("server/src/index.ts");
 ok(health.includes("version: SERVER_VERSION")&&health.includes("commit: SERVER_COMMIT")&&health.includes("buildTime: SERVER_BUILD_TIME"),"health 自报版本");
-ok(read("server/src/version.ts").includes('"0.5.33"')&&read("server/src/version.ts").includes('"fix213"'),"服务器版本常量");
+ok(read("server/src/version.ts").includes('"0.5.34"')&&read("server/src/version.ts").includes('"fix214"'),"服务器版本常量");
 ok(read("server/Dockerfile").includes("ARG SERVER_COMMIT"),"构建注入 commit");
 ok(read("android/app/src/main/java/com/musicfusion/app/sync/SyncManager.kt").includes("还没更新到 v"),"App 未更新明示先别测");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt").includes("serverVersionLabel"),"NAS 卡显示服务器版本");
