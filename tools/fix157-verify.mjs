@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.48"')&&read("android/app/build.gradle.kts").includes("?: 548000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.49"')&&read("android/app/build.gradle.kts").includes("?: 549000"),"version 0.5.6/548000");
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 ok((ps.match(/PlayerVisualizerOverlay\(/g)||[]).length===3,"经典舞台歌词区叠加+定义");
 ok(ps.includes(".background(Color.Transparent)"),"可视化背景全透明");
@@ -8,8 +8,8 @@ ok(!ps.includes("PlayerVisualizerStrip"),"不再占布局高度");
 ok(ps.includes("align(Alignment.BottomCenter)"),"叠歌词区下部露歌词");
 const vv=read("android/app/src/main/java/com/musicfusion/app/ui/VisualizerView.kt");
 ok(!vv.slice(0,vv.indexOf("VisualizerStage")).includes(".background("),"可视化本体无底色");
-ok(ps.includes("ic_seek_back_10")&&ps.includes("ic_seek_forward_10")&&ps.includes('"10s"'),"歌词全屏前后10秒箭头圈内10s");
-ok(ps.includes("ic_sleep_alarm"),"睡眠定时闹钟图标");
+ok(ps.includes("ic_seek_back_10")&&ps.includes("ic_seek_forward_10")&&ps.includes('Text("10"'),"歌词全屏前后10秒箭头圈内数字10居中(fix229)");
+ok(ps.includes("ic_sleep_alarm"),"睡眠定时图标(fix229改码表)");
 ok(ps.includes("ic_lyric_adjust")&&ps.includes('contentDescription = "歌词调整"'),"右上上下箭头歌词调整");
 ok(read("docs/decisions.md").includes("fix157"),"decisions fix157");
 console.log(`fix157 verify ${n} checks passed`);

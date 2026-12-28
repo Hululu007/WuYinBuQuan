@@ -1,0 +1,16 @@
+import fs from 'node:fs';
+const r=p=>fs.readFileSync(p,'utf8');
+const p=r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
+const ic=r('android/app/src/main/res/drawable/ic_sleep_alarm.xml');
+const b=r('android/app/build.gradle.kts'); const s=r('server/src/version.ts');
+let n=0; const ok=(c,m)=>{n++; if(!c){console.error('FAIL',m);process.exit(1)}};
+ok((p.match(/Text\("10", fontSize = 11\.sp, lineHeight = 11\.sp,/g)||[]).length===2,'both seek icons centered 10');
+ok(!p.includes('Text("10s"'),'no 10s overlay text');
+ok(!p.includes('Modifier.padding(top = 6.dp))'),'no top padding pushing digits down');
+ok(p.includes('ic_seek_back_10')&&p.includes('ic_seek_forward_10'),'both directions present');
+ok(ic.includes('睡眠定时码表')&&ic.includes('M9.5,2.8h5'),'sleep timer stopwatch icon');
+ok(!ic.includes('M5,3.5L3,5.5'),'alarm bells gone');
+ok(r('android/app/src/main/res/drawable/ic_tab_karaoke.xml').includes('android:strokeWidth="4.2"')&&r('android/app/src/main/res/drawable/ic_tab_karaoke.xml').includes('android:scaleX="1.12"'),'karaoke icon thicker bigger');
+ok(b.includes('?: "0.5.49"')&&b.includes('?: 549000'),'version');
+ok(s.includes('"0.5.49"')&&s.includes('"fix229"'),'server version');
+console.log('fix229-verify',n,'ok');

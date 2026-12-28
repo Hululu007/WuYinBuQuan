@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.48"')&&g.includes("?: 548000"),"version 0.5.6/548000");
+const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.49"')&&g.includes("?: 549000"),"version 0.5.6/548000");
 ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.5.6-debug.apk");
 const s=read("android/app/src/main/java/com/musicfusion/app/ui/RecognitionScreen.kt");
 ok(s.includes("for (currentAttempt in 1..2)"),"最多两轮采集自动重试");

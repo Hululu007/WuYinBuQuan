@@ -1,11 +1,13 @@
-<!-- fix185 K歌空心版图标：话筒头空心无网格线（24px更清晰，用户确认），头上大下小弧度外拉、头45柄55（fix199 用户确认预览图，总长不变头加长柄缩短、头宽不变）、逆时针42°与演奏吉他镜面、无线波纹，按定版脚本坐标 1:1 移植，viewBox 64。 -->
+<!-- fix229 边框加粗(2.6→4.2)+体型放大(scale1.12)，造型/比例/倾斜不变。fix185 K歌空心版图标：话筒头空心无网格线（24px更清晰，用户确认），头上大下小弧度外拉、头45柄55（fix199 用户确认预览图，总长不变头加长柄缩短、头宽不变）、逆时针42°与演奏吉他镜面、无线波纹，按定版脚本坐标 1:1 移植，viewBox 64。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="64" android:viewportHeight="64">
+    <group android:scaleX="1.12" android:scaleY="1.12" android:pivotX="32" android:pivotY="32">
     <group android:rotation="-42" android:pivotX="32" android:pivotY="32">
         <path android:pathData="M32,8 C21.69,8.21 22.2,19.23 27.2,29.6 M36.8,29.6 C41.8,19.23 42.31,8.21 32,8 M26.82,30.6 L37.18,30.6 M28.16,31.6 C28.47,42.9 28.74,52.36 28.93,56 M35.07,56 C35.26,52.36 35.53,42.9 35.84,31.6 M28.93,56 L35.07,56 M47.46,14.23 A3.6,3.6 0 0 1 47.46,19.9 M49.09,12.15 A6.24,6.24 0 0 1 49.09,21.98"
             android:fillColor="#00000000" android:strokeColor="#FF000000"
-            android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+            android:strokeWidth="4.2" android:strokeLineCap="round" android:strokeLineJoin="round"/>
         <path android:pathData="M45.25,15.96a1.1,1.1 0,1 1,0 2.2a1.1,1.1 0,1 1,0 -2.2Z" android:fillColor="#FF000000"/>
+    </group>
     </group>
 </vector>

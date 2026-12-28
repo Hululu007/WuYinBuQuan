@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.48"')&&read("android/app/build.gradle.kts").includes("?: 548000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.49"')&&read("android/app/build.gradle.kts").includes("?: 549000"),"version 0.5.6/548000");
 const voice=read("android/app/src/main/java/com/musicfusion/app/ui/VoiceSearchButton.kt");
 ok(voice.includes("ACTION_RECOGNIZE_SPEECH")&&voice.includes("VoiceMicIcon(color = tokens.primary)"),"共用语音按钮绿色图标");
 ok(voice.includes("if (!text.isNullOrBlank()) onResult(text)"),"取消失败不回调不清空");

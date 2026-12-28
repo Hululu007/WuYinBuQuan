@@ -1022,9 +1022,10 @@ private fun FullscreenLyricPlayer(
                         contentDescription = "后退10秒",
                         tint = tokens.onBackground,
                         modifier = Modifier.size(34.dp))
-                    Text("10s", fontSize = tokens.captionSize,
-                        color = tokens.onBackground,
-                        modifier = Modifier.padding(top = 6.dp))
+                    // fix229 数字 10 在箭头圆圈正中间（参照视频播放器）：
+                    // 去掉顶部内边距，行高与字号一致消除额外行距偏移
+                    Text("10", fontSize = 11.sp, lineHeight = 11.sp,
+                        color = tokens.onBackground)
                 }
             }
             // fix203 睡眠定时完整选项与设置页一致：
@@ -1099,9 +1100,10 @@ private fun FullscreenLyricPlayer(
                         contentDescription = "前进10秒",
                         tint = tokens.onBackground,
                         modifier = Modifier.size(34.dp))
-                    Text("10s", fontSize = tokens.captionSize,
-                        color = tokens.onBackground,
-                        modifier = Modifier.padding(top = 6.dp))
+                    // fix229 数字 10 在箭头圆圈正中间（参照视频播放器）：
+                    // 去掉顶部内边距，行高与字号一致消除额外行距偏移
+                    Text("10", fontSize = 11.sp, lineHeight = 11.sp,
+                        color = tokens.onBackground)
                 }
             }
         }

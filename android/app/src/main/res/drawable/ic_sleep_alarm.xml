@@ -1,4 +1,5 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <!-- fix157 睡眠定时闹钟 -->
-    <path android:pathData="M12,21a7.5,7.5 0,1 0,0 -15,7.5,7.5 0,1 0,0 15M12,9.5V13l2.5,1.5M5,3.5L3,5.5M19,3.5l2,2" android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <!-- fix229 睡眠定时码表（秒表）：顶部按钮+表冠+圆表盘+指针，不是闹钟 -->
+    <path android:pathData="M9.5,2.8h5M12,2.8v3.2" android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round"/>
+    <path android:pathData="M12,21.5a7.5,7.5 0,1 0,0 -15,7.5,7.5 0,1 0,0 15M12,10v4l2.8,1.8" android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
 </vector>
