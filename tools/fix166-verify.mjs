@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.40"')&&read("android/app/build.gradle.kts").includes("?: 540000"),"version 0.5.6/540000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.41"')&&read("android/app/build.gradle.kts").includes("?: 541000"),"version 0.5.6/541000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(sp.includes('listOf("发现", "MV", "K歌", "演奏", "写歌", "电台")'),"功能胶囊演奏在电台前");
 ok(!sp.includes('listOf("听歌", "MV", "K歌", "电台", "演奏")'),"胶囊旧顺序已去除");

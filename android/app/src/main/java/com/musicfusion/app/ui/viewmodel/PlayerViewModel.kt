@@ -196,6 +196,7 @@ class PlayerViewModel(
 
     /** fix200 MV 直播歌词 Job：按 MV 歌名/歌手在线匹配，取不到不显示。 */
     private var mvLyricJob: Job? = null
+    private var mvLyricKey: String? = null // fix221 同 MV 不重复取消重匹配
 
     /**
      * fix200 MV 直播（与当前听歌无关）接管前清旧歌词：旧实现只换
@@ -208,6 +209,7 @@ class PlayerViewModel(
         lyricJobLocator = null
         mvLyricJob?.cancel()
         mvLyricJob = null
+        mvLyricKey = null
         _state.update {
             it.copy(
                 lyricLines = emptyList(),
@@ -235,6 +237,11 @@ class PlayerViewModel(
         directPlugin: LoadedPlugin? = null,
         directCandidate: MvCandidate? = null,
     ) {
+        // fix221 点击即匹配（beginMvDetailLoading）后 playMvDirect
+        // 同歌不取消重来，免竞速被相关推荐占锁后从头排队只剩歌名
+        val key = title + "|" + artistText
+        if (mvLyricKey == key && mvLyricJob?.isActive == true) return
+        mvLyricKey = key
         mvLyricJob?.cancel()
         // fix207 诊断状态：匹配中明示（桌面歌词/歌词区可见），
         // 不再只有歌名让人猜是失败还是没开始
@@ -1465,6 +1472,12 @@ class PlayerViewModel(
                 durationMs = 0, isPlaying = false, positionMs = 0)
         }
         setMvDetail(title, artistText, seed)
+        // fix221 MV 歌词与取链并行提前匹配，不等起播后与
+        // 相关推荐抢同插件锁（少年/倔强成功链路恢复）
+        loadMvLyric(title, artistText,
+            seed.plugin?.manifest?.name ?: seed.pluginName,
+            directPlugin = seed.plugin,
+            directCandidate = seed.candidate)
         _mvDetail.value = _mvDetail.value.copy(
             loading = true, message = "正在取播放地址…")
     }
@@ -1503,7 +1516,9 @@ class PlayerViewModel(
             return
         }
         if (_state.value.mvState.mode != MvMode.AUDIO) exitMv()
-        clearLyricForMvDirect()
+        // fix221 同 MV 点击时已提前匹配歌词，不清掉重来
+        if (mvLyricKey != title + "|" + artistText)
+            clearLyricForMvDirect()
         applyMvEvent(MvEvent.EnterMv(sourceKey, offsetMs))
         val audioMode = decideAudioTakeover(
             // fix219 直播独立 MV 强制 MV 出声，不沿用上一首歌曲音频

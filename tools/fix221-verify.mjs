@@ -1,0 +1,12 @@
+import fs from 'node:fs';
+const q=fs.readFileSync('android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt','utf8');
+const vm=fs.readFileSync('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt','utf8');
+const g=fs.readFileSync('android/app/build.gradle.kts','utf8');
+let n=0; const ok=(c,m)=>{n++; if(!c){console.error('FAIL',m);process.exit(1)}};
+ok(!q.includes('run { winner = held; break }'),'no inline lambda break');
+ok(q.includes('} ?: break'),'null outcome break outside lambda');
+ok(vm.includes('mvLyricKey'),'mv lyric dedupe key');
+ok(vm.includes('MV 歌词与取链并行提前匹配'),'early mv lyric');
+ok(vm.includes('同 MV 点击时已提前匹配歌词'),'playMvDirect keeps early job');
+ok(g.includes('?: "0.5.41"')&&g.includes('?: 541000'),'version');
+console.log('fix221-verify',n,'ok');

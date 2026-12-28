@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync,statSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.40"')&&read("android/app/build.gradle.kts").includes("?: 540000"),"v0.5.6/540000 包名 wuyinbuquan-v0.5.6-debug.apk");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.41"')&&read("android/app/build.gradle.kts").includes("?: 541000"),"v0.5.6/541000 包名 wuyinbuquan-v0.5.6-debug.apk");
 const svg=read("docs/assets/logo.svg");
 ok(svg.includes('viewBox="0 0 1024 1024"')&&svg.includes('id="disc"')&&svg.includes("矢量源文件"),"Logo SVG 矢量源存 docs/assets/logo.svg");
 const pngSize=p=>{const b=readFileSync(join(r,p));return[b.readUInt32BE(16),b.readUInt32BE(20)]};
@@ -10,6 +10,6 @@ ok(pngSize("android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png").join()==="
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok((sp.match(/R\.drawable\.logo_splash/g)||[]).length===2&&!sp.includes("ic_launcher_foreground"),"开屏背景+前景同用 logo_splash");
 ok(read("android/app/src/main/res/drawable/splash_background.xml").includes("@drawable/logo_splash"),"原生开屏背景同换高清图");
-ok(read("server/src/version.ts").includes('"0.5.40"')&&read("server/src/version.ts").includes('"fix220"'),"期望服务器版本 v0.5.6");
+ok(read("server/src/version.ts").includes('"0.5.41"')&&read("server/src/version.ts").includes('"fix221"'),"期望服务器版本 v0.5.6");
 ok(read("docs/decisions.md").includes("fix184（v0.5.4"),"decisions 记录");
 console.log(`fix184-verify ${n} 项全过`);

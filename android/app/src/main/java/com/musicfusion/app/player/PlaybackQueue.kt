@@ -1178,13 +1178,16 @@ class PlaybackQueue(
                 val waitMs = MAIN_SOURCE_GRACE_MS -
                     (System.currentTimeMillis() - raceStartMs)
                 if (waitMs <= 0) {
-                    winner = held; break
+                    winner = held; null
+                } else {
+                    val got = withTimeoutOrNull(waitMs) {
+                        channel.receive() }
+                    if (got == null) winner = held
+                    got
                 }
-                withTimeoutOrNull(waitMs) { channel.receive() }
-                    ?: run { winner = held; break }
             } else {
                 channel.receive()
-            }
+            } ?: break
             remaining--
             if (outcome.sourceIndex == startIndex &&
                 outcome.updatedTrack == null) mainDone = true
