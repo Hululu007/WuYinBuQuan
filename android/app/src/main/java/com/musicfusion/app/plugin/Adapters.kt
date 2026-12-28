@@ -342,14 +342,27 @@ class MusicFreeAdapter(
             """
             const item = ${track.rawJson};
             const p = globalThis.__mfPlugin;
+            // fix219 插件抛错不整轮失败：记录诊断后走候选自带
+            // 地址兜底（旧口径抛错穿出 eval，qualities/url 兜底
+            // 根本执行不到，网易云间歇抛错即判取链失败）
+            let __err = "";
             if (typeof p.getMediaSource === "function") {
-              const r = await p.getMediaSource(item, "$q");
-              if (r && r.url) return r;
+              try {
+                const r = await p.getMediaSource(item, "$q");
+                if (r && r.url) return r;
+                __err = "插件返回空";
+              } catch (e) { __err = String(e && e.message || e); }
             }
             const qUrl = item.qualities && item.qualities["$q"] && item.qualities["$q"].url;
             if (qUrl) return { url: qUrl };
+            if (item.qualities) {
+              for (const k of ["standard","high","low","super"]) {
+                const u = item.qualities[k] && item.qualities[k].url;
+                if (u) return { url: u, quality: k };
+              }
+            }
             if (item.url) return { url: item.url };
-            return null;
+            return { __error: __err };
             """.trimIndent(),
             // fix89 单档超时由回退链总预算下发（默认 30s 旧口径）
             timeoutMs = timeoutMs, priority = EvalPriority.PLAYBACK,
@@ -357,6 +370,10 @@ class MusicFreeAdapter(
         if (json == "null")
             throw PluginEmptyResultException("${manifest.name} 取链返回空")
         val root = JSONObject(json)
+        root.optStringOrNull("__error")?.let {
+            throw PluginEmptyResultException(
+                "${manifest.name} 取链失败：$it")
+        }
         val url = root.optStringOrNull("url")
             ?: throw PluginEmptyResultException("${manifest.name} 取链无 url")
         val maxAge = if (root.has("maxAge") && !root.isNull("maxAge"))
@@ -480,10 +497,20 @@ class MusicFreeAdapter(
             const fn = p.mvUrl || p.getMusicMv || p.getMvUrl ||
               p.getMvSource || p.getVideoSource || p.getVideoUrl ||
               p.getMvDetail || p.mvDetail || p.getVideoDetail;
+            // fix219 MV 取链抛错/空返回逐档重试不整轮失败：
+            // 请求档→480p→无档参数，诊断保留最后错误
+            let __err = "";
             if (typeof fn === "function") {
-              const r = await fn.call(p, cand, $q);
-              if (r && r.url) return r;
-              if (typeof r === "string" && r) return { url: r };
+              for (const qq of [$q, "480p", null]) {
+                try {
+                  const r = qq === null
+                    ? await fn.call(p, cand)
+                    : await fn.call(p, cand, qq);
+                  if (r && r.url) return r;
+                  if (typeof r === "string" && r) return { url: r };
+                  __err = "插件返回空";
+                } catch (e) { __err = String(e && e.message || e); }
+              }
             }
             if (cand.url) return { url: cand.url, headers: cand.headers };
             // fix138 候选自带视频地址字段别名（ytmusic/audius 等
@@ -521,7 +548,7 @@ class MusicFreeAdapter(
                 } catch (e) { /* 不支持则继续 */ }
               }
             }
-            return null;
+            return { __error: __err };
             """.trimIndent(),
             // fix90 getMusicMv 内部详情+多清晰度并发取链，10s
             // 易误杀，放宽 30s（用户点播前台等待）。

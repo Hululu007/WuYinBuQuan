@@ -2,15 +2,15 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.38"') &&
-  read("android/app/build.gradle.kts").includes("?: 538000"), "version 0.5.29/538000");
-ok(read("server/src/version.ts").includes('"0.5.38"') &&
-  read("server/src/version.ts").includes('"fix218"'), "期望服务器 v0.5.29/fix208");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.39"') &&
+  read("android/app/build.gradle.kts").includes("?: 539000"), "version 0.5.29/539000");
+ok(read("server/src/version.ts").includes('"0.5.39"') &&
+  read("server/src/version.ts").includes('"fix219"'), "期望服务器 v0.5.29/fix208");
 const queue = read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt");
 ok(queue.includes("isInternalChain") && queue.includes("slowStart"),
   "内部整链判定+慢源标记");
-ok(queue.includes("if (!slowStart && order == 1) delay(800)") &&
-  queue.includes("if (!slowStart) delay(800)"),
+ok(queue.includes("if (!slowStart && order == 1) delay(4_000)") &&
+  queue.includes("if (!slowStart) delay(4_000)"),
   "内部整链零延迟竞速/补源，普通插件保持错峰");
 ok(queue.includes("tracks.drop(1).take(2)"),
   "内部整链详情预取只首曲+2行防堵门");

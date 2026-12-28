@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.38"') &&
-  read("android/app/build.gradle.kts").includes("?: 538000"), "version 0.5.29/538000");
-ok(read("server/src/version.ts").includes('"0.5.38"') &&
-  read("server/src/version.ts").includes('"fix218"'), "期望服务器 v0.5.29/fix208");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.39"') &&
+  read("android/app/build.gradle.kts").includes("?: 539000"), "version 0.5.29/539000");
+ok(read("server/src/version.ts").includes('"0.5.39"') &&
+  read("server/src/version.ts").includes('"fix219"'), "期望服务器 v0.5.29/fix208");
 const src = read("android/app/src/main/java/com/musicfusion/app/player/VisualizerAudioSource.kt");
 ok(src.includes("zeroFrameStreak") && src.includes("@Synchronized"), "零帧自愈+同步取帧");
 const host = read("android/app/src/main/java/com/musicfusion/app/ui/VisualizerHost.kt");
@@ -13,7 +13,7 @@ ok(host.includes("trackKey") && host.includes("source?.release()"), "按曲重�
 const queue = read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt");
 ok(queue.includes("priority = true") && queue.includes("take(19)") &&
   queue.includes("foregroundPriority"), "首曲优先+预取20行");
-ok(queue.includes("delay(800)") && queue.includes("delay(1_800)"), "竞速错峰提前");
+ok(queue.includes("delay(4_000)") && queue.includes("delay(6_000)"), "竞速错峰提前");
 const nav = read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 ok(nav.includes("take(20)") && nav.includes("trackKey ="), "详情预取20行+传曲标识");
 const player = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");

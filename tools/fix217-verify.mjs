@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.38"') &&
-  read("android/app/build.gradle.kts").includes("?: 538000"), "version 0.5.38/538000");
-ok(read("server/src/version.ts").includes('"0.5.38"') &&
-  read("server/src/version.ts").includes('"fix218"'), "期望服务器 v0.5.38/fix217");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.39"') &&
+  read("android/app/build.gradle.kts").includes("?: 539000"), "version 0.5.39/539000");
+ok(read("server/src/version.ts").includes('"0.5.39"') &&
+  read("server/src/version.ts").includes('"fix219"'), "期望服务器 v0.5.39/fix217");
 const screen = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 ok(screen.includes("pullDistance.toDp()") && screen.includes(".offset(y ="),
   "下拉内容跟随手指移动");
@@ -22,7 +22,7 @@ ok(queue.includes("prefetchDetailOne(tracks.first()") &&
   queue.includes("priority = true"), "榜单首曲优先预取保留");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt")
   .includes("tracks.take(20)"), "歌词预取前20行含第12首");
-ok(queue.includes("补源前3个来源并行竞速") && queue.includes("delay(800)"),
+ok(queue.includes("补源前3个来源并行竞速") && queue.includes("delay(4_000)"),
   "远行取链失败补源竞速提前多源");
 ok(queue.includes("rest.chunked"), "可见行预取恢复分片串行成功口径");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt")

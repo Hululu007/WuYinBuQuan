@@ -1416,7 +1416,7 @@ class PlayerViewModel(
                 _mvPicker.update {
                     it.copy(
                         resolvingKey = null,
-                        error = "MV 取链失败：${candidateUi.title}，可换一个候选",
+                        error = "MV 取链失败：${candidateUi.title}（插件返回空/超时），可换一个候选",
                     )
                 }
                 return@launch
@@ -1487,6 +1487,9 @@ class PlayerViewModel(
         seed: MvDetailSeed = MvDetailSeed(),
     ) {
         val player = mvPlayer ?: return
+        // fix219 直播 MV 接管先停旧音频：旧口径 hasAudioTrack=false
+        // 判 SONG_AUDIO，上一首继续出声、MV 静音被卡住
+        queue.pause()
         mvDirect = true // fix189 直播无当前歌曲上下文
         takeoverFromRadio()
         closeMvPicker()
@@ -1494,6 +1497,7 @@ class PlayerViewModel(
         val sameMv = _state.value.mvState.mode != MvMode.AUDIO &&
             _state.value.mvState.mvSourceId == sourceKey
         if (sameMv) {
+            queue.pause(); player.play()
             setMvDetail(title, artistText, seed)
             startProgressPolling()
             return
@@ -1502,7 +1506,8 @@ class PlayerViewModel(
         clearLyricForMvDirect()
         applyMvEvent(MvEvent.EnterMv(sourceKey, offsetMs))
         val audioMode = decideAudioTakeover(
-            hasAudioTrack = hasAudioTrack, alignConfidence = alignConfidence,
+            // fix219 直播独立 MV 强制 MV 出声，不沿用上一首歌曲音频
+            hasAudioTrack = true, alignConfidence = alignConfidence,
             // fix187 直播 MV 是独立新歌，与当前歌曲无关，MV 出声为准，
             // 不按上一首歌曲进度对齐（旧口径串进度根因）
             hasSongAudio = false)
@@ -1511,7 +1516,7 @@ class PlayerViewModel(
             startPositionMs = 0,
         )
         applyMvEvent(MvEvent.MvReady(audioMode))
-        if (shouldPauseSongAudio(_state.value.mvState)) queue.pause()
+        queue.pause()
         // fix187 新 MV 状态全重置：标题/时长用新歌，进度 0，
         // 时长未知先 0 等播放器就绪后轮询补新歌时长，不沿用上一首
         _state.update {
@@ -2690,6 +2695,6 @@ class PlayerViewModel(
 
     companion object {
         /** MV 多插件搜索 / 点选取链单插件超时（与频道页 15s 口径一致）。 */
-        private const val MV_SEARCH_TIMEOUT_MS = 15_000L
+        private const val MV_SEARCH_TIMEOUT_MS = 35_000L // fix219 外层须大于 mvUrl 内层30s
     }
 }

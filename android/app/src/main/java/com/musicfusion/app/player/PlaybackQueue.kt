@@ -1066,8 +1066,8 @@ class PlaybackQueue(
             ?.let(::isInternalChain) == true
         candidates.forEachIndexed { order, idx ->
             jobs += launch {
-                if (!slowStart && order == 1) delay(800)
-                else if (!slowStart && order >= 2) delay(1_800)
+                if (!slowStart && order == 1) delay(4_000) // fix219 主源宽限
+                else if (!slowStart && order >= 2) delay(6_000)
                 val badge = track.sources[idx]
                 val outcome = try {
                     val resolved = withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
@@ -1086,7 +1086,7 @@ class PlaybackQueue(
         }
         if (candidates.size == 1) {
             jobs += launch {
-                if (!slowStart) delay(800) // fix217 补源竞速提前
+                if (!slowStart) delay(4_000) // fix219 主源宽限后补源
                 val extra = runCatching { rescueSources(track) }
                     .getOrDefault(emptyList())
                     .filter { b ->
