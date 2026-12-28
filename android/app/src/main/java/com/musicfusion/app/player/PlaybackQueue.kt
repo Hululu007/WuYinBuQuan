@@ -358,14 +358,19 @@ class PlaybackQueue(
      */
     fun prefetchTracks(tracks: List<MergedTrackUi>) {
         if (tracks.isEmpty()) return
+        // fix207 首曲前台优先取链（QQ 等慢插件首曲预取被
+        // 同插件其余行/歌词排队挤占、点播放全部仍要等）：
+        // 首曲先启动并抢门，其余行延后 250ms 再并发 3
+        // 分片，范围扩到前 20 行（点第二十首也已预取）。
         scope.launch {
-            prefetchDetailOne(tracks.first(), prebufferAudio = true)
+            prefetchDetailOne(tracks.first(), prebufferAudio = true,
+                priority = true)
         }
-        val rest = tracks.drop(1).take(7)
+        val rest = tracks.drop(1).take(19)
         if (rest.isEmpty() || !detailPrefetchAllowed()) return
-        // 并发 2：两条协程分片串行取链，不抢前台点播
-        rest.chunked((rest.size + 1) / 2).forEach { chunk ->
+        rest.chunked((rest.size + 2) / 3).forEach { chunk ->
             scope.launch {
+                delay(250)
                 for (track in chunk) {
                     if (!detailPrefetchAllowed()) break
                     prefetchDetailOne(track, prebufferAudio = false)
@@ -383,6 +388,7 @@ class PlaybackQueue(
 
     private suspend fun prefetchDetailOne(
         track: MergedTrackUi, prebufferAudio: Boolean,
+        priority: Boolean = false,
     ) {
         val badge = track.sources.firstOrNull {
             it.kind == BadgeKind.ONLINE
@@ -400,8 +406,11 @@ class PlaybackQueue(
         }
         try {
             val resolved = runCatching {
-                withTimeoutOrNull(PREFETCH_TIMEOUT_MS) {
-                    resolveUrl(track, badge, forPrefetch = true)
+                withTimeoutOrNull(
+                    if (priority) RESOLVE_TIMEOUT_MS
+                    else PREFETCH_TIMEOUT_MS) {
+                    resolveUrl(track, badge, forPrefetch = true,
+                        foregroundPriority = priority)
                 }
             }.getOrNull() ?: return
             if (prebufferAudio) {
@@ -1027,8 +1036,8 @@ class PlaybackQueue(
         val jobs = mutableListOf<Job>()
         candidates.forEachIndexed { order, idx ->
             jobs += launch {
-                if (order == 1) delay(1_500)
-                else if (order >= 2) delay(3_000)
+                if (order == 1) delay(800)
+                else if (order >= 2) delay(1_800)
                 val badge = track.sources[idx]
                 val outcome = try {
                     val resolved = withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
@@ -1047,7 +1056,7 @@ class PlaybackQueue(
         }
         if (candidates.size == 1) {
             jobs += launch {
-                delay(3_000)
+                delay(1_800)
                 val extra = runCatching { rescueSources(track) }
                     .getOrDefault(emptyList())
                     .filter { b ->
@@ -1252,6 +1261,8 @@ class PlaybackQueue(
         track: MergedTrackUi,
         badge: SourceBadgeUi,
         forPrefetch: Boolean = false,
+        /** fix207 首曲预取前台优先（抢同插件取链门）。 */
+        foregroundPriority: Boolean = false,
     ): Triple<String, Map<String, String>, QualityTier?>? {
         // fix128 预取缓存命中：同来源同音质档 10 分钟内
         // 直接用预取直链；HTTP 恢复轮次不走缓存（要新链）
@@ -1281,7 +1292,8 @@ class PlaybackQueue(
             val deferred = synchronized(inFlightResolves) {
                 inFlightResolves.getOrPut(key) {
                     scope.async {
-                        resolveUrlFresh(track, badge, forPrefetch)
+                        resolveUrlFresh(track, badge, forPrefetch,
+                            foregroundPriority)
                     }.also { d ->
                         d.invokeOnCompletion {
                             synchronized(inFlightResolves) {
@@ -1295,7 +1307,8 @@ class PlaybackQueue(
             }
             deferred.await()
         } else {
-            resolveUrlFresh(track, badge, forPrefetch)
+            resolveUrlFresh(track, badge, forPrefetch,
+                foregroundPriority)
         }
         if (fresh != null && badge.kind == BadgeKind.ONLINE) {
             if (urlCache.size > 64) urlCache.clear()
@@ -1311,6 +1324,7 @@ class PlaybackQueue(
         track: MergedTrackUi,
         badge: SourceBadgeUi,
         forPrefetch: Boolean = false,
+        foregroundPriority: Boolean = false,
     ): Triple<String, Map<String, String>, QualityTier?>? =
         when (badge.kind) {
             BadgeKind.LOCAL_FILE ->
@@ -1341,7 +1355,7 @@ class PlaybackQueue(
                     val resolution =
                         com.musicfusion.app.plugin.PluginResolveGate
                             .run(plugin.manifest.id,
-                                foreground = !forPrefetch) {
+                                foreground = !forPrefetch || foregroundPriority) {
                         com.musicfusion.app.plugin.QualityFallbackLogic
                             .resolve(
                                 preferred,
@@ -1350,7 +1364,8 @@ class PlaybackQueue(
                                     plugin.manifest.id),
                                 // fix145 预取只给20s预算，
                                 // 失败不堵塞切歌前台取链
-                                budgetMs = if (forPrefetch)
+                                budgetMs = if (forPrefetch &&
+                                    !foregroundPriority)
                                     PREFETCH_BUDGET_MS
                                 else com.musicfusion.app.plugin
                                     .QualityFallbackLogic.budgetFor(

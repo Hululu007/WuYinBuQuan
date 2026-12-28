@@ -188,7 +188,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         ?.firstOrNull()?.sources?.firstOrNull()?.locator
     val detailTrackCount = discoverState.detail?.tracks?.size ?: 0
     LaunchedEffect(detailFirstLocator, detailTrackCount) {
-        discoverState.detail?.tracks?.take(8)?.let {
+        discoverState.detail?.tracks?.take(20)?.let {
             container.playerViewModel.prefetchDetailTracks(it)
         }
     }
@@ -1307,6 +1307,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         permissionGranted = recordAudioGranted,
         visible = playerExpanded || visualizerOpen,
         isPlaying = playerState.isPlaying,
+        trackKey = playerState.title + "|" +
+            playerState.artistText + "|" + playerState.sourceLabel,
     )
     BackHandler(enabled = visualizerOpen) { visualizerOpen = false }
 

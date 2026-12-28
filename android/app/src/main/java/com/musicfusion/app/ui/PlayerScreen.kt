@@ -767,16 +767,54 @@ private fun PlayerTitleBlock(
     modifier = Modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    if (titleLeading == null && titleTrailing == null) Text(
-        state.title,
-        fontSize = titleSize, lineHeight = titleSize,
-        fontWeight = FontWeight.Bold,
-        color = tokens.onBackground,
-        textAlign = TextAlign.Center,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    // fix207 分享方案C（用户定版）：听歌播放详情歌名居中、
+    // 分享按钮固定歌名行右侧，左侧等宽占位保居中，长歌名
+    // 中间省略不与按钮重叠；歌词全屏有左右槽位不重复加。
+    if (titleLeading == null && titleTrailing == null) Row(
         modifier = Modifier.fillMaxWidth(),
-    ) else Row(
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Spacer(Modifier.size(48.dp))
+        Text(
+            state.title,
+            fontSize = titleSize, lineHeight = titleSize,
+            fontWeight = FontWeight.Bold,
+            color = tokens.onBackground,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        val shareContext = LocalContext.current
+        IconButton(
+            onClick = {
+                val text = listOf(
+                    state.title,
+                    state.artistText.takeIf { it.isNotBlank() },
+                    state.sourceName.takeIf { it.isNotBlank() }
+                        ?.let { "来源：$it" },
+                    "——来自五音不全",
+                ).filter { !it.isNullOrBlank() }
+                    .joinToString("\n")
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                runCatching {
+                    shareContext.startActivity(
+                        Intent.createChooser(intent, "分享歌曲"))
+                }
+            },
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_share),
+                contentDescription = "分享歌曲",
+                tint = muted,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    } else Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1227,15 +1265,21 @@ private fun CoverEffectView(
         var phase = 0.0
         while (true) {
             val pcm = frameSource?.latestFrame()?.pcm
-            val target = if (pcm != null && pcm.isNotEmpty()) {
+            phase += 0.22
+            val pulse =
+                (0.40 + 0.32 * kotlin.math.sin(phase)).toFloat()
+            val rms = if (pcm != null && pcm.isNotEmpty()) {
                 var energy = 0.0
                 for (v in pcm) energy += v.toDouble() * v
-                (kotlin.math.sqrt(energy / pcm.size) * 2.2)
+                (kotlin.math.sqrt(energy / pcm.size) * 2.6)
                     .toFloat().coerceIn(0f, 1f)
             } else {
-                phase += 0.22
-                (0.35 + 0.30 * kotlin.math.sin(phase)).toFloat()
+                0f
             }
+            // fix207 帧全零/无帧时兜底脉冲必须可见（原 pcm
+            // 非空但全零走 RMS=0，圆环静止不动）；真实电平
+            // 明显时以真实电平为主。
+            val target = if (rms > 0.12f) rms else pulse
             speakerLevel += (target - speakerLevel) * 0.45f
             delay(50)
         }
@@ -1314,7 +1358,7 @@ private fun CoverEffectView(
                     state.coverSource, state.title, size * 0.78f,
                     modifier = Modifier.size(size * 0.78f)
                         .graphicsLayer {
-                            val scale = 1f + speakerLevel * 0.07f
+                            val scale = 1f + speakerLevel * 0.10f
                             scaleX = scale; scaleY = scale
                         }
                         .clip(CircleShape),

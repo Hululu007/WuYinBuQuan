@@ -2,10 +2,10 @@
 import { existsSync, readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.26"') &&
-  read("android/app/build.gradle.kts").includes("?: 526000"), "version 0.5.26/526000");
-ok(read("server/src/version.ts").includes('"0.5.26"') &&
-  read("server/src/version.ts").includes('"fix206"'), "期望服务器 v0.5.26/fix206");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.27"') &&
+  read("android/app/build.gradle.kts").includes("?: 527000"), "version 0.5.27/527000");
+ok(read("server/src/version.ts").includes('"0.5.27"') &&
+  read("server/src/version.ts").includes('"fix207"'), "期望服务器 v0.5.27/fix207");
 ok(!existsSync("android/app/src/main/res/drawable/ic_desktop_lyric.xml"), "死 drawable 已删");
 const disc = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 ok(!disc.includes("import android.content.Intent") && !disc.includes("CircularProgressIndicator"),

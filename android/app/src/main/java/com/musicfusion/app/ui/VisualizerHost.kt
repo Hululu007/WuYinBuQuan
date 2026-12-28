@@ -72,15 +72,27 @@ fun rememberVisualizerFrameSource(
     permissionGranted: Boolean,
     visible: Boolean,
     isPlaying: Boolean,
+    /** fix207 当前曲标识：切歌重建 Visualizer 重挂会话输出，
+     *  防一首有律动下一首只剩虚线。 */
+    trackKey: String = "",
 ): VisualizerFrameSource? {
-    val source = remember(audioSessionId, permissionGranted, visible) {
-        if (!visible || !permissionGranted || audioSessionId <= 0) {
+    var source by remember {
+        mutableStateOf<AndroidVisualizerFrameSource?>(null)
+    }
+    // fix207 先释放旧实例再建新：同会话双 Visualizer 并存
+    // 后释放旧的，部分机型会连带停掉新实例抓取。
+    LaunchedEffect(audioSessionId, permissionGranted, visible,
+        trackKey) {
+        source?.release()
+        source = if (!visible || !permissionGranted ||
+            audioSessionId <= 0) {
             null
         } else {
             AndroidVisualizerFrameSource.create(audioSessionId)
+                ?.also { it.enabled = isPlaying }
         }
     }
-    DisposableEffect(source) {
+    DisposableEffect(Unit) {
         onDispose { source?.release() }
     }
     // 暂停播放停抓省电；恢复播放重新启用（同一实例开关）

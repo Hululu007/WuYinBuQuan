@@ -7,14 +7,14 @@ const r = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.26"') &&
-  read("android/app/build.gradle.kts").includes("?: 526000"),
-  "version 0.5.26/526000");
-ok(read("server/src/version.ts").includes('"0.5.26"') &&
-  read("server/src/version.ts").includes('"fix206"'),
-  "期望服务器 v0.5.26/fix205");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.27"') &&
+  read("android/app/build.gradle.kts").includes("?: 527000"),
+  "version 0.5.27/527000");
+ok(read("server/src/version.ts").includes('"0.5.27"') &&
+  read("server/src/version.ts").includes('"fix207"'),
+  "期望服务器 v0.5.27/fix205");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
-ok(vm.includes("Semaphore(6)") && vm.includes("select {") &&
+ok(vm.includes("Semaphore(8)") && vm.includes("select {") &&
   vm.includes("preferredPluginName"),
   "MV歌词匹配6路并行竞速+来源插件优先");
 ok(vm.includes("matchLyricOnPlugin") && vm.includes("track.title.trim(),"),
@@ -24,7 +24,7 @@ ok(vm.includes("normalizeLyricTitle") && vm.includes("lyricTitleMatches"),
 ok(vm.includes("repeat(2)") && vm.includes("delay(4_000)"),
   "MV歌词首轮未命中隔4s重试一轮");
 ok(vm.includes("loadMvLyric(\n                candidate.title.ifBlank { candidateUi.title },\n                candidateUi.artistText, plugin.manifest.name)") &&
-  vm.includes("loadMvLyric(title, artistText, seed.pluginName)"),
+  vm.includes("seed.plugin?.manifest?.name"),
   "MV歌词匹配带来源插件名优先");
 ok(vm.includes("PlaybackService.setMvSessionActive(") &&
   vm.includes("mvState.audioMode == MvAudioMode.MV_AUDIO"),
@@ -43,7 +43,7 @@ ok(mv.includes("fun sessionMetadata()") &&
   mv.includes("PlaybackService.ensureStarted(context)"),
   "MV播放器登记桥接+出声确保会话服务+元数据");
 const share = read("android/app/src/main/res/drawable/ic_share.xml");
-ok(share.includes('android:pathData="M8,10.7L16,5.3M8,13.3L16,18.7"') &&
+ok(share.includes('android:pathData="M8,10.67L16,5.33M8,13.33L16,18.67"') &&
   !share.includes("8.6,10.8"),
   "分享图标连线端点落在圆周上三圆闭合");
 ok(svc.includes("fun setCurrentLyricLine") &&

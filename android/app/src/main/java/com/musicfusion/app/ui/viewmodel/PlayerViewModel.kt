@@ -230,6 +230,14 @@ class PlayerViewModel(
         preferredPluginName: String = "",
     ) {
         mvLyricJob?.cancel()
+        // fix207 诊断状态：匹配中明示（桌面歌词/歌词区可见），
+        // 不再只有歌名让人猜是失败还是没开始
+        _state.update {
+            it.copy(
+                lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADING,
+                lyricSourceLabel = "MV歌词匹配中…",
+            )
+        }
         mvLyricJob = viewModelScope.launch {
             val track = MergedTrackUi(
                 title = title,
@@ -243,6 +251,21 @@ class PlayerViewModel(
                 if (!mvDirect || _state.value.title != title) return@launch
                 val lines = json?.let {
                     runCatching { parseLyricJson(it) }.getOrNull()
+                }
+                if (lines.isNullOrEmpty() && attempt == 1) {
+                    // fix207 两轮未命中明示失败原因口径+日志，
+                    // MV 直播自动匹配不需先听歌切 MV
+                    android.util.Log.i("MvLyric",
+                        "match failed title=$title artist=$artistText " +
+                            "preferred=$preferredPluginName")
+                    _state.update {
+                        it.copy(
+                            lyricStatus =
+                                com.musicfusion.app.ui.LyricStatus.NONE,
+                            lyricSourceLabel =
+                                "MV歌词未匹配到（已自动重试）",
+                        )
+                    }
                 }
                 if (!lines.isNullOrEmpty()) {
                     _state.update {
@@ -1435,7 +1458,8 @@ class PlayerViewModel(
             )
         }
         setMvDetail(title, artistText, seed)
-        loadMvLyric(title, artistText, seed.pluginName)
+        loadMvLyric(title, artistText,
+            seed.plugin?.manifest?.name ?: seed.pluginName)
         startProgressPolling()
     }
 
@@ -2388,12 +2412,24 @@ class PlayerViewModel(
         val plugins = pluginManager.searchPlugins().filter {
             com.musicfusion.app.plugin.PluginCapability.LYRIC in
                 it.manifest.capabilities
-        }.sortedByDescending {
-            it.manifest.name == preferredPluginName &&
-                preferredPluginName.isNotBlank()
+        }.sortedByDescending { plugin ->
+            // fix207 来源插件最前，其次主流歌词平台：原只按
+            // 来源名排序且 MV推荐/频道入口 pluginName 为空，
+            // 网易云排在几十个插件后、6 路许可被慢插件占满，
+            // 两轮都轮不到（说散就散 MV 只显歌名根因）
+            when {
+                preferredPluginName.isNotBlank() &&
+                    plugin.manifest.name == preferredPluginName -> 100
+                plugin.manifest.name.contains("网易云") -> 90
+                plugin.manifest.name.contains("QQ") -> 80
+                plugin.manifest.name.contains("酷狗") -> 70
+                plugin.manifest.name.contains("酷我") -> 60
+                plugin.manifest.name.contains("咪咕") -> 50
+                else -> 0
+            }
         }
         if (plugins.isEmpty()) return@coroutineScope null
-        val gate = Semaphore(6)
+        val gate = Semaphore(8)
         val pending = plugins.map { plugin ->
             async {
                 gate.withPermit {

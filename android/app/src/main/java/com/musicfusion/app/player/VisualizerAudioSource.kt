@@ -156,6 +156,10 @@ class AndroidVisualizerFrameSource private constructor(
     @Volatile
     private var released = false
 
+    /** fix207 连续零能量帧计数：播放中抓到全零帧（会话输出
+     * 切换后 Visualizer 未跟上）累计到阈值自动关开重挂。 */
+    private var zeroFrameStreak = 0
+
     /** 暂停播放/页面不可见时关抓取省电；关时 latestFrame 返回 null。 */
     var enabled: Boolean
         get() = !released && visualizer.enabled
@@ -163,6 +167,7 @@ class AndroidVisualizerFrameSource private constructor(
             if (!released) runCatching { visualizer.enabled = value }
         }
 
+    @Synchronized
     override fun latestFrame(): VisualizerFrame? {
         if (released || !visualizer.enabled) return null
         val fftStatus = runCatching { visualizer.getFft(fftBytes) }
@@ -189,10 +194,29 @@ class AndroidVisualizerFrameSource private constructor(
         // 兜底，频谱柱不再只剩基线虚线（真机回归）
         val fftPeak = magnitudes?.maxOrNull() ?: 0f
         val pcmPeak = pcm?.maxOfOrNull { abs(it) } ?: 0f
-        if (pcm != null && pcmPeak > 0.01f && fftPeak < 0.004f) {
+        if (pcm != null && pcmPeak > 0.01f &&
+            fftPeak < maxOf(0.01f, pcmPeak * 0.05f)) {
             magnitudes = pcmToMagnitudes(pcm)
                 .takeIf { it.isNotEmpty() } ?: magnitudes
         }
+        // fix207 零能量帧自愈：一首有律动下一首只剩虚线，
+        // 多为切歌/解码器切换后抓取仍挂旧输出、getWaveForm/
+        // getFft 返回 SUCCESS 但全零。连续零帧达阈值关开
+        // Visualizer 重挂当前会话输出；本帧返回 null 走衰落，
+        // 不把全零帧当真实数据喂视图/音响振动。
+        val effectivePeak = maxOf(
+            magnitudes?.maxOrNull() ?: 0f, pcmPeak)
+        if (effectivePeak < 0.003f) {
+            if (++zeroFrameStreak >= 45) {
+                zeroFrameStreak = 0
+                runCatching {
+                    visualizer.enabled = false
+                    visualizer.enabled = true
+                }
+            }
+            return null
+        }
+        zeroFrameStreak = 0
         return VisualizerFrame(
             magnitudes = magnitudes,
             pcm = pcm,

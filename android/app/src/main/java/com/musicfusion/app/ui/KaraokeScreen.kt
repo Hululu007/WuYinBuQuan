@@ -263,6 +263,36 @@ fun KaraokeScreen(
                 searchActionLabel =
                     if (state.isSearchingSongs) "搜索中…" else "搜歌",
             )
+            // fix207 邀请好友一起唱（用户定版）：系统分享邀请
+            // 文案；已开房带真实进房链接，未开房明示链接待
+            // 开房后生成，不假装已进房。
+            val inviteContext = androidx.compose.ui.platform
+                .LocalContext.current
+            TextButton(onClick = {
+                val link = state.hostJoinUrl
+                    ?.takeIf { it.isNotBlank() }
+                val text = buildString {
+                    append("邀请你一起唱")
+                    if (state.title.isNotBlank())
+                        append("《${state.title}》")
+                    append("——五音不全 K歌")
+                    if (link != null) append("\n进房链接：$link")
+                    else append("\n（房间链接待开房后生成）")
+                }
+                val intent = android.content.Intent(
+                    android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_TEXT, text)
+                }
+                runCatching {
+                    inviteContext.startActivity(
+                        android.content.Intent.createChooser(
+                            intent, "邀请好友一起唱"))
+                }
+            }) {
+                Text("邀请好友一起唱 ›",
+                    fontSize = tokens.bodySize)
+            }
             state.songSearchMessage?.let { msg ->
                 Text(
                     msg, fontSize = tokens.bodySize,

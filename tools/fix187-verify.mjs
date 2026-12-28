@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.26"')&&read("android/app/build.gradle.kts").includes("?: 526000"),"v0.5.17/526000 包名 wuyinbuquan-v0.5.17-debug.apk");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.27"')&&read("android/app/build.gradle.kts").includes("?: 527000"),"v0.5.17/527000 包名 wuyinbuquan-v0.5.17-debug.apk");
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 ok(vm.includes("startPositionMs = 0")&&vm.includes("hasSongAudio = false"),"直播新MV从0起播不按旧歌对齐");
 ok(vm.includes("durationMs = seed.candidate?.durationMs ?: 0")&&vm.includes("isPlaying = true, positionMs = 0"),"新MV时长进度全重置不沿用上一首");
@@ -9,7 +9,7 @@ ok(vm.includes("durationMs = candidate.durationMs ?: 0"),"详情切换时长不�
 ok(vm.includes("MV详情/影院时长以新 MV 播放器为准"),"轮询时长跟随新MV");
 const mp=read("android/app/src/main/java/com/musicfusion/app/player/MvPlayer.kt");
 ok(mp.includes("player.seekTo(target)")&&!mp.includes("if (target > 0) player.seekTo"),"显式seek含0清seek状态");
-ok(read("server/src/version.ts").includes('"0.5.26"')&&read("server/src/version.ts").includes('"fix206"'),"期望服务器版本 v0.5.17");
+ok(read("server/src/version.ts").includes('"0.5.27"')&&read("server/src/version.ts").includes('"fix207"'),"期望服务器版本 v0.5.17");
 ok(read("docs/decisions.md").includes("fix187（v0.5.7"),"decisions 记录");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt").includes("mutedColor.copy(alpha = 0.35f)"),"波形未播放段弱化色非黑线");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/MvDetailScreen.kt").includes("inactiveTrackColor")&&read("android/app/src/main/java/com/musicfusion/app/ui/MvTheatreScreen.kt").includes("inactiveTrackColor"),"MV详情影院未播放段半透明白");
