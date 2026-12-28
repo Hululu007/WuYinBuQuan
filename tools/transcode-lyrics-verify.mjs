@@ -184,10 +184,11 @@ function startServer(extraEnv = {}) {
     });
     let stdout = "";
     let stderr = "";
+    // fix228：CI 慢机上 15s 启动超时偶发误红（本地连跑 3 次全过），放宽至 60s
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
       reject(new Error(`server start timeout\nstdout: ${stdout}\nstderr: ${stderr}`));
-    }, 15000);
+    }, 60000);
     child.stdout.on("data", (chunk) => {
       stdout += chunk;
       const match = /listening on :(\d+)/.exec(stdout);
