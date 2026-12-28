@@ -9,8 +9,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.34"') && gradle.includes("?: 534000"),
-  "version 0.5.6/534000");
+ok(gradle.includes('?: "0.5.35"') && gradle.includes("?: 535000"),
+  "version 0.5.6/535000");
 
 const perf = read(
   "android/app/src/main/java/com/musicfusion/app/ui/PerformanceScreen.kt");
@@ -54,8 +54,9 @@ const wizard = read(
 ok(wizard.includes("PERFORMANCE_WRITE(") && wizard.includes('"演奏写歌"'),
   "向导场景含演奏");
 ok(!wizard.includes("演奏（乐器演奏）尚未上线"), "删演奏未上线旧文案");
-ok((wizard.match(/library = false/g) || []).length >= 6,
-  "各场景我的默认关");
+ok((wizard.match(/library = false/g) || []).length === 1 &&
+  (wizard.match(/library = true/g) || []).length === 6,
+  "fix215只有全能型我的默认关");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/WriteSongScreen.kt").includes("Suno 不开发"), "写歌页 Suno 不开发明示");
 
 const mine = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");

@@ -12,8 +12,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.34"') && gradle.includes("?: 534000"),
-  "version 0.5.6/534000");
+ok(gradle.includes('?: "0.5.35"') && gradle.includes("?: 535000"),
+  "version 0.5.6/535000");
 const wizard = read(
   "android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt");
 for (const title of ["场景模式", "导入插件 / 订阅地址", "外观主题",
@@ -26,7 +26,7 @@ ok(wizard.includes("跳过本步") && wizard.includes("跳过，本地使用") &
 ok(wizard.includes("登录 NAS 服务器还原") &&
    wizard.includes("云同步") && wizard.includes("下一批接入"),
   "欢迎步登录指路 NAS 设置 + 云同步下一批明示");
-for (const scene of ["全功能", "听歌", "MV", "K歌", "收音机"]) {
+for (const scene of ["全能型", "听歌", "MV", "K歌", "收音机"]) {
   ok(wizard.includes(`"${scene}"`), `场景含「${scene}」`);
 }
 ok(/LISTEN\([\s\S]{0,200}mv = false/.test(wizard) &&

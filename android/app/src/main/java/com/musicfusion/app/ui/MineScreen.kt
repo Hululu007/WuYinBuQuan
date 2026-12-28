@@ -1288,6 +1288,14 @@ fun MineScreen(
                                         Tab.WRITESONG, scene.writeSong)
                                     onNavTabToggle(
                                         Tab.RADIO, scene.radio)
+                                    // fix215 场景底部序同步
+                                    onNavOrderChange(
+                                        scene.tabOrder.mapNotNull { key ->
+                                            Tab.entries.firstOrNull {
+                                                it.name.lowercase() == key
+                                            }
+                                        },
+                                    )
                                 },
                                 label = { Text(scene.label) },
                             )
@@ -1317,6 +1325,14 @@ fun MineScreen(
                                         Tab.WRITESONG, scene.writeSong)
                                     onNavTabToggle(
                                         Tab.RADIO, scene.radio)
+                                    // fix215 场景底部序同步
+                                    onNavOrderChange(
+                                        scene.tabOrder.mapNotNull { key ->
+                                            Tab.entries.firstOrNull {
+                                                it.name.lowercase() == key
+                                            }
+                                        },
+                                    )
                                 },
                                 label = { Text(scene.label) },
                             )

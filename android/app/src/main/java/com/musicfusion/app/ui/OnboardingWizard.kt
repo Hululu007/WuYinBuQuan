@@ -40,7 +40,7 @@ import com.musicfusion.app.ui.theme.ThemeStyle
  * 配置摘要，每步可跳过保留默认，完成或跳过后由 AppNav
  * 落 app_settings 键 wizard.done，不再自动弹；设置一级
  * 「新手向导」可重跑。只复用现有 stores 与 launchers，
- * 不新建配置存储、不改表结构。fix124 场景含演奏、我的默认关；
+ * 不新建配置存储、不改表结构。fix215 只有全功能我的默认关，其余场景我的默认开并居中；
  * Suno 不开发（明示不在向导内）。
  */
 
@@ -58,63 +58,102 @@ enum class WizardScene(
     val performance: Boolean,
     val writeSong: Boolean,
     val radio: Boolean,
+    /** fix215 场景底部序（设置固定最后不在内）。 */
+    val tabOrder: List<String>,
 ) {
     FULL(
-        "全功能", "发现+MV+K歌+演奏+写歌+电台",
+        "全能型", "发现+MV+K歌+演奏+写歌+电台（我的默认关）",
         discover = true, library = false, mv = true,
         karaoke = true, performance = true, writeSong = true,
         radio = true,
+        tabOrder = listOf(
+            "discover", "mv", "karaoke", "performance",
+            "writesong", "radio", "library",
+        ),
     ),
     LISTEN(
-        "听歌", "发现+我的",
+        "听歌", "发现+我的+设置",
         discover = true, library = true, mv = false,
         karaoke = false, performance = false, writeSong = false,
         radio = false,
+        tabOrder = listOf(
+            "discover", "library", "mv", "karaoke",
+            "performance", "writesong", "radio",
+        ),
     ),
     MV(
-        "看MV", "发现+MV",
-        discover = true, library = false, mv = true,
+        "看MV", "发现+我的+MV+设置",
+        discover = true, library = true, mv = true,
         karaoke = false, performance = false, writeSong = false,
         radio = false,
+        tabOrder = listOf(
+            "discover", "library", "mv", "karaoke",
+            "performance", "writesong", "radio",
+        ),
     ),
     KARAOKE(
-        "K歌", "发现+K歌",
-        discover = true, library = false, mv = false,
+        "K歌", "发现+我的+K歌+设置",
+        discover = true, library = true, mv = false,
         karaoke = true, performance = false, writeSong = false,
         radio = false,
+        tabOrder = listOf(
+            "discover", "library", "karaoke", "mv",
+            "performance", "writesong", "radio",
+        ),
     ),
     PERFORMANCE_WRITE(
-        "演奏写歌", "演奏+写歌+发现",
-        discover = true, library = false, mv = false,
+        "演奏写歌", "演奏+我的+写歌+设置",
+        discover = false, library = true, mv = false,
         karaoke = false, performance = true, writeSong = true,
         radio = false,
+        tabOrder = listOf(
+            "performance", "library", "writesong", "discover",
+            "mv", "karaoke", "radio",
+        ),
     ),
     RADIO(
-        "收音机", "电台+发现",
-        discover = true, library = false, mv = false,
+        "收音机", "发现+我的+电台+设置",
+        discover = true, library = true, mv = false,
         karaoke = false, performance = false, writeSong = false,
         radio = true,
+        tabOrder = listOf(
+            "discover", "library", "radio", "mv",
+            "karaoke", "performance", "writesong",
+        ),
     ),
     CUSTOM(
-        "自定义", "自己勾选模块",
-        discover = true, library = false, mv = false,
+        "自定义", "自己勾选模块（我的默认开居中）",
+        discover = true, library = true, mv = false,
         karaoke = false, performance = false, writeSong = false,
         radio = false,
+        tabOrder = listOf(
+            "discover", "library", "mv", "karaoke",
+            "performance", "writesong", "radio",
+        ),
     ),
     ;
 
     /** 摘要行用的可见入口文案（设置固定最后常驻）。 */
     val visibleTabsLabel: String
-        get() = buildList {
-            if (discover) add("发现")
-            if (mv) add("MV")
-            if (karaoke) add("K歌")
-            if (performance) add("演奏")
-            if (writeSong) add("写歌")
-            if (radio) add("电台")
-            if (library) add("我的")
-            add("设置")
-        }.joinToString(" · ")
+        get() {
+            val enabled = mapOf(
+                "discover" to (discover to "发现"),
+                "library" to (library to "我的"),
+                "mv" to (mv to "MV"),
+                "karaoke" to (karaoke to "K歌"),
+                "performance" to (performance to "演奏"),
+                "writesong" to (writeSong to "写歌"),
+                "radio" to (radio to "电台"),
+            )
+            return buildList {
+                tabOrder.forEach { key ->
+                    enabled[key]?.let { (on, label) ->
+                        if (on) add(label)
+                    }
+                }
+                add("设置")
+            }.joinToString(" · ")
+        }
 
     companion object {
         /** 由当前底部菜单开关反推场景（重跑向导预选）。 */

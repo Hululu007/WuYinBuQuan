@@ -1275,8 +1275,13 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     container.navSettingsStore
                         .setWriteSongEnabled(scene.writeSong)
                     container.navSettingsStore.setRadioEnabled(scene.radio)
+                    // fix215 场景底部序同步（我的居中/全能型默认关）
+                    container.navSettingsStore.setTabOrder(scene.tabOrder)
                 }.onFailure {
                     container.navSettingsStore.setDiscoverEnabled(true)
+                    container.navSettingsStore.setLibraryEnabled(true)
+                    container.navSettingsStore.setTabOrder(
+                        WizardScene.LISTEN.tabOrder)
                     container.navSettingsStore.setMvEnabled(false)
                     container.navSettingsStore.setKaraokeEnabled(false)
                     container.navSettingsStore

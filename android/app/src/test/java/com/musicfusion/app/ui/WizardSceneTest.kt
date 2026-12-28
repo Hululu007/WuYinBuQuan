@@ -30,14 +30,28 @@ class WizardSceneTest {
         assertFalse(WizardScene.KARAOKE.radio)
         assertTrue(WizardScene.RADIO.radio)
         assertFalse(WizardScene.RADIO.mv)
-        // 发现各场景都保留（可关留搜索兜底），设置固定常驻
-        WizardScene.entries.forEach { assertTrue(it.discover) }
+        // fix215 只有全能型我的默认关，其余我的默认开居中
+        assertFalse(WizardScene.FULL.library)
+        WizardScene.entries.filter { it != WizardScene.FULL }
+            .forEach { assertTrue(it.library) }
+        assertEquals(
+            "发现 · 我的 · MV · 设置",
+            WizardScene.MV.visibleTabsLabel,
+        )
+        assertEquals(
+            "发现 · 我的 · K歌 · 设置",
+            WizardScene.KARAOKE.visibleTabsLabel,
+        )
+        assertEquals(
+            "发现 · 我的 · 电台 · 设置",
+            WizardScene.RADIO.visibleTabsLabel,
+        )
         assertEquals(
             "发现 · 我的 · 设置",
             WizardScene.LISTEN.visibleTabsLabel,
         )
         assertEquals(
-            "发现 · 演奏 · 写歌 · 设置",
+            "演奏 · 我的 · 写歌 · 设置",
             WizardScene.PERFORMANCE_WRITE.visibleTabsLabel,
         )
         assertEquals(
@@ -53,6 +67,7 @@ class WizardSceneTest {
             WizardScene.RADIO,
             WizardScene.fromNav(
                 NavSettings(
+                    libraryEnabled = true,
                     mvEnabled = false,
                     karaokeEnabled = false,
                     performanceEnabled = false,
@@ -64,6 +79,8 @@ class WizardSceneTest {
             WizardScene.PERFORMANCE_WRITE,
             WizardScene.fromNav(
                 NavSettings(
+                    discoverEnabled = false,
+                    libraryEnabled = true,
                     mvEnabled = false,
                     karaokeEnabled = false,
                     radioEnabled = false,

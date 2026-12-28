@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync,existsSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.34"')&&read("android/app/build.gradle.kts").includes("?: 534000"),"version v0.5.2里程碑(fix180改版)");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.35"')&&read("android/app/build.gradle.kts").includes("?: 535000"),"version v0.5.2里程碑(fix180改版)");
 const nav=read("android/app/src/main/java/com/musicfusion/app/settings/NavSettingsStore.kt");
 ok(nav.includes("writeSongEnabled: Boolean = true")&&nav.includes('"writesong"'),"写歌模块默认启用全包内置");
 ok(nav.includes("normalizeOrder")&&nav.includes("KEY_WRITESONG"),"存量顺序补写歌+持久化键");
@@ -9,7 +9,7 @@ ok(app.includes('WRITESONG("写歌"')&&app.includes("Tab.WRITESONG -> WriteSongS
 ok(app.includes("scene.writeSong")&&app.includes("onFailure"),"向导场景启用写歌失败回退");
 ok(app.includes("visibleTabs")&&app.includes("navSettings.writeSongEnabled"),"底部菜单随模块显隐电视共用");
 const wiz=read("android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt");
-for(const s of ["全功能","听歌","看MV","K歌","演奏写歌","收音机","自定义"])ok(wiz.includes(`"${s}"`),`向导场景 ${s}`);
+for(const s of ["全能型","听歌","看MV","K歌","演奏写歌","收音机","自定义"])ok(wiz.includes(`"${s}"`),`向导场景 ${s}`);
 ok(wiz.includes("全包内置，不用下载")&&wiz.includes("WizardScene.CUSTOM"),"向导自定义勾选模块");
 const mine=read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 ok(mine.includes('"应用模块"')&&mine.includes('"音源插件"'),"插件与音源两板块");
