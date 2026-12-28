@@ -13,8 +13,8 @@ const store = read("android/app/src/main/java/com/musicfusion/app/plugin/PluginS
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.31"') && gradle.includes("?: 531000"),
-  "version 0.5.6/531000");
+ok(gradle.includes('?: "0.5.32"') && gradle.includes("?: 532000"),
+  "version 0.5.6/532000");
 
 // 测试结果行内下一行 + 自动消失
 ok(mine.includes("onTestSubscription: suspend") &&

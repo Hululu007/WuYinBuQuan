@@ -7,11 +7,11 @@ const r = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.31"') &&
-  read("android/app/build.gradle.kts").includes("?: 531000"),
-  "version 0.5.29/531000");
-ok(read("server/src/version.ts").includes('"0.5.31"') &&
-  read("server/src/version.ts").includes('"fix211"'),
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.32"') &&
+  read("android/app/build.gradle.kts").includes("?: 532000"),
+  "version 0.5.29/532000");
+ok(read("server/src/version.ts").includes('"0.5.32"') &&
+  read("server/src/version.ts").includes('"fix212"'),
   "期望服务器 v0.5.29/fix205");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 ok(vm.includes("Semaphore(8)") && vm.includes("select {") &&
@@ -43,7 +43,7 @@ ok(mv.includes("fun sessionMetadata()") &&
   mv.includes("PlaybackService.ensureStarted(context)"),
   "MV播放器登记桥接+出声确保会话服务+元数据");
 const share = read("android/app/src/main/res/drawable/ic_share.xml");
-ok(share.includes('android:pathData="M8.59,10.96L15.41,6.54M8.59,13.04L15.41,17.46"') &&
+ok(share.includes("M8.25,11.20L16.38,7.36") &&
   !share.includes("8.6,10.8"),
   "分享图标连线端点落在圆周上三圆闭合");
 ok(svc.includes("fun setCurrentLyricLine") &&

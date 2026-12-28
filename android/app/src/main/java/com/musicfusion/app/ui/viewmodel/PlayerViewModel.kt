@@ -279,16 +279,20 @@ class PlayerViewModel(
                 // （搜索被同插件 MV 详情/推荐任务占锁+标题匹配
                 // 落空是说散就散桌面歌词只显歌名的主因）；直查
                 // 不到再跨插件竞速。诊断落日志+状态标签可见。
+                // fix212 回归修复：恢复 fix210 前成功链路——跨插件
+                // 竞速匹配优先；同插件直查改兜底。fix210 直查优先
+                // 用 MV id 调 getLyric 占住同插件串行锁最长 12s，
+                // 竞速搜索排队超时，少年/倔强等此前成功过的 MV
+                // 桌面歌词只显歌名。竞速未命中才直查。
+                var json = matchOnlineLyric(track, preferredPluginName)
                 val dp = directPlugin
                 val dc = directCandidate
-                val directJson = if (attempt == 0 &&
-                    dp != null && dc != null) {
-                    withTimeoutOrNull(12_000) {
+                if (json.isNullOrBlank() && dp != null && dc != null) {
+                    json = withTimeoutOrNull(12_000) {
                         runCatching {
                             dp.lyricJson(
                                 PluginTrack(
-                                    platformSongId =
-                                        dc.platformMvId,
+                                    platformSongId = dc.platformMvId,
                                     title = title,
                                     artists = listOf(artistText)
                                         .filter { it.isNotBlank() },
@@ -296,13 +300,11 @@ class PlayerViewModel(
                                 ))
                         }.getOrNull()
                     }
-                } else null
+                }
                 android.util.Log.i("MvLyric",
                     "attempt=$attempt title=$title artist=$artistText " +
                         "preferred=$preferredPluginName " +
-                        "direct=${!directJson.isNullOrBlank()}")
-                val json = directJson?.takeIf { it.isNotBlank() }
-                    ?: matchOnlineLyric(track, preferredPluginName)
+                        "hit=${!json.isNullOrBlank()}")
                 if (!mvDirect || _state.value.title != title) return@launch
                 val lines = json?.let {
                     runCatching { parseLyricJson(it) }.getOrNull()

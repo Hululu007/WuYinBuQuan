@@ -1,12 +1,13 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <!-- fix209 分享图标照 MusicFree 修改版：左中/右上/右下三实心小圆点，
-         两条细直线连圆心、平头端点止于圆点边缘不进圆内。
-         圆心 (7,12)/(17,5.5)/(17,18.5) r=1.9，线宽 1.5。 -->
-    <path android:pathData="M8.59,10.96L15.41,6.54M8.59,13.04L15.41,17.46"
+    <!-- fix212 分享图标按 MusicFree 截图逐像素量测：空心小圆圈+细线。
+         24 视口圆心 (6.56,12)/(18.07,6.56)/(18.07,17.44)，半径 1.95，
+         线宽 0.9 空心描边；连线连圆心、止于圆周不进空心。 -->
+    <path android:pathData="M8.25,11.20L16.38,7.36M8.25,12.80L16.38,16.64"
         android:fillColor="#00000000" android:strokeColor="#FF000000"
-        android:strokeWidth="1.5" android:strokeLineCap="butt"/>
-    <path android:pathData="M17,5.5a1.9,1.9 0,1 0,0.01 0M7,12a1.9,1.9 0,1 0,0.01 0M17,18.5a1.9,1.9 0,1 0,0.01 0"
-        android:fillColor="#FF000000"/>
+        android:strokeWidth="0.9" android:strokeLineCap="butt"/>
+    <path android:pathData="M18.07,6.56m-1.95,0a1.95,1.95 0,1 1,3.9 0a1.95,1.95 0,1 1,-3.9 0M6.56,12m-1.95,0a1.95,1.95 0,1 1,3.9 0a1.95,1.95 0,1 1,-3.9 0M18.07,17.44m-1.95,0a1.95,1.95 0,1 1,3.9 0a1.95,1.95 0,1 1,-3.9 0"
+        android:fillColor="#00000000" android:strokeColor="#FF000000"
+        android:strokeWidth="0.9"/>
 </vector>

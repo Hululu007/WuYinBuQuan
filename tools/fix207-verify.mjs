@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.31"') &&
-  read("android/app/build.gradle.kts").includes("?: 531000"), "version 0.5.29/531000");
-ok(read("server/src/version.ts").includes('"0.5.31"') &&
-  read("server/src/version.ts").includes('"fix211"'), "期望服务器 v0.5.29/fix208");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.32"') &&
+  read("android/app/build.gradle.kts").includes("?: 532000"), "version 0.5.29/532000");
+ok(read("server/src/version.ts").includes('"0.5.32"') &&
+  read("server/src/version.ts").includes('"fix212"'), "期望服务器 v0.5.29/fix208");
 const src = read("android/app/src/main/java/com/musicfusion/app/player/VisualizerAudioSource.kt");
 ok(src.includes("zeroFrameStreak") && src.includes("@Synchronized"), "零帧自愈+同步取帧");
 const host = read("android/app/src/main/java/com/musicfusion/app/ui/VisualizerHost.kt");
@@ -17,14 +17,14 @@ ok(queue.includes("delay(800)") && queue.includes("delay(1_800)"), "竞速错峰
 const nav = read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 ok(nav.includes("take(20)") && nav.includes("trackKey ="), "详情预取20行+传曲标识");
 const player = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
-ok(player.includes("rms > 0.12f") && player.includes("speakerLevel * 0.18f"), "音响振动兜底脉冲可见");
+ok(player.includes("rms * 0.65f + pulse * 0.5f") && player.includes("speakerLevel * 0.18f"), "音响振动兜底脉冲可见");
 console.log(`fix207-verify ${n} 项全过`);
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 ok(vm.includes("seed.plugin?.manifest?.name") && vm.includes("MV歌词匹配中") &&
   vm.includes("MV歌词未匹配到"), "MV歌词来源插件优先+诊断状态");
 console.log(`fix207-verify追加 ${n} 项全过`);
 const share = read("android/app/src/main/res/drawable/ic_share.xml");
-ok(share.includes("M8.59,10.96L15.41,6.54") && share.includes('strokeLineCap="butt"'),
+ok(share.includes("M8.25,11.20L16.38,7.36") && share.includes('strokeLineCap="butt"'),
   "分享图标直线对准圆心止于圆周不进空心");
 console.log(`fix207-verify分享 ${n} 项全过`);
 ok(player.includes("分享方案C") && player.includes("分享歌曲") &&

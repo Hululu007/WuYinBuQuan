@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.31"')&&read("android/app/build.gradle.kts").includes("?: 531000"),"version 0.5.6/531000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.32"')&&read("android/app/build.gradle.kts").includes("?: 532000"),"version 0.5.6/532000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(!sp.includes("0xFFFF6B6B")&&!sp.includes("width(248.dp)"),"开屏无删除横线");
 ok(sp.includes('listOf("五", "音", "不", "全")')&&sp.includes("seg(0.48f + i * 0.025f"),"五音不全逐字出现");

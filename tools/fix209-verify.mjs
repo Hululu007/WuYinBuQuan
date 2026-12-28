@@ -2,14 +2,14 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.31"') &&
-  read("android/app/build.gradle.kts").includes("?: 531000"), "version 0.5.29/531000");
-ok(read("server/src/version.ts").includes('"0.5.31"') &&
-  read("server/src/version.ts").includes('"fix211"'), "期望服务器 v0.5.29/fix209");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.32"') &&
+  read("android/app/build.gradle.kts").includes("?: 532000"), "version 0.5.29/532000");
+ok(read("server/src/version.ts").includes('"0.5.32"') &&
+  read("server/src/version.ts").includes('"fix212"'), "期望服务器 v0.5.29/fix209");
 const icon = read("android/app/src/main/res/drawable/ic_share.xml");
-ok(icon.includes('android:fillColor="#FF000000"') && icon.includes("a1.9,1.9"),
-  "三实心小圆点");
-ok(icon.includes("M8.59,10.96L15.41,6.54") && icon.includes('android:strokeWidth="1.5"'),
+ok(icon.includes('android:fillColor="#00000000"') && icon.includes("a1.95,1.95"),
+  "三空心小圆圈量测版");
+ok(icon.includes("M8.25,11.20L16.38,7.36") && icon.includes('android:strokeWidth="0.9"'),
   "细直线连圆心止于圆点边缘");
 for (const f of ["PlayerScreen.kt","MvDetailScreen.kt","KaraokeScreen.kt","PerformanceScreen.kt","WriteSongScreen.kt"])
   ok(read(`android/app/src/main/java/com/musicfusion/app/ui/${f}`).includes("ic_share"),

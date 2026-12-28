@@ -1276,10 +1276,11 @@ private fun CoverEffectView(
             } else {
                 0f
             }
-            // fix207 帧全零/无帧时兜底脉冲必须可见（原 pcm
-            // 非空但全零走 RMS=0，圆环静止不动）；真实电平
-            // 明显时以真实电平为主。
-            val target = if (rms > 0.12f) rms else pulse
+            // fix212 酷狗白日梦醒又不动：RMS 恒定偏高时 target
+            // 恒定、平滑收敛后静止。真实电平与脉冲混合，
+            // 保证始终可见律动，幅度加大保留。
+            val target = (rms * 0.65f + pulse * 0.5f)
+                .coerceIn(0f, 1f)
             speakerLevel += (target - speakerLevel) * 0.45f
             delay(50)
         }

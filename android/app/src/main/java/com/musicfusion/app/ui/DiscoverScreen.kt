@@ -55,6 +55,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -645,7 +647,7 @@ fun DiscoverScreen(
         if (state.discoverRefreshing || pullDistance > 0f) {
             Row(
                 modifier = Modifier.align(Alignment.TopCenter)
-                    .androidx.compose.ui.zIndex(1f)
+                    .zIndex(1f)
                     .padding(top = tokens.chipSpacing)
                     .background(tokens.card, RoundedCornerShape(999.dp))
                     .padding(
@@ -671,7 +673,6 @@ fun DiscoverScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize()
-                .androidx.compose.ui.input.nestedscroll
                 .nestedScroll(pullConnection),
             // 底部留出透明播放条高度，末尾内容可滚动到播放条上方完整点按
             contentPadding = PaddingValues(bottom = if (miniPlayerVisible) 76.dp else tokens.screenPadding),
