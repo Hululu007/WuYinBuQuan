@@ -22,4 +22,14 @@ ok(nav.includes("duplicatePrompt") && nav.includes("已存在这首歌") &&
   "下载去重弹窗取消/仍下载");
 ok(nav.includes("urlExt") && nav.includes("实际文件") &&
   nav.includes('format = urlExt ?: "mp3"'), "格式按直链扩展名不假标FLAC");
+const bk = read("android/app/src/main/java/com/musicfusion/app/plugin/PluginBackup.kt");
+ok(bk.includes("CURRENT_VERSION = 2") &&
+  bk.includes("wuyinbuquan-plugin-backup-encrypted") &&
+  bk.includes("AES/GCM/NoPadding"), "备份格式v2加密未改");
+const wiz = read("android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt");
+ok(wiz.includes('"场景模式", "导入插件 / 订阅地址", "外观主题"') &&
+  wiz.includes('"设备连接", "NAS / 备份还原（可选）", "配置摘要"') &&
+  wiz.includes("onFinish"), "向导六步顺序链路未回归");
+ok(nav.includes("oneKeyBackup") && nav.includes("backupInFlight"),
+  "一键备份还原入口防重保留");
 console.log(`fix213-verify ${n} 项全过`);
