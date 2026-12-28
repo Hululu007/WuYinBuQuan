@@ -1086,8 +1086,12 @@ class PlaybackQueue(
                         "${badge.label} 取链超时，请重试或换源")
                     RaceOutcome(idx, resolved, null)
                 } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
+                    // fix223 单源被门抢占取消只算该源失败，
+                    // 不取消整场竞速（否则主源误判/静默停播）
+                    RaceOutcome(idx, null,
+                        "${badge.label} 取链被抢占")
+                } catch (e: Throwable) {
+                    // fix223 插件 Error 不穿出崩进程
                     RaceOutcome(idx, null,
                         e.message ?: "${badge.label} 取链失败")
                 }
@@ -1141,8 +1145,12 @@ class PlaybackQueue(
                                     resolved, null, updated)
                             } catch (e: kotlinx.coroutines
                                 .CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
+                                RaceOutcome(
+                                    track.sources.size +
+                                        badges.indexOf(badge), null,
+                                    "${badge.label} 取链被抢占",
+                                    updated)
+                            } catch (e: Throwable) {
                                 RaceOutcome(
                                     track.sources.size +
                                         badges.indexOf(badge), null,
@@ -1259,7 +1267,8 @@ class PlaybackQueue(
                 // fix145 切歌取消不吞：旧轮立即退出释放取链门，
                 // 不再靠代次检查事后丢弃（期间堵塞新曲取链）
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // fix223 插件/播放器 Error 转失败换源，不崩进程
                 Result.failure(e)
             }
             if (gen != generation) return

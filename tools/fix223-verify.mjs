@@ -1,0 +1,18 @@
+import fs from 'node:fs';
+const q=fs.readFileSync('android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt','utf8');
+const g=fs.readFileSync('android/app/src/main/java/com/musicfusion/app/plugin/QualityFallback.kt','utf8');
+const vm=fs.readFileSync('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt','utf8');
+const b=fs.readFileSync('android/app/build.gradle.kts','utf8');
+const s=fs.readFileSync('server/src/version.ts','utf8');
+let n=0; const ok=(c,m)=>{n++; if(!c){console.error('FAIL',m);process.exit(1)}};
+ok(g.includes('fix223 恢复 v0.5.39 成功口径'),'no waiter cancel');
+ok(!g.includes('预取排队让位'),'waiter cancel removed');
+ok(g.includes('mutex.tryLock()'),'tryLock polling');
+ok(q.includes('单源被门抢占取消只算该源失败'),'race cancel outcome');
+ok(q.includes('插件 Error 不穿出崩进程'),'throwable guard');
+ok(vm.includes('直查与跨插件竞速并行'),'mv lyric parallel');
+ok(vm.includes('keepMvLyric'),'mv lyric keep alive');
+ok(vm.includes('racePlugins'),'mv lyric top16');
+ok(b.includes('?: "0.5.43"')&&b.includes('?: 543000'),'version');
+ok(s.includes('"0.5.43"')&&s.includes('"fix223"'),'server version');
+console.log('fix223-verify',n,'ok');

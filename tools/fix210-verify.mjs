@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.42"') &&
-  read("android/app/build.gradle.kts").includes("?: 542000"), "version 0.5.33/542000");
-ok(read("server/src/version.ts").includes('"0.5.42"') &&
-  read("server/src/version.ts").includes('"fix222"'), "期望服务器 v0.5.33/fix213");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.43"') &&
+  read("android/app/build.gradle.kts").includes("?: 543000"), "version 0.5.33/543000");
+ok(read("server/src/version.ts").includes('"0.5.43"') &&
+  read("server/src/version.ts").includes('"fix223"'), "期望服务器 v0.5.33/fix213");
 const ps = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 ok(ps.includes("speakerLevel * 0.18f") && ps.includes("speakerLevel * 0.24f"),
   "音响振动缩放/声波圈幅度加大");

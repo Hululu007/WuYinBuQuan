@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.42"')&&read("android/app/build.gradle.kts").includes("?: 542000"),"v0.5.17/542000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.43"')&&read("android/app/build.gradle.kts").includes("?: 543000"),"v0.5.17/543000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(!sp.includes(".border(3.dp"),"开屏去方框描边透明盘面");
 ok(sp.includes("const val MIN_MS = 15_000L"),"开屏固定15s");
@@ -17,6 +17,6 @@ const mv=read("android/app/src/main/java/com/musicfusion/app/ui/MvDetailScreen.k
 ok(mv.includes("ic_share")&&mv.includes("分享 MV"),"MV分享按钮");
 ok(mv.includes("同歌名相关推荐"),"同歌名相关推荐板块");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt").includes("同歌名相关推荐兜底"),"同歌名跨插件兜底");
-ok(read("server/src/version.ts").includes('"0.5.42"')&&read("server/src/version.ts").includes('"fix222"'),"期望服务器 v0.5.17");
+ok(read("server/src/version.ts").includes('"0.5.43"')&&read("server/src/version.ts").includes('"fix223"'),"期望服务器 v0.5.17");
 ok(read("docs/decisions.md").includes("fix192（v0.5.12"),"decisions 记录");
 console.log(`fix192-verify ${n} 项全过`);

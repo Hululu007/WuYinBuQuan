@@ -291,22 +291,42 @@ class PlayerViewModel(
                 // 用 MV id 调 getLyric 占住同插件串行锁最长 12s，
                 // 竞速搜索排队超时，少年/倔强等此前成功过的 MV
                 // 桌面歌词只显歌名。竞速未命中才直查。
-                var json = matchOnlineLyric(track, preferredPluginName)
+                // fix223 直查与跨插件竞速并行、先命中胜出：
+                // 串行时竞速被同插件推荐/详情占锁超时后才直查，
+                // 两轮都只剩歌名；并行不额外串行等待
                 val dp = directPlugin
                 val dc = directCandidate
-                if (json.isNullOrBlank() && dp != null && dc != null) {
-                    json = withTimeoutOrNull(12_000) {
+                var json: String? = null
+                coroutineScope {
+                    val race = async {
                         runCatching {
-                            dp.lyricJson(
-                                PluginTrack(
-                                    platformSongId = dc.platformMvId,
-                                    title = title,
-                                    artists = listOf(artistText)
-                                        .filter { it.isNotBlank() },
-                                    rawJson = dc.rawJson,
-                                ))
+                            matchOnlineLyric(track, preferredPluginName)
                         }.getOrNull()
                     }
+                    val direct = if (dp != null && dc != null) async {
+                        withTimeoutOrNull(12_000) {
+                            runCatching {
+                                dp.lyricJson(
+                                    PluginTrack(
+                                        platformSongId = dc.platformMvId,
+                                        title = title,
+                                        artists = listOf(artistText)
+                                            .filter { it.isNotBlank() },
+                                        rawJson = dc.rawJson,
+                                    ))
+                            }.getOrNull()
+                        }
+                    } else null
+                    val pending = mutableListOf(race)
+                    direct?.let { pending += it }
+                    while (pending.isNotEmpty() && json.isNullOrBlank()) {
+                        val (got, done) = select {
+                            pending.forEach { d -> d.onAwait { it to d } }
+                        }
+                        pending.remove(done)
+                        if (!got.isNullOrBlank()) json = got
+                    }
+                    pending.forEach { it.cancel() }
                 }
                 android.util.Log.i("MvLyric",
                     "attempt=$attempt title=$title artist=$artistText " +
@@ -1512,10 +1532,16 @@ class PlayerViewModel(
         if (sameMv) {
             queue.pause(); player.play()
             setMvDetail(title, artistText, seed)
+            loadMvLyric(title, artistText,
+                seed.plugin?.manifest?.name ?: seed.pluginName,
+                directPlugin = seed.plugin,
+                directCandidate = seed.candidate)
             startProgressPolling()
             return
         }
-        if (_state.value.mvState.mode != MvMode.AUDIO) exitMv()
+        if (_state.value.mvState.mode != MvMode.AUDIO)
+            exitMv(keepMvLyric =
+                mvLyricKey == title + "|" + artistText)
         // fix221 同 MV 点击时已提前匹配歌词，不清掉重来
         if (mvLyricKey != title + "|" + artistText)
             clearLyricForMvDirect()
@@ -1550,7 +1576,7 @@ class PlayerViewModel(
     }
 
     /** 退出 MV 平滑接回：接管形态按 MV 位置反算歌曲进度 seek 后恢复音频。 */
-    fun exitMv(resumeSong: Boolean = true) {
+    fun exitMv(resumeSong: Boolean = true, keepMvLyric: Boolean = false) {
         val mvState = _state.value.mvState
         if (mvState.mode == MvMode.AUDIO) return
         // fix189 直播退出不恢复上一首；无歌曲上下文时清播放态不假播
@@ -1565,8 +1591,13 @@ class PlayerViewModel(
             if (!_state.value.isPlaying) queue.togglePlay()
         }
         mvPlayer?.stop()
-        mvLyricJob?.cancel()
-        mvLyricJob = null
+        // fix223 点击时提前匹配的歌词任务在 playMvDirect
+        // 内部 exitMv 时保活，不取消重来被推荐占锁
+        if (!keepMvLyric) {
+            mvLyricJob?.cancel()
+            mvLyricJob = null
+            mvLyricKey = null
+        }
         if (!resumeSong || mvDirect) queue.pause()
         if (mvDirect) _state.update { it.copy(isPlaying = false) }
         mvDirect = false
@@ -2557,8 +2588,12 @@ class PlayerViewModel(
             }
         }
         if (plugins.isEmpty()) return@coroutineScope null
+        // fix223 只竞速排序前16个不同插件，83个全排队
+        // 占 eval/内存且慢插件拖满两轮
+        val racePlugins = plugins.distinctBy { it.manifest.name }
+            .take(16)
         val gate = Semaphore(8)
-        val pending = plugins.map { plugin ->
+        val pending = racePlugins.map { plugin ->
             async {
                 gate.withPermit {
                     matchLyricOnPlugin(plugin, track)

@@ -339,13 +339,10 @@ object PluginResolveGate {
             holders[pluginId]?.takeIf { it.job != self }
                 ?.job?.cancel(kotlinx.coroutines
                     .CancellationException("切歌取链优先，旧取链让位"))
-            // fix220 一并取消后台排队预取，防其抢 eval 锁
-            waiters[pluginId]?.filter {
-                !it.foreground && it.job != self
-            }?.forEach {
-                it.job?.cancel(kotlinx.coroutines
-                    .CancellationException("切歌取链优先，预取排队让位"))
-            }
+            // fix223 恢复 v0.5.39 成功口径：不取消排队者。
+            // fix220 取消后台排队会误杀在途共享取链（点播正
+            // 等同一 deferred），主源被取消后误判失败换源，
+            // 成功率反低于 v0.5.39（10首仅2首失败）。
         }
         val waiter = Holder(self, foreground)
         waiters.getOrPut(pluginId) {
@@ -353,9 +350,18 @@ object PluginResolveGate {
         }.add(waiter)
         val locked = try {
             if (foreground) {
-                kotlinx.coroutines.withTimeoutOrNull(
-                    FOREGROUND_WAIT_MS) { mutex.lock(); true }
-                    ?: false
+                // fix223 tryLock 轮询代替 withTimeout(lock())：
+                // 超时取消与授予锁竞态会漏放锁，插件门永久
+                // 锁死、后续取链全绕门并发 eval 易崩溃
+                var got = mutex.tryLock()
+                val deadline = System.currentTimeMillis() +
+                    FOREGROUND_WAIT_MS
+                while (!got &&
+                    System.currentTimeMillis() < deadline) {
+                    kotlinx.coroutines.delay(50)
+                    got = mutex.tryLock()
+                }
+                got
             } else {
                 mutex.lock(); true
             }

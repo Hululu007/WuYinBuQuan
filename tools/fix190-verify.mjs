@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.42"')&&read("android/app/build.gradle.kts").includes("?: 542000"),"v0.5.17/542000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.43"')&&read("android/app/build.gradle.kts").includes("?: 543000"),"v0.5.17/543000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(sp.includes("return elapsedMs >= MIN_MS")&&!sp.includes("if (pluginsLoading) return false"),"fix196固定15s揭开不等83插件全恢复");
 ok(sp.includes('"正在加载插件…"'),"只开屏页加载提示");
@@ -12,7 +12,7 @@ const ps=read("android/app/src/main/java/com/musicfusion/app/plugin/PluginStore.
 ok(ps.includes("pluginRestoreLoaded")&&ps.includes("commonFirst"),"常用先恢复+进度计数");
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
 ok(vm.includes("while (!pluginManager.pluginsRestored)"),"后台渐进补齐轮询");
-ok(read("server/src/version.ts").includes('"0.5.42"')&&read("server/src/version.ts").includes('"fix222"'),"期望服务器 v0.5.17");
+ok(read("server/src/version.ts").includes('"0.5.43"')&&read("server/src/version.ts").includes('"fix223"'),"期望服务器 v0.5.17");
 ok(read("docs/decisions.md").includes("fix190（v0.5.10"),"decisions 记录");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt").includes("ControlHintOverlay"),"提示浮层不压波形黑段");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt").includes("新建歌单并加入")&&read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt").includes("createPlaylist(name)"),"弹窗新建歌单并加入");
