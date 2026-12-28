@@ -345,6 +345,10 @@ class PlaybackQueue(
      */
     /** fix203 在途详情预取 locator 集（去重，防可见行重复取链）。 */
     private val detailPrefetchInFlight = mutableSetOf<String>()
+    // fix220 预取尝试节流：滚动 snapshotFlow 反复触发可见行
+    // 预取，失败/慢行 60s 内不重复排队堵同插件取链门
+    private val detailPrefetchAttemptAt =
+        java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     fun prefetchTrack(track: MergedTrackUi) {
         scope.launch { prefetchDetailOne(track, prebufferAudio = true) }
@@ -410,6 +414,12 @@ class PlaybackQueue(
             }
             return
         }
+        // 首行 priority 同样节流：滚动时可见首行不断变化，
+        // 不节流仍会反复排队；60s 内已尝试过的不重复取
+        val nowMs = System.currentTimeMillis()
+        val lastAttempt = detailPrefetchAttemptAt[badge.locator] ?: 0L
+        if (nowMs - lastAttempt < 60_000L) return
+        detailPrefetchAttemptAt[badge.locator] = nowMs
         synchronized(detailPrefetchInFlight) {
             if (!detailPrefetchInFlight.add(badge.locator)) return
         }
@@ -1108,26 +1118,34 @@ class PlaybackQueue(
                 coroutineScope {
                     badges.forEach { badge ->
                         launch {
+                            // fix220 补源候选全部并入：只并入
+                            // 胜出源时其为试听片段（第58首 QQ）
+                            // 判定失败后无下一源可换直接报错；
+                            // 全并入后 sourceIndex++ 依次换其余
                             val updated = track.copy(
                                 title = badge.trackTitle ?: track.title,
                                 artists = badge.trackArtists
                                     .ifEmpty { track.artists },
                                 coverUrl = badge.trackCoverUrl
                                     ?: track.coverUrl,
-                                sources = track.sources + badge)
+                                sources = track.sources + badges)
                             val outcome = try {
                                 val resolved = withTimeoutOrNull(
                                     RESOLVE_TIMEOUT_MS) {
                                     resolveUrl(updated, badge)
                                 } ?: throw IllegalStateException(
                                     "${badge.label} 取链超时，请重试或换源")
-                                RaceOutcome(track.sources.size,
+                                RaceOutcome(
+                                    track.sources.size +
+                                        badges.indexOf(badge),
                                     resolved, null, updated)
                             } catch (e: kotlinx.coroutines
                                 .CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                RaceOutcome(track.sources.size, null,
+                                RaceOutcome(
+                                    track.sources.size +
+                                        badges.indexOf(badge), null,
                                     e.message
                                         ?: "${badge.label} 取链失败",
                                     updated)
@@ -1147,14 +1165,46 @@ class PlaybackQueue(
         var remaining = jobs.size
         var lastError: String? = null
         var winner: RaceOutcome? = null
+        // fix220 补源/他源先胜出不立即接受：主源未失败且
+        // 未超 10s 宽限时先扣住胜出结果等主源（榜单第16首
+        // 主源排队+逐档取链常超 fix219 的 4s 宽限，补源快
+        // 源抢先被误报主源取链失败）；主源失败立即用扣住的
+        // 结果，主源成功用主源，宽限到仍未出才换源。
+        var held: RaceOutcome? = null
+        var mainDone = slowStart
+        val raceStartMs = System.currentTimeMillis()
         while (remaining > 0 && winner == null) {
-            val outcome = channel.receive()
+            val outcome = if (held != null && !mainDone) {
+                val waitMs = MAIN_SOURCE_GRACE_MS -
+                    (System.currentTimeMillis() - raceStartMs)
+                if (waitMs <= 0) {
+                    winner = held; break
+                }
+                withTimeoutOrNull(waitMs) { channel.receive() }
+                    ?: run { winner = held; break }
+            } else {
+                channel.receive()
+            }
             remaining--
-            if (outcome.resolved != null) winner = outcome
-            else lastError = outcome.error ?: lastError
+            if (outcome.sourceIndex == startIndex &&
+                outcome.updatedTrack == null) mainDone = true
+            if (outcome.resolved != null) {
+                val elapsed = System.currentTimeMillis() - raceStartMs
+                if (outcome.sourceIndex != startIndex && !mainDone &&
+                    elapsed < MAIN_SOURCE_GRACE_MS) {
+                    held = outcome
+                } else {
+                    winner = outcome
+                }
+            } else {
+                lastError = outcome.error ?: lastError
+            }
+            if (mainDone && held != null && winner == null) {
+                winner = held
+            }
         }
         jobs.forEach { it.cancel() }
-        winner ?: RaceOutcome(
+        winner ?: held ?: RaceOutcome(
             track.sources.lastIndex, null, lastError)
     }
 
@@ -1546,6 +1596,8 @@ class PlaybackQueue(
         /** fix145 下一首预取预算/外层超时（短于前台整轮）。 */
         const val PREFETCH_BUDGET_MS = 20_000L
         const val PREFETCH_TIMEOUT_MS = 25_000L
+        /** fix220 主源宽限：补源胜出先扣住等主源至此上限。 */
+        const val MAIN_SOURCE_GRACE_MS = 10_000L
     }
 
     /** 音质标签 → kbps 估算（flac 按 1000，解析不出返回 null 不参与比较）。 */

@@ -312,6 +312,13 @@ object PluginResolveGate {
     )
     private val holders =
         java.util.concurrent.ConcurrentHashMap<String, Holder>()
+    // fix220 排队等待者登记：前台点播只取消持门者不够，
+    // 可见行预取排队者仍会在前台绕门后抢 eval 锁（同为
+    // 取链优先级），主源被挤到补源竞速宽限外误判失败。
+    // 前台到达时一并取消同插件后台排队者。
+    private val waiters =
+        java.util.concurrent.ConcurrentHashMap<String,
+            MutableSet<Holder>>()
     const val FAILURE_BACKOFF_MS = 2_000L
     /** 前台等门上限：超限绕门直达 eval 优先级锁，不无限排队。 */
     const val FOREGROUND_WAIT_MS = 5_000L
@@ -332,12 +339,28 @@ object PluginResolveGate {
             holders[pluginId]?.takeIf { it.job != self }
                 ?.job?.cancel(kotlinx.coroutines
                     .CancellationException("切歌取链优先，旧取链让位"))
+            // fix220 一并取消后台排队预取，防其抢 eval 锁
+            waiters[pluginId]?.filter {
+                !it.foreground && it.job != self
+            }?.forEach {
+                it.job?.cancel(kotlinx.coroutines
+                    .CancellationException("切歌取链优先，预取排队让位"))
+            }
         }
-        val locked = if (foreground) {
-            kotlinx.coroutines.withTimeoutOrNull(
-                FOREGROUND_WAIT_MS) { mutex.lock(); true } ?: false
-        } else {
-            mutex.lock(); true
+        val waiter = Holder(self, foreground)
+        waiters.getOrPut(pluginId) {
+            java.util.Collections.synchronizedSet(mutableSetOf())
+        }.add(waiter)
+        val locked = try {
+            if (foreground) {
+                kotlinx.coroutines.withTimeoutOrNull(
+                    FOREGROUND_WAIT_MS) { mutex.lock(); true }
+                    ?: false
+            } else {
+                mutex.lock(); true
+            }
+        } finally {
+            waiters[pluginId]?.remove(waiter)
         }
         if (locked) holders[pluginId] = Holder(self, foreground)
         try {
