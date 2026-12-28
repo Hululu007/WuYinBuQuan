@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -75,8 +78,30 @@ fun CollectionDetailScreen(
     onPerform: (MergedTrackUi) -> Unit = {},
     onDownload: (MergedTrackUi, DownloadTarget) -> Unit,
     miniPlayerVisible: Boolean = false,
+    /** fix208 可见行滚动预取（榜单/歌单同等）：窗口曲目回调。 */
+    onVisibleTracks: (List<MergedTrackUi>) -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
+    // fix208 滚动可见行预取：详情打开只预取前 20 行，
+    // 榜单切到前十外随机远行仍等取链；现滚动到哪预取
+    // 哪（可见行+下 10 行），与推荐歌单同等覆盖。
+    val detailListState = rememberLazyListState()
+    LaunchedEffect(detailListState, detail.tracks) {
+        snapshotFlow {
+            detailListState.layoutInfo.visibleItemsInfo
+                .map { it.index }
+        }.collect { indices ->
+            // 首项是头图 item，歌曲下标 = index-1
+            val songIndices = indices.map { it - 1 }
+                .filter { it in detail.tracks.indices }
+            if (songIndices.isNotEmpty()) {
+                val from = songIndices.min()
+                val to = minOf(detail.tracks.size,
+                    songIndices.max() + 11)
+                onVisibleTracks(detail.tracks.subList(from, to))
+            }
+        }
+    }
     BackHandler { onBack() }
     var descriptionExpanded by remember(detail.title) { mutableStateOf(false) }
     val totalDurationMs = detail.tracks.sumOf { it.durationMs ?: 0L }
@@ -105,6 +130,7 @@ fun CollectionDetailScreen(
             SourceStampCard(detail.sourceLabel)
         }
         LazyColumn(
+            state = detailListState,
             contentPadding = PaddingValues(bottom = if (miniPlayerVisible) 76.dp else tokens.screenPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
             modifier = Modifier.fillMaxSize(),

@@ -1867,6 +1867,7 @@ private fun CustomizePanel(
                         VisualizerEffect.BARS -> "频谱柱"
                         VisualizerEffect.MIRROR_BARS -> "镜像柱"
                         VisualizerEffect.WAVE -> "波形"
+                        VisualizerEffect.MIRROR_WAVE -> "镜像波形"
                         VisualizerEffect.CIRCULAR -> "声波圈"
                     },
                 )
@@ -1876,6 +1877,7 @@ private fun CustomizePanel(
                         VisualizerEffect.BARS to "频谱柱",
                         VisualizerEffect.MIRROR_BARS to "镜像柱",
                         VisualizerEffect.WAVE to "波形",
+            VisualizerEffect.MIRROR_WAVE to "镜像波形",
                         VisualizerEffect.CIRCULAR to "声波圈",
                     ).forEach { (effect, label) ->
                         CustomizeOptionCard(
@@ -2197,6 +2199,17 @@ private fun VisualizerPreview(
                     if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
                 drawPath(path, tokens.primary, style = Stroke(width = 4f))
+            }
+            VisualizerEffect.MIRROR_WAVE -> {
+                // fix208 镜像波形预览：上下对称竖线渐变
+                val heights = listOf(0.3f, 0.65f, 1f, 0.5f, 0.85f, 0.4f, 0.7f)
+                heights.forEachIndexed { i, frac ->
+                    val x = w * (0.1f + i * 0.13f)
+                    drawLine(tokens.primary, Offset(x, h * (0.5f - frac * 0.4f)),
+                        Offset(x, h * (0.5f + frac * 0.4f)),
+                        strokeWidth = 5f,
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                }
             }
             VisualizerEffect.CIRCULAR -> {
                 drawCircle(tokens.primary, w * 0.3f, center,

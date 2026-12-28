@@ -2231,6 +2231,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         container.discoverViewModel::onCloseDetail,
                     onLoadMoreDetail =
                         container.discoverViewModel::onLoadMoreDetail,
+                    onDetailVisibleTracks = { tracks ->
+                        container.playerViewModel
+                            .prefetchDetailTracks(tracks)
+                    },
                     onDetailPlay = { index ->
                         val detail = discoverState.detail
                         val track = detail?.tracks?.getOrNull(index)

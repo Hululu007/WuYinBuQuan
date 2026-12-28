@@ -4273,6 +4273,7 @@ private fun AppearanceEditor(
             VisualizerEffect.BARS to "频谱柱",
             VisualizerEffect.MIRROR_BARS to "镜像柱",
             VisualizerEffect.WAVE to "波形",
+            VisualizerEffect.MIRROR_WAVE to "镜像波形",
             VisualizerEffect.CIRCULAR to "声波圈",
         ).forEach { (effect, label) ->
             FilterChip(
@@ -4411,6 +4412,7 @@ private fun AppearanceEditor(
             VisualizerEffect.BARS to "频谱柱",
             VisualizerEffect.MIRROR_BARS to "镜像柱",
             VisualizerEffect.WAVE to "波形",
+            VisualizerEffect.MIRROR_WAVE to "镜像波形",
             VisualizerEffect.CIRCULAR to "声波圈",
         ).forEach { (effect, label) ->
             FilterChip(

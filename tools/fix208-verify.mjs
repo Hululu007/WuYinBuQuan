@@ -24,4 +24,11 @@ ok(queue.includes("已换") && queue.includes("startLabel"),
   "自动换源明示不静默");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 ok(vm.includes("切歌同步 sourceName"), "切歌来源名同步不残留");
+const detail = read("android/app/src/main/java/com/musicfusion/app/ui/CollectionDetailScreen.kt");
+ok(detail.includes("onVisibleTracks") && detail.includes("snapshotFlow"),
+  "详情滚动可见行预取榜单歌单同等");
+ok(read("android/app/src/main/java/com/musicfusion/app/player/VisualizerLogic.kt")
+  .includes('MIRROR_WAVE("mirror_wave")') &&
+  read("android/app/src/main/java/com/musicfusion/app/ui/VisualizerView.kt")
+  .includes("drawMirrorWaveform"), "镜像波形样式恢复可选");
 console.log(`fix208-verify ${n} 项全过`);

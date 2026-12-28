@@ -409,6 +409,7 @@ fun DiscoverScreen(
     onDetailFavorite: (Int) -> Unit = {},
     onDetailEnqueueTrack: (Int) -> Unit = {},
     onDetailAddToPlaylist: (Int) -> Unit = {},
+    onDetailVisibleTracks: (List<MergedTrackUi>) -> Unit = {},
     onTrackEnqueue: (MergedTrackUi) -> Unit = {},
     onTrackFavorite: (MergedTrackUi) -> Unit = {},
     onTrackAddToPlaylist: (MergedTrackUi) -> Unit = {},
@@ -1056,6 +1057,7 @@ fun DiscoverScreen(
             onPerform = onPerform,
             onDownload = onDownload,
             miniPlayerVisible = miniPlayerVisible,
+            onVisibleTracks = onDetailVisibleTracks,
         )
     }
     // 搜索结果全屏单独页（fix43）：覆盖整个内容区含页眉位置，

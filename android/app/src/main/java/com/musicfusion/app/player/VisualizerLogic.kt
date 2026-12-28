@@ -32,6 +32,8 @@ enum class VisualizerEffect(val wire: String) {
     BARS("bars"),
     MIRROR_BARS("mirror_bars"),
     WAVE("wave"),
+    // fix208 恢复旧版镜像波形：上下对称蓝绿渐变（用户旧截图）
+    MIRROR_WAVE("mirror_wave"),
     CIRCULAR("circular"),
     ;
 

@@ -85,6 +85,7 @@ val VisualizerEffect.label: String
         VisualizerEffect.BARS -> "频谱柱"
         VisualizerEffect.MIRROR_BARS -> "镜像柱"
         VisualizerEffect.WAVE -> "波形"
+        VisualizerEffect.MIRROR_WAVE -> "镜像波形"
         VisualizerEffect.CIRCULAR -> "环形"
     }
 
@@ -175,6 +176,9 @@ fun VisualizerView(
                     peakColor, baselineColor, mirrored = true,
                 )
                 VisualizerEffect.WAVE -> drawWaveform(
+                    envelope, barStart, barEnd, baselineColor,
+                )
+                VisualizerEffect.MIRROR_WAVE -> drawMirrorWaveform(
                     envelope, barStart, barEnd, baselineColor,
                 )
                 VisualizerEffect.CIRCULAR -> drawCircularBars(
@@ -373,6 +377,44 @@ private fun DrawScope.drawWaveform(
             color = barColor(startColor, endColor, i, envelope.size),
             start = Offset(x, top),
             end = Offset(x, bottom),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+/**
+ * fix208 镜像波形（恢复旧版）：真实 PCM 包络取绝对峰值
+ * 上下对称镜像，蓝绿渐变（start→end 横向），叠歌词区下部
+ * 与旧截图同式；无数据只中线不伪造。
+ */
+private fun DrawScope.drawMirrorWaveform(
+    envelope: List<WaveformEnvelopePoint>,
+    startColor: Color,
+    endColor: Color,
+    baselineColor: Color,
+) {
+    if (size.width <= 0f || size.height <= 0f) return
+    val centerY = size.height / 2f
+    drawLine(
+        baselineColor, Offset(0f, centerY), Offset(size.width, centerY),
+        strokeWidth = 1f,
+    )
+    if (envelope.isEmpty()) return
+    val amplitude = size.height / 2f
+    val slot = size.width / envelope.size
+    val strokeWidth = max(1f, slot * 0.6f)
+    envelope.forEachIndexed { i, point ->
+        val x = (i + 0.5f) * slot
+        val peak = max(
+            kotlin.math.abs(point.max.toFloat()),
+            kotlin.math.abs(point.min.toFloat()),
+        ).coerceIn(0f, 1f)
+        val half = max(peak * amplitude, 1f)
+        drawLine(
+            color = barColor(startColor, endColor, i, envelope.size),
+            start = Offset(x, centerY - half),
+            end = Offset(x, centerY + half),
             strokeWidth = strokeWidth,
             cap = StrokeCap.Round,
         )
