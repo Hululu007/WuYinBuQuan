@@ -194,6 +194,8 @@ data class PlayerUiState(
     val loadingLabel: String = "正在取链播放…",
     /** 播放失败原因（全部来源失败时显示，不再静默保留上一首）。 */
     val playbackError: String? = null,
+    /** fix226 换源提示：停留 5 秒后自动淡出，不常驻占歌词区。 */
+    val sourceFallbackNotice: String? = null,
     /** fix138 播放方式文案（顺序播放/列表循环/随机播放/单曲循环）。 */
     val playOrderLabel: String = "顺序播放",
     /** fix225 当前播放直链（分享复制链接用，本地为空）。 */
@@ -2903,6 +2905,20 @@ private fun PlayerControls(
             controlHint = null
         }
     }
+    // fix226 换源提示淡出期间保留最后一句，状态清除后
+    // AnimatedVisibility 仍有文字可淡，不闪空
+    var lastFallbackNotice by remember { mutableStateOf("") }
+    LaunchedEffect(state.sourceFallbackNotice) {
+        val notice = state.sourceFallbackNotice
+        if (notice != null) {
+            lastFallbackNotice = notice
+        } else if (lastFallbackNotice.isNotBlank()) {
+            // 淡出动画播完再清缓存句，否则 when 分支常驻
+            // 会挡住后续取链文案；新提示到来时本效应取消
+            delay(CONTROL_HINT_FADE_MS.toLong() + 50)
+            lastFallbackNotice = ""
+        }
+    }
     // fix74 进度条动态相位：播放中才动，暂停静止不耗电
     val progressTransition = rememberInfiniteTransition(label = "progress")
     val progressPhase by progressTransition.animateFloat(
@@ -2923,6 +2939,19 @@ private fun PlayerControls(
                 state.playbackError,
                 fontSize = tokens.bodySize, color = tokens.secondary,
             )
+            // fix226 换源提示停留 5 秒（ViewModel 计时清除）
+            // 后 600ms 淡出消失；播放失败提示不走此路常驻
+            lastFallbackNotice.isNotBlank() -> AnimatedVisibility(
+                visible = state.sourceFallbackNotice != null,
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(CONTROL_HINT_FADE_MS)),
+            ) {
+                Text(
+                    lastFallbackNotice,
+                    fontSize = tokens.bodySize,
+                    color = tokens.secondary,
+                )
+            }
             state.isLoading -> Text(
                 state.loadingLabel,
                 fontSize = tokens.bodySize, color = mutedColor,

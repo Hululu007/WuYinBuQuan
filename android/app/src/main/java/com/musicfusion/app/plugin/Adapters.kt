@@ -1119,29 +1119,48 @@ internal fun musicFreeLyricJson(json: String): String? {
     return musicFreeLyricToLinesJson(raw)
 }
 
-/** fix138 逐字数组 -> 一行 LyricLine JSON（正文为逐字拼接）。 */
+/**
+ * fix138 逐字数组 -> LyricLine JSON（正文为逐字拼接）。
+ * fix226 整首逐字数组旧实现拼成一行，全屏只剩一句
+ * （如 Are you ready）；现按换行符与字间停顿 >=1.2s
+ * 分行，单行逐字仍为一行。
+ */
 internal fun wordsArrayToLinesJson(words: JSONArray): String? {
-    val ws = JSONArray()
-    val text = StringBuilder()
+    val out = JSONArray()
+    var ws = JSONArray()
+    var text = StringBuilder()
     var start = Long.MAX_VALUE
     var end = 0L
+    fun flush() {
+        if (ws.length() == 0) return
+        out.put(JSONObject()
+            .put("startMs", if (start == Long.MAX_VALUE) 0 else start)
+            .put("endMs", end).put("text", text.toString())
+            .put("words", ws))
+        ws = JSONArray(); text = StringBuilder()
+        start = Long.MAX_VALUE; end = 0L
+    }
     for (i in 0 until words.length()) {
         val w = words.optJSONObject(i) ?: continue
-        val t = w.optString("text")
-        if (t.isEmpty()) continue
+        val raw = w.optString("text")
+        if (raw.isEmpty()) continue
         val wsStart = w.optLong("start", w.optLong("startMs"))
         val wsEnd = w.optLong("end", w.optLong("endMs"))
             .takeIf { it > wsStart } ?: wsStart + 500
-        text.append(t)
-        start = minOf(start, wsStart); end = maxOf(end, wsEnd)
-        ws.put(JSONObject().put("text", t)
-            .put("startMs", wsStart).put("endMs", wsEnd))
+        // 字间停顿明显即新一行（间奏/换句）
+        if (ws.length() > 0 && wsStart - end >= 1_200) flush()
+        val parts = raw.split("\n")
+        parts.forEachIndexed { idx, part ->
+            if (idx > 0) flush()
+            if (part.isEmpty()) return@forEachIndexed
+            text.append(part)
+            start = minOf(start, wsStart); end = maxOf(end, wsEnd)
+            ws.put(JSONObject().put("text", part)
+                .put("startMs", wsStart).put("endMs", wsEnd))
+        }
     }
-    if (ws.length() == 0) return null
-    return JSONArray().put(JSONObject()
-        .put("startMs", if (start == Long.MAX_VALUE) 0 else start)
-        .put("endMs", end).put("text", text.toString())
-        .put("words", ws)).toString()
+    flush()
+    return if (out.length() == 0) null else out.toString()
 }
 
 /** MusicFree getLyric 结果 -> 统一 LyricLine[] JSON（lines 逐字优先，rawLrc 兜底）。 */

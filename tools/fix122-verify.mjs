@@ -8,7 +8,7 @@ const r = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.45"'), "version 0.5.1");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.46"'), "version 0.5.1");
 const s = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 ok(s.includes("chartPlaceholderCount"), "占位计数");
 ok(s.includes("6 - visibleChartCards.size"), "未满6占位补齐");

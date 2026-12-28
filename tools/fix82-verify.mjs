@@ -126,8 +126,8 @@ ok(player.includes("CONTROL_HINT_DELAY_MS = 3_000L") &&
   "capsule+all player hints 3s unified");
 ok(player.includes("CONTROL_HINT_FADE_MS = 600") &&
   (player.match(/fadeOut\(tween\(CONTROL_HINT_FADE_MS\)\)/g) || [])
-    .length === 2,
-  "capsule+all player hints fade out gradually");
+    .length === 3,
+  "capsule+all player hints fade out gradually") // fix226 换源提示淡出第三处;
 ok(!player.includes("delay(5_000)") && !player.includes("delay(3_000)"),
   "no hardcoded hint delays left");
 // CI 编译修复防回归：SubscriptionKind 必须在类级（companion

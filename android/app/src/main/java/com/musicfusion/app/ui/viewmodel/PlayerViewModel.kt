@@ -194,6 +194,32 @@ class PlayerViewModel(
         lyricJob = viewModelScope.launch { loadLyric(track, badge) }
     }
 
+    /**
+     * fix226 歌词完整性：单行/几行截断源（如全屏只剩
+     * Are you ready 一句）不算加载成功——旧口径任意非空
+     * 即胜出并落盘缓存，截断歌词永久顶替完整歌词。
+     * 完整=至少 4 行，或末行覆盖歌曲时长一半以上；
+     * 时长未知时至少 4 行。手动绑定不走此门（用户选定）。
+     */
+    private fun isCompleteLyric(
+        lines: List<LyricLineUi>?, durationMs: Long?,
+    ): Boolean {
+        if (lines.isNullOrEmpty()) return false
+        if (lines.size >= 4) return true
+        val dur = durationMs ?: 0
+        return dur > 0 && lines.last().startMs >= dur / 2
+    }
+
+    private fun lyricJsonComplete(
+        json: String?, durationMs: Long?,
+    ): Boolean = !json.isNullOrBlank() && isCompleteLyric(
+        runCatching { parseLyricJson(json) }.getOrNull(), durationMs)
+
+    /** fix226 歌词自动重试计数（切后台回前台歌词没了自愈）。 */
+    private var lyricAutoRetryLocator: String? = null
+    private var lyricAutoRetryCount = 0
+    private var lyricAutoRetryAtMs = 0L
+
     /** fix200 MV 直播歌词 Job：按 MV 歌名/歌手在线匹配，取不到不显示。 */
     private var mvLyricJob: Job? = null
     private var mvLyricKey: String? = null // fix221 同 MV 不重复取消重匹配
@@ -265,7 +291,8 @@ class PlayerViewModel(
                     val cachedLines = runCatching {
                         parseLyricJson(cached)
                     }.getOrNull()
-                    if (!cachedLines.isNullOrEmpty() && mvDirect &&
+                    if (isCompleteLyric(cachedLines, null) &&
+                        mvDirect &&
                         _state.value.title == title) {
                         _state.update {
                             it.copy(
@@ -351,8 +378,12 @@ class PlayerViewModel(
                         )
                     }
                 }
-                if (!lines.isNullOrEmpty() && json != null) {
-                    runCatching { lyricCache.putByKey(cacheKey, json) }
+                if (!lines.isNullOrEmpty() && json != null &&
+                    (isCompleteLyric(lines, null) || attempt == 1)) {
+                    // fix226 截断歌词不落盘，免永久只剩一句
+                    if (isCompleteLyric(lines, null))
+                        runCatching {
+                            lyricCache.putByKey(cacheKey, json) }
                     android.util.Log.i("MvLyric",
                         "matched title=$title lines=${lines.size}")
                     _state.update {
@@ -1842,18 +1873,36 @@ class PlayerViewModel(
         track.sources.firstOrNull()?.let { startLyricLoad(track, it) }
     }
 
-    /** fix100 本地文件不可播回退在线：明示原因，起播成功后清除。 */
+    /** fix226 换源提示计时：新提示重置 5 秒，旧计时取消。 */
+    private var sourceFallbackNoticeJob: Job? = null
+
+    /**
+     * fix100 本地文件不可播回退在线：明示原因。
+     * fix226 换源提示停留 5 秒够看完即自动清除，界面
+     * AnimatedVisibility 随之淡出；不再写 playbackError
+     * 常驻（播放失败提示仍常驻，不受影响）。
+     */
     fun onSourceFallback(track: MergedTrackUi, message: String) {
         if (current !== track && current?.title != track.title) return
-        _state.update { it.copy(playbackError = message) }
+        _state.update { it.copy(sourceFallbackNotice = message) }
+        sourceFallbackNoticeJob?.cancel()
+        sourceFallbackNoticeJob = viewModelScope.launch {
+            delay(5_000)
+            _state.update {
+                if (it.sourceFallbackNotice == message)
+                    it.copy(sourceFallbackNotice = null) else it
+            }
+        }
     }
 
     /** 队列全部来源失败回调：把原因显示到播放页，不再静默。 */
     fun onPlaybackFailed(track: MergedTrackUi, message: String) {
         if (current !== track && current?.title != track.title) return
+        sourceFallbackNoticeJob?.cancel()
         _state.update {
             it.copy(isPlaying = false, isLoading = false,
-                playbackError = message)
+                playbackError = message,
+                sourceFallbackNotice = null)
         }
     }
 
@@ -2084,6 +2133,37 @@ class PlayerViewModel(
                 }
                 PlaybackService.setCurrentLyricLine(
                     st.lyricLines.getOrNull(lineIndex)?.text ?: "")
+                // fix226 切后台再回前台歌词没了自愈：后台期间
+                // 歌词加载失败/被取消后状态停在空行，回前台
+                // 无人重试。播放中空歌词每 10s 自动重拉，
+                // 同来源最多 5 次（真无歌词不无限占插件锁）；
+                // MV 直播不拉听歌歌词防串歌。
+                val retryTrack = current
+                val retryBadge = currentBadge
+                if (!mvDirect && retryTrack != null &&
+                    retryBadge != null &&
+                    st.lyricLines.isEmpty() &&
+                    st.lyricStatus !=
+                        com.musicfusion.app.ui.LyricStatus.LOADING &&
+                    lyricJob?.isActive != true) {
+                    if (lyricAutoRetryLocator != retryBadge.locator) {
+                        lyricAutoRetryLocator = retryBadge.locator
+                        lyricAutoRetryCount = 0
+                        lyricAutoRetryAtMs = 0L
+                    }
+                    val now = System.currentTimeMillis()
+                    if (lyricAutoRetryCount < 5 &&
+                        now - lyricAutoRetryAtMs >= 10_000) {
+                        lyricAutoRetryCount++
+                        lyricAutoRetryAtMs = now
+                        _state.update {
+                            it.copy(lyricStatus =
+                                com.musicfusion.app.ui
+                                    .LyricStatus.LOADING)
+                        }
+                        startLyricLoad(retryTrack, retryBadge)
+                    }
+                }
                 delay(250)
             }
         }
@@ -2353,7 +2433,8 @@ class PlayerViewModel(
         if (recordingId != null) {
             val cached = runCatching { lyricCache.get(recordingId) }.getOrNull()
             val lines = cached?.let { runCatching { parseLyricJson(it) }.getOrNull() }
-            if (!lines.isNullOrEmpty()) {
+            // fix226 截断缓存不命中，继续拉完整歌词
+            if (isCompleteLyric(lines, track.durationMs)) {
                 if (currentBadge == badge) _state.update {
                     it.copy(lyricLines = withPseudoWords(lines),
                         lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADED)
@@ -2364,7 +2445,7 @@ class PlayerViewModel(
         // fix128 预取歌词命中直接用，不等插件拉取
         prefetchedLyrics[badge.locator]?.let { json ->
             val lines = runCatching { parseLyricJson(json) }.getOrNull()
-            if (!lines.isNullOrEmpty()) {
+            if (isCompleteLyric(lines, track.durationMs)) {
                 if (currentBadge == badge) _state.update {
                     it.copy(lyricLines = withPseudoWords(lines),
                         lyricStatus =
@@ -2380,7 +2461,7 @@ class PlayerViewModel(
         val persistedLines = persisted?.let {
             runCatching { parseLyricJson(it) }.getOrNull()
         }
-        if (!persistedLines.isNullOrEmpty()) {
+        if (isCompleteLyric(persistedLines, track.durationMs)) {
             prefetchedLyrics[badge.locator] = persisted!!
             if (currentBadge == badge) _state.update {
                 it.copy(lyricLines = withPseudoWords(persistedLines),
@@ -2395,7 +2476,8 @@ class PlayerViewModel(
             val nasLines = nasJson?.let {
                 runCatching { parseLyricJson(it) }.getOrNull()
             }
-            if (!nasLines.isNullOrEmpty() && nasJson != null) {
+            if (isCompleteLyric(nasLines, track.durationMs) &&
+                nasJson != null) {
                 runCatching {
                     lyricCache.put(recordingId, nasJson,
                         wordTimed = nasLines.any { it.words.isNotEmpty() })
@@ -2461,17 +2543,25 @@ class PlayerViewModel(
                 delay(3_500)
                 matchOnlineLyric(track, plugin?.manifest?.name ?: "")
             }
+            // fix226 先到截断歌词不胜出：完整者胜，截断
+            // 只作全军覆没时兜底（且不落盘，见下方）
             var winner: String? = null
+            var fallback: String? = null
             val pending = mutableListOf(own, race)
             while (pending.isNotEmpty() && winner.isNullOrBlank()) {
                 val (value, done) = select {
                     pending.forEach { d -> d.onAwait { it to d } }
                 }
                 pending.remove(done)
-                if (!value.isNullOrBlank()) winner = value
+                if (lyricJsonComplete(value, track.durationMs)) {
+                    winner = value
+                } else if (!value.isNullOrBlank() &&
+                    fallback.isNullOrBlank()) {
+                    fallback = value
+                }
             }
             pending.forEach { it.cancel() }
-            winner
+            winner ?: fallback
         }
         val lines = json?.let { runCatching { parseLyricJson(it) }.getOrNull() }
         if (currentBadge != badge) return // 已切歌，丢弃过期结果
@@ -2482,15 +2572,19 @@ class PlayerViewModel(
             }
             return
         }
-        if (recordingId != null) {
-            runCatching {
-                lyricCache.put(recordingId, json,
-                    wordTimed = lines.any { it.words.isNotEmpty() })
+        // fix226 截断歌词只显示不落盘，下次播放重新拉
+        if (isCompleteLyric(lines, track.durationMs)) {
+            if (recordingId != null) {
+                runCatching {
+                    lyricCache.put(recordingId, json,
+                        wordTimed = lines.any {
+                            it.words.isNotEmpty() })
+                }
             }
+            // fix210 按 locator 落盘+内存，下次同曲秒显
+            prefetchedLyrics[badge.locator] = json
+            runCatching { lyricCache.putByKey(badge.locator, json) }
         }
-        // fix210 按 locator 落盘+内存，下次同曲秒显
-        prefetchedLyrics[badge.locator] = json
-        runCatching { lyricCache.putByKey(badge.locator, json) }
         _state.update {
             it.copy(lyricLines = withPseudoWords(lines),
                 lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADED)
@@ -2533,7 +2627,9 @@ class PlayerViewModel(
         if (prefetchedLyrics.containsKey(badge.locator)) return
         // fix210 落盘缓存先查，命中不占插件锁
         runCatching { lyricCache.getByKey(badge.locator) }
-            .getOrNull()?.takeIf { it.isNotBlank() }?.let {
+            .getOrNull()?.takeIf {
+                lyricJsonComplete(it, next.durationMs)
+            }?.let {
                 prefetchedLyrics[badge.locator] = it
                 return
             }
@@ -2545,8 +2641,9 @@ class PlayerViewModel(
         val json = runCatching {
             plugin.lyricJson(pluginTrack)
         }.getOrNull()
-        if (!json.isNullOrBlank()) {
-            prefetchedLyrics[badge.locator] = json
+        // fix226 预取截断歌词不入缓存，免切歌只剩一句
+        if (lyricJsonComplete(json, next.durationMs)) {
+            prefetchedLyrics[badge.locator] = json!!
             runCatching { lyricCache.putByKey(badge.locator, json) }
             next.recordingId?.let { rid ->
                 val lines = runCatching {
@@ -2606,16 +2703,29 @@ class PlayerViewModel(
                 }
             }
         }.toMutableList()
+        // fix226 完整歌词胜出，截断源不抢先；全截断时
+        // 取行数最多者兜底
         var result: String? = null
+        var fallback: String? = null
+        var fallbackLines = 0
         while (pending.isNotEmpty() && result == null) {
             val (json, done) = select {
                 pending.forEach { d -> d.onAwait { it to d } }
             }
             pending.remove(done)
-            if (!json.isNullOrBlank()) result = json
+            if (lyricJsonComplete(json, track.durationMs)) {
+                result = json
+            } else if (!json.isNullOrBlank()) {
+                val count = runCatching {
+                    parseLyricJson(json).size }.getOrDefault(0)
+                if (count > fallbackLines) {
+                    fallbackLines = count
+                    fallback = json
+                }
+            }
         }
         pending.forEach { it.cancel() }
-        result
+        result ?: fallback
     }
 
     /** 单插件匹配：带歌手搜不到再只搜歌名，命中取词。 */
