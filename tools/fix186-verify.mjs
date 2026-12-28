@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.41"')&&read("android/app/build.gradle.kts").includes("?: 541000"),"v0.5.6/541000 包名 wuyinbuquan-v0.5.6-debug.apk");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.42"')&&read("android/app/build.gradle.kts").includes("?: 542000"),"v0.5.6/542000 包名 wuyinbuquan-v0.5.6-debug.apk");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(sp.includes("搜 · 听 · 看 · 唱 · 演 · 写 · 存"),"开屏七字序与底部菜单一致");
 ok(!sp.includes("搜 · 听 · 看 · 演 · 唱 · 存"),"旧六字序已去");
@@ -8,6 +8,6 @@ ok(sp.includes('listOf("发现", "MV", "K歌", "演奏", "写歌", "电台")'),"
 ok(sp.includes("搜听歌曲/电台、看MV、K歌、演奏、"),"简介序一致");
 const rm=read("README.md");
 ok(rm.includes("七字闭环")&&rm.includes("搜·听·看·唱·演·写·存")&&rm.includes("| **写** |"),"README七字闭环同步");
-ok(read("server/src/version.ts").includes('"0.5.41"')&&read("server/src/version.ts").includes('"fix221"'),"期望服务器版本 v0.5.6");
+ok(read("server/src/version.ts").includes('"0.5.42"')&&read("server/src/version.ts").includes('"fix222"'),"期望服务器版本 v0.5.6");
 ok(read("docs/decisions.md").includes("fix186（v0.5.6"),"decisions 记录");
 console.log(`fix186-verify ${n} 项全过`);

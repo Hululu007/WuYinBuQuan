@@ -1,0 +1,15 @@
+import fs from 'node:fs';
+const p=fs.readFileSync('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt','utf8');
+const g=fs.readFileSync('android/app/build.gradle.kts','utf8');
+const s=fs.readFileSync('server/src/version.ts','utf8');
+const icon=fs.readFileSync('android/app/src/main/res/drawable/ic_visualizer.xml','utf8');
+let n=0; const ok=(c,m)=>{n++; if(!c){console.error('FAIL',m);process.exit(1)}};
+ok(p.includes('fix222 可视化按钮动态'),'fix222 marker');
+ok(p.includes('customizeRotation'),'rotation state');
+ok(p.includes('360f / 9000f'),'same speed as vinyl 9s');
+ok(p.includes('rotationZ = customizeRotation'),'icon rotates');
+ok(p.includes('R.drawable.ic_visualizer'),'icon unchanged resource');
+ok(icon.includes('M3.6,9.5v5M7.8,5.5v13M12,8.5v7M16.2,4v16M20.4,10v4'),'icon path unchanged');
+ok(g.includes('?: "0.5.42"')&&g.includes('?: 542000'),'version');
+ok(s.includes('"0.5.42"')&&s.includes('"fix222"'),'server version');
+console.log('fix222-verify',n,'ok');

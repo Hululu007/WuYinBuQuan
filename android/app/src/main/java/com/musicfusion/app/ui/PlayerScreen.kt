@@ -2427,6 +2427,24 @@ internal fun PlayerTopBar(
     applyStatusBarsPadding: Boolean = true,
 ) {
     val content = tokens.onBackground.copy(alpha = tokens.controlAlpha)
+    // fix222 可视化按钮动态：图标设计不变，播放中随黑胶封面
+    // 同方向同速度转动（黑胶 9 秒一圈），暂停冻结在当前角度
+    // 不跳回 0；只动此按钮，其余功能冻结不改。
+    var customizeRotation by remember { mutableStateOf(0f) }
+    LaunchedEffect(state.isPlaying) {
+        if (!state.isPlaying) return@LaunchedEffect
+        var lastFrame = -1L
+        while (true) {
+            withFrameMillis { frame ->
+                if (lastFrame >= 0) {
+                    customizeRotation =
+                        (customizeRotation +
+                            (frame - lastFrame) * 360f / 9000f) % 360f
+                }
+                lastFrame = frame
+            }
+        }
+    }
     val currentMode = when (state.mvState.mode) {
         MvMode.AUDIO -> PlayMode.MUSIC
         else -> PlayMode.MV
@@ -2487,7 +2505,8 @@ internal fun PlayerTopBar(
                 painterResource(R.drawable.ic_visualizer),
                 contentDescription = "可视化特效自定义",
                 tint = if (customizeOpen) tokens.primary else content,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(24.dp)
+                    .graphicsLayer { rotationZ = customizeRotation },
             )
         } else {
             Spacer(Modifier.size(48.dp))
