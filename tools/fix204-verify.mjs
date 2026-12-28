@@ -7,11 +7,11 @@ const r = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.29"') &&
-  read("android/app/build.gradle.kts").includes("?: 529000"),
-  "version 0.5.29/529000");
-ok(read("server/src/version.ts").includes('"0.5.29"') &&
-  read("server/src/version.ts").includes('"fix209"'),
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.30"') &&
+  read("android/app/build.gradle.kts").includes("?: 530000"),
+  "version 0.5.29/530000");
+ok(read("server/src/version.ts").includes('"0.5.30"') &&
+  read("server/src/version.ts").includes('"fix210"'),
   "期望服务器 v0.5.29/fix205");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 ok(vm.includes("Semaphore(8)") && vm.includes("select {") &&
@@ -23,7 +23,7 @@ ok(vm.includes("normalizeLyricTitle") && vm.includes("lyricTitleMatches"),
   "标题归一化模糊命中不逐字相等");
 ok(vm.includes("repeat(2)") && vm.includes("delay(4_000)"),
   "MV歌词首轮未命中隔4s重试一轮");
-ok(vm.includes("loadMvLyric(\n                candidate.title.ifBlank { candidateUi.title },\n                candidateUi.artistText, plugin.manifest.name)") &&
+ok(vm.includes("loadMvLyric(\n                candidate.title.ifBlank { candidateUi.title },\n                candidateUi.artistText, plugin.manifest.name,") &&
   vm.includes("seed.plugin?.manifest?.name"),
   "MV歌词匹配带来源插件名优先");
 ok(vm.includes("PlaybackService.setMvSessionActive(") &&

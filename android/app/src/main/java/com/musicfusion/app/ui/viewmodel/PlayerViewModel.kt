@@ -133,6 +133,10 @@ class PlayerViewModel(
         suspend fun getLyricOffset(trackKey: String): Long = 0
         suspend fun putLyricOffset(trackKey: String, offsetMs: Long) = Unit
         /** fix154 手动封面（搜索选图/本地上传图片 URI）按歌持久化。 */
+        /** fix210 自动歌词按来源 locator 落盘：在线曲多无
+         *  recordingId，旧缓存只存 recordingId 致每次重拉。 */
+        suspend fun getByKey(key: String): String? = null
+        suspend fun putByKey(key: String, linesJson: String) = Unit
         suspend fun getManualCover(trackKey: String): String? = null
         suspend fun putManualCover(trackKey: String, cover: String) = Unit
     }
@@ -228,6 +232,8 @@ class PlayerViewModel(
         title: String,
         artistText: String,
         preferredPluginName: String = "",
+        directPlugin: LoadedPlugin? = null,
+        directCandidate: MvCandidate? = null,
     ) {
         mvLyricJob?.cancel()
         // fix207 诊断状态：匹配中明示（桌面歌词/歌词区可见），
@@ -244,10 +250,59 @@ class PlayerViewModel(
                 artists = listOf(artistText).filter { it.isNotBlank() },
                 sources = emptyList(),
             )
+            // fix210 落盘缓存先查（同 MV 重进秒显桌面歌词）
+            val cacheKey = "mv:" + normalizeLyricTitle(title) +
+                "|" + artistText.trim()
+            runCatching { lyricCache.getByKey(cacheKey) }
+                .getOrNull()?.let { cached ->
+                    val cachedLines = runCatching {
+                        parseLyricJson(cached)
+                    }.getOrNull()
+                    if (!cachedLines.isNullOrEmpty() && mvDirect &&
+                        _state.value.title == title) {
+                        _state.update {
+                            it.copy(
+                                lyricLines = withPseudoWords(cachedLines),
+                                lyricStatus =
+                                    com.musicfusion.app.ui.LyricStatus.LOADED,
+                                lyricSourceLabel = "MV歌词（缓存）",
+                            )
+                        }
+                        return@launch
+                    }
+                }
             repeat(2) { attempt ->
                 if (attempt > 0) delay(4_000)
                 if (!mvDirect || _state.value.title != title) return@launch
-                val json = matchOnlineLyric(track, preferredPluginName)
+                // fix210 同插件直查优先：MV 来源插件（如网易云）
+                // 用候选原始对象 id 直接 getLyric，绕开搜索匹配
+                // （搜索被同插件 MV 详情/推荐任务占锁+标题匹配
+                // 落空是说散就散桌面歌词只显歌名的主因）；直查
+                // 不到再跨插件竞速。诊断落日志+状态标签可见。
+                val dp = directPlugin
+                val dc = directCandidate
+                val directJson = if (attempt == 0 &&
+                    dp != null && dc != null) {
+                    withTimeoutOrNull(12_000) {
+                        runCatching {
+                            dp.lyricJson(
+                                PluginTrack(
+                                    platformSongId =
+                                        dc.platformMvId,
+                                    title = title,
+                                    artists = listOf(artistText)
+                                        .filter { it.isNotBlank() },
+                                    rawJson = dc.rawJson,
+                                ))
+                        }.getOrNull()
+                    }
+                } else null
+                android.util.Log.i("MvLyric",
+                    "attempt=$attempt title=$title artist=$artistText " +
+                        "preferred=$preferredPluginName " +
+                        "direct=${!directJson.isNullOrBlank()}")
+                val json = directJson?.takeIf { it.isNotBlank() }
+                    ?: matchOnlineLyric(track, preferredPluginName)
                 if (!mvDirect || _state.value.title != title) return@launch
                 val lines = json?.let {
                     runCatching { parseLyricJson(it) }.getOrNull()
@@ -267,7 +322,10 @@ class PlayerViewModel(
                         )
                     }
                 }
-                if (!lines.isNullOrEmpty()) {
+                if (!lines.isNullOrEmpty() && json != null) {
+                    runCatching { lyricCache.putByKey(cacheKey, json) }
+                    android.util.Log.i("MvLyric",
+                        "matched title=$title lines=${lines.size}")
                     _state.update {
                         it.copy(
                             lyricLines = withPseudoWords(lines),
@@ -1078,7 +1136,8 @@ class PlayerViewModel(
             )
             if (!sameMv) loadMvLyric(
                 candidate.title.ifBlank { candidateUi.title },
-                candidateUi.artistText, plugin.manifest.name)
+                candidateUi.artistText, plugin.manifest.name,
+                directPlugin = plugin, directCandidate = candidate)
             startProgressPolling()
         }
     }
@@ -1459,7 +1518,9 @@ class PlayerViewModel(
         }
         setMvDetail(title, artistText, seed)
         loadMvLyric(title, artistText,
-            seed.plugin?.manifest?.name ?: seed.pluginName)
+            seed.plugin?.manifest?.name ?: seed.pluginName,
+            directPlugin = seed.plugin,
+            directCandidate = seed.candidate)
         startProgressPolling()
     }
 
@@ -1834,28 +1895,15 @@ class PlayerViewModel(
     fun prefetchDetailTracks(tracks: List<MergedTrackUi>) {
         if (tracks.isEmpty()) return
         queue.prefetchTracks(tracks)
-        val first = tracks.first()
-        val badge = first.sources.firstOrNull() ?: return
+        // fix210 可见行歌词预取：旧实现只预取首曲歌词，点第十/
+        // 十六首歌词现拉久等。现前 10 行歌词并行预取（限 3 路
+        // 不抢取链锁），落盘缓存，远行点击走竞速兜底。
+        val lyricTargets = tracks.take(10)
         viewModelScope.launch {
-            val cover = first.coverUrl?.takeIf { it.isNotBlank() }
-                ?: trackOf(badge)?.coverUrl
-            cover?.takeIf { it.startsWith("http") }?.let { url ->
-                runCatching { coverPrefetch(url) }
-            }
-            if (badge.kind != BadgeKind.ONLINE) return@launch
-            if (prefetchedLyrics.containsKey(badge.locator))
-                return@launch
-            val plugin = badge.pluginId?.let { id ->
-                pluginManager.playPlugins()
-                    .firstOrNull { it.manifest.id == id }
-            } ?: return@launch
-            val pluginTrack = trackOf(badge) ?: return@launch
-            val json = runCatching {
-                plugin.lyricJson(pluginTrack)
-            }.getOrNull()
-            if (!json.isNullOrBlank()) {
-                prefetchedLyrics[badge.locator] = json
-            }
+            val gate = Semaphore(3)
+            lyricTargets.map { track ->
+                async { gate.withPermit { prefetchOneAssets(track) } }
+            }.awaitAll()
         }
     }
 
@@ -2260,6 +2308,21 @@ class PlayerViewModel(
                 return
             }
         }
+        // fix210 落盘自动歌词命中（在线曲无 recordingId 也秒显）
+        val persisted = runCatching {
+            lyricCache.getByKey(badge.locator)
+        }.getOrNull()
+        val persistedLines = persisted?.let {
+            runCatching { parseLyricJson(it) }.getOrNull()
+        }
+        if (!persistedLines.isNullOrEmpty()) {
+            prefetchedLyrics[badge.locator] = persisted!!
+            if (currentBadge == badge) _state.update {
+                it.copy(lyricLines = withPseudoWords(persistedLines),
+                    lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADED)
+            }
+            return
+        }
         // fix50 NAS 来源：优先库内歌词；无则在线搜索匹配补齐并回存
         if (badge.kind == BadgeKind.NAS_FILE && recordingId != null) {
             val nasJson = runCatching { nasLyricStore.get(recordingId) }
@@ -2313,14 +2376,37 @@ class PlayerViewModel(
         val pluginTrack = trackOf(badge)
         // fix56：失败重试一次（保持 LOADING，不提前判暂无）；
         // 首次常因后台刷新占锁/网络抖动超时，重试多能拿到。
-        var json: String? = null
-        for (attempt in 0..1) {
-            if (currentBadge != badge) return
-            json = if (plugin != null && pluginTrack != null)
-                runCatching { plugin.lyricJson(pluginTrack) }.getOrNull()
-                else null
-            if (!json.isNullOrBlank()) break
-            if (attempt == 0) delay(2_000)
+        // fix210 歌词竞速：本来源插件先行，3.5s 未回（同插件锁
+        // 被取链/预取占住是真机歌词久等主因）并行跨插件匹配，
+        // 先成功胜出。旧实现单插件串行重试，第十/十六首等很久。
+        var json: String? = coroutineScope {
+            val own = async {
+                var ownJson: String? = null
+                for (attempt in 0..1) {
+                    ownJson = if (plugin != null && pluginTrack != null)
+                        runCatching { plugin.lyricJson(pluginTrack) }
+                            .getOrNull()
+                        else null
+                    if (!ownJson.isNullOrBlank()) break
+                    if (attempt == 0) delay(2_000)
+                }
+                ownJson
+            }
+            val race = async {
+                delay(3_500)
+                matchOnlineLyric(track, plugin?.manifest?.name ?: "")
+            }
+            var winner: String? = null
+            val pending = mutableListOf(own, race)
+            while (pending.isNotEmpty() && winner.isNullOrBlank()) {
+                val (value, done) = select {
+                    pending.forEach { d -> d.onAwait { it to d } }
+                }
+                pending.remove(done)
+                if (!value.isNullOrBlank()) winner = value
+            }
+            pending.forEach { it.cancel() }
+            winner
         }
         val lines = json?.let { runCatching { parseLyricJson(it) }.getOrNull() }
         if (currentBadge != badge) return // 已切歌，丢弃过期结果
@@ -2337,6 +2423,9 @@ class PlayerViewModel(
                     wordTimed = lines.any { it.words.isNotEmpty() })
             }
         }
+        // fix210 按 locator 落盘+内存，下次同曲秒显
+        prefetchedLyrics[badge.locator] = json
+        runCatching { lyricCache.putByKey(badge.locator, json) }
         _state.update {
             it.copy(lyricLines = withPseudoWords(lines),
                 lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADED)
@@ -2359,42 +2448,49 @@ class PlayerViewModel(
         if (targets.isEmpty()) return
         prefetchAssetsJob?.cancel()
         prefetchAssetsJob = viewModelScope.launch {
-            // fix203 歌词/封面预取延后 8s 改 2.5s，随机连续
-            // 切歌也来得及（直链预取在队列 700ms 先行）
-            delay(2_500)
-            for (next in targets) {
-                val badge = next.sources.firstOrNull() ?: continue
-                // 封面预缓存：走 Coil 同一缓存（URL 直拉不进
-                // Coil 缓存，切歌仍要重下）；曲目无封面从原始
-                // PluginTrack 补
-                val cover = next.coverUrl?.takeIf { it.isNotBlank() }
-                    ?: trackOf(badge)?.coverUrl
-                cover?.takeIf { it.startsWith("http") }?.let { url ->
-                    runCatching { coverPrefetch(url) }
-                }
-                if (badge.kind != BadgeKind.ONLINE) continue
-                if (prefetchedLyrics.containsKey(badge.locator))
-                    continue
-                val plugin = badge.pluginId?.let { id ->
-                    pluginManager.playPlugins()
-                        .firstOrNull { it.manifest.id == id }
-                } ?: continue
-                val pluginTrack = trackOf(badge) ?: continue
-                val json = runCatching {
-                    plugin.lyricJson(pluginTrack)
+            // fix210 延后 2.5s 改 800ms 且下 2 首并行：旧串行
+            // 封面+歌词逐首拉，第二首歌词常在切歌后才到
+            delay(800)
+            targets.map { next -> async { prefetchOneAssets(next) } }
+                .awaitAll()
+        }
+    }
+
+    /** fix210 单首歌词/封面预取（并行调用，落盘缓存）。 */
+    private suspend fun prefetchOneAssets(next: MergedTrackUi) {
+        val badge = next.sources.firstOrNull() ?: return
+        val cover = next.coverUrl?.takeIf { it.isNotBlank() }
+            ?: trackOf(badge)?.coverUrl
+        cover?.takeIf { it.startsWith("http") }?.let { url ->
+            runCatching { coverPrefetch(url) }
+        }
+        if (badge.kind != BadgeKind.ONLINE) return
+        if (prefetchedLyrics.containsKey(badge.locator)) return
+        // fix210 落盘缓存先查，命中不占插件锁
+        runCatching { lyricCache.getByKey(badge.locator) }
+            .getOrNull()?.takeIf { it.isNotBlank() }?.let {
+                prefetchedLyrics[badge.locator] = it
+                return
+            }
+        val plugin = badge.pluginId?.let { id ->
+            pluginManager.playPlugins()
+                .firstOrNull { it.manifest.id == id }
+        } ?: return
+        val pluginTrack = trackOf(badge) ?: return
+        val json = runCatching {
+            plugin.lyricJson(pluginTrack)
+        }.getOrNull()
+        if (!json.isNullOrBlank()) {
+            prefetchedLyrics[badge.locator] = json
+            runCatching { lyricCache.putByKey(badge.locator, json) }
+            next.recordingId?.let { rid ->
+                val lines = runCatching {
+                    parseLyricJson(json)
                 }.getOrNull()
-                if (!json.isNullOrBlank()) {
-                    prefetchedLyrics[badge.locator] = json
-                    next.recordingId?.let { rid ->
-                        val lines = runCatching {
-                            parseLyricJson(json)
-                        }.getOrNull()
-                        if (!lines.isNullOrEmpty()) runCatching {
-                            lyricCache.put(rid, json,
-                                wordTimed = lines.any {
-                                    it.words.isNotEmpty() })
-                        }
-                    }
+                if (!lines.isNullOrEmpty()) runCatching {
+                    lyricCache.put(rid, json,
+                        wordTimed = lines.any {
+                            it.words.isNotEmpty() })
                 }
             }
         }

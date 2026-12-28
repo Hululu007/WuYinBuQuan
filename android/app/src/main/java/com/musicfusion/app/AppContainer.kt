@@ -1011,6 +1011,18 @@ class LocalLyricCache(private val database: AppDatabase) :
         )
     }
 
+    // fix210 自动歌词落盘 app_settings（键 lyric_auto:<locator>），
+    // 在线曲无 recordingId 也能跨重启命中，不改表结构
+    override suspend fun getByKey(key: String): String? =
+        database.settings().get("lyric_auto:$key")
+            ?.takeIf { it.isNotBlank() }
+
+    override suspend fun putByKey(key: String, linesJson: String) {
+        database.settings().put(
+            com.musicfusion.app.data.db.AppSettingRow(
+                key = "lyric_auto:$key", value = linesJson))
+    }
+
     override suspend fun get(recordingId: String): String? =
         database.lyrics().ofRecording(recordingId)?.linesJson
 

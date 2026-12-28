@@ -1267,11 +1267,11 @@ private fun CoverEffectView(
             val pcm = frameSource?.latestFrame()?.pcm
             phase += 0.22
             val pulse =
-                (0.40 + 0.32 * kotlin.math.sin(phase)).toFloat()
+                (0.45 + 0.45 * kotlin.math.sin(phase)).toFloat()
             val rms = if (pcm != null && pcm.isNotEmpty()) {
                 var energy = 0.0
                 for (v in pcm) energy += v.toDouble() * v
-                (kotlin.math.sqrt(energy / pcm.size) * 2.6)
+                (kotlin.math.sqrt(energy / pcm.size) * 3.6)
                     .toFloat().coerceIn(0f, 1f)
             } else {
                 0f
@@ -1341,12 +1341,14 @@ private fun CoverEffectView(
             CoverEffect.SPEAKER -> {
                 // 声波圈：两圈随电平扩散淡出（音响振动）
                 for (ring in 0..1) {
-                    val ringScale = 0.82f + speakerLevel * 0.16f +
-                        ring * 0.09f
+                    // fix210 用户真机：幅度再调大，声波圈扩散
+                    // 与封面缩放都明显跟节拍（原 0.16/0.10 太含蓄）
+                    val ringScale = 0.78f + speakerLevel * 0.24f +
+                        ring * 0.07f
                     Box(
                         Modifier.size(size * ringScale)
                             .border(
-                                (2f + speakerLevel * 2f).dp,
+                                (2.5f + speakerLevel * 3.5f).dp,
                                 tokens.primary.copy(
                                     alpha = (0.55f - ring * 0.22f) *
                                         (0.35f + speakerLevel * 0.65f)),
@@ -1358,7 +1360,7 @@ private fun CoverEffectView(
                     state.coverSource, state.title, size * 0.78f,
                     modifier = Modifier.size(size * 0.78f)
                         .graphicsLayer {
-                            val scale = 1f + speakerLevel * 0.10f
+                            val scale = 1f + speakerLevel * 0.18f
                             scaleX = scale; scaleY = scale
                         }
                         .clip(CircleShape),

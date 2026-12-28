@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.29"') &&
-  read("android/app/build.gradle.kts").includes("?: 529000"), "version 0.5.29/529000");
-ok(read("server/src/version.ts").includes('"0.5.29"') &&
-  read("server/src/version.ts").includes('"fix209"'), "期望服务器 v0.5.29/fix208");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.30"') &&
+  read("android/app/build.gradle.kts").includes("?: 530000"), "version 0.5.29/530000");
+ok(read("server/src/version.ts").includes('"0.5.30"') &&
+  read("server/src/version.ts").includes('"fix210"'), "期望服务器 v0.5.29/fix208");
 const queue = read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt");
 ok(queue.includes("isInternalChain") && queue.includes("slowStart"),
   "内部整链判定+慢源标记");

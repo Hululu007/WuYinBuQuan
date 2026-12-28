@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.29"')&&g.includes("?: 529000"),"version 0.5.6/529000");
+const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.30"')&&g.includes("?: 530000"),"version 0.5.6/530000");
 ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.5.6-debug.apk");
 const store=read("android/app/src/main/java/com/musicfusion/app/settings/DiscoverSourceSettingsStore.kt");
 ok(store.includes("commonFirstEnabled: Boolean = true")&&store.includes('KEY_COMMON_FIRST = "discover.common_first"'),"常用优先开关默认开并持久化");

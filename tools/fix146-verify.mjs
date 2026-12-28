@@ -1,10 +1,10 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.29"')&&g.includes("?: 529000"),"version 0.5.6/529000");
+const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.30"')&&g.includes("?: 530000"),"version 0.5.6/530000");
 ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.5.6-debug.apk");
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 ok(vm.includes("fix146：loadLyric 只在取链成功")&&!vm.includes("延迟 1.5s 再拉"),"歌词去1.5s延迟不被预取抢锁");
-ok(vm.includes("delay(2_500)"),"下一首歌词预取延后2.5s(fix203)");
+ok(vm.includes("delay(800)"),"下一首歌词预取延后800ms(fix210)");
 const q=read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt");
 ok(q.includes("delay(700)"),"下一首取链预取延后700ms(fix203)");
 const e=read("android/app/src/main/java/com/musicfusion/app/plugin/QuickJsPluginEngine.kt");

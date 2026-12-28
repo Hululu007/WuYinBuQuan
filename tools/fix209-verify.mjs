@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.29"') &&
-  read("android/app/build.gradle.kts").includes("?: 529000"), "version 0.5.29/529000");
-ok(read("server/src/version.ts").includes('"0.5.29"') &&
-  read("server/src/version.ts").includes('"fix209"'), "期望服务器 v0.5.29/fix209");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.30"') &&
+  read("android/app/build.gradle.kts").includes("?: 530000"), "version 0.5.29/530000");
+ok(read("server/src/version.ts").includes('"0.5.30"') &&
+  read("server/src/version.ts").includes('"fix210"'), "期望服务器 v0.5.29/fix209");
 const icon = read("android/app/src/main/res/drawable/ic_share.xml");
 ok(icon.includes('android:fillColor="#FF000000"') && icon.includes("a1.9,1.9"),
   "三实心小圆点");
