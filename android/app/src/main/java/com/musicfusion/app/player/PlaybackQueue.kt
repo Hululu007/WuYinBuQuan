@@ -37,6 +37,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -1086,8 +1087,13 @@ class PlaybackQueue(
                         "${badge.label} 取链超时，请重试或换源")
                     RaceOutcome(idx, resolved, null)
                 } catch (e: kotlinx.coroutines.CancellationException) {
-                    // fix223 单源被门抢占取消只算该源失败，
-                    // 不取消整场竞速（否则主源误判/静默停播）
+                    // fix224 恢复 v0.5.39 取消口径：本轮已被切歌
+                    // 取消必须透传，否则旧竞速吞取消后继续补源，
+                    // 新开的共享取链反过来抢门取消新曲主源，
+                    // 连环换源（前10首主源成功少）；仅本轮仍活
+                    // 着、共享 deferred 被门抢占时才算该源失败
+                    if (!kotlinx.coroutines.currentCoroutineContext()
+                            .isActive) throw e
                     RaceOutcome(idx, null,
                         "${badge.label} 取链被抢占")
                 } catch (e: Throwable) {
@@ -1106,6 +1112,10 @@ class PlaybackQueue(
                     .filter { b ->
                         track.sources.none { it.locator == b.locator }
                     }
+                // fix224 runCatching 吞取消后旧补源继续开取链
+                // 抢新曲门；本轮已取消立即退出
+                if (!kotlinx.coroutines.currentCoroutineContext()
+                        .isActive) return@launch
                 // fix217 补源前3个来源并行竞速：旧口径只取
                 // 第一个补源，网易云失败时酷狗等快源排不上，
                 // 要手动切歌才自动换源成功
@@ -1145,6 +1155,11 @@ class PlaybackQueue(
                                     resolved, null, updated)
                             } catch (e: kotlinx.coroutines
                                 .CancellationException) {
+                                // fix224 同上：切歌取消透传，
+                                // 旧补源不得继续抢新曲取链门
+                                if (!kotlinx.coroutines
+                                        .currentCoroutineContext()
+                                        .isActive) throw e
                                 RaceOutcome(
                                     track.sources.size +
                                         badges.indexOf(badge), null,

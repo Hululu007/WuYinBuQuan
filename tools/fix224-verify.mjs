@@ -1,0 +1,16 @@
+import fs from 'node:fs';
+const q=fs.readFileSync('android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt','utf8');
+const g=fs.readFileSync('android/app/src/main/java/com/musicfusion/app/plugin/QualityFallback.kt','utf8');
+const b=fs.readFileSync('android/app/build.gradle.kts','utf8');
+const s=fs.readFileSync('server/src/version.ts','utf8');
+let n=0; const ok=(c,m)=>{n++; if(!c){console.error('FAIL',m);process.exit(1)}};
+ok(q.includes('fix224 恢复 v0.5.39 取消口径'),'cancel propagate');
+ok((q.match(/currentCoroutineContext\(\)/g)||[]).length>=3,'cancel checks');
+ok(q.includes('import kotlinx.coroutines.isActive'),'isActive import');
+ok(g.includes('Semaphore(1)')&&g.includes('semaphore.acquire()')&&g.includes('semaphore.release()'),'fair gate');
+ok(!g.includes('tryLock'),'no tryLock barging');
+ok(g.includes('fix223 恢复 v0.5.39 成功口径'),'no waiter cancel kept');
+ok(q.includes('MAIN_SOURCE_GRACE_MS = 10_000L'),'grace kept');
+ok(b.includes('?: "0.5.44"')&&b.includes('?: 544000'),'version');
+ok(s.includes('"0.5.44"')&&s.includes('"fix224"'),'server version');
+console.log('fix224-verify',n,'ok');

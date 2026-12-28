@@ -299,9 +299,13 @@ object QualityFallbackLogic {
  * （真机 QQ musicu 搜索间歇非 0 码）。不同插件互不阻塞。
  */
 object PluginResolveGate {
-    private val mutexes =
+    // fix224 公平信号量代替 Mutex 轮询抢锁：抢占排队
+    // 等待者/超时绕门并发 eval，主源被挤失败；Semaphore
+    // FIFO 排队恢复 v0.5.39 口径，超时取消不漏许可
+    // （fix223 崩溃防护保留）
+    private val semaphores =
         java.util.concurrent.ConcurrentHashMap<String,
-            kotlinx.coroutines.sync.Mutex>()
+            kotlinx.coroutines.sync.Semaphore>()
     private val lastFailureAt =
         java.util.concurrent.ConcurrentHashMap<String, Long>()
     // fix145 当前持门者：切歌前台取链可取消同插件旧取链/
@@ -312,13 +316,6 @@ object PluginResolveGate {
     )
     private val holders =
         java.util.concurrent.ConcurrentHashMap<String, Holder>()
-    // fix220 排队等待者登记：前台点播只取消持门者不够，
-    // 可见行预取排队者仍会在前台绕门后抢 eval 锁（同为
-    // 取链优先级），主源被挤到补源竞速宽限外误判失败。
-    // 前台到达时一并取消同插件后台排队者。
-    private val waiters =
-        java.util.concurrent.ConcurrentHashMap<String,
-            MutableSet<Holder>>()
     const val FAILURE_BACKOFF_MS = 2_000L
     /** 前台等门上限：超限绕门直达 eval 优先级锁，不无限排队。 */
     const val FOREGROUND_WAIT_MS = 5_000L
@@ -328,8 +325,8 @@ object PluginResolveGate {
         foreground: Boolean = false,
         block: suspend () -> T,
     ): T {
-        val mutex = mutexes.getOrPut(pluginId) {
-            kotlinx.coroutines.sync.Mutex()
+        val semaphore = semaphores.getOrPut(pluginId) {
+            kotlinx.coroutines.sync.Semaphore(1)
         }
         val self = kotlinx.coroutines.currentCoroutineContext()[
             kotlinx.coroutines.Job]
@@ -344,29 +341,13 @@ object PluginResolveGate {
             // 等同一 deferred），主源被取消后误判失败换源，
             // 成功率反低于 v0.5.39（10首仅2首失败）。
         }
-        val waiter = Holder(self, foreground)
-        waiters.getOrPut(pluginId) {
-            java.util.Collections.synchronizedSet(mutableSetOf())
-        }.add(waiter)
-        val locked = try {
-            if (foreground) {
-                // fix223 tryLock 轮询代替 withTimeout(lock())：
-                // 超时取消与授予锁竞态会漏放锁，插件门永久
-                // 锁死、后续取链全绕门并发 eval 易崩溃
-                var got = mutex.tryLock()
-                val deadline = System.currentTimeMillis() +
-                    FOREGROUND_WAIT_MS
-                while (!got &&
-                    System.currentTimeMillis() < deadline) {
-                    kotlinx.coroutines.delay(50)
-                    got = mutex.tryLock()
-                }
-                got
-            } else {
-                mutex.lock(); true
-            }
-        } finally {
-            waiters[pluginId]?.remove(waiter)
+        val locked = if (foreground) {
+            kotlinx.coroutines.withTimeoutOrNull(
+                FOREGROUND_WAIT_MS) {
+                semaphore.acquire(); true
+            } ?: false
+        } else {
+            semaphore.acquire(); true
         }
         if (locked) holders[pluginId] = Holder(self, foreground)
         try {
@@ -390,7 +371,7 @@ object PluginResolveGate {
             if (locked) {
                 if (holders[pluginId]?.job == self)
                     holders.remove(pluginId)
-                mutex.unlock()
+                semaphore.release()
             }
         }
     }

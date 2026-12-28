@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.43"'),"version 0.5.1");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.44"'),"version 0.5.1");
 ok(read("android/app/src/main/java/com/musicfusion/app/player/ShortClipLogic.kt").includes("isPromptClip"),"短片段判定");
 const q=read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt");
 ok(q.includes("ShortClipLogic.isPromptClip")&&q.includes("tryRescue")&&q.includes("rescueCurrent"),"出声前拦截+自动补源");

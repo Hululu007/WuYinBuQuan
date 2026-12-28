@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.43"') &&
-  read("android/app/build.gradle.kts").includes("?: 543000"), "version 0.5.29/543000");
-ok(read("server/src/version.ts").includes('"0.5.43"') &&
-  read("server/src/version.ts").includes('"fix223"'), "期望服务器 v0.5.29/fix205");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.44"') &&
+  read("android/app/build.gradle.kts").includes("?: 544000"), "version 0.5.29/544000");
+ok(read("server/src/version.ts").includes('"0.5.44"') &&
+  read("server/src/version.ts").includes('"fix224"'), "期望服务器 v0.5.29/fix205");
 const svc = read("android/app/src/main/java/com/musicfusion/app/player/PlaybackService.kt");
 const mv = read("android/app/src/main/java/com/musicfusion/app/player/MvPlayer.kt");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
