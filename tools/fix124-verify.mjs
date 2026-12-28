@@ -9,8 +9,8 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.35"') && gradle.includes("?: 535000"),
-  "version 0.5.6/535000");
+ok(gradle.includes('?: "0.5.36"') && gradle.includes("?: 536000"),
+  "version 0.5.6/536000");
 
 const perf = read(
   "android/app/src/main/java/com/musicfusion/app/ui/PerformanceScreen.kt");
@@ -61,7 +61,7 @@ ok(read("android/app/src/main/java/com/musicfusion/app/ui/WriteSongScreen.kt").i
 
 const mine = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 ok(mine.includes("Tab.PERFORMANCE to"), "设置底部菜单含演奏开关行");
-ok(mine.includes("「我的」默认不显示，可在此开启"),
+ok(mine.includes("都可手动开启关闭"),
   "设置明示我的可开启恢复");
 
 const test = read(

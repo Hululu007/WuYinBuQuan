@@ -478,7 +478,7 @@ fun MineScreen(
             "榜单常用平台 榜单墙 发现页显示 优先顺序",
             SettingsPage.UI_NAV, sectionBase + 1),
         SettingsEntry("应用模块", "设置 › 插件与音源 › 应用模块",
-            "应用模块 底部菜单 排序 拖放 我的 发现 MV K歌 演奏 写歌 电台 模块 安装 停用 场景模式 入口开关 导航 默认不显示",
+            "应用模块 底部菜单 手动开关 排序 拖放 我的 发现 MV K歌 演奏 写歌 电台 模块 安装 停用 场景模式 入口开关 导航 设置固定",
             SettingsPage.PLUGINS, sectionBase + 1),
         SettingsEntry("音源插件", "设置 › 插件与音源",
             "插件 音源 导入 MusicFree LX 备份 订阅 GitHub Gitee " +
@@ -1193,7 +1193,7 @@ fun MineScreen(
             // 停用不下载，停用只隐藏底部菜单不删数据。
             // fix182 去重：开关+拖放排序只此一处（原界面与
             // 导航›底部菜单已删）；设置固定最后不可开关，
-            // 「我的」默认不显示可在此开启
+            // fix216 除设置固定外全部底部菜单可手动开关
             Column(
                 verticalArrangement =
                     Arrangement.spacedBy(tokens.itemSpacing),
@@ -1205,9 +1205,10 @@ fun MineScreen(
                 )
                 Text(
                     "安装包已包含全部模块，开关只启用/停用" +
-                        "底部菜单，不用下载；长按拖放排序" +
-                        "（电视左栏同步）；设置固定最后不可" +
-                        "开关；「我的」默认不显示，可在此开启；" +
+                        "底部菜单，不用下载；发现/我的/MV/K歌/" +
+                        "演奏/写歌/电台都可手动开启关闭；" +
+                        "长按拖放排序（电视左栏同步）；" +
+                        "只有设置固定最后不可开关排序；" +
                         "停用不删数据，发现停用后搜索仍可" +
                         "从设置等入口到达。",
                     fontSize = tokens.captionSize,
@@ -3529,7 +3530,7 @@ private fun AppModuleOrderEditor(
                 Triple("写", "写歌", "自己写歌/AI写歌词曲管理")
             Tab.RADIO -> Triple("电", "电台", "听收音机 · 直播电台")
             Tab.LIBRARY -> Triple(
-                "我", "我的", "我的音乐我做主 · 默认不显示")
+                "我", "我的", "我的音乐我做主 · 可手动开关")
             Tab.MINE -> Triple("设", "设置", "固定最后")
         }
     Column(

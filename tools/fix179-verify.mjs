@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync,existsSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.35"')&&read("android/app/build.gradle.kts").includes("?: 535000"),"version v0.5.2里程碑(fix180改版)");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.36"')&&read("android/app/build.gradle.kts").includes("?: 536000"),"version v0.5.2里程碑(fix180改版)");
 const nav=read("android/app/src/main/java/com/musicfusion/app/settings/NavSettingsStore.kt");
 ok(nav.includes("writeSongEnabled: Boolean = true")&&nav.includes('"writesong"'),"写歌模块默认启用全包内置");
 ok(nav.includes("normalizeOrder")&&nav.includes("KEY_WRITESONG"),"存量顺序补写歌+持久化键");
