@@ -282,6 +282,9 @@ fun PlayerScreen(
     onCycleMvSpeed: () -> Unit = {},
     onDownloadMv: (Boolean) -> Unit = {},
     onPlayMvCandidate: (MvCandidateUi) -> Unit = {},
+    /** fix239 MV 歌词校准（详情动作行入口，点按即保存）。 */
+    onMvLyricOffsetAdjust: (Long) -> Unit = {},
+    onMvLyricOffsetReset: () -> Unit = {},
     /** fix94 动态背景是听歌详情的背景开关，不跳 MV、不叠加详情。 */
     dynamicBackgroundEnabled: Boolean = false,
     onDynamicBackgroundChange: (Boolean) -> Unit = {},
@@ -362,6 +365,8 @@ fun PlayerScreen(
                     onDownloadMv = onDownloadMv,
                     onToggleFavorite = onToggleFavorite,
                     onPlayCandidate = onPlayMvCandidate,
+                    onMvLyricOffsetAdjust = onMvLyricOffsetAdjust,
+                    onMvLyricOffsetReset = onMvLyricOffsetReset,
                 )
             }
             return@MusicFusionTheme

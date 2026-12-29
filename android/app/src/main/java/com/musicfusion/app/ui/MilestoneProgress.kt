@@ -15,17 +15,17 @@ data class MilestoneProgress(
     val done: Int,
     val total: Int,
 ) {
-    val percent: Int get() = if (total == 0) 0 else done * 100 / total
+    val percent: Int get() = if (total == 0) 0 else (done * 100 + total / 2) / total
 }
 
 object MilestoneRoadmap {
-    // 进度表快照 2026-12-29：全部 164 项，已完成 28 项。
+    // 进度表快照 2026-12-29：全部 167 项，已完成 28 项。
     const val TOTAL_DONE = 28
-    const val TOTAL_TASKS = 164
-    val totalPercent: Int get() = TOTAL_DONE * 100 / TOTAL_TASKS
+    const val TOTAL_TASKS = 167
+    val totalPercent: Int get() = (TOTAL_DONE * 100 + TOTAL_TASKS / 2) / TOTAL_TASKS
 
     val milestones = listOf(
-        MilestoneProgress("v0.5", "模块化+发现听歌", 18, 101),
+        MilestoneProgress("v0.5", "模块化+发现听歌", 18, 104),
         MilestoneProgress("v0.6", "MV", 2, 14),
         MilestoneProgress("v0.7", "K歌", 0, 16),
         MilestoneProgress("v0.8", "演奏", 0, 6),

@@ -2,8 +2,8 @@
 import { readFileSync } from "node:fs";
 const read=(p)=>readFileSync(p,"utf8"); let n=0;
 const ok=(c,m)=>{if(!c)throw new Error(m);n++;};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.58"')&&read("android/app/build.gradle.kts").includes("?: 558000"),"version");
-ok(read("server/src/version.ts").includes('"0.5.58"')&&read("server/src/version.ts").includes('"fix238"'),"server");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.59"')&&read("android/app/build.gradle.kts").includes("?: 559000"),"version");
+ok(read("server/src/version.ts").includes('"0.5.59"')&&read("server/src/version.ts").includes('"fix239"'),"server");
 const a=read("android/app/src/main/java/com/musicfusion/app/plugin/Adapters.kt");
 ok(a.includes("fix219 插件抛错不整轮失败")&&a.includes("__error"),"playUrl兜底");
 ok(a.includes('for (const qq of [$q, "480p", null])'),"mv逐档重试");

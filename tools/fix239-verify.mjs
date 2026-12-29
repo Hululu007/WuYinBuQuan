@@ -1,0 +1,66 @@
+import fs from 'node:fs';
+const r = p => fs.readFileSync(p, 'utf8');
+let n = 0;
+const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
+
+const b = r('android/app/build.gradle.kts');
+const s = r('server/src/version.ts');
+ok(b.includes('?: "0.5.59"') && b.includes('?: 559000'), 'version 0.5.59');
+ok(s.includes('"0.5.59"') && s.includes('"fix239"'), 'server version fix239');
+
+// 百分比计数分母同步进度表实数 28/167、18/104
+const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
+ok(mp.includes('TOTAL_DONE = 28') && mp.includes('TOTAL_TASKS = 167'), 'total 28/167');
+ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 18, 104)'), 'v0.5 18/104');
+// 百分比四舍五入：28/167→17、18/104→17（整数截断会误显 16）
+ok(mp.includes('(done * 100 + total / 2) / total'), 'percent rounds half up');
+ok(mp.includes('(TOTAL_DONE * 100 + TOTAL_TASKS / 2) / TOTAL_TASKS'), 'totalPercent rounds half up');
+ok(Math.round(28 * 100 / 167) === 17 && Math.round(18 * 100 / 104) === 17, '28/167 and 18/104 both 17');
+
+// 纯逻辑：±60 秒范围、键生成、文案
+const cal = r('android/app/src/main/java/com/musicfusion/app/player/MvLyricCalibration.kt');
+ok(cal.includes('MAX_OFFSET_MS = 60_000L'), 'mv range 60s');
+ok(cal.includes('"mv:${pluginName.trim()}:$id"'), 'key plugin+mvId');
+ok(cal.includes('"mv:meta:${title.trim()}|${artistText.trim()}"'), 'key fallback title|artist');
+ok(cal.includes('歌词已延后') && cal.includes('歌词已提前'), 'label direction');
+const test = r('android/app/src/test/java/com/musicfusion/app/player/MvLyricCalibrationTest.kt');
+ok(test.includes('校准范围钳制正负60秒'), 'unit test clamp');
+ok(test.includes('持久化键优先插件名加平台MV id'), 'unit test key');
+
+// VM：进 MV 加载、点按即保存、重置清零保存、退出恢复听歌偏移
+const vm = r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt');
+ok(vm.includes('fun adjustMvLyricOffset(deltaMs: Long)'), 'adjust fn');
+ok(vm.includes('fun resetMvLyricOffset()'), 'reset fn');
+ok(vm.includes('loadMvLyricOffset('), 'load on enter mv');
+ok(vm.includes('MvLyricCalibration.key('), 'key from seed');
+ok(vm.includes('lyricCache.putLyricOffset(key, offset)'), 'save on tap');
+ok(vm.includes('lyricCache.putLyricOffset(key, 0L)'), 'reset saves zero');
+ok(vm.includes('restoreSongLyricOffset()'), 'exit restores song offset');
+ok(vm.includes('mvLyricOffsetKey == key'), 'stale load guard');
+// 听歌微调语义未放宽：仍 ±30 秒
+ok(vm.includes('coerceIn(-30_000L, 30_000L)'), 'song offset still 30s');
+
+// 存储层：mv: 前缀 ±60 秒，听歌键 ±30 秒
+const ac = r('android/app/src/main/java/com/musicfusion/app/AppContainer.kt');
+ok(ac.includes('startsWith("mv:")') && ac.includes('60_000L else 30_000L'), 'storage clamp by key');
+
+// 界面：动作行入口、实底面板、四按钮+重置、触控 48dp、FlowRow 防溢出
+const detail = r('android/app/src/main/java/com/musicfusion/app/ui/MvDetailScreen.kt');
+ok(detail.includes('"歌词校准"'), 'entry in action row');
+ok(detail.includes('FlowRow('), 'action row wraps');
+for (const label of ['延后5秒', '延后1秒', '提前1秒', '提前5秒', '重置']) {
+  ok(detail.includes(`"${label}"`) || detail.includes(`to "${label}"`), `button ${label}`);
+}
+ok(detail.includes('tokens.dialogSurface'), 'panel opaque');
+ok(detail.includes('.height(48.dp)'), 'touch target 48dp');
+ok(detail.includes('MvLyricCalibration.label(offsetMs)'), 'panel shows offset state');
+ok(detail.includes('歌词比声音快，点延后'), 'panel hint');
+
+// 接线：PlayerScreen 传参、AppNav 绑定 VM
+const ps = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
+ok(ps.includes('onMvLyricOffsetAdjust = onMvLyricOffsetAdjust'), 'player screen pass-through');
+const nav = r('android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt');
+ok(nav.includes('container.playerViewModel::adjustMvLyricOffset'), 'appnav adjust wiring');
+ok(nav.includes('container.playerViewModel::resetMvLyricOffset'), 'appnav reset wiring');
+
+console.log('fix239-verify', n, 'ok');

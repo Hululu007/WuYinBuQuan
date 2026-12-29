@@ -1002,16 +1002,24 @@ class LocalLyricCache(private val database: AppDatabase) :
     }
 
     // fix80 歌词偏移存 app_settings（键 lyric_offset:<trackKey>，
-    // 值毫秒数字），不改表结构、覆盖升级保留
-    override suspend fun getLyricOffset(trackKey: String): Long =
-        database.settings().get("lyric_offset:$trackKey")
-            ?.toLongOrNull()?.coerceIn(-30_000L, 30_000L) ?: 0L
+    // 值毫秒数字），不改表结构、覆盖升级保留。
+    // fix239 MV 校准键 mv: 前缀范围 ±60 秒（长片头），
+    // 听歌键仍 ±30 秒，互不放宽。
+    private fun lyricOffsetLimitMs(trackKey: String): Long =
+        if (trackKey.startsWith("mv:")) 60_000L else 30_000L
+
+    override suspend fun getLyricOffset(trackKey: String): Long {
+        val limit = lyricOffsetLimitMs(trackKey)
+        return database.settings().get("lyric_offset:$trackKey")
+            ?.toLongOrNull()?.coerceIn(-limit, limit) ?: 0L
+    }
 
     override suspend fun putLyricOffset(trackKey: String, offsetMs: Long) {
+        val limit = lyricOffsetLimitMs(trackKey)
         database.settings().put(
             com.musicfusion.app.data.db.AppSettingRow(
                 key = "lyric_offset:$trackKey",
-                value = offsetMs.coerceIn(-30_000L, 30_000L).toString(),
+                value = offsetMs.coerceIn(-limit, limit).toString(),
             ),
         )
     }

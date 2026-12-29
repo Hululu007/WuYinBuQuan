@@ -9,6 +9,7 @@ import com.musicfusion.app.player.PlaybackQueue
 import com.musicfusion.app.player.PlaybackService
 import com.musicfusion.app.player.MvAudioMode
 import com.musicfusion.app.player.MvEvent
+import com.musicfusion.app.player.MvLyricCalibration
 import com.musicfusion.app.player.MvMode
 import com.musicfusion.app.player.MvPlayer
 import com.musicfusion.app.player.decideAudioTakeover
@@ -709,6 +710,8 @@ class PlayerViewModel(
     /** 当前详情对应的插件候选（画质切换/下载/相关推荐用），NAS/本地为 null。 */
     private var detailPlugin: LoadedPlugin? = null
     private var detailCandidate: MvCandidate? = null
+    /** fix239 当前 MV 歌词校准持久化键（mv: 前缀），退出 MV 清空。 */
+    private var mvLyricOffsetKey: String? = null
     /** 更多/相关候选 key -> (插件, 原始候选)，点卡本页切换取链。 */
     private val detailCandidateIndex =
         mutableMapOf<String, Pair<LoadedPlugin, MvCandidate>>()
@@ -1068,6 +1071,17 @@ class PlayerViewModel(
             canDownload = seed.plugin != null && seed.candidate != null,
             canFavorite = current != null,
             loadingSections = seed.plugin != null && seed.candidate != null,
+        )
+        // fix239 进 MV 加载该支已保存歌词校准偏移并生效；
+        // 每支 MV 各自一份，未校准为 0 不动已匹配的 MV
+        loadMvLyricOffset(
+            MvLyricCalibration.key(
+                pluginName = seed.plugin?.manifest?.name
+                    ?: seed.pluginName,
+                platformMvId = seed.candidate?.platformMvId,
+                title = title,
+                artistText = artistText,
+            ),
         )
         mvDetailJob?.cancel()
         val plugin = seed.plugin ?: return
@@ -1696,6 +1710,8 @@ class PlayerViewModel(
         detailCandidate = null
         _mvDetail.value = MvDetailUiState()
         applyMvEvent(MvEvent.ExitMv)
+        // fix239 回听歌恢复歌曲自身歌词偏移，不串 MV 校准值
+        restoreSongLyricOffset()
     }
 
     /**
@@ -1735,6 +1751,8 @@ class PlayerViewModel(
                         if (wasPlaying && !queue.isPlaying) queue.togglePlay()
                     }
                     mvPlayer?.setAudioMode(MvAudioMode.SONG_AUDIO)
+                    // fix239 背景态歌曲出声，歌词偏移跟歌曲走
+                    restoreSongLyricOffset(keepMvKey = true)
                 } else {
                     mvPlayer?.setAudioMode(MvAudioMode.MV_AUDIO)
                 }
@@ -1746,6 +1764,8 @@ class PlayerViewModel(
                     if (queue.isPlaying) queue.pause()
                     mvPlayer?.setAudioMode(MvAudioMode.MV_AUDIO)
                     if (wasPlaying) mvPlayer?.play()
+                    // fix239 回 MV 出声恢复该支 MV 校准偏移
+                    mvLyricOffsetKey?.let { loadMvLyricOffset(it) }
                 } else {
                     mvPlayer?.setAudioMode(MvAudioMode.SONG_AUDIO)
                 }
@@ -1767,6 +1787,8 @@ class PlayerViewModel(
         }
         mvPlayer?.stop()
         applyMvEvent(MvEvent.MvError(message))
+        // fix239 MV 失败回听歌同样恢复歌曲自身偏移
+        restoreSongLyricOffset()
         _state.update {
             it.copy(playbackError = "MV 播放失败，已回纯听歌：$message")
         }
@@ -1806,6 +1828,8 @@ class PlayerViewModel(
         mvDetailJob?.cancel()
         detailPlugin = null
         detailCandidate = null
+        // fix239 点新歌清 MV 校准键，新歌偏移由切歌链路加载
+        mvLyricOffsetKey = null
         _mvDetail.value = MvDetailUiState()
         if (_state.value.mvState.mode != MvMode.AUDIO) {
             applyMvEvent(MvEvent.TrackChanged)
@@ -2298,6 +2322,96 @@ class PlayerViewModel(
         viewModelScope.launch {
             runCatching {
                 lyricCache.putLyricOffset(lyricTrackKey(track), offset)
+            }
+        }
+    }
+
+    /**
+     * fix239 MV 歌词校准：加载该支 MV 已保存偏移。
+     * 迟到结果只在仍是同一支 MV 时生效，快速切 MV 不串偏移。
+     */
+    private fun loadMvLyricOffset(key: String) {
+        mvLyricOffsetKey = key
+        viewModelScope.launch {
+            val saved = runCatching {
+                lyricCache.getLyricOffset(key)
+            }.getOrDefault(0L)
+            if (mvLyricOffsetKey == key) {
+                val offset = MvLyricCalibration.clamp(saved)
+                _state.update {
+                    it.copy(
+                        lyricOffsetMs = offset,
+                        lyricOffsetSavedMs = offset,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * fix239 MV 歌词校准点按：歌词快用延后（负）、慢用提前
+     * （正），范围 ±60 秒；即时生效桌面歌词实时跟随，
+     * 每次点按即按该支 MV 保存，不等保存按钮。
+     */
+    fun adjustMvLyricOffset(deltaMs: Long) {
+        val key = mvLyricOffsetKey ?: return
+        val offset = MvLyricCalibration.adjust(
+            _state.value.lyricOffsetMs, deltaMs)
+        _state.update {
+            it.copy(
+                lyricOffsetMs = offset,
+                lyricOffsetSavedMs = offset,
+            )
+        }
+        viewModelScope.launch {
+            runCatching { lyricCache.putLyricOffset(key, offset) }
+        }
+    }
+
+    /** fix239 MV 歌词校准重置：清零并保存。 */
+    fun resetMvLyricOffset() {
+        val key = mvLyricOffsetKey ?: return
+        _state.update {
+            it.copy(lyricOffsetMs = 0L, lyricOffsetSavedMs = 0L)
+        }
+        viewModelScope.launch {
+            runCatching { lyricCache.putLyricOffset(key, 0L) }
+        }
+    }
+
+    /**
+     * fix239 退出 MV 后恢复听歌歌曲自身偏移，不串 MV 校准值；
+     * 无当前曲清零。迟到结果只在已回听歌态时生效，
+     * 防 beginMvDetailLoading 里 exitMv 的恢复盖掉新 MV 偏移。
+     */
+    private fun restoreSongLyricOffset(keepMvKey: Boolean = false) {
+        val keyAtStart = mvLyricOffsetKey
+        if (!keepMvKey) mvLyricOffsetKey = null
+        val track = current
+        if (track == null) {
+            if (!keepMvKey) _state.update {
+                it.copy(lyricOffsetMs = 0L, lyricOffsetSavedMs = 0L)
+            }
+            return
+        }
+        viewModelScope.launch {
+            val saved = runCatching {
+                lyricCache.getLyricOffset(lyricTrackKey(track))
+            }.getOrDefault(0L).coerceIn(-30_000L, 30_000L)
+            val mode = _state.value.mvState.mode
+            val stillValid = if (keepMvKey) {
+                mvLyricOffsetKey == keyAtStart &&
+                    mode == MvMode.MV_BACKGROUND
+            } else {
+                mvLyricOffsetKey == null && mode == MvMode.AUDIO
+            }
+            if (stillValid && current === track) {
+                _state.update {
+                    it.copy(
+                        lyricOffsetMs = saved,
+                        lyricOffsetSavedMs = saved,
+                    )
+                }
             }
         }
     }

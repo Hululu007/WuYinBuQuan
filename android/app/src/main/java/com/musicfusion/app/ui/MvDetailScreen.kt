@@ -9,6 +9,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -29,6 +32,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -50,10 +54,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicfusion.app.R
+import com.musicfusion.app.player.MvLyricCalibration
 import com.musicfusion.app.player.MvPlayer
 import com.musicfusion.app.ui.theme.CoverImage
 import com.musicfusion.app.ui.theme.CoverSource
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
+import com.musicfusion.app.ui.theme.dialogSurface
 import com.musicfusion.app.ui.theme.themeGlowBackground
 
 /**
@@ -125,6 +131,9 @@ fun MvDetailScreen(
     onDownloadMv: (local: Boolean) -> Unit,
     onToggleFavorite: () -> Unit,
     onPlayCandidate: (MvCandidateUi) -> Unit,
+    /** fix239 MV 歌词校准：点按即保存，延后为负、提前为正。 */
+    onMvLyricOffsetAdjust: (Long) -> Unit = {},
+    onMvLyricOffsetReset: () -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     var authorPageOpen by remember { mutableStateOf(false) }
@@ -252,6 +261,8 @@ fun MvDetailScreen(
                 onCycleSpeed = onCycleSpeed,
                 onDownloadMv = onDownloadMv,
                 onToggleFavorite = onToggleFavorite,
+                onMvLyricOffsetAdjust = onMvLyricOffsetAdjust,
+                onMvLyricOffsetReset = onMvLyricOffsetReset,
             )
             detail.message?.let { message ->
                 Text(
@@ -426,7 +437,8 @@ private fun MvDetailVideoArea(
     }
 }
 
-/** 动作行：画质（多清晰度才出现）/倍速/下载MV/收藏。 */
+/** 动作行：画质（多清晰度才出现）/倍速/下载MV/歌词校准/分享/收藏。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MvDetailActionRow(
     state: PlayerUiState,
@@ -435,18 +447,23 @@ private fun MvDetailActionRow(
     onCycleSpeed: () -> Unit,
     onDownloadMv: (local: Boolean) -> Unit,
     onToggleFavorite: () -> Unit,
+    onMvLyricOffsetAdjust: (Long) -> Unit = {},
+    onMvLyricOffsetReset: () -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     var qualityMenuOpen by remember { mutableStateOf(false) }
     var downloadMenuOpen by remember { mutableStateOf(false) }
-    Row(
+    var calibrationOpen by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth()) {
+    // fix239 FlowRow：画质+倍速+下载+校准+分享+收藏同行时
+    // 窄屏自动折行，不挤压文字溢出
+    FlowRow(
         modifier = Modifier.fillMaxWidth()
             .padding(vertical = tokens.itemSpacing),
         horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
     ) {
         if (detail.qualities.size > 1) {
-            Box {
+            Box(modifier = Modifier.align(Alignment.CenterVertically)) {
                 TextButton(
                     onClick = { qualityMenuOpen = true },
                     enabled = !detail.switchingQuality,
@@ -477,14 +494,17 @@ private fun MvDetailActionRow(
                 }
             }
         }
-        TextButton(onClick = onCycleSpeed) {
+        TextButton(
+            onClick = onCycleSpeed,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        ) {
             Text(
                 "倍速 ${detail.speed}x".replace(".0x", "x"),
                 fontSize = tokens.bodySize, color = tokens.onSurface,
             )
         }
         if (detail.canDownload) {
-            Box {
+            Box(modifier = Modifier.align(Alignment.CenterVertically)) {
                 TextButton(onClick = { downloadMenuOpen = true }) {
                     Text(
                         "下载 MV",
@@ -512,10 +532,26 @@ private fun MvDetailActionRow(
                 }
             }
         }
+        // fix239 歌词校准入口：与倍速/下载 MV 同行同风格
+        TextButton(
+            onClick = { calibrationOpen = !calibrationOpen },
+            modifier = Modifier.align(Alignment.CenterVertically),
+            contentPadding = PaddingValues(horizontal = 8.dp),
+        ) {
+            Text(
+                "歌词校准",
+                fontSize = tokens.bodySize,
+                color = if (calibrationOpen) tokens.primary
+                    else tokens.onSurface,
+                maxLines = 1,
+            )
+        }
         // fix192 分享按钮：系统分享面板发歌名/歌手/来源
         val shareContext = androidx.compose.ui.platform
             .LocalContext.current
-        IconButton(onClick = {
+        IconButton(
+            modifier = Modifier.align(Alignment.CenterVertically),
+            onClick = {
             val text = listOf(
                 detail.title.ifBlank { state.title },
                 detail.artistText,
@@ -544,7 +580,10 @@ private fun MvDetailActionRow(
             )
         }
         if (detail.canFavorite) {
-            IconButton(onClick = onToggleFavorite) {
+            IconButton(
+                onClick = onToggleFavorite,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            ) {
                 Icon(
                     painterResource(
                         if (state.favorite)
@@ -554,6 +593,115 @@ private fun MvDetailActionRow(
                     tint = if (state.favorite) tokens.primary
                         else tokens.onSurface,
                     modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+    }
+    if (calibrationOpen) {
+        MvLyricCalibrationPanel(
+            offsetMs = state.lyricOffsetMs,
+            onAdjust = onMvLyricOffsetAdjust,
+            onReset = onMvLyricOffsetReset,
+            onClose = { calibrationOpen = false },
+        )
+    }
+    }
+}
+
+/**
+ * fix239 MV 歌词校准面板：实底不透明，边调桌面歌词实时
+ * 跟随，每次点按即保存。歌词比声音快点「延后」，
+ * 比声音慢点「提前」；范围 ±60 秒。
+ */
+@Composable
+private fun MvLyricCalibrationPanel(
+    offsetMs: Long,
+    onAdjust: (Long) -> Unit,
+    onReset: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .padding(bottom = tokens.itemSpacing)
+            .clip(RoundedCornerShape(tokens.cardRadius))
+            // 实底不透明：部分主题 card 半透明，面板走 dialogSurface
+            .background(tokens.dialogSurface)
+            .padding(tokens.cardPadding),
+        verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "歌词校准",
+                fontSize = tokens.bodySize,
+                fontWeight = FontWeight.Bold,
+                color = tokens.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                MvLyricCalibration.label(offsetMs),
+                fontSize = tokens.bodySize,
+                color = tokens.primary,
+                maxLines = 1,
+            )
+        }
+        Text(
+            "歌词比声音快，点延后；比声音慢，点提前。" +
+                "调好自动保存，下次播这支 MV 自动生效。",
+            fontSize = tokens.captionSize,
+            color = tokens.onSurfaceMuted,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement =
+                Arrangement.spacedBy(tokens.chipSpacing),
+        ) {
+            listOf(
+                -5_000L to "延后5秒",
+                -1_000L to "延后1秒",
+                1_000L to "提前1秒",
+                5_000L to "提前5秒",
+            ).forEach { (deltaMs, label) ->
+                OutlinedButton(
+                    onClick = { onAdjust(deltaMs) },
+                    modifier = Modifier.weight(1f)
+                        .height(48.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                ) {
+                    Text(
+                        label,
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurface,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement =
+                Arrangement.spacedBy(tokens.chipSpacing),
+        ) {
+            OutlinedButton(
+                onClick = onReset,
+                modifier = Modifier.weight(1f).height(48.dp),
+            ) {
+                Text(
+                    "重置",
+                    fontSize = tokens.bodySize,
+                    color = tokens.onSurface,
+                    maxLines = 1,
+                )
+            }
+            OutlinedButton(
+                onClick = onClose,
+                modifier = Modifier.weight(1f).height(48.dp),
+            ) {
+                Text(
+                    "收起",
+                    fontSize = tokens.bodySize,
+                    color = tokens.onSurface,
+                    maxLines = 1,
                 )
             }
         }

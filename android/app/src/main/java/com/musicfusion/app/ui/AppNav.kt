@@ -1833,6 +1833,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             },
             onPlayMvCandidate =
                 container.playerViewModel::playMvDetailCandidate,
+            onMvLyricOffsetAdjust =
+                container.playerViewModel::adjustMvLyricOffset,
+            onMvLyricOffsetReset =
+                container.playerViewModel::resetMvLyricOffset,
             dynamicBackgroundEnabled = dynamicBackground,
             onDynamicBackgroundChange =
                 container.playerViewModel::setDynamicBackground,
