@@ -12,7 +12,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.63"') && gradle.includes("?: 563000"),
+ok(gradle.includes('?: "0.5.64"') && gradle.includes("?: 564000"),
   "version 0.5.6/548000");
 const discover = read(
   "android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
@@ -67,7 +67,7 @@ ok(rec.includes("3.5f to (10f to 14f)") &&
    rec.includes("11.5f to (4.5f to 19.5f)"),
   "i-shazam 路径原样移植");
 ok(rec.includes("正在聆听周围的音乐…") && rec.includes("取消识别") &&
-   rec.includes("已采集第 $attempt 轮音频片段") && rec.includes("再识一首"),
+   rec.includes("已采集音频片段（第 $attempt 轮）") && rec.includes("再识一首"),
   "聆听/识别中三步/再识一首文案与原型一致");
 ok(rec.includes("repeat(24)") && rec.includes("服务端识曲未配置"),
   "24根波形条；未配明示不伪造（fix136真实链路）");

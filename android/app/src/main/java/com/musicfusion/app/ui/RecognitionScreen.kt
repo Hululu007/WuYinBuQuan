@@ -62,14 +62,20 @@ import com.musicfusion.app.sync.ServerErrorKind
 import com.musicfusion.app.sync.ServerException
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
  * 听歌识曲（fix136 接真实链路，视觉沿用 fix109 原型）：
  * 进页先查服务端引擎状态，区分未连服务端 / 已连但引擎未配置
- * （服务端明示缺什么）/ 引擎可用；可用才每轮录音 9 秒上传，最多两轮自动重试（fix144，参考 MusicFree 修改版两轮采集）
+ * （服务端明示缺什么）/ 引擎可用；可用才连续聆听识别（fix244）
  * POST /api/recognition 并轮询结果，不再写死演示流程。
+ * fix244：16kHz PCM 直录、5 秒一轮连续无空档、安静门顺延、
+ * 上传识别异步排队，最多 4 轮命中即停。
  * AcoustID Key 只存服务端 env，App 不填不存。
  */
 private enum class RecognitionPhase {
@@ -91,6 +97,10 @@ fun RecognitionScreen(
     var phase by remember { mutableStateOf(RecognitionPhase.CHECKING) }
     var elapsed by remember { mutableIntStateOf(0) }
     var attempt by remember { mutableIntStateOf(1) }
+    var queued by remember { mutableIntStateOf(0) }
+    var uploadedShown by remember { mutableIntStateOf(0) }
+    var quietShown by remember { mutableIntStateOf(0) }
+    var quietHint by remember { mutableStateOf(false) }
     var round by remember { mutableIntStateOf(0) }
     var detail by remember { mutableStateOf("") }
     var candidates by remember {
@@ -133,63 +143,173 @@ fun RecognitionScreen(
             phase = RecognitionPhase.NO_PERMISSION
             return@LaunchedEffect
         }
-        // fix144 两轮采集：每轮新录 9 秒独立识别，第一轮无候选/失败
-        // 自动再听一轮（不同时间片段避开间奏、噪声与起录瞬态），
-        // 有候选立即停；未配置不重试。参考 MusicFree 修改版两轮 9 秒。
+        // fix244 抄采集侧：连续录音 5 秒一轮无空档，上传识别
+        // 异步排队不阻塞下一轮录音；安静门顺延不上传；最多
+        // 4 轮，任一轮命中即停。保留 provider 指定与兜底链。
+        queued = 0; quietHint = false
+        uploadedShown = 0; quietShown = 0
+        var hitCandidates: List<RecognitionCandidateInfo>? = null
+        var hitDetail = ""
         var lastFailure = ""
-        for (currentAttempt in 1..2) {
-            attempt = currentAttempt; elapsed = 0
-            phase = RecognitionPhase.LISTENING
-            val clip = try {
-                recordWavClip(seconds = 9) { elapsed = it }
-            } catch (e: Exception) {
-                lastFailure = "录音失败：${e.message ?: "麦克风不可用"}"
-                continue
-            }
-            if (clip.lowLevel) {
-                detail = "录音声音偏小，已自动放大；" +
-                    "如未识别请靠近声源再试"
-            }
-            phase = RecognitionPhase.RECOGNIZING
+        var quietRounds = 0
+        var uploadedRounds = 0
+        var totalRounds = 0
+        var unconfigured = false
+        val hitFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        val countLock = Any()
+        coroutineScope {
+            val jobs = java.util.concurrent.CopyOnWriteArrayList<
+                kotlinx.coroutines.Deferred<Unit>>()
+            // 一个 AudioRecord 连续读、按 5 秒切段；统计/封装/
+            // 上传在 async 里做，录音不停。识别最多 4 轮，安静
+            // 顺延另计，总上限 8 轮。
             try {
-                var task = client.uploadRecognition(clip.wav, durationMs = 9_000,
-                    provider = provider, experimental = experimental)
-                var polls = 0
-                while (task.status in setOf("queued", "running") && polls < 60) {
-                    delay(1000); polls++
-                    task = client.recognitionTask(task.id)
-                }
-                when (task.status) {
-                    "done" -> {
-                        if (task.candidates.isNotEmpty()) {
-                            candidates = task.candidates
-                            detail = task.message ?: ""
-                            phase = RecognitionPhase.RESULT
-                            return@LaunchedEffect
+                recordPcmClip(
+                    seconds = RecognitionLogic.ROUND_SECONDS,
+                    shouldStop = {
+                        hitFlag.get() || synchronized(countLock) {
+                            unconfigured ||
+                                totalRounds >=
+                                    RecognitionLogic.MAX_TOTAL_ROUNDS ||
+                                uploadedRounds >=
+                                    RecognitionLogic.MAX_ROUNDS
                         }
-                        detail = task.message ?: ""
-                        lastFailure = ""
+                    },
+                    onSecond = { elapsed = it },
+                ) { raw ->
+                    val segmentNo = synchronized(countLock) {
+                        totalRounds++; totalRounds
                     }
-                    "unconfigured" -> {
-                        detail = task.error ?: task.message ?: ""
-                        phase = RecognitionPhase.UNCONFIGURED
-                        return@LaunchedEffect
-                    }
-                    else -> {
-                        lastFailure =
-                            task.error ?: "识别未完成（${task.status}），请重试"
+                    attempt = segmentNo
+                    phase = RecognitionPhase.LISTENING
+                    jobs += async {
+                        val clip = withContext(Dispatchers.Default) {
+                            buildRecognitionClip(raw)
+                        }
+                        if (clip.stats.quiet) {
+                            synchronized(countLock) {
+                                quietRounds++; quietShown = quietRounds
+                            }
+                            quietHint = true
+                            detail = "太安静了，把手机靠近声源" +
+                                "（20–30 厘米），已顺延到下一轮"
+                            return@async
+                        }
+                        val claimed = synchronized(countLock) {
+                            if (uploadedRounds < RecognitionLogic.MAX_ROUNDS) {
+                                uploadedRounds++
+                                uploadedShown = uploadedRounds
+                                true
+                            } else false
+                        }
+                        if (!claimed) return@async
+                        quietHint = false
+                        synchronized(countLock) { queued++ }
+                        try {
+                            var task = client.uploadRecognition(
+                                clip.wav,
+                                durationMs =
+                                    RecognitionLogic.ROUND_SECONDS * 1000L,
+                                provider = provider,
+                                experimental = experimental,
+                                round = segmentNo,
+                                rmsDb = clip.stats.rmsDb,
+                                peakDb = clip.stats.peakDb,
+                            )
+                            var polls = 0
+                            while (task.status in
+                                setOf("queued", "running") &&
+                                polls <
+                                    RecognitionLogic.CLIENT_POLL_LIMIT_SECONDS
+                            ) {
+                                delay(1000); polls++
+                                task = client.recognitionTask(task.id)
+                            }
+                            when (task.status) {
+                                "done" -> if (
+                                    task.candidates.isNotEmpty() &&
+                                    synchronized(countLock) {
+                                        if (hitCandidates == null) {
+                                            hitCandidates = task.candidates
+                                            hitDetail = task.message ?: ""
+                                            true
+                                        } else false
+                                    }
+                                ) {
+                                    hitFlag.set(true)
+                                    // 命中立即出结果：取消其余在途
+                                    // 上传/轮询，不等它们跑完。
+                                    val self =
+                                        currentCoroutineContext()[Job]
+                                    jobs.forEach { other ->
+                                        if (other !== self) {
+                                            other.cancel()
+                                        }
+                                    }
+                                } else if (task.message != null) {
+                                    detail = task.message
+                                }
+                                "unconfigured" -> {
+                                    synchronized(countLock) {
+                                        unconfigured = true
+                                    }
+                                    lastFailure = task.error
+                                        ?: task.message ?: "识曲未配置"
+                                }
+                                else -> {
+                                    lastFailure = task.error
+                                        ?: "识别未完成（${task.status}）"
+                                }
+                            }
+                        } catch (e: Exception) {
+                            if (e is
+                                kotlinx.coroutines.CancellationException
+                            ) throw e
+                            lastFailure = e.message ?: "识别请求失败"
+                        } finally {
+                            synchronized(countLock) {
+                                queued = (queued - 1).coerceAtLeast(0)
+                            }
+                        }
                     }
                 }
             } catch (e: Exception) {
-                lastFailure = e.message ?: "识别请求失败"
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                lastFailure = "录音失败：${e.message ?: "麦克风不可用"}"
+            }
+            if (hitCandidates == null && jobs.isNotEmpty()) {
+                phase = RecognitionPhase.RECOGNIZING
+            }
+            jobs.forEach { job ->
+                try {
+                    job.await()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    // 命中后取消其余 jobs 属预期；父协程被取消
+                    // （离页）则继续上抛。
+                    if (!hitFlag.get()) throw e
+                }
             }
         }
-        if (lastFailure.isBlank()) {
-            candidates = emptyList()
-            phase = RecognitionPhase.RESULT
-        } else {
-            detail = lastFailure
-            phase = RecognitionPhase.FAILED
+        val hit = hitCandidates
+        when {
+            hit != null -> {
+                candidates = hit
+                detail = hitDetail
+                phase = RecognitionPhase.RESULT
+            }
+            uploadedRounds == 0 && quietRounds > 0 -> {
+                detail = "周围太安静，没录到足够的声音。" +
+                    "把手机靠近声源（20–30 厘米）再试"
+                phase = RecognitionPhase.FAILED
+            }
+            lastFailure.isBlank() -> {
+                candidates = emptyList()
+                phase = RecognitionPhase.RESULT
+            }
+            else -> {
+                detail = lastFailure
+                phase = RecognitionPhase.FAILED
+            }
         }
     }
     Box(modifier = Modifier.fillMaxSize().background(RecBg)) {
@@ -253,7 +373,7 @@ fun RecognitionScreen(
                 ) { round++ }
                 RecognitionPhase.NO_PERMISSION -> RecMessage(
                     "需要麦克风权限",
-                    "识曲每轮录 9 秒周围的声音上传到你的服务端识别，最多自动识别两轮。",
+                    "识曲每 5 秒一轮连续聆听，识别最多 4 轮，太安静顺延另计、总共最多 8 轮。",
                     "授权麦克风",
                 ) {
                     permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -283,9 +403,11 @@ fun RecognitionScreen(
                                 RoundedCornerShape(16.dp))
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
-                        Text("第 $attempt 轮 / 最多 2 轮", fontSize = 14.sp,
+                        Text("第 $attempt 轮 / 最多 ${RecognitionLogic.MAX_TOTAL_ROUNDS} 轮" +
+                            "（已上传 $uploadedShown/${RecognitionLogic.MAX_ROUNDS}" +
+                            " · 安静顺延 $quietShown）", fontSize = 14.sp,
                             fontWeight = FontWeight.Bold, color = RecInk)
-                        Text("9 秒内没识别到会自动再听一轮",
+                        Text(if (quietHint) "太安静，已顺延，靠近声源" else if (queued > 0) "上一轮识别中（排队 $queued），继续聆听" else "5 秒内没识别到会自动再听一轮",
                             fontSize = 13.sp, color = RecMuted,
                             modifier = Modifier.padding(top = 4.dp))
                     }
@@ -308,7 +430,7 @@ fun RecognitionScreen(
                             .padding(top = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        RecStep("✓", "已采集第 $attempt 轮音频片段", RecAccent, true)
+                        RecStep("✓", "已采集音频片段（第 $attempt 轮）", RecAccent, true)
                         RecStep("✓", "已上传服务端", RecAccent, true)
                         RecStep("●", "正在匹配曲库…", RecAccent2, false)
                     }
@@ -323,7 +445,7 @@ fun RecognitionScreen(
                     )
                     Text(
                         if (candidates.isEmpty())
-                            "两轮都没匹配到，换个位置靠近声源再试"
+                            "几轮都没匹配到，换个位置靠近声源再试"
                         else detail.ifBlank { "服务端多平台匹配结果" },
                         fontSize = 13.5.sp, color = RecMuted,
                         textAlign = TextAlign.Center,
@@ -442,16 +564,25 @@ private fun RecCancel(onClick: () -> Unit) {
     }
 }
 
-/** fix176 录音片段 + 电平是否过低（提示靠近声源）。 */
+/** fix244 录音片段 + 电平统计（安静门/诊断）。 */
 private data class RecognitionClip(
-    val wav: ByteArray, val lowLevel: Boolean,
+    val wav: ByteArray,
+    val stats: RecognitionLogic.LevelStats,
 )
 
-/** 录单声道 44.1kHz PCM16 并封装 WAV；MIC 原始源避免语音降噪削弱音乐指纹。 */
-private suspend fun recordWavClip(
-    seconds: Int, onSecond: (Int) -> Unit,
-): RecognitionClip = withContext(Dispatchers.IO) {
-    val sampleRate = 44_100
+/**
+ * fix244 客户端直录 PCM：一个 AudioRecord 连续读、按
+ * seconds 切段回调，录音不停（统计/封装/上传由调用方
+ * async 做）。16kHz 单声道 PCM16，MIC 原始源避免语音
+ * 降噪削弱音乐指纹。shouldStop 命中/达上限即停。
+ */
+private suspend fun recordPcmClip(
+    seconds: Int,
+    shouldStop: () -> Boolean = { false },
+    onSecond: (Int) -> Unit,
+    onSegment: (ByteArray) -> Unit,
+): Unit = withContext(Dispatchers.IO) {
+    val sampleRate = RecognitionLogic.SAMPLE_RATE
     val minBuffer = AudioRecord.getMinBufferSize(
         sampleRate, AudioFormat.CHANNEL_IN_MONO,
         AudioFormat.ENCODING_PCM_16BIT,
@@ -464,48 +595,36 @@ private suspend fun recordWavClip(
     check(recorder.state == AudioRecord.STATE_INITIALIZED) {
         "麦克风初始化失败"
     }
-    val pcm = ByteArrayOutputStream()
-    val buffer = ByteArray(sampleRate * 2 / 2)
+    val segmentBytes = sampleRate * 2 * seconds
+    val buffer = ByteArray(sampleRate * 2 / 4)
+    var segment = ByteArrayOutputStream()
     try {
         recorder.startRecording()
-        val totalBytes = sampleRate * 2 * seconds
-        var readTotal = 0
-        while (readTotal < totalBytes) {
-            val n = recorder.read(buffer, 0,
-                minOf(buffer.size, totalBytes - readTotal))
+        while (!shouldStop()) {
+            val want = minOf(buffer.size, segmentBytes - segment.size())
+            val n = recorder.read(buffer, 0, want)
             if (n <= 0) break
-            pcm.write(buffer, 0, n); readTotal += n
-            withContext(Dispatchers.Main) {
-                onSecond(readTotal / (sampleRate * 2))
+            segment.write(buffer, 0, n)
+            val doneSeconds = segment.size() / (sampleRate * 2)
+            withContext(Dispatchers.Main) { onSecond(doneSeconds) }
+            if (segment.size() >= segmentBytes) {
+                val raw = segment.toByteArray()
+                segment = ByteArrayOutputStream()
+                // 切段即回调、立即继续读下一段，中间不停录。
+                onSegment(raw)
             }
         }
     } finally {
         runCatching { recorder.stop() }; recorder.release()
     }
-    val raw = pcm.toByteArray()
-    check(raw.isNotEmpty()) { "没录到声音" }
-    // fix176 电平归一化：MIC 无 AGC 信噪比差，算峰值/RMS
-    // 增益到峰值 -3dB 再上传（增益封顶防噪声爆音）；
-    // 峰值低于 -30dBFS 判电平过低提示靠近声源。
-    var peak = 0
-    var sumSquares = 0.0
-    var sampleCount = 0
-    var i = 0
-    while (i + 1 < raw.size) {
-        val v = (raw[i].toInt() and 0xFF) or (raw[i + 1].toInt() shl 8)
-        val sample = if (v >= 32768) v - 65536 else v
-        if (kotlin.math.abs(sample) > peak) {
-            peak = kotlin.math.abs(sample)
-        }
-        sumSquares += sample.toDouble() * sample
-        sampleCount++
-        i += 2
-    }
-    val lowLevel = peak < 1036
-    val targetPeak = 23197.0 // -3dBFS
-    val gain = if (peak > 0) {
-        minOf(targetPeak / peak, 20.0)
-    } else 1.0
+    check(segment.size() > 0 || !shouldStop()) { "没录到声音" }
+}
+
+/** 段统计 + RMS 归一 + WAV 封装（调用方在 Default 异步跑）。 */
+private fun buildRecognitionClip(raw: ByteArray): RecognitionClip {
+    val sampleRate = RecognitionLogic.SAMPLE_RATE
+    val stats = RecognitionLogic.levelStats(raw)
+    val gain = RecognitionLogic.rmsGain(stats.rmsDb)
     val data = if (gain == 1.0) raw else {
         val scaled = ByteArray(raw.size)
         var j = 0
@@ -522,14 +641,14 @@ private suspend fun recordWavClip(
         scaled
     }
     val out = ByteArrayOutputStream()
-    fun str(s: String) = out.write(s.toByteArray(Charsets.US_ASCII))
+    fun str(t: String) = out.write(t.toByteArray(Charsets.US_ASCII))
     fun int32(v: Int) { repeat(4) { out.write(v shr (it * 8) and 0xFF) } }
     fun int16(v: Int) { repeat(2) { out.write(v shr (it * 8) and 0xFF) } }
     str("RIFF"); int32(36 + data.size); str("WAVEfmt ")
     int32(16); int16(1); int16(1); int32(sampleRate)
     int32(sampleRate * 2); int16(2); int16(16)
     str("data"); int32(data.size); out.write(data)
-    RecognitionClip(out.toByteArray(), lowLevel)
+    return RecognitionClip(out.toByteArray(), stats)
 }
 
 /** 原型 i-shazam 路径原样：M3.5 10v4M7.5 7v10M11.5 4.5v15M15.5 7.5v9M19.5 10v4 */

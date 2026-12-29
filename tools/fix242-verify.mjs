@@ -3,11 +3,11 @@ const r = p => fs.readFileSync(p, 'utf8');
 let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 
-// 版本 v0.5.63/fix242 全仓一致
+// 版本 v0.5.64/fix242 全仓一致
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.63"') && b.includes('?: 563000'), 'version 0.5.63');
-ok(s.includes('"0.5.63"') && s.includes('"fix243"'), 'server version fix242');
+ok(b.includes('?: "0.5.64"') && b.includes('?: 564000'), 'version 0.5.64');
+ok(s.includes('"0.5.64"') && s.includes('"fix244"'), 'server version fix242');
 
 // 1) 可视化下移：歌词区底部预留波形带（经典+舞台两处），
 //    关可视化/矮屏不预留；效果本体不动
@@ -46,12 +46,12 @@ const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress
 ok(mp.includes('RoadmapEntry("v0.1 主骨架与界面原型")') &&
    mp.includes('RoadmapEntry("v0.4 界面优化与车载设备连接")'),
    'roadmap small version nodes (fix243 wording)');
-ok(mp.includes('TOTAL_DONE = 31') && mp.includes('TOTAL_TASKS = 175'),
-   'total 31/175');
-ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 21, 107)'),
-   'v0.5 21/107');
-ok((31 * 100 / 175).toFixed(1) === '17.7' &&
-   (21 * 100 / 107).toFixed(1) === '19.6', '17.7 and 19.6');
+ok(mp.includes('TOTAL_DONE = 32') && mp.includes('TOTAL_TASKS = 175'),
+   'total 32/175');
+ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 22, 107)'),
+   'v0.5 22/107');
+ok((32 * 100 / 175).toFixed(1) === '18.3' &&
+   (22 * 100 / 107).toFixed(1) === '20.6', '18.3 and 20.6');
 ok(mine.includes('MilestoneRoadmap.roadmapEntries') &&
    mine.includes('color = tokens.primary') &&
    mine.includes('fontSize =\n                                                tokens.bodySize') &&

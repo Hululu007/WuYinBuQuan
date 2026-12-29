@@ -937,11 +937,14 @@ class ServerClient(
     suspend fun uploadRecognition(
         wav: ByteArray, durationMs: Long,
         provider: String = "auto", experimental: Boolean = true,
+        round: Int = 0, rmsDb: Double = 0.0, peakDb: Double = 0.0,
     ): RecognitionTaskInfo =
         parseRecognitionTask(requestBytes(
             "/api/recognition?source=mic&format=wav&durationMs=$durationMs" +
                 "&provider=$provider&experimental=" +
-                if (experimental) "1" else "0",
+                (if (experimental) "1" else "0") +
+                "&round=$round&rmsDb=${"%.1f".format(java.util.Locale.US, rmsDb)}" +
+                "&peakDb=${"%.1f".format(java.util.Locale.US, peakDb)}",
             wav, "audio/wav"))
 
     suspend fun recognitionTask(id: String): RecognitionTaskInfo =

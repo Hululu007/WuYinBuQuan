@@ -18,9 +18,9 @@ package com.musicfusion.app.ui
  * 总 30/175=17.1%、v0.5 内 20/107=18.7%；路线图补
  * 小版本节点，当前段放大+链接色突出（MineScreen 富文本）。
  * fix243 完成数同步（fix241 真机通过转完成）：
- * 总 31/175=17.7%、v0.5 内 21/107=19.6%；路线图小版本
- * 文案定版四行（主骨架与界面原型/发现页搜歌听歌识曲/
- * 模块化 NAS 服务端/界面优化与车载设备连接）。
+ * 总 31/175=17.7%、v0.5 内 21/107=19.6%。
+ * fix244 完成数同步（fix242 真机通过转完成）：
+ * 总 32/175=18.3%、v0.5 内 22/107=20.6%。
  */
 data class MilestoneProgress(
     val version: String,
@@ -42,8 +42,8 @@ data class MilestoneProgress(
 }
 
 object MilestoneRoadmap {
-    // 进度表快照 2026-12-29（fix243 同步）：全部 175 项，已完成 31 项。
-    const val TOTAL_DONE = 31
+    // 进度表快照 2026-12-30（fix244 同步）：全部 175 项，已完成 32 项。
+    const val TOTAL_DONE = 32
     const val TOTAL_TASKS = 175
 
     /** 总进度一位小数百分比文本（不含 %），如 "16.6"。 */
@@ -51,7 +51,7 @@ object MilestoneRoadmap {
         get() = MilestoneProgress.percentTextOf(TOTAL_DONE, TOTAL_TASKS)
 
     val milestones = listOf(
-        MilestoneProgress("v0.5", "模块化+发现听歌", 21, 107),
+        MilestoneProgress("v0.5", "模块化+发现听歌", 22, 107),
         MilestoneProgress("v0.6", "MV", 2, 14),
         MilestoneProgress("v0.7", "K歌", 0, 16),
         MilestoneProgress("v0.8", "演奏", 0, 6),

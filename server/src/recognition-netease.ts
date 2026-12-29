@@ -15,8 +15,9 @@
  * 加载，文件头保留来源与许可标注）。接口为非官方逆向接口，
  * 可能随上游改版失效，失败如实上报不伪造候选。
  *
- * 多窗口：9 秒录音取 0/1.5/3 秒三个 6 秒窗口依次问，任一命中
- * 即停（开头静音/说话声污染单窗口时其余窗口兜底）。
+ * fix244：高通 80Hz + RMS 归一 + 按能量选窗（最佳先问）；
+ * 5 秒轮次只问首窗补零 6 秒，长片段多窗兜底。每窗诊断日志
+ * 记指纹长度/响应 code/noMatchReason/候选数/耗时，不记敏感。
  */
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -34,6 +35,8 @@ import {
 const SAMPLE_RATE = 8000;
 const WINDOW_SAMPLES = SAMPLE_RATE * 6; // 48000，ExtractQueryFP 契约
 const WINDOW_OFFSETS_MS = [0, 1500, 3000];
+/** fix244 网易云单窗查询封顶 8 秒（env 超时再大也不超）。 */
+export const NETEASE_WINDOW_TIMEOUT_MS = 8_000;
 export const NETEASE_MATCH_URL =
   "https://interface.music.163.com/api/music/audio/match";
 
@@ -155,6 +158,7 @@ function decodeTo8kMonoFloat32(bytes: Buffer): Promise<Float32Array> {
       [
         "-v", "error",
         "-i", "pipe:0",
+        "-af", "highpass=f=80",
         "-ac", "1",
         "-ar", String(SAMPLE_RATE),
         "-f", "f32le",
@@ -206,7 +210,8 @@ async function queryNeteaseMatch(
   rawdata: string,
   timeoutMs: number,
   fetchImpl: typeof fetch,
-): Promise<RecognitionCandidate[]> {
+): Promise<{ candidates: RecognitionCandidate[]; code: unknown;
+  noMatchReason?: string }> {
   const body = new URLSearchParams({
     algorithmCode: "shazam_v2",
     times: "1",
@@ -254,14 +259,24 @@ async function queryNeteaseMatch(
       `网易云识曲接口返回 code=${String(code ?? response.status)}（非官方接口可能已改版）`,
     );
   }
-  return parseNeteaseMatchResponse(payload);
+  const data = (payload as Record<string, unknown>)?.data as
+    Record<string, unknown> | undefined;
+  return {
+    candidates: parseNeteaseMatchResponse(payload),
+    code,
+    ...(typeof data?.noMatchReason === "string"
+      ? { noMatchReason: data.noMatchReason } : {}),
+  };
 }
 
 export function createNeteaseRecognitionEngine(options?: {
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
 }): RecognitionEngineAdapter {
-  const timeoutMs = options?.timeoutMs ?? 15_000;
+  const timeoutMs = Math.min(
+    options?.timeoutMs ?? NETEASE_WINDOW_TIMEOUT_MS,
+    NETEASE_WINDOW_TIMEOUT_MS,
+  );
   const fetchImpl = options?.fetchImpl ?? fetch;
   const cache = new Map<string, RecognitionCandidate[]>();
   return {
@@ -278,22 +293,65 @@ export function createNeteaseRecognitionEngine(options?: {
           "网易云识曲片段太短（不足 3 秒有效音频）",
         );
       }
-      const candidates: RecognitionCandidate[] = [];
-      for (const offsetMs of WINDOW_OFFSETS_MS) {
+      // fix244 RMS 响度归一（非峰值）+ 按能量选窗顺序：
+      // 最佳窗先问，5 秒轮次只问首窗（补零到 6 秒契约）。
+      let sumSquares = 0;
+      let peak = 0;
+      for (const v of samples) {
+        sumSquares += v * v;
+        if (Math.abs(v) > peak) peak = Math.abs(v);
+      }
+      const rms = Math.sqrt(sumSquares / samples.length);
+      const rmsDb = rms > 0 ? 20 * Math.log10(rms) : -120;
+      const peakDb = peak > 0 ? 20 * Math.log10(peak) : -120;
+      const gain = rms > 0
+        ? Math.min(Math.pow(10, (-20 - rmsDb) / 20), 8) : 1;
+      const normalized = gain === 1 ? samples
+        : Float32Array.from(samples, (v) =>
+            Math.max(-1, Math.min(1, v * gain)));
+      const offsets = WINDOW_OFFSETS_MS.filter(
+        (offsetMs) =>
+          Math.floor((offsetMs / 1000) * SAMPLE_RATE) < samples.length &&
+          (samples.length > SAMPLE_RATE * 6.5 || offsetMs === 0),
+      ).map((offsetMs) => {
         const start = Math.floor((offsetMs / 1000) * SAMPLE_RATE);
-        if (start >= samples.length) break;
+        let energy = 0;
+        const end = Math.min(start + WINDOW_SAMPLES, normalized.length);
+        for (let i = start; i < end; i++) energy += normalized[i] ** 2;
+        return { offsetMs, energy };
+      }).sort((a, b) => b.energy - a.energy);
+      const candidates: RecognitionCandidate[] = [];
+      for (const { offsetMs } of offsets) {
+        const start = Math.floor((offsetMs / 1000) * SAMPLE_RATE);
         const window = new Float32Array(WINDOW_SAMPLES);
-        window.set(samples.subarray(start, start + WINDOW_SAMPLES));
+        window.set(normalized.subarray(start, start + WINDOW_SAMPLES));
         const fp = mod.ExtractQueryFP!(window.buffer);
         const i8 = new Int8Array(fp.size());
         for (let k = 0; k < fp.size(); k++) i8[k] = fp.get(k);
-        if (i8.length === 0) continue;
+        if (i8.length === 0) {
+          console.log(
+            `[recognition-netease] offsetMs=${offsetMs}` +
+            ` durationMs=${input.durationMs ?? "unknown"}` +
+            ` rmsDb=${rmsDb.toFixed(1)} peakDb=${peakDb.toFixed(1)}` +
+            " fingerprintBytes=0 candidates=0 reason=empty_fingerprint");
+          continue;
+        }
         const rawdata = Buffer.from(
           new Uint8Array(i8.buffer, i8.byteOffset, i8.length),
         ).toString("base64");
+        const startedAt = Date.now();
         const hit = await queryNeteaseMatch(rawdata, timeoutMs, fetchImpl);
-        if (hit.length > 0) {
-          candidates.push(...hit);
+        console.log(
+          `[recognition-netease] offsetMs=${offsetMs}` +
+          ` durationMs=${input.durationMs ?? "unknown"}` +
+          ` rmsDb=${rmsDb.toFixed(1)} peakDb=${peakDb.toFixed(1)}` +
+          ` fingerprintBytes=${i8.length} code=${String(hit.code)}` +
+          ` candidates=${hit.candidates.length}` +
+          ` elapsedMs=${Date.now() - startedAt}` +
+          (hit.noMatchReason
+            ? ` noMatchReason=${hit.noMatchReason}` : ""));
+        if (hit.candidates.length > 0) {
+          candidates.push(...hit.candidates);
           break;
         }
       }

@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.63"')&&read("android/app/build.gradle.kts").includes("?: 563000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.64"')&&read("android/app/build.gradle.kts").includes("?: 564000"),"version 0.5.6/548000");
 // 胶囊通用会话
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 ok(ps.includes("data class NowPlayingSession")&&ps.includes("enum class NowPlayingMode"),"通用NowPlaying会话");
@@ -22,7 +22,7 @@ ok(read("server/src/index.ts").includes("engines: recognitionEngine.engines"),"�
 ok(read("docs/deploy.md").includes("ShazamIO 为 MIT")&&read("docs/deploy.md").includes("SongRec 为 GPL-3.0"),"许可证与部署说明");
 // 客户端
 const rec=read("android/app/src/main/java/com/musicfusion/app/ui/RecognitionScreen.kt");
-ok(rec.includes("recordWavClip(seconds = 9)")&&rec.includes("durationMs = 9_000"),"录音9秒");
+ok(rec.includes("recordPcmClip(")&&rec.includes("ROUND_SECONDS"),"fix244录音5秒一轮");
 ok(rec.includes("服务端还是旧版识曲"),"旧服务端提示更新");
 ok(rec.includes("Shazam（实验）"),"来源标注Shazam实验");
 const mine=read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");

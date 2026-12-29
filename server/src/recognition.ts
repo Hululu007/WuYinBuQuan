@@ -1203,6 +1203,9 @@ export function recognitionMaxBytesFromEnv(
  *   unconfigured；
  * - 均未设 → 未配置明示。
  */
+/** fix244 auto 链总预算 25 秒：超预算跳过后续引擎。 */
+export const RECOGNITION_CHAIN_BUDGET_MS = 25_000;
+
 /** fix172 多平台自动切换：依次试各引擎，有候选即停并标注来源。 */
 export function createChainRecognitionEngine(
   parts: { id: string; label: string; engine: RecognitionEngineAdapter }[],
@@ -1214,13 +1217,34 @@ export function createChainRecognitionEngine(
     mock: false,
     async fingerprint(input) {
       const errors: string[] = [];
+      const deadline = Date.now() + RECOGNITION_CHAIN_BUDGET_MS;
       for (const part of parts) {
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) {
+          errors.push(`${part.label}跳过（auto链总预算` +
+            `${RECOGNITION_CHAIN_BUDGET_MS / 1000}秒已用完）`);
+          continue;
+        }
+        // 单引擎也受剩余预算封顶，慢引擎不拖爆整链。
+        const withinBudget = <T>(work: Promise<T>): Promise<T> =>
+          Promise.race([
+            work,
+            new Promise<never>((_resolve, reject) => {
+              const timer = setTimeout(
+                () => reject(new RecognitionEngineError(
+                  "engine_chain_budget_exceeded",
+                  `${part.label}超出auto链剩余预算`)),
+                remainingMs,
+              );
+              timer.unref?.();
+            }),
+          ]);
         try {
-          const fp = await part.engine.fingerprint(input);
-          const cands = await part.engine.match(fp, {
+          const fp = await withinBudget(part.engine.fingerprint(input));
+          const cands = await withinBudget(part.engine.match(fp, {
             format: input.format,
             durationMs: input.durationMs,
-          });
+          }));
           if (cands.length > 0) {
             const value = `${part.id}:${fp.value}`;
             cache.set(value, cands.map((c) => ({
@@ -1518,6 +1542,10 @@ export interface RecognitionUploadMeta {
   provider?: string;
   /** fix172 实验通道开关，缺省开；关则 auto 不走 Shazam。 */
   experimental?: boolean;
+  /** fix244 客户端诊断：轮次/电平（只进日志）。 */
+  round?: number;
+  rmsDb?: number;
+  peakDb?: number;
 }
 
 export function parseRecognitionUploadMeta(
@@ -1568,6 +1596,15 @@ export function parseRecognitionUploadMeta(
       message: "provider must be one of auto/netease/shazam/acoustid" };
   }
   const experimental = query.get("experimental") !== "0";
+  const diagNumber = (name: string): number | undefined => {
+    const raw = query.get(name);
+    if (raw === null || raw === "") return undefined;
+    const value = Number(raw);
+    return Number.isFinite(value) ? value : undefined;
+  };
+  const round = diagNumber("round");
+  const rmsDb = diagNumber("rmsDb");
+  const peakDb = diagNumber("peakDb");
   if (
     stationId === null ||
     stationName === null ||
@@ -1591,6 +1628,9 @@ export function parseRecognitionUploadMeta(
       ...(radioRecordingId ? { radioRecordingId } : {}),
       provider: providerRaw,
       experimental,
+      ...(round !== undefined ? { round } : {}),
+      ...(rmsDb !== undefined ? { rmsDb } : {}),
+      ...(peakDb !== undefined ? { peakDb } : {}),
     },
   };
 }
@@ -1663,6 +1703,9 @@ export function recognitionTaskView(row: Row): RecognitionTaskView {
   return view;
 }
 
+/** fix244 诊断元数据暂存（只进日志，重启丢失无碍）。 */
+const recognitionDiag = new Map<string, string>();
+
 export function insertRecognitionTask(
   ctx: RecognitionContext,
   id: string,
@@ -1699,6 +1742,12 @@ export function insertRecognitionTask(
       ts,
       ts,
     );
+  if (meta.round !== undefined || meta.rmsDb !== undefined) {
+    recognitionDiag.set(id,
+      ` round=${meta.round ?? "unknown"}` +
+      ` clientRmsDb=${meta.rmsDb ?? "unknown"}` +
+      ` clientPeakDb=${meta.peakDb ?? "unknown"}`);
+  }
   const row = ctx.db
     .prepare("SELECT * FROM recognition_tasks WHERE id = ?")
     .get(id) as Row;
@@ -1767,6 +1816,7 @@ export function deleteRecognitionTask(
   const filePath = recognitionFilePath(ctx, String(row.file_name));
   if (filePath) rmSync(filePath, { force: true });
   ctx.db.prepare("DELETE FROM recognition_tasks WHERE id = ?").run(id);
+  recognitionDiag.delete(id);
   return { ok: true, deleted: id };
 }
 
@@ -1804,6 +1854,7 @@ export async function runRecognitionTask(
         ? "Shazam 实验通道未在服务端配置" +
           "（SHAZAM_RECOGNITION_COMMAND），请更新/配置服务器"
         : ctx.engineStatus.message, ts, ts, id);
+    recognitionDiag.delete(id);
     return;
   }
   const claimed = ctx.db
@@ -1813,7 +1864,10 @@ export async function runRecognitionTask(
        WHERE id = ? AND status = 'queued'`,
     )
     .run(selectedEngine.name, selectedEngine.mock ? 1 : 0, ts, ts, id);
-  if (Number(claimed.changes) === 0) return;
+  if (Number(claimed.changes) === 0) {
+    recognitionDiag.delete(id);
+    return;
+  }
   try {
     const filePath = recognitionFilePath(ctx, String(row.file_name));
     if (!filePath || !existsSync(filePath)) {
@@ -1849,9 +1903,11 @@ export async function runRecognitionTask(
     const candidates = normalizeRecognitionCandidates(rawCandidates);
     console.log(
       `[recognition] provider=${provider} engine=${selectedEngine.name}` +
+      (recognitionDiag.get(id) ?? "") +
       ` durationMs=${durationMs ?? "unknown"} rmsDb=${clipRmsDb ?? "unknown"}` +
       ` candidates=${candidates.length}` +
       (candidates.length === 0 ? " reason=no_match" : ""));
+    recognitionDiag.delete(id);
     const doneTs = ctx.nowIso();
     ctx.db
       .prepare(
@@ -1875,7 +1931,9 @@ export async function runRecognitionTask(
   } catch (err) {
     console.log(
       `[recognition] provider=${provider} engine=${selectedEngine.name}` +
+      (recognitionDiag.get(id) ?? "") +
       ` failed reason=${err instanceof Error ? err.message : "unknown"}`);
+    recognitionDiag.delete(id);
     const failTs = ctx.nowIso();
     ctx.db
       .prepare(

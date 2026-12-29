@@ -3,11 +3,11 @@ const r = p => fs.readFileSync(p, 'utf8');
 let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 
-// 版本 v0.5.63/fix241 全仓一致（fix241 同步）
+// 版本 v0.5.64/fix241 全仓一致（fix241 同步）
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.63"') && b.includes('?: 563000'), 'version 0.5.63');
-ok(s.includes('"0.5.63"') && s.includes('"fix243"'), 'server version fix241');
+ok(b.includes('?: "0.5.64"') && b.includes('?: 564000'), 'version 0.5.64');
+ok(s.includes('"0.5.64"') && s.includes('"fix244"'), 'server version fix241');
 
 // 1) 本地扫描权限：纯逻辑按 SDK 选权限、结果分类不静默报 0
 const logic = r('android/app/src/main/java/com/musicfusion/app/library/LocalScanLogic.kt');
@@ -82,18 +82,18 @@ ok(nav.includes('正在自动连接NAS服务器并同步…'), 'auto sync messag
 
 // 3) 关于页百分比：分母 30/175、20/107，一位小数 17.1%/18.7%
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mp.includes('TOTAL_DONE = 31') && mp.includes('TOTAL_TASKS = 175'), 'total 31/175');
-ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 21, 107)'), 'v0.5 21/107');
+ok(mp.includes('TOTAL_DONE = 32') && mp.includes('TOTAL_TASKS = 175'), 'total 32/175');
+ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 22, 107)'), 'v0.5 22/107');
 ok(mp.includes('(done * 1000 + total / 2) / total'), 'percent tenths rounds half up');
 ok(mp.includes('val totalPercentText') && mp.includes('val percentText'),
    'one decimal percent text');
-ok((31 * 100 / 175).toFixed(1) === '17.7' &&
-   (21 * 100 / 107).toFixed(1) === '19.6', '17.7 and 19.6 distinguishable');
+ok((32 * 100 / 175).toFixed(1) === '18.3' &&
+   (22 * 100 / 107).toFixed(1) === '20.6', '18.3 and 20.6 distinguishable');
 const mine = r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');
 ok(mine.includes('总进度 ${MilestoneRoadmap.totalPercentText}%'), 'about total one decimal');
 ok(mine.includes('${milestone.percentText}%'), 'about milestone one decimal');
 const mpTest = r('android/app/src/test/java/com/musicfusion/app/ui/MilestoneProgressTest.kt');
 ok(mpTest.includes('总进度与v05内进度一位小数可区分'), 'unit test one decimal');
-ok(mpTest.includes('"17.7"') && mpTest.includes('"19.6"'), 'unit test values');
+ok(mpTest.includes('"18.3"') && mpTest.includes('"20.6"'), 'unit test values');
 
 console.log('fix240-verify', n, 'ok');
