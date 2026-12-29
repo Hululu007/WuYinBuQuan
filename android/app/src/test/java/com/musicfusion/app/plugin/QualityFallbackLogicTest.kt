@@ -244,6 +244,31 @@ class QualityFallbackLogicTest {
     }
 
     @Test
+    fun fastSuccessDoesNotClassifyPerTierNull() = runBlocking {
+        // fix232 汽水/QQ 官方源快速成功时内部链没跑，
+        // 不能误判本档回null（下次整链被单档20s掐断）
+        val resolution = QualityFallbackLogic.resolve(
+            QualityTier.STANDARD,
+            traceOf = { AttemptTrace(1, 800) },
+        ) { _, _ -> PlayUrlResult("https://cdn.example/a.mp3") }
+        assertEquals(
+            PluginResolveBehavior.UNKNOWN, resolution.behavior)
+    }
+
+    @Test
+    fun internalChainBehaviorSurvivesFastSuccess() = runBlocking {
+        // fix232 已判定内部整链型，快速成功不降级
+        val resolution = QualityFallbackLogic.resolve(
+            QualityTier.STANDARD,
+            behavior = PluginResolveBehavior.INTERNAL_CHAIN,
+            traceOf = { AttemptTrace(1, 800) },
+        ) { _, _ -> PlayUrlResult("https://cdn.example/a.mp3") }
+        assertEquals(
+            PluginResolveBehavior.INTERNAL_CHAIN,
+            resolution.behavior)
+    }
+
+    @Test
     fun perTierNullBehaviorKeepsDowngrade() = runBlocking {
         // fix90 网易云型：high/super 快速空返回判定本档回
         // null（回退顺序 high→super→standard→low），继续降

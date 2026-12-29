@@ -15,6 +15,6 @@ ok((mine.match(/max = Int\.MAX_VALUE/g)||[]).length>=2,'editors unlimited');
 ok(mine.includes('全局常用优先（长按拖放排序')&&mine.includes('设为常用优先'),'plugin list drag global + per-plugin set common');
 ok((mine.match(/chartFavoritePlugins = list/g)||[]).length>=1&&(mine.match(/favoritePlugins = list/g)||[]).length>=1,'both editors sync one global list');
 ok(vm.includes('chartFavs.isEmpty() -> 0')&&vm.includes('maxOf(\n                                                favSources.size,'),'chart backfill to 6, >6 all show, none=0');
-ok(b.includes('?: "0.5.51"')&&b.includes('?: 551000'),'version');
-ok(s.includes('"0.5.51"')&&s.includes('"fix231"'),'server version');
+ok(b.includes('?: "0.5.52"')&&b.includes('?: 552000'),'version');
+ok(s.includes('"0.5.52"')&&s.includes('"fix232"'),'server version');
 console.log('fix231-verify',n,'ok');

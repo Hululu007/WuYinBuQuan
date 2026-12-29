@@ -1,0 +1,25 @@
+import fs from 'node:fs';
+const r=p=>fs.readFileSync(p,'utf8');
+const q=r('android/app/src/main/java/com/musicfusion/app/plugin/QualityFallback.kt');
+const h=r('android/app/src/main/java/com/musicfusion/app/plugin/PluginHealth.kt');
+const pq=r('android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt');
+const t=r('android/app/src/test/java/com/musicfusion/app/plugin/QualityFallbackLogicTest.kt');
+const b=r('android/app/build.gradle.kts'); const s=r('server/src/version.ts');
+let n=0; const ok=(c,m)=>{n++; if(!c){console.error('FAIL',m);process.exit(1)}};
+ok(q.includes('fix232 快速成功不判定本档回null型'),'fast success no per-tier classify');
+ok(!q.includes('else PluginResolveBehavior.PER_TIER_NULL\n                }'),'success path no per-tier downgrade');
+ok(q.includes('if (traceOf().looksInternalChain)'),'success only upgrades internal chain');
+ok(h.includes('内部整链型只升不降'),'health behavior sticky internal');
+ok(pq.includes('fix232 值带预算受限标记')&&pq.includes('shared.second'),'shared prefetch budget flag');
+ok(pq.includes('全预算重试一次再判主源失败'),'foreground full-budget retry');
+ok(pq.includes('catch (e: kotlinx.coroutines.CancellationException) {\n                throw e'),'cancellation propagates');
+ok(t.includes('fastSuccessDoesNotClassifyPerTierNull')&&t.includes('internalChainBehaviorSurvivesFastSuccess'),'unit tests');
+ok(b.includes('?: "0.5.52"')&&b.includes('?: 552000'),'version');
+ok(s.includes('"0.5.52"')&&s.includes('"fix232"'),'server version');
+
+const vh=r('android/app/src/main/java/com/musicfusion/app/ui/VisualizerHost.kt');
+const va=r('android/app/src/main/java/com/musicfusion/app/player/VisualizerAudioSource.kt');
+ok(va.includes('lastNonZeroFrameAtMs')&&va.includes('markWatchdogAlive'),'visualizer activity stamp');
+ok(vh.includes('全零帧源看门狗')&&vh.includes('staleMs > 4_000'),'visualizer watchdog recreate');
+ok(pq.includes('竞速总截止')&&pq.includes('if (slowStart) 50_000L else 30_000L'),'race overall deadline');
+console.log('fix232-verify',n,'ok');

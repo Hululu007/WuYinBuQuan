@@ -160,6 +160,17 @@ class AndroidVisualizerFrameSource private constructor(
      * 切换后 Visualizer 未跟上）累计到阈值自动关开重挂。 */
     private var zeroFrameStreak = 0
 
+    /** fix232 最近一次非零帧时刻（单调时钟）：宿主看门狗
+     * 据此判定帧源整首全零（关开重挂无效）并重建实例。 */
+    @Volatile
+    var lastNonZeroFrameAtMs: Long = SystemClock.elapsedRealtime()
+        private set
+
+    /** fix232 暂停期间刷新看门狗计时，恢复后给足判定窗。 */
+    fun markWatchdogAlive() {
+        lastNonZeroFrameAtMs = SystemClock.elapsedRealtime()
+    }
+
     /** 暂停播放/页面不可见时关抓取省电；关时 latestFrame 返回 null。 */
     var enabled: Boolean
         get() = !released && visualizer.enabled
@@ -217,6 +228,7 @@ class AndroidVisualizerFrameSource private constructor(
             return null
         }
         zeroFrameStreak = 0
+        lastNonZeroFrameAtMs = SystemClock.elapsedRealtime()
         return VisualizerFrame(
             magnitudes = magnitudes,
             pcm = pcm,

@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -79,6 +80,7 @@ fun rememberVisualizerFrameSource(
     var source by remember {
         mutableStateOf<AndroidVisualizerFrameSource?>(null)
     }
+    val playingNow by rememberUpdatedState(isPlaying)
     // fix207 先释放旧实例再建新：同会话双 Visualizer 并存
     // 后释放旧的，部分机型会连带停掉新实例抓取。
     LaunchedEffect(audioSessionId, permissionGranted, visible,
@@ -91,11 +93,33 @@ fun rememberVisualizerFrameSource(
         // fix225 创建失败重试：切歌重建时旧实例刚释放、会话
         // 尚忙，create 一次失败便整首无帧源（选了镜像波形
         // 却不显示）；每 2 秒重试至成功，离开/切歌自动取消。
-        while (source == null) {
-            source = AndroidVisualizerFrameSource
+        // fix232 全零帧源看门狗：create 成功但整首抓全零
+        // （第二首不出现、下一首正常、回上一首又出现），
+        // 帧源内关开重挂无效时旧口径整首无可视化；播放中
+        // 超 4 秒无非零帧即释放重建实例（等同切歌重建的
+        // 自愈路径），静音段重建无画面损失、声音起即捕获。
+        while (true) {
+            val created = AndroidVisualizerFrameSource
                 .create(audioSessionId)
-                ?.also { it.enabled = isPlaying }
-            if (source == null) kotlinx.coroutines.delay(2_000)
+                ?.also { it.enabled = playingNow }
+            if (created == null) {
+                kotlinx.coroutines.delay(2_000)
+                continue
+            }
+            source = created
+            while (true) {
+                kotlinx.coroutines.delay(1_000)
+                if (!playingNow) {
+                    // 暂停不判全零，刷新计时待恢复后判定
+                    created.markWatchdogAlive()
+                    continue
+                }
+                val staleMs = android.os.SystemClock
+                    .elapsedRealtime() -
+                    created.lastNonZeroFrameAtMs
+                if (staleMs > 4_000) break
+            }
+            source?.release(); source = null
         }
     }
     DisposableEffect(Unit) {

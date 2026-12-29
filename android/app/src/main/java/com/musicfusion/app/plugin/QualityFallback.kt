@@ -239,11 +239,14 @@ object QualityFallbackLogic {
                 if (result.url.isBlank())
                     throw PluginEmptyResultException("取链返回空")
                 attempts += QualityAttempt(tier, AttemptOutcome.SUCCESS)
-                if (detected == PluginResolveBehavior.UNKNOWN) {
-                    val trace = traceOf()
-                    detected = if (trace.looksInternalChain)
-                        PluginResolveBehavior.INTERNAL_CHAIN
-                    else PluginResolveBehavior.PER_TIER_NULL
+                // fix232 快速成功不判定本档回null型：汽水/QQ
+                // 官方源快成功时内部兜底链根本没跑，误判后
+                // 单档封顶20s，下次官方空、整链走第三方时
+                // 在走完前被掐断报取链失败换源。成功只在
+                // 轨迹确为多请求/长耗时时升级内部整链型；
+                // 本档回null只由快速空返回判定（下方失败路）
+                if (traceOf().looksInternalChain) {
+                    detected = PluginResolveBehavior.INTERNAL_CHAIN
                 }
                 return FallbackResolution(
                     result = result,

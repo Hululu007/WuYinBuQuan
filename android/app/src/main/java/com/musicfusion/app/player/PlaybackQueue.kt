@@ -294,10 +294,13 @@ class PlaybackQueue(
      */
     private val urlCache = mutableMapOf<String, PrefetchedUrl>()
 
-    /** fix203 在途取链共享表（locator|档位 -> Deferred）。 */
+    /** fix203 在途取链共享表（locator|档位 -> Deferred）。
+     * fix232 值带预算受限标记：后台预取只有20s短预算，
+     * 前台点播共享到它失败时须全预算重试一次，不能把
+     * 预取的短预算失败当主源取链失败直接换源。 */
     private val inFlightResolves =
-        mutableMapOf<String, Deferred<Triple<String,
-            Map<String, String>, QualityTier?>?>>()
+        mutableMapOf<String, Pair<Deferred<Triple<String,
+            Map<String, String>, QualityTier?>?>, Boolean>>()
 
     /**
      * fix201 随机预选计划（零等待 Z2）：随机模式提前抽好下 2 首
@@ -1269,6 +1272,15 @@ class PlaybackQueue(
         var held: RaceOutcome? = null
         var mainDone = slowStart
         val raceStartMs = System.currentTimeMillis()
+        // fix232 竞速总截止：旧口径各源各等 70s，补源已
+        // 失败、主源挂起（档位封顶+eval排队不计预算）时
+        // 界面卡加载中近一分钟不出结果也不换源（榜单第
+        // 八/九首）。普通插件 30s、内部整链型 50s（整链
+        // 上限45s+余量）到点判主源超时，走补源重试/报错；
+        // 已扣住补源胜出结果的直接用它起播。正常秒切
+        // 路径远在截止内，不受影响。
+        val raceDeadlineMs = raceStartMs +
+            if (slowStart) 50_000L else 30_000L
         while (remaining > 0 && winner == null) {
             val outcome = if (held != null && !mainDone) {
                 val waitMs = MAIN_SOURCE_GRACE_MS -
@@ -1282,7 +1294,23 @@ class PlaybackQueue(
                     got
                 }
             } else {
-                channel.receive()
+                val waitMs = raceDeadlineMs -
+                    System.currentTimeMillis()
+                if (waitMs <= 0) {
+                    if (held != null) winner = held
+                    else lastError = lastError
+                        ?: "取链超时，已自动换源重试"
+                    null
+                } else {
+                    val got = withTimeoutOrNull(waitMs) {
+                        channel.receive() }
+                    if (got == null) {
+                        if (held != null) winner = held
+                        else lastError = lastError
+                            ?: "取链超时，已自动换源重试"
+                    }
+                    got
+                }
             } ?: break
             remaining--
             if (outcome.sourceIndex == startIndex &&
@@ -1516,7 +1544,11 @@ class PlaybackQueue(
         val fresh = if (badge.kind == BadgeKind.ONLINE &&
             httpRecoveryPreferred == null) {
             val key = badge.locator + "|" + playQuality()
-            val deferred = synchronized(inFlightResolves) {
+            val budgetLimited = forPrefetch && !foregroundPriority &&
+                badge.pluginId?.let(resolveBehaviorOf) !=
+                    com.musicfusion.app.plugin
+                        .PluginResolveBehavior.INTERNAL_CHAIN
+            val shared = synchronized(inFlightResolves) {
                 inFlightResolves.getOrPut(key) {
                     scope.async {
                         resolveUrlFresh(track, badge, forPrefetch,
@@ -1524,15 +1556,28 @@ class PlaybackQueue(
                     }.also { d ->
                         d.invokeOnCompletion {
                             synchronized(inFlightResolves) {
-                                if (inFlightResolves[key] === d) {
+                                if (inFlightResolves[key]?.first === d) {
                                     inFlightResolves.remove(key)
                                 }
                             }
                         }
-                    }
+                    } to budgetLimited
                 }
             }
-            deferred.await()
+            try {
+                shared.first.await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // fix232 前台共享到后台预取的20s短预算失败：
+                // 全预算重试一次再判主源失败（汽水/QQ首曲
+                // 预取未走完整链被掐、点播直接换源的放大器）
+                if (!forPrefetch && shared.second) {
+                    resolveUrlFresh(track, badge,
+                        forPrefetch = false,
+                        foregroundPriority = true)
+                } else throw e
+            }
         } else {
             resolveUrlFresh(track, badge, forPrefetch,
                 foregroundPriority)

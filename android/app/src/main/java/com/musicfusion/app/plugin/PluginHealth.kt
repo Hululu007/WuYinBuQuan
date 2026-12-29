@@ -211,9 +211,14 @@ class PluginHealthStore(
             host = host,
             pluginLog = pluginLogs.lastOrNull()
                 ?.let { sanitizePluginLog(it) },
-            // 行为判定 UNKNOWN 时保留旧判定，不被本轮冲掉
-            behavior = if (behavior !=
-                PluginResolveBehavior.UNKNOWN) behavior
+            // 行为判定 UNKNOWN 时保留旧判定，不被本轮冲掉；
+            // fix232 内部整链型只升不降：一次快速成功不能
+            // 把已判定整链型冲成本档回null（单档20s掐链）
+            behavior = if (_health.value[manifest.id]?.behavior ==
+                PluginResolveBehavior.INTERNAL_CHAIN)
+                PluginResolveBehavior.INTERNAL_CHAIN
+                else if (behavior !=
+                    PluginResolveBehavior.UNKNOWN) behavior
                 else _health.value[manifest.id]?.behavior
                     ?: PluginResolveBehavior.UNKNOWN,
             traceSummary = trace.takeLast(8)
