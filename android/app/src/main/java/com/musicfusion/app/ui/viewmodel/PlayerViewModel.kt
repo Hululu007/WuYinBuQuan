@@ -167,6 +167,44 @@ class PlayerViewModel(
 
     private var current: MergedTrackUi? = null
     private var currentBadge: SourceBadgeUi? = null
+
+    /**
+     * fix245 进程重建恢复：队列已恢复暂停态当前曲时回填
+     * 详情（歌名/歌手/封面/时长/恢复进度/歌词），不留空壳；
+     * 点播放由队列重新取链 seek 恢复进度续播。只恢复一次，
+     * 已有当前曲不覆盖。
+     */
+    fun restorePersistedIfNeeded() {
+        if (current != null) return
+        val track = queue.restoredTrack ?: return
+        val badge = queue.restoredBadge
+            ?: track.sources.firstOrNull() ?: return
+        current = track
+        currentBadge = badge
+        _state.update {
+            it.copy(
+                title = track.title,
+                artistText = track.artistText,
+                sourceLabel = badge.label,
+                sourceName = badge.label,
+                temporaryQuality = queue.currentTemporaryQuality,
+                availableQualities =
+                    com.musicfusion.app.settings.QualityLogic
+                        .availableTiers(badge.qualities),
+                qualityAdjustable = badge.kind == BadgeKind.ONLINE,
+                isPlaying = false,
+                isLoading = false,
+                positionMs = queue.restoredPositionMs,
+                durationMs = track.durationMs ?: 0,
+                coverSource = coverResolver(track, badge),
+                hasMv = track.hasMv ||
+                    track.sources.any { s -> s.kind == BadgeKind.MV },
+                lyricStatus =
+                    com.musicfusion.app.ui.LyricStatus.LOADING,
+            )
+        }
+        startLyricLoad(track, badge)
+    }
     private var progressJob: Job? = null
 
     /**
@@ -2204,8 +2242,8 @@ class PlayerViewModel(
     }
 
     /**
-     * fix243 播放详情改音质：临时档只管当前歌，不反向改
-     * 设置默认；同进度重取链，实际音质回显，下一首恢复默认。
+     * fix245 播放详情改音质：手动档管整个播放队列，不反向
+     * 改设置默认；同进度重取链，实际音质回显，新队列恢复默认。
      */
     fun setTemporaryQuality(tier: QualityTier) {
         queue.setTemporaryQuality(tier)
@@ -2240,6 +2278,12 @@ class PlayerViewModel(
                             else it.durationMs,
                             isPlaying = mvPlayer.playWhenReady,
                         )
+                    } else if (current != null &&
+                        queue.restoredTrack != null &&
+                        !queue.isPlaying) {
+                        // fix245 恢复暂停态：进度显恢复位置，
+                        // 不被空播放器 0 覆盖
+                        it.copy(isPlaying = false)
                     } else {
                         it.copy(positionMs = queue.positionMs,
                             isPlaying = queue.isPlaying)
@@ -2293,6 +2337,7 @@ class PlayerViewModel(
                         startLyricLoad(retryTrack, retryBadge)
                     }
                 }
+                queue.maybePersistPosition()
                 delay(250)
             }
         }

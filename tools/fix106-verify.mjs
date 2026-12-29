@@ -15,7 +15,7 @@ const gradle = read("android/app/build.gradle.kts");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.64"') && gradle.includes("?: 564000"),
+ok(gradle.includes('?: "0.5.65"') && gradle.includes("?: 565000"),
   "version 0.5.6/548000");
 
 const priority = read(base + "settings/SearchPriority.kt");
@@ -49,10 +49,10 @@ ok(screen.includes("已搜 ${state.searchDoneCount}"),
   "搜索页进度明示");
 
 const mine = read(base + "ui/MineScreen.kt");
-ok(mine.includes("常用插件（搜索优先）") &&
-  mine.includes("FavoritePluginsEditor") &&
-  mine.includes("恢复默认常用") &&
-  mine.includes("搜索插件加入常用"),
+ok(!mine.includes("常用插件（搜索优先）") &&
+  mine.includes("SectionPriorityEditor") &&
+  mine.includes("恢复跟随全局") &&
+  mine.includes("设为常用优先"),
   "设置勾选+拖放+恢复默认");
 
 const adapters = read(base + "plugin/Adapters.kt");

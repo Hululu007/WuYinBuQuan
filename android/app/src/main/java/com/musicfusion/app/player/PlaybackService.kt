@@ -31,10 +31,9 @@ enum class PlaybackSessionMode { SONG, MV, KARAOKE, RADIO, PERFORMANCE }
  * 恢复等），桥接为空、onGetSession 返回 null，服务无会话可挂
  * 会自行停下——冷启动恢复播放不在本包范围。
  *
- * 通知权限：POST_NOTIFICATIONS 已在 Manifest 声明，但运行时
- * 申请不在本包（后续包在首次点播时申请）；未授权时 Android 13+
- * 通知不展示，前台服务与媒体会话本身仍运行、后台播放不受影响，
- * 只是用户看不到通知栏控制入口。
+ * 通知权限：POST_NOTIFICATIONS 已在 Manifest 声明，fix245
+ * 起首次有当前曲时运行时申请一次；未授权时 Android 13+
+ * 通知不展示、后台保活易被回收，故必须申请。
  */
 class PlaybackService : MediaSessionService() {
 
@@ -213,6 +212,18 @@ class PlaybackService : MediaSessionService() {
             launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+    }
+
+    /**
+     * fix245 从最近任务划掉 App：正在播放不自杀（媒体
+     * 前台服务继续保活出声）；暂停态才停服务释放通知。
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = session?.player
+        if (player == null || !player.playWhenReady) {
+            stopSelf()
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {

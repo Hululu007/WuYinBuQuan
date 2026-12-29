@@ -11,20 +11,19 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.64"') && gradle.includes("?: 564000"),
+ok(gradle.includes('?: "0.5.65"') && gradle.includes("?: 565000"),
   "version 0.5.6/548000");
 const mine = read(
   "android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 // 默认展开口径
-ok(mine.includes('rememberPersistedExpand("fix135-expandSubscription")') &&
-   mine.includes('rememberPersistedExpand("fix135-expandPluginList")'),
+ok(mine.includes('rememberPersistedExpand("fix245-expandSubscription")') &&
+   mine.includes('rememberPersistedExpand("fix245-expandPluginList")'),
   "在线订阅地址与插件清单默认收起记住(fix135)");
-for (const v of ["expandFavPlugins", "expandChartFav",
-  "expandProxy", "expandUpdate", "expandBackup"]) {
-  ok(mine.includes('rememberPersistedExpand("fix135-' + v + '")'),
+for (const v of ["expandProxy", "expandUpdate", "expandBackup"]) {
+  ok(mine.includes('rememberPersistedExpand("fix245-' + v + '")'),
     v + " 默认收起记住");
 }
-ok(mine.includes('rememberPersistedExpand("fix135-expandProxy")'),
+ok(mine.includes('rememberPersistedExpand("fix245-expandProxy")'),
   "新默认覆盖旧伸缩状态");
 // 板块顺序：订阅第一
 // fix123 常用/榜单常用移界面与导航，插件页只留导入启停备份
@@ -64,7 +63,7 @@ ok(mine.includes('CollapsibleTitle(\n                        "本地插件导入
 // 黄金路径
 ok(mine.includes("onUpdateSubscription(sub)") &&
    mine.includes("onSyncPlugins") &&
-   mine.includes("if (expandPluginList) items(state.plugins)"),
+   mine.includes("sortedPlugins"),
   "更新此订阅/同步清单/插件列表保留");
 ok(mine.includes('"音源插件清单",') && mine.includes("（共 ${state.plugins.size} 个，"),
   "音源插件清单标题行精简统计下移一行（fix243）");

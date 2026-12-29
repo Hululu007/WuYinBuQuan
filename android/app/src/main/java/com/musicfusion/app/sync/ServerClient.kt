@@ -243,6 +243,13 @@ data class RecognitionTaskInfo(
 )
 
 /** fix181 /health 自报服务器版本（旧服务端无此字段为空串）。 */
+/** fix245 服务器同步计数（-1 字段视为拉取失败不显示）。 */
+data class ServerSyncCounts(
+    val playlistCount: Int,
+    val favoriteCount: Int,
+    val nasTrackCount: Int,
+)
+
 data class ServerHealthInfo(
     val version: String = "",
     val fix: String = "",
@@ -297,6 +304,21 @@ class ServerClient(
     suspend fun getCloudBackup(): JSONObject =
         request("GET", "/api/cloud-backup", body = null,
             auth = true, readTimeoutMs = 30_000)
+
+    /** fix245 服务器同步计数（歌单/收藏/NAS曲库扫描数）。 */
+    suspend fun syncCounts(): ServerSyncCounts? = runCatching {
+        val json = request(
+            "GET", "/api/sync/counts", body = null, auth = true,
+            readTimeoutMs = 10_000)
+        ServerSyncCounts(
+            playlistCount = json.optInt("playlistCount", -1),
+            favoriteCount = json.optInt("favoriteCount", -1),
+            nasTrackCount = json.optInt("nasTrackCount", -1),
+        ).takeIf {
+            it.playlistCount >= 0 && it.favoriteCount >= 0 &&
+                it.nasTrackCount >= 0
+        }
+    }.getOrNull()
 
     suspend fun sync(pushBody: JSONObject): JSONObject =
         request("POST", "/api/sync", pushBody, auth = true, readTimeoutMs = 30_000)

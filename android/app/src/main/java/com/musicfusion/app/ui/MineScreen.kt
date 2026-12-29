@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +38,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
@@ -317,21 +319,18 @@ fun MineScreen(
         containerColor = tokens.card, contentColor = tokens.onSurface,
     )
     // fix135 设置一级板块默认收起（含备份与还原），展开状态持久记住
-    var expandFavPlugins by rememberPersistedExpand("fix135-expandFavPlugins")
-    var expandChartFav by rememberPersistedExpand("fix135-expandChartFav")
-    var expandSubscription by rememberPersistedExpand("fix135-expandSubscription")
-    var expandProxy by rememberPersistedExpand("fix135-expandProxy")
-    var expandUpdate by rememberPersistedExpand("fix135-expandUpdate")
-    var expandBackup by rememberPersistedExpand("fix135-expandBackup")
-    var expandPluginList by rememberPersistedExpand("fix135-expandPluginList")
-    var expandLocalPlugin by rememberPersistedExpand("fix182-expandLocalPlugin")
-    // fix243 插件与音源八段同级折叠：场景模式置顶默认
-    // 展开第一段，其余默认收起，展开/收起持久记住（新键
-    // 免旧三段口径持久值覆盖新顺序默认）
+    var expandSubscription by rememberPersistedExpand("fix245-expandSubscription")
+    var expandProxy by rememberPersistedExpand("fix245-expandProxy")
+    var expandUpdate by rememberPersistedExpand("fix245-expandUpdate")
+    var expandBackup by rememberPersistedExpand("fix245-expandBackup")
+    var expandPluginList by rememberPersistedExpand("fix245-expandPluginList")
+    var expandLocalPlugin by rememberPersistedExpand("fix245-expandLocalPlugin")
+    // fix245 插件与音源八段默认全收起、仅场景模式展开
+    // （换新键重置旧展开态），展开/收起持久记住
     var expandAppModules by rememberPersistedExpand(
-        "fix243-expandAppModules")
+        "fix245-expandAppModules")
     var expandSceneModes by rememberPersistedExpand(
-        "fix243-expandSceneModes", defaultExpanded = true)
+        "fix245-expandSceneModes", defaultExpanded = true)
     // fix123 设置各板块伸缩一致（▸/▾ 在标题前）；fix135 默认收起
     var expandDiscoverPage by rememberPersistedExpand("fix135-expandDiscoverPage")
     var expandThemeCard by rememberPersistedExpand("fix135-expandThemeCard")
@@ -354,6 +353,9 @@ fun MineScreen(
         "fix211-expandAboutVersion", defaultExpanded = true)
     var expandLicenseCard by rememberPersistedExpand(
         "fix211-expandLicenseCard", defaultExpanded = true)
+    // fix245 插件卡拖序状态（常用卡长按拖柄）
+    var dragPluginName by remember { mutableStateOf<String?>(null) }
+    var dragPluginOffset by remember { mutableStateOf(0f) }
     var showImportFileChooser by remember { mutableStateOf(false) }
     var showConnect by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<InstalledPlugin?>(null) }
@@ -488,10 +490,10 @@ fun MineScreen(
         SettingsEntry("播放控制", "设置 › 界面与导航 › 主题与播放控制",
             "播放控制 进度条 滑块 时间标签",
             SettingsPage.UI_NAV, sectionBase + 4),
-        SettingsEntry("常用插件", "设置 › 界面与导航 › 发现页 › 搜索",
+        SettingsEntry("常用优先", "设置 › 界面与导航 › 发现页",
             "常用插件 搜索优先 优先顺序 推荐歌单 MV推荐 榜单 常用优先排序 加载成功先后 发现页显示",
             SettingsPage.UI_NAV, sectionBase + 1),
-        SettingsEntry("榜单常用平台", "设置 › 界面与导航 › 发现页 › 榜单",
+        SettingsEntry("榜单常用优先", "设置 › 界面与导航 › 发现页 › 榜单",
             "榜单常用平台 榜单墙 发现页显示 优先顺序",
             SettingsPage.UI_NAV, sectionBase + 1),
         SettingsEntry("应用模块", "设置 › 插件与音源 › 应用模块",
@@ -843,48 +845,16 @@ fun MineScreen(
                         settings = state.discoverSourceSettings,
                         onChange = onDiscoverSourceSettingsChange,
                     )
-                    CollapsibleTitle(
-                        "常用插件（搜索优先）", expandFavPlugins,
-                        summary = com.musicfusion.app.settings
-                            .SearchPriority.effectiveFavorites(
-                                state.plugins.filter {
-                                    it.enabled &&
-                                        com.musicfusion.app.plugin
-                                            .PluginCapability.SEARCH in
-                                            it.capabilities
-                                }.map { it.name }.distinct(),
-                                state.discoverSourceSettings
-                                    .favoritePlugins,
-                                state.discoverSourceSettings
-                                    .favoritesCustomized,
-                            ).let {
-                                it.take(3).joinToString("、") +
-                                    if (it.size > 3)
-                                        " 等 ${it.size} 个"
-                                    else "（${it.size} 个）"
-                            },
-                    ) { expandFavPlugins = !expandFavPlugins }
-                    if (expandFavPlugins) {
-                    Text(
-                        "勾选任意数量常用插件聚合搜索时先搜先出结果，" +
-                            "其余插件后台补齐；长按拖放调整优先顺序。" +
-                            "与推荐歌单、MV推荐、榜单及插件清单全局常用同步。",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    FavoritePluginsEditor(
-                        names = state.plugins
-                            .filter {
-                                it.enabled &&
-                                    com.musicfusion.app.plugin
-                                        .PluginCapability.SEARCH in
-                                        it.capabilities
-                            }
-                            .map { it.name }.distinct(),
+                    // fix245 搜索板块常用优先：跟随全局/自定义
+                    SectionPriorityEditor(
+                        section = com.musicfusion.app.settings
+                            .DiscoverSection.SEARCH,
+                        names = sectionPluginNames(
+                            com.musicfusion.app.settings
+                                .DiscoverSection.SEARCH, state),
                         settings = state.discoverSourceSettings,
                         onChange = onDiscoverSourceSettingsChange,
                     )
-                    }
                     DiscoverSubTitle("继续听")
                     Text(
                         "最近播放、我的收藏、我的歌单、本地歌曲四小卡" +
@@ -910,7 +880,7 @@ fun MineScreen(
                                         .commonFirstEnabled)
                                     "开：推荐歌单、MV推荐、榜单等插件" +
                                         "全部加载完成后统一刷新，" +
-                                        "常用插件卡片按上方顺序排前面，" +
+                                        "常用插件卡片按常用顺序排前面，" +
                                         "其余随后补位"
                                 else
                                     "关：不等待全部插件，按加载成功" +
@@ -932,10 +902,19 @@ fun MineScreen(
                         )
                     }
                     Text(
-                        "常用插件与榜单常用平台在上方勾选、拖放排序，" +
-                            "决定默认优先加载与排序的资源。",
+                        "全局常用在插件详情卡勾选并拖序；本板块" +
+                            "可跟随全局或单独自定义。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
+                    )
+                    SectionPriorityEditor(
+                        section = com.musicfusion.app.settings
+                            .DiscoverSection.PLAYLIST,
+                        names = sectionPluginNames(
+                            com.musicfusion.app.settings
+                                .DiscoverSection.PLAYLIST, state),
+                        settings = state.discoverSourceSettings,
+                        onChange = onDiscoverSourceSettingsChange,
                     )
                     DiscoverSubTitle("MV歌单")
                     Row(
@@ -951,7 +930,7 @@ fun MineScreen(
                             )
                             Text(
                                 "发现页显示 MV推荐横滑预览（无数据时自动隐藏），" +
-                                    "排序跟随上方常用插件优先排序开关",
+                                    "排序跟随常用插件优先排序开关",
                                 fontSize = tokens.captionSize,
                                 color = tokens.onSurfaceMuted,
                             )
@@ -968,40 +947,27 @@ fun MineScreen(
                             },
                         )
                     }
-                    DiscoverSubTitle("榜单")
-                    CollapsibleTitle(
-                        "榜单常用平台", expandChartFav,
-                        summary = com.musicfusion.app.settings
-                            .ChartPriority.effectiveFavorites(
-                                state.plugins.filter { it.enabled }
-                                    .map { it.name }.distinct(),
-                                state.discoverSourceSettings
-                                    .chartFavoritePlugins,
-                                state.discoverSourceSettings
-                                    .chartFavoritesCustomized,
-                            ).let {
-                                it.take(3).joinToString("、") +
-                                    if (it.size > 3)
-                                        " 等 ${it.size} 个"
-                                    else "（${it.size} 个）"
-                            },
-                    ) { expandChartFav = !expandChartFav }
-                    if (expandChartFav) {
-                    Text(
-                        "发现页榜单卡片按此顺序显示（默认汽水/网易云/" +
-                            "QQ/酷狗 4 个，可勾选其余平台加入、无上限）；" +
-                            "长按拖放调整顺序，与下拉和全局常用独立。",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    ChartFavoritesEditor(
-                        names = state.plugins
-                            .filter { it.enabled }
-                            .map { it.name }.distinct(),
+                    SectionPriorityEditor(
+                        section = com.musicfusion.app.settings
+                            .DiscoverSection.MV,
+                        names = sectionPluginNames(
+                            com.musicfusion.app.settings
+                                .DiscoverSection.MV, state),
                         settings = state.discoverSourceSettings,
                         onChange = onDiscoverSourceSettingsChange,
                     )
-                    }
+                    DiscoverSubTitle("榜单")
+                    // fix245 榜单板块常用优先：跟随全局/自定义
+                    // （自定义沿用既有榜单常用名单）
+                    SectionPriorityEditor(
+                        section = com.musicfusion.app.settings
+                            .DiscoverSection.CHART,
+                        names = sectionPluginNames(
+                            com.musicfusion.app.settings
+                                .DiscoverSection.CHART, state),
+                        settings = state.discoverSourceSettings,
+                        onChange = onDiscoverSourceSettingsChange,
+                    )
                     DiscoverSubTitle("最近播放")
                     Text(
                         "最近播放歌曲列表显示在发现页，来源印戳显示" +
@@ -1384,20 +1350,14 @@ fun MineScreen(
                             color = tokens.onSurfaceMuted,
                         )
                     }
-                    // fix231 插件清单设全局常用优先：拖放排序+
-                    // 勾选任意数量+一键全选/取消；无独立设置时
-                    // 发现页搜索/推荐歌单/MV推荐/榜单默认按此全局
+                    // fix245 全局常用只在下方插件详情卡勾选+
+                    // 拖序，不再顶部重复一份列表
                     Text(
-                        "全局常用优先（长按拖放排序，勾选任意数量；" +
-                            "发现页搜索、推荐歌单、MV推荐、榜单默认按此顺序）",
-                        fontSize = tokens.bodySize,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    FavoritePluginsEditor(
-                        names = state.plugins.filter { it.enabled }
-                            .map { it.name }.distinct(),
-                        settings = state.discoverSourceSettings,
-                        onChange = onDiscoverSourceSettingsChange,
+                        "全局常用优先：在下方插件卡勾选「设为" +
+                            "常用优先」，常用卡排前面可长按拖序；" +
+                            "发现页四板块默认跟随此顺序",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
                     )
                     }
                 }
@@ -1414,9 +1374,29 @@ fun MineScreen(
                 )
             }
         }
-        if (expandPluginList) items(state.plugins) { plugin ->
+        // fix245 常用卡按常用序排前面，其余保持原序；
+        // 常用卡可长按拖柄拖序决定全局优先序
+        val globalFavOrder = com.musicfusion.app.settings
+            .SearchPriority.effectiveFavorites(
+                state.plugins.filter { it.enabled }
+                    .map { it.name }.distinct(),
+                state.discoverSourceSettings.favoritePlugins,
+                state.discoverSourceSettings.favoritesCustomized)
+        val sortedPlugins = state.plugins.sortedBy { plugin ->
+            globalFavOrder.indexOf(plugin.name)
+                .let { if (it < 0) Int.MAX_VALUE else it }
+        }
+        if (expandPluginList) items(
+            sortedPlugins, key = { it.id }) { plugin ->
+            val isDraggingCard = dragPluginName == plugin.name
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .zIndex(if (isDraggingCard) 1f else 0f)
+                    .offset {
+                        androidx.compose.ui.unit.IntOffset(
+                            0, if (isDraggingCard)
+                                dragPluginOffset.toInt() else 0)
+                    },
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(modifier = Modifier.padding(tokens.cardPadding)) {
@@ -1580,6 +1560,16 @@ fun MineScreen(
                                     .favoritePlugins,
                                 state.discoverSourceSettings
                                     .favoritesCustomized)
+                        // fix245 拖序手势 pointerInput 以插件名为 key，
+                        // 手势协程不随重组重启，闭包会捕获旧
+                        // globalFavs/settings：拖过一位后仍按旧序
+                        // 计算会翻回，旧 settings copy 还会覆盖
+                        // 期间的其它设置。用 rememberUpdatedState
+                        // 持有最新值，手势内只读最新。
+                        val latestGlobalFavs by
+                            rememberUpdatedState(globalFavs)
+                        val latestSettings by rememberUpdatedState(
+                            state.discoverSourceSettings)
                         Checkbox(
                             checked = plugin.name in globalFavs,
                             onCheckedChange = { checked ->
@@ -1588,18 +1578,88 @@ fun MineScreen(
                                 else globalFavs.filter {
                                     it != plugin.name
                                 }
+                                // fix245 只写全局常用，榜单等
+                                // 板块跟随/自定义各自生效
                                 onDiscoverSourceSettingsChange(
                                     state.discoverSourceSettings.copy(
                                         favoritePlugins = next,
-                                        favoritesCustomized = true,
-                                        chartFavoritePlugins = next,
-                                        chartFavoritesCustomized = true))
+                                        favoritesCustomized = true))
                             },
                         )
                         Text(
                             "设为常用优先",
                             fontSize = tokens.bodySize,
                         )
+                        if (plugin.name in globalFavs) {
+                            val dragThresholdPx = with(
+                                androidx.compose.ui.platform
+                                    .LocalDensity.current) {
+                                120.dp.toPx()
+                            }
+                            Text(
+                                "≡ 长按拖序",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                                modifier = Modifier
+                                    .padding(start = 16.dp)
+                                    .pointerInput(plugin.name) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                dragPluginName =
+                                                    plugin.name
+                                                dragPluginOffset = 0f
+                                            },
+                                            onDragEnd = {
+                                                dragPluginName = null
+                                                dragPluginOffset = 0f
+                                            },
+                                            onDragCancel = {
+                                                dragPluginName = null
+                                                dragPluginOffset = 0f
+                                            },
+                                        ) { change, dragAmount ->
+                                            change.consume()
+                                            dragPluginOffset +=
+                                                dragAmount.y
+                                            val idx = latestGlobalFavs
+                                                .indexOf(plugin.name)
+                                            val swapWith = when {
+                                                dragPluginOffset >
+                                                    dragThresholdPx / 2 &&
+                                                    idx >= 0 &&
+                                                    idx <
+                                                    latestGlobalFavs
+                                                        .lastIndex ->
+                                                    idx + 1
+                                                dragPluginOffset <
+                                                    -dragThresholdPx / 2 &&
+                                                    idx > 0 -> idx - 1
+                                                else -> -1
+                                            }
+                                            if (swapWith >= 0) {
+                                                val next =
+                                                    latestGlobalFavs
+                                                        .toMutableList()
+                                                next[idx] =
+                                                    next[swapWith]
+                                                next[swapWith] =
+                                                    plugin.name
+                                                dragPluginOffset -=
+                                                    if (swapWith > idx)
+                                                        dragThresholdPx
+                                                    else -dragThresholdPx
+                                                onDiscoverSourceSettingsChange(
+                                                    latestSettings
+                                                        .copy(
+                                                            favoritePlugins =
+                                                                next,
+                                                            favoritesCustomized =
+                                                                true))
+                                            }
+                                        }
+                                    },
+                            )
+                        }
                     }
                     Row {
                         if (manifest?.userVariables?.isNotEmpty() == true) {
@@ -4082,73 +4142,122 @@ private fun CollapsibleTitle(
 }
 
 /**
- * fix106 常用插件编辑器：已勾选长按拖放排序（同来源拖放手势），
- * 未勾选搜索过滤后勾选加入（封顶 8 个），恢复默认清自定义。
+ * fix245 板块有能力插件名：搜索=SEARCH、推荐歌单=
+ * hasPlaylists、MV=MV 能力/推荐/取链/音悦台、榜单=hasCharts。
+ * manifest 未加载时回落能力集（歌单/榜单无 manifest 不列）。
+ */
+private fun sectionPluginNames(
+    section: com.musicfusion.app.settings.DiscoverSection,
+    state: MineUiState,
+): List<String> = state.plugins.filter { plugin ->
+    if (!plugin.enabled) return@filter false
+    val manifest = state.pluginManifests[plugin.id]
+    when (section) {
+        com.musicfusion.app.settings.DiscoverSection.SEARCH ->
+            com.musicfusion.app.plugin.PluginCapability.SEARCH in
+                plugin.capabilities
+        com.musicfusion.app.settings.DiscoverSection.PLAYLIST ->
+            manifest?.hasPlaylists == true
+        com.musicfusion.app.settings.DiscoverSection.MV ->
+            manifest?.hasMvRecommend == true ||
+                manifest?.hasMvUrl == true ||
+                com.musicfusion.app.plugin.PluginCapability.MV in
+                plugin.capabilities ||
+                manifest?.supportedSearchTypes
+                    ?.any { it == "mv" || it == "video" } == true ||
+                com.musicfusion.app.plugin
+                    .isMvMusicPlatform(plugin.name)
+        com.musicfusion.app.settings.DiscoverSection.CHART ->
+            manifest?.hasCharts == true
+    }
+}.map { it.name }.distinct()
+
+/**
+ * fix245 板块常用优先编辑器：跟随全局（默认，只读显示
+ * 全局序过滤到本板块）/自定义（只列有能力插件勾选拖序），
+ * 可恢复跟随全局。切自定义时以当前生效名单为起点。
  */
 @Composable
-private fun FavoritePluginsEditor(
+private fun SectionPriorityEditor(
+    section: com.musicfusion.app.settings.DiscoverSection,
     names: List<String>,
     settings: DiscoverSourceSettings,
     onChange: (DiscoverSourceSettings) -> Unit,
-) = FavoriteEditor(
-    names = names,
-    // fix211 已停用/失效但仍在自定义常用名单里的插件也要
-    // 显示出来可取消勾选（旧口径被 effectiveFavorites 过滤
-    // 掉、名单里残留却无处移除）
-    favorites = com.musicfusion.app.settings.SearchPriority
-        .effectiveFavorites(
-            names, settings.favoritePlugins,
-            settings.favoritesCustomized,
-        ) + if (settings.favoritesCustomized)
-            settings.favoritePlugins.filter { it !in names }
-        else emptyList(),
-    max = Int.MAX_VALUE,
-    customized = settings.favoritesCustomized,
-    emptyText = "暂无可搜索插件，导入后可在此勾选常用",
-    searchLabel = "搜索插件加入常用",
-    onSave = { list ->
-        // fix232 全局常用只管搜索/推荐/MV优先序，榜单卡片
-        // 常用独立设置不随之改
-        onChange(settings.copy(
-            favoritePlugins = list, favoritesCustomized = true))
-    },
-    onReset = {
-        onChange(settings.copy(
-            favoritePlugins = emptyList(),
-            favoritesCustomized = false))
-    },
-)
-
-/** fix107 榜单卡片常用编辑器（fix232 与全局常用/下拉独立）。 */
-@Composable
-private fun ChartFavoritesEditor(
-    names: List<String>,
-    settings: DiscoverSourceSettings,
-    onChange: (DiscoverSourceSettings) -> Unit,
-) = FavoriteEditor(
-    names = names,
-    favorites = com.musicfusion.app.settings.ChartPriority
-        .effectiveFavorites(
-            names, settings.chartFavoritePlugins,
-            settings.chartFavoritesCustomized,
-        ) + if (settings.chartFavoritesCustomized)
-            settings.chartFavoritePlugins.filter { it !in names }
-        else emptyList(),
-    max = Int.MAX_VALUE,
-    customized = settings.chartFavoritesCustomized,
-    emptyText = "暂无已启用插件，导入后可在此勾选榜单常用",
-    searchLabel = "搜索插件加入榜单常用",
-    onSave = { list ->
-        onChange(settings.copy(
-            chartFavoritePlugins = list,
-            chartFavoritesCustomized = true))
-    },
-    onReset = {
-        onChange(settings.copy(
-            chartFavoritePlugins = emptyList(),
-            chartFavoritesCustomized = false))
-    },
-)
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val custom = com.musicfusion.app.settings.SectionPriority
+        .isCustom(section, settings)
+    val effective = com.musicfusion.app.settings.SectionPriority
+        .effectiveFavorites(section, names, settings)
+    fun withMode(toCustom: Boolean, list: List<String>) =
+        when (section) {
+            com.musicfusion.app.settings.DiscoverSection.SEARCH ->
+                settings.copy(
+                    searchSectionCustom = toCustom,
+                    searchSectionPlugins = list)
+            com.musicfusion.app.settings.DiscoverSection.PLAYLIST ->
+                settings.copy(
+                    playlistSectionCustom = toCustom,
+                    playlistSectionPlugins = list)
+            com.musicfusion.app.settings.DiscoverSection.MV ->
+                settings.copy(
+                    mvSectionCustom = toCustom,
+                    mvSectionPlugins = list)
+            com.musicfusion.app.settings.DiscoverSection.CHART ->
+                settings.copy(
+                    chartSectionCustom = toCustom,
+                    chartFavoritePlugins = list,
+                    chartFavoritesCustomized = toCustom)
+        }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment =
+            androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Text(
+            "常用优先：",
+            fontSize = tokens.bodySize,
+            fontWeight = FontWeight.Medium,
+        )
+        FilterChip(
+            selected = !custom,
+            onClick = {
+                if (custom) onChange(withMode(false, emptyList()))
+            },
+            label = { Text("跟随全局") },
+        )
+        Spacer(Modifier.size(8.dp))
+        FilterChip(
+            selected = custom,
+            onClick = {
+                if (!custom) onChange(withMode(true, effective))
+            },
+            label = { Text("自定义") },
+        )
+    }
+    if (!custom) {
+        Text(
+            if (effective.isEmpty())
+                "跟随全局常用（本板块暂无常用插件）"
+            else "跟随全局常用：" + effective.joinToString("、"),
+            fontSize = tokens.captionSize,
+            color = tokens.onSurfaceMuted,
+        )
+    } else {
+        FavoriteEditor(
+            names = names,
+            favorites = effective + com.musicfusion.app.settings
+                .SectionPriority.customList(section, settings)
+                .filter { it !in names },
+            max = Int.MAX_VALUE,
+            customized = true,
+            emptyText = "暂无有此能力的已启用插件",
+            searchLabel = "搜索插件加入本板块常用",
+            onSave = { list -> onChange(withMode(true, list)) },
+            onReset = { onChange(withMode(false, emptyList())) },
+        )
+    }
+}
 
 @Composable
 private fun FavoriteEditor(
@@ -4306,9 +4415,9 @@ private fun FavoriteEditor(
         fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
     )
     Row {
-        TextButton(onClick = onReset) { Text("恢复默认常用") }
+        TextButton(onClick = onReset) { Text("恢复跟随全局") }
         if (!customized) Text(
-            "当前为默认常用",
+            "当前跟随全局",
             fontSize = tokens.captionSize,
             color = tokens.onSurfaceMuted,
             modifier = Modifier.padding(top = 14.dp),

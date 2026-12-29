@@ -171,7 +171,7 @@ data class PlayerUiState(
      *  availableQualities 为来源声明档位，null=未声明四档可选。 */
     val sourceName: String = "",
     val actualQuality: com.musicfusion.app.plugin.QualityTier? = null,
-    /** fix243 详情页临时音质（只管当前歌，null=设置默认）。 */
+    /** fix245 队列手动音质（管整个队列，null=设置默认）。 */
     val temporaryQuality:
         com.musicfusion.app.plugin.QualityTier? = null,
     val availableQualities:
@@ -2682,8 +2682,11 @@ private fun LyricBlock(
         }
     }
     val align = if (centered) TextAlign.Center else TextAlign.Start
+    // fix245 详情当前句放大显示（原 20sp 与下一句 15sp
+    // 对比弱、真机看不出放大），全屏再 +8
     val baseCurrentSize = if (expanded)
-        (tokens.lyricCurrentSize.value + 8).sp else tokens.lyricCurrentSize
+        (tokens.lyricCurrentSize.value + 12).sp
+    else (tokens.lyricCurrentSize.value + 4).sp
     // 放大聚焦：当前行再放大；呼吸光晕：当前行透明度呼吸
     val currentSize = if (lyricEffect == LyricEffect.FOCUS)
         (baseCurrentSize.value * 1.18f).sp else baseCurrentSize
@@ -2747,9 +2750,11 @@ private fun LyricBlock(
             (currentIndex + manualShift).coerceIn(
                 0, maxOf(0, state.lyricLines.lastIndex))
         else currentIndex
+        // fix245 详情只排上一句/当前/下两句，保证当前+
+        // 下一句落在波形带上方完整显示；全屏保持多行
         state.lyricLines
             .subList(
-                maxOf(0, displayIndex - if (expanded) 3 else 2),
+                maxOf(0, displayIndex - if (expanded) 3 else 1),
                 maxOf(0, displayIndex),
             )
             .forEach { line ->
@@ -2837,7 +2842,7 @@ private fun LyricBlock(
         }
         state.lyricLines
             .drop(displayIndex + 1)
-            .take(if (expanded) 7 else 4)
+            .take(if (expanded) 7 else 2)
             .forEach { line ->
                 Text(
                     line.text,
@@ -3031,7 +3036,8 @@ private fun PlayerControls(
         if (controlSettings.showTimeLabels) Text(
             formatMs(dragMs?.toLong() ?: state.positionMs),
             fontSize = tokens.captionSize, color = mutedColor,
-            modifier = Modifier.padding(end = 8.dp),
+            // fix245 计时数字与进度条间距缩短，整行不变
+            modifier = Modifier.padding(end = 2.dp),
         )
         Box(modifier = Modifier.weight(1f)) {
         if (state.durationMs > 0) {
@@ -3194,7 +3200,7 @@ private fun PlayerControls(
         if (controlSettings.showTimeLabels) Text(
             formatMs(state.durationMs),
             fontSize = tokens.captionSize, color = mutedColor,
-            modifier = Modifier.padding(start = 8.dp),
+            modifier = Modifier.padding(start = 2.dp),
         )
         }
         // fix131 进度条与收藏行间距=收藏行与播放行间距

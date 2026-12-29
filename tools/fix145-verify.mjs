@@ -1,14 +1,14 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.64"')&&g.includes("?: 564000"),"version 0.5.6/548000");
+const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.65"')&&g.includes("?: 565000"),"version 0.5.6/548000");
 ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.5.6-debug.apk");
 const store=read("android/app/src/main/java/com/musicfusion/app/settings/DiscoverSourceSettingsStore.kt");
 ok(store.includes("commonFirstEnabled: Boolean = true")&&store.includes('KEY_COMMON_FIRST = "discover.common_first"'),"常用优先开关默认开并持久化");
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
 ok((vm.match(/commonFirst &&/g)||[]).length>=2,"推荐歌单/MV/榜单开时等全部加载完统一刷新");
 ok((vm.match(/arrival\.mapNotNull/g)||[]).length>=3,"关时三段按加载成功先后上屏");
-ok(vm.includes("extraSources")&&vm.includes("priorityOrder.indexOf"),"榜单补位也按常用顺序");
-ok(vm.includes("commonFirstChanged")&&vm.includes("sourceSettings.commonFirstEnabled"),"开关变更立即重排且进加载键");
+ok(vm.includes("extraSources")&&vm.includes("chartOrder.indexOf"),"榜单补位也按常用顺序");
+ok(vm.includes("SectionPriority.signature"),"开关变更立即重排且进加载键");
 const mine=read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 ok(mine.includes('"常用插件优先排序"')&&mine.includes("commonFirstEnabled = enabled"),"设置发现页开关接线");
 ok(mine.includes("全部加载完成后统一刷新")&&mine.includes("按加载成功"),"开关开/关说明明示");

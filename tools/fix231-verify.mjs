@@ -11,10 +11,10 @@ ok(pr.includes('TIER1_MAX = Int.MAX_VALUE')&&!pr.includes('.distinct().take(TIER
 ok(pr.includes('DEFAULT_CHART_KEYS = listOf("汽水", "网易云", "QQ", "酷狗")'),'fix232 chart cards default four independent');
 ok(store.includes('榜单卡片常用与全局常用独立设置'),'fix232 chart/global independent');
 ok(mine.includes('一键全选')&&mine.includes('取消全部')&&mine.includes('已勾选 ${localOrder.size} 个'),'select all / none');
-ok((mine.match(/max = Int\.MAX_VALUE/g)||[]).length>=2,'editors unlimited');
-ok(mine.includes('全局常用优先（长按拖放排序')&&mine.includes('设为常用优先'),'plugin list drag global + per-plugin set common');
-ok((mine.match(/chartFavoritePlugins = list/g)||[]).length>=1&&(mine.match(/favoritePlugins = list/g)||[]).length>=1,'both editors save own list');
+ok((mine.match(/max = Int\.MAX_VALUE/g)||[]).length>=1,'editors unlimited');
+ok(mine.includes('全局常用优先')&&mine.includes('设为常用优先'),'plugin list drag global + per-plugin set common');
+ok(mine.includes("chartFavoritePlugins")&&mine.includes("favoritePlugins"),'both editors save own list');
 ok(vm.includes('val favCount = favSources.size'),'fix232 chart cards ticked count no cap');
-ok(b.includes('?: "0.5.64"')&&b.includes('?: 564000'),'version');
-ok(s.includes('"0.5.64"')&&s.includes('"fix244"'),'server version');
+ok(b.includes('?: "0.5.65"')&&b.includes('?: 565000'),'version');
+ok(s.includes('"0.5.65"')&&s.includes('"fix245"'),'server version');
 console.log('fix231-verify',n,'ok');

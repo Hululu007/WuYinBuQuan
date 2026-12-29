@@ -13,6 +13,6 @@ ok(q.includes('consecutiveAutoSkips = 0 // fix227 起播成功清零'),'reset on
 ok(q.includes('sawTrialClip = true')&&q.includes('trialSeenFor == trackKey'),'trial seen across rescue');
 ok(q.includes('PlayOrder.SEQUENTIAL ->')&&q.includes('PlayOrder.REPEAT_ALL, PlayOrder.REPEAT_ONE'),'order aware target');
 ok(!q.includes('onAllSourcesFailed(track,\n                    "播放失败：当前来源返回试听'),'rescue empty funnels to skip');
-ok(b.includes('?: "0.5.64"')&&b.includes('?: 564000'),'version');
-ok(s.includes('"0.5.64"')&&s.includes('"fix244"'),'server version');
+ok(b.includes('?: "0.5.65"')&&b.includes('?: 565000'),'version');
+ok(s.includes('"0.5.65"')&&s.includes('"fix245"'),'server version');
 console.log('fix227-verify',n,'ok');

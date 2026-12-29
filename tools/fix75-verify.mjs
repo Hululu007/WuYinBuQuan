@@ -9,7 +9,7 @@ const gradle=read("../android/app/build.gradle.kts");
 let n=0;const ok=(c,m)=>{if(!c)throw new Error(m);n++;};
 // 1 计时与进度条同行两端，不再单独一行
 ok(player.includes("计时与进度条合并一行"),"timer merged row");
-ok(player.includes("padding(end = 8.dp)")&&player.includes("padding(start = 8.dp)"),"timer both ends");
+ok(player.includes("padding(end = 2.dp)")&&player.includes("padding(start = 2.dp)"),"timer both ends");
 ok(!player.includes("Arrangement.SpaceBetween,\n        ) {\n            Text(\n                formatMs"),"no separate timer row");
 // 2 可视化按钮 K歌最右侧 + 原型圆角律动柱图标 + 面板
 ok(icon.includes("strokeLineCap=\"round\"")&&icon.includes("M3.6,9.5v5"),"prototype rounded bars icon");

@@ -123,6 +123,10 @@ class PlaybackQueue(
     /** fix150 来源耗尽时跨插件自动补源（收藏单来源无源可换）。 */
     private val rescueSources: suspend (MergedTrackUi) ->
         List<SourceBadgeUi> = { emptyList() },
+    /** fix245 恢复持久化队列时注册原始插件对象供取链。 */
+    private val registerTrack: (String,
+        com.musicfusion.app.plugin.PluginTrack) -> Unit =
+        { _, _ -> },
 ) {
     /** 启动前台服务用 applicationContext，避免持有 Activity 引用。 */
     private val appContext: Context = context.applicationContext
@@ -224,13 +228,16 @@ class PlaybackQueue(
         }
         shufflePlayed.add(target)
         autoPausedByCarDisconnect = false
-        // fix243 切下一首恢复默认音质（临时档只管上一首）
-        if (target != index) temporaryQuality = null
+        // fix245 手动音质管整个播放队列，切歌不恢复默认；
+        // 新队列（setQueue）才清零恢复设置默认
         index = target; sourceIndex = 0
         val gen = ++generation
         stopCurrentImmediately()
         queue.getOrNull(index)?.let(onTrackLoading)
         resetHttpRecovery()
+        restoredTrack = null
+        restoredPositionMs = 0
+        persistPlaybackState(positionMs = 0)
         launchPlay(gen)
     }
 
@@ -276,11 +283,58 @@ class PlaybackQueue(
         }
         // fix203 暂停时切到随机也要预选+预取，手动下一首
         // 用的就是预取好的那首（原仅播放中预取）
+        persistPlaybackState()
         prefetchUpcoming()
         return playOrder
     }
     /** 队列快照（播放列表弹层）：曲目 + 当前下标。 */
     fun queueSnapshot(): Pair<List<MergedTrackUi>, Int> = queue to index
+
+    /** fix245 进程重建恢复的当前曲（暂停态）与恢复进度。 */
+    var restoredTrack: MergedTrackUi? = null
+        private set
+    var restoredBadge: SourceBadgeUi? = null
+        private set
+    var restoredPositionMs: Long = 0
+        private set
+    private var lastPersistAtMs: Long = 0
+
+    /** fix245 播放状态落盘（队列/下标/进度/方式/手动音质）。 */
+    fun persistPlaybackState(positionMs: Long = positionMs) {
+        lastPersistAtMs = System.currentTimeMillis()
+        runCatching {
+            PlaybackStateStore.save(
+                appContext, queue, index, sourceIndex, positionMs,
+                playOrder, temporaryQuality, trackOf)
+        }
+    }
+
+    /** fix245 播放中节流落盘进度（进程被回收恢复到近处）。 */
+    fun maybePersistPosition() {
+        if (!player.isPlaying) return
+        if (System.currentTimeMillis() - lastPersistAtMs < 5_000L)
+            return
+        persistPlaybackState()
+    }
+
+    /** fix245 冷启动恢复队列为暂停态，不自动出声。 */
+    private fun restorePlaybackState() {
+        val saved = PlaybackStateStore.load(appContext) ?: return
+        queue = saved.queue
+        index = saved.index
+        sourceIndex = saved.sourceIndex
+        playOrder = saved.playOrder
+        temporaryQuality = saved.temporaryQuality
+        restoredPositionMs = saved.positionMs
+        restoredTrack = saved.queue.getOrNull(saved.index)
+        restoredBadge = restoredTrack?.sources
+            ?.getOrNull(saved.sourceIndex)
+            ?: restoredTrack?.sources?.firstOrNull()
+        saved.rawTracks.forEach { (locator, raw) ->
+            runCatching { registerTrack(locator, raw) }
+        }
+        if (index in queue.indices) shufflePlayed.add(index)
+    }
     /** 播放列表点选跳播。 */
     fun playIndex(i: Int) {
         if (i !in queue.indices) return
@@ -320,16 +374,17 @@ class PlaybackQueue(
      */
     private var lastActualQuality: QualityTier? = null
     /**
-     * fix243 详情页临时音质：只管当前歌，不反向改设置默认；
-     * 切歌（moveTo/setQueue）清零恢复默认档取链与显示。
+     * fix245 详情页手动音质：管整个播放队列，不反向改
+     * 设置默认；新队列（setQueue）清零，下次听歌恢复默认。
      */
     @Volatile private var temporaryQuality: QualityTier? = null
     val currentTemporaryQuality: QualityTier?
         get() = temporaryQuality
     fun setTemporaryQuality(tier: QualityTier?) {
         temporaryQuality = tier
+        persistPlaybackState()
     }
-    /** 当前歌有效音质档（临时优先，其次设置默认）。 */
+    /** 本队列有效音质档（手动优先，其次设置默认）。 */
     private fun effectiveQuality(): QualityTier =
         temporaryQuality ?: playQuality()
     private var httpTriedTiers = mutableSetOf<QualityTier>()
@@ -558,8 +613,9 @@ class PlaybackQueue(
         val badge = track.sources.firstOrNull {
             it.kind == BadgeKind.ONLINE && !breakerOpen(it)
         } ?: return
-        // fix243 预取缓存键用设置默认档（与 resolveUrl 预取口径一致）
-        val cached = urlCache[badge.locator + "|" + playQuality()]
+        // fix245 预取用队列手动档（与 resolveUrl 同口径）
+        val cached = urlCache[badge.locator + "|" +
+            effectiveQuality()]
         if (cached != null &&
             System.currentTimeMillis() - cached.atMs < 600_000L) {
             if (prebufferAudio) {
@@ -630,7 +686,8 @@ class PlaybackQueue(
                 val badge = next.sources.firstOrNull {
                     it.kind == BadgeKind.ONLINE && !breakerOpen(it)
                 } ?: return@launch
-                val tier = playQuality()
+                // fix245 预取下一首用队列手动档
+                val tier = effectiveQuality()
                 val cached = urlCache[badge.locator + "|" + tier]
                 val fresh = cached != null &&
                     System.currentTimeMillis() - cached.atMs < 600_000L
@@ -863,6 +920,8 @@ class PlaybackQueue(
         // 据此取本队列的 player 建会话（服务由起播成功时启动，
         // 此处只登记引用、不启动服务，避免无播放时拉起前台服务）。
         PlaybackService.attach(this)
+        // fix245 恢复上次队列（暂停态，详情不空壳）
+        restorePlaybackState()
         // fix86 车载连接/断开监听随队列生命周期（release 时停）；
         // 启动时已连着的车载只登记不回调，不冷启动自动起播
         carAudioMonitor.start()
@@ -945,7 +1004,7 @@ class PlaybackQueue(
 
     fun setQueue(tracks: List<MergedTrackUi>, startIndex: Int = 0) {
         consecutiveAutoSkips = 0 // fix227 新队列重新计数
-        temporaryQuality = null // fix243 新队列恢复默认音质
+        temporaryQuality = null // fix245 新队列恢复默认音质
         autoPausedByCarDisconnect = false
         // fix100 入队即按来源优先级排序：本地 > NAS > 在线，
         // 下载入库合并到在线记录的歌也先播本机文件
@@ -964,6 +1023,9 @@ class PlaybackQueue(
         stopCurrentImmediately()
         queue.getOrNull(index)?.let(onTrackLoading)
         resetHttpRecovery()
+        restoredTrack = null
+        restoredPositionMs = 0
+        persistPlaybackState(positionMs = 0)
         launchPlay(gen)
     }
 
@@ -983,6 +1045,7 @@ class PlaybackQueue(
             return
         }
         queue = queue + tracks.map { SourcePriority.prioritize(it) }
+        persistPlaybackState()
         // fix203 追加队列下标不变，保留随机预选与已预取直链
     }
 
@@ -991,13 +1054,24 @@ class PlaybackQueue(
 
     fun pause() {
         player.pause()
+        persistPlaybackState()
         refreshPhoneMusicRoute()
     }
 
     fun togglePlay() {
         if (player.isPlaying) {
             player.pause()
+            persistPlaybackState()
             refreshPhoneMusicRoute()
+        } else if (player.currentMediaItem == null &&
+            queue.getOrNull(index) != null) {
+            // fix245 进程重建恢复态点播放：重新取链并
+            // seek 到恢复进度续播，不留空壳
+            autoPausedByCarDisconnect = false
+            val gen = ++generation
+            queue.getOrNull(index)?.let(onTrackLoading)
+            launchPlay(gen, resumeMs = restoredPositionMs)
+            restoredTrack = null
         } else {
             autoPausedByCarDisconnect = false
             player.play()
@@ -1726,10 +1800,8 @@ class PlaybackQueue(
         /** fix207 首曲预取前台优先（抢同插件取链门）。 */
         foregroundPriority: Boolean = false,
     ): Triple<String, Map<String, String>, QualityTier?>? {
-        // fix243 前台当前歌用有效档（临时优先），预取下一首
-        // 用设置默认档（临时档不带到下一首）
-        val qualityTier = if (forPrefetch) playQuality()
-            else effectiveQuality()
+        // fix245 前台与预取都用队列有效档（手动优先）
+        val qualityTier = effectiveQuality()
         // fix128 预取缓存命中：同来源同音质档 10 分钟内
         // 直接用预取直链；HTTP 恢复轮次不走缓存（要新链）
         if (!forPrefetch && badge.kind == BadgeKind.ONLINE &&
@@ -1850,8 +1922,7 @@ class PlaybackQueue(
                 // 音质取插件返回 quality；失败文案带尝试摘要，
                 // 诊断记插件健康。来源耗尽仍不跳下一首。
                 val preferred = httpRecoveryPreferred
-                    ?: if (forPrefetch) playQuality()
-                    else effectiveQuality()
+                    ?: effectiveQuality()
                 // fix90 按行为判定给预算：内部整链型单档 45s
                 // 不逐档重跑；轨迹增量供判定与健康卡 host 序列
                 val traceMark = plugin.requestTraceMark()

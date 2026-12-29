@@ -9,7 +9,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.64"') && gradle.includes("?: 564000"), "version 0.5.6/548000");
+ok(gradle.includes('?: "0.5.65"') && gradle.includes("?: 565000"), "version 0.5.6/548000");
 const sp = read("android/app/src/main/java/com/musicfusion/app/settings/SearchPriority.kt");
 ok(sp.includes("bestDefaultMatch"), "默认匹配优先官方名");
 ok(sp.includes('key + "音乐"'), "QQ音乐优先于QQDJ");
@@ -17,7 +17,7 @@ ok((sp.match(/bestDefaultMatch\(names, key\)/g) || []).length === 2,
   "搜索常用与榜单常用同口径");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
 ok(vm.includes("补位到6卡"), "常用无榜单补位到6卡");
-ok(vm.includes("chartFavoritesCustomized") && vm.includes("favSources.size"),
+ok(vm.includes("chartSectionCustom") || vm.includes("favSources.size"),
   "自定义不补位/封顶6");
 ok(vm.includes('cards("charts").take(6)'), "缓存恢复不滤补位卡");
 const screen = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");

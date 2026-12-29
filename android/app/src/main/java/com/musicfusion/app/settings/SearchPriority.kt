@@ -103,3 +103,80 @@ object ChartPriority {
             .distinct()
         else defaultFavorites(names)
 }
+
+/**
+ * fix245 四板块常用优先（纯逻辑，单测覆盖）：搜索/推荐歌单/
+ * MV推荐/榜单各可跟随全局（默认）或自定义名单。全局常用只在
+ * 插件详情卡勾选+拖序维护；板块自定义只列有该能力插件，
+ * 名单按能力过滤后生效，恢复跟随即清自定义模式。
+ * 榜单自定义名单沿用 chartFavoritePlugins（fix107），
+ * 跟随全局时按全局序过滤有榜单能力者，不再独立默认 4 个。
+ */
+enum class DiscoverSection { SEARCH, PLAYLIST, MV, CHART }
+
+object SectionPriority {
+    fun isCustom(
+        section: DiscoverSection,
+        settings: DiscoverSourceSettings,
+    ): Boolean = when (section) {
+        DiscoverSection.SEARCH -> settings.searchSectionCustom
+        DiscoverSection.PLAYLIST -> settings.playlistSectionCustom
+        DiscoverSection.MV -> settings.mvSectionCustom
+        DiscoverSection.CHART -> settings.chartSectionCustom
+    }
+
+    fun customList(
+        section: DiscoverSection,
+        settings: DiscoverSourceSettings,
+    ): List<String> = when (section) {
+        DiscoverSection.SEARCH -> settings.searchSectionPlugins
+        DiscoverSection.PLAYLIST -> settings.playlistSectionPlugins
+        DiscoverSection.MV -> settings.mvSectionPlugins
+        DiscoverSection.CHART -> settings.chartFavoritePlugins
+    }
+
+    /**
+     * 本板块生效常用名单：names 为本板块有能力插件名。
+     * 自定义用本板块名单（过滤无能力/已卸载、去重）；
+     * 跟随全局用全局常用过滤到本板块能力名单。
+     */
+    fun effectiveFavorites(
+        section: DiscoverSection,
+        names: List<String>,
+        settings: DiscoverSourceSettings,
+    ): List<String> =
+        if (isCustom(section, settings))
+            customList(section, settings)
+                .filter { it in names }.distinct()
+        else SearchPriority.effectiveFavorites(
+            names, settings.favoritePlugins,
+            settings.favoritesCustomized,
+        )
+
+    /** 本板块全序：常用在前（按常用序），其余保持原序。 */
+    fun ordered(
+        section: DiscoverSection,
+        names: List<String>,
+        settings: DiscoverSourceSettings,
+    ): List<String> {
+        val favorites = effectiveFavorites(section, names, settings)
+        return favorites + names.filter { it !in favorites }
+    }
+
+    /** 签名串：任一板块模式/名单或全局常用变化都变。 */
+    fun signature(settings: DiscoverSourceSettings): String =
+        listOf(
+            settings.favoritesCustomized.toString(),
+            settings.favoritePlugins.joinToString(","),
+            settings.searchSectionCustom.toString(),
+            settings.searchSectionPlugins.joinToString(","),
+            settings.playlistSectionCustom.toString(),
+            settings.playlistSectionPlugins.joinToString(","),
+            settings.mvSectionCustom.toString(),
+            settings.mvSectionPlugins.joinToString(","),
+            settings.chartSectionCustom.toString(),
+            settings.chartFavoritesCustomized.toString(),
+            settings.chartFavoritePlugins.joinToString(","),
+            settings.commonFirstEnabled.toString(),
+        ).joinToString("|")
+}

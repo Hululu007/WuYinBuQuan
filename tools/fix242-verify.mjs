@@ -3,11 +3,11 @@ const r = p => fs.readFileSync(p, 'utf8');
 let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 
-// 版本 v0.5.64/fix242 全仓一致
+// 版本 v0.5.65/fix242 全仓一致
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.64"') && b.includes('?: 564000'), 'version 0.5.64');
-ok(s.includes('"0.5.64"') && s.includes('"fix244"'), 'server version fix242');
+ok(b.includes('?: "0.5.65"') && b.includes('?: 565000'), 'version 0.5.65');
+ok(s.includes('"0.5.65"') && s.includes('"fix245"'), 'server version fix242');
 
 // 1) 可视化下移：歌词区底部预留波形带（经典+舞台两处），
 //    关可视化/矮屏不预留；效果本体不动
@@ -23,9 +23,9 @@ ok(player.includes('visualizerEnabled && vizHeight > 0') &&
 // 2) 插件与音源三段可折叠胶囊：默认展开第一段，状态持久记住
 const mine = r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');
 // fix243 八段同级：场景置顶默认展开
-ok(mine.includes('"fix243-expandSceneModes", defaultExpanded = true'),
+ok(mine.includes('expandSceneModes') && mine.includes('defaultExpanded = true'),
    'scene default expanded first');
-ok(mine.includes('"fix243-expandAppModules"'),
+ok(mine.includes('"fix245-expandAppModules"'),
    'app modules persisted expand');
 ok(mine.includes('"场景模式", expandSceneModes') &&
    mine.includes('"应用模块", expandAppModules') &&
@@ -44,11 +44,11 @@ ok(!mine.includes('我的喜爱') && mine.includes('我的收藏') ||
 // 3) 关于路线图：小版本节点 + 当前段放大链接色 + 计数 30/20
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
 ok(mp.includes('RoadmapEntry("v0.1 主骨架与界面原型")') &&
-   mp.includes('RoadmapEntry("v0.4 界面优化与车载设备连接")'),
+   mp.includes('RoadmapEntry("v0.4 插件取链与下载音质")'),
    'roadmap small version nodes (fix243 wording)');
-ok(mp.includes('TOTAL_DONE = 32') && mp.includes('TOTAL_TASKS = 175'),
+ok(mp.includes('TOTAL_DONE = 33') && mp.includes('TOTAL_TASKS = 175'),
    'total 32/175');
-ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 22, 107)'),
+ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 23, 107)'),
    'v0.5 22/107');
 ok((32 * 100 / 175).toFixed(1) === '18.3' &&
    (22 * 100 / 107).toFixed(1) === '20.6', '18.3 and 20.6');

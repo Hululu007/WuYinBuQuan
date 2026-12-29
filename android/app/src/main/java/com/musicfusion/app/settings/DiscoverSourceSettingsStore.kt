@@ -35,6 +35,16 @@ data class DiscoverSourceSettings(
     val chartFavoritePlugins: List<String> = emptyList(),
     /** fix107 是否已自定义榜单常用（false=默认六平台）。 */
     val chartFavoritesCustomized: Boolean = false,
+    /** fix245 四板块常用优先模式：false=跟随全局（默认），
+     * true=本板块自定义名单。榜单自定义名单沿用
+     * chartFavoritePlugins，其余三板块各一份。 */
+    val searchSectionCustom: Boolean = false,
+    val searchSectionPlugins: List<String> = emptyList(),
+    val playlistSectionCustom: Boolean = false,
+    val playlistSectionPlugins: List<String> = emptyList(),
+    val mvSectionCustom: Boolean = false,
+    val mvSectionPlugins: List<String> = emptyList(),
+    val chartSectionCustom: Boolean = false,
 ) {
     val anyVisible: Boolean
         get() = showAll || showLocal || showNas || showOnline
@@ -70,6 +80,26 @@ class DiscoverSourceSettingsStore(
                 ?.distinct() ?: emptyList(),
             chartFavoritesCustomized =
                 dao.get(KEY_CHART_FAVORITES_CUSTOM) == "true",
+            searchSectionCustom =
+                dao.get(KEY_SEARCH_SECTION_CUSTOM) == "true",
+            searchSectionPlugins = dao.get(KEY_SEARCH_SECTION)
+                ?.split("\u0001")?.filter { it.isNotBlank() }
+                ?.distinct() ?: emptyList(),
+            playlistSectionCustom =
+                dao.get(KEY_PLAYLIST_SECTION_CUSTOM) == "true",
+            playlistSectionPlugins = dao.get(KEY_PLAYLIST_SECTION)
+                ?.split("\u0001")?.filter { it.isNotBlank() }
+                ?.distinct() ?: emptyList(),
+            mvSectionCustom =
+                dao.get(KEY_MV_SECTION_CUSTOM) == "true",
+            mvSectionPlugins = dao.get(KEY_MV_SECTION)
+                ?.split("\u0001")?.filter { it.isNotBlank() }
+                ?.distinct() ?: emptyList(),
+            // fix245 榜单已自定义过的用户迁移为自定义模式，
+            // 未自定义默认跟随全局
+            chartSectionCustom =
+                dao.get(KEY_CHART_SECTION_CUSTOM)?.let { it == "true" }
+                    ?: (dao.get(KEY_CHART_FAVORITES_CUSTOM) == "true"),
             order = dao.get(KEY_ORDER)?.split(",")
                 ?.filter { it in setOf("LOCAL", "NAS", "ONLINE") }
                 ?.distinct()
@@ -113,6 +143,20 @@ class DiscoverSourceSettingsStore(
                     safe.chartFavoritePlugins.joinToString("\u0001")))
                 dao.put(AppSettingRow(KEY_FAVORITES,
                     safe.favoritePlugins.joinToString("\u0001")))
+                dao.put(AppSettingRow(KEY_SEARCH_SECTION_CUSTOM,
+                    safe.searchSectionCustom.toString()))
+                dao.put(AppSettingRow(KEY_SEARCH_SECTION,
+                    safe.searchSectionPlugins.joinToString("\u0001")))
+                dao.put(AppSettingRow(KEY_PLAYLIST_SECTION_CUSTOM,
+                    safe.playlistSectionCustom.toString()))
+                dao.put(AppSettingRow(KEY_PLAYLIST_SECTION,
+                    safe.playlistSectionPlugins.joinToString("\u0001")))
+                dao.put(AppSettingRow(KEY_MV_SECTION_CUSTOM,
+                    safe.mvSectionCustom.toString()))
+                dao.put(AppSettingRow(KEY_MV_SECTION,
+                    safe.mvSectionPlugins.joinToString("\u0001")))
+                dao.put(AppSettingRow(KEY_CHART_SECTION_CUSTOM,
+                    safe.chartSectionCustom.toString()))
                 dao.put(AppSettingRow(KEY_ORDER, safe.order.joinToString(",")))
             }
         }
@@ -131,5 +175,16 @@ class DiscoverSourceSettingsStore(
         const val KEY_CHART_FAVORITES = "discover.chart_favorite_plugins"
         const val KEY_CHART_FAVORITES_CUSTOM =
             "discover.chart_favorites_customized"
+        const val KEY_SEARCH_SECTION_CUSTOM =
+            "discover.section_search_custom"
+        const val KEY_SEARCH_SECTION = "discover.section_search_plugins"
+        const val KEY_PLAYLIST_SECTION_CUSTOM =
+            "discover.section_playlist_custom"
+        const val KEY_PLAYLIST_SECTION =
+            "discover.section_playlist_plugins"
+        const val KEY_MV_SECTION_CUSTOM = "discover.section_mv_custom"
+        const val KEY_MV_SECTION = "discover.section_mv_plugins"
+        const val KEY_CHART_SECTION_CUSTOM =
+            "discover.section_chart_custom"
     }
 }

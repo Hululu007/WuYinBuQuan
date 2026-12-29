@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -137,8 +138,14 @@ fun SplashScreen(status: String, modifier: Modifier = Modifier) {
                         scaleX = sc; scaleY = sc
                         translationY = 24f * (1f - a)
                     }
-                    // fix192 光盘外围背景透明用整屏底色，
-                    // 不再方框缩小版 Logo+描边
+                    // fix245 内容层最上面 Logo 加绿色圆角
+                    // 方形边框（照旧截图）；背景大 Logo
+                    // 不加框不变。边框随入场动画同层缩放淡入，
+                    // 内边距让光盘不贴边框。
+                    .clip(RoundedCornerShape(24.dp))
+                    .border(2.dp, Color(0xFF2FD6A3),
+                        RoundedCornerShape(24.dp))
+                    .padding(8.dp),
             )
             Spacer(Modifier.height(18.dp))
             // 第一段：宫商角徵羽逐字出现，每字上方音柱高低不同固定不动（fix188 去律动动画）

@@ -84,6 +84,9 @@ data class LibraryUiState(
     val message: String? = null,
     /** fix243 NAS 同步统计：上次同步时间（null 未同步）。 */
     val lastSyncAt: String? = null,
+    /** fix245 服务器计数（null 未拉到，不造假）。 */
+    val serverCounts:
+        com.musicfusion.app.sync.ServerSyncCounts? = null,
 )
 
 /** 我的页选项卡（顺序与原型一致，继续听卡直达对应项）。 */
@@ -1015,18 +1018,34 @@ private fun NasHintCard(
                 fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
             )
             if (state.nasState == NasConnectionState.CONNECTED) {
+                // fix245 本机/服务器一一对比（服务器数拉不到
+                // 明示暂未获取，不拿本机数冒充）
+                val server = state.serverCounts
                 Text(
-                    "本机：歌单 ${state.playlists.size} 个 · " +
-                        "收藏 ${state.favorites.size} 首 · " +
-                        "本地歌曲 ${state.localTracks.size} 首",
+                    "歌单：本机 ${state.playlists.size} 个 · " +
+                        "服务器 " + (server?.let {
+                            "${it.playlistCount} 个" } ?: "暂未获取"),
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
                 )
                 Text(
-                    "服务器：NAS 曲库 ${state.nasTracks.size} 首" +
-                        (state.lastSyncAt?.let {
-                            " · 上次同步 $it"
-                        } ?: " · 尚未同步"),
+                    "收藏：本机 ${state.favorites.size} 首 · " +
+                        "服务器 " + (server?.let {
+                            "${it.favoriteCount} 首" } ?: "暂未获取"),
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+                Text(
+                    "NAS 曲库：本机镜像 ${state.nasTracks.size} 首 · " +
+                        "服务器扫描 " + (server?.let {
+                            "${it.nasTrackCount} 首" } ?: "暂未获取") +
+                        " · 本地歌曲 ${state.localTracks.size} 首",
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+                Text(
+                    state.lastSyncAt?.let { "上次同步 $it" }
+                        ?: "尚未同步",
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
                 )

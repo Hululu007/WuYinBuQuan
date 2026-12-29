@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.64"') &&
-  read("android/app/build.gradle.kts").includes("?: 564000"), "version 0.5.33/548000");
-ok(read("server/src/version.ts").includes('"0.5.64"') &&
-  read("server/src/version.ts").includes('"fix244"'), "期望服务器 v0.5.33/fix213");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.65"') &&
+  read("android/app/build.gradle.kts").includes("?: 565000"), "version 0.5.33/548000");
+ok(read("server/src/version.ts").includes('"0.5.65"') &&
+  read("server/src/version.ts").includes('"fix245"'), "期望服务器 v0.5.33/fix213");
 const ds = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 ok(ds.includes("androidx.compose.ui.unit.Velocity") &&
   !ds.includes("geometry.Velocity") &&

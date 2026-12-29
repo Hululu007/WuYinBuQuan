@@ -73,6 +73,22 @@ class SyncManager(
     /** NAS 三态（未配置灰/已连接绿/已断开红），UI 状态行据此渲染。 */
     val nasState: StateFlow<NasConnectionState> = _nasState
 
+    private val _serverCounts =
+        MutableStateFlow<ServerSyncCounts?>(null)
+    /** fix245 服务器歌单/收藏/NAS曲库计数（null 未拉到）。 */
+    val serverCounts: StateFlow<ServerSyncCounts?> = _serverCounts
+
+    /** fix245 拉服务器计数供 NAS 卡本机/服务器对比。 */
+    suspend fun refreshServerCounts() {
+        val config = configStore.current
+        if (config == null) {
+            _serverCounts.value = null
+            return
+        }
+        ServerClient(config.serverUrl, config.token)
+            .syncCounts()?.let { _serverCounts.value = it }
+    }
+
     /**
      * 启动恢复配置后健康检查定三态：无配置=未配置；
      * 有配置且 /health 通=已连接，不通=已断开。
@@ -91,6 +107,7 @@ class SyncManager(
             NasConnectionState.DISCONNECTED
         }
         _serverVersionLabel.value = info?.let { serverVersionLabel(it) }
+        if (info != null) refreshServerCounts()
     }
 
     /** 期望服务器版本与本版同号；低于/无字段明示还没更新先别测。 */
@@ -185,6 +202,8 @@ class SyncManager(
             _nasState.value = NasConnectionState.CONNECTED
             // 同步后刷 NAS 曲库镜像（下载入库曲目进 NAS 页，fix45）
             refreshNasLibrary()
+            // fix245 同步后拉服务器计数核对对比
+            refreshServerCounts()
             _status.value = "上次同步 $syncedAt" +
                 if (merge.pendingMatches > 0)
                     " · ${merge.pendingMatches} 条待人工确认匹配" else ""

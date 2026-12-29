@@ -1,7 +1,7 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.64"')&&read("android/app/build.gradle.kts").includes("?: 564000"),"v0.5.29/548000");
-ok(read("server/src/version.ts").includes('"0.5.64"')&&read("server/src/version.ts").includes('"fix244"'),"期望服务器 v0.5.29");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.65"')&&read("android/app/build.gradle.kts").includes("?: 565000"),"v0.5.29/548000");
+ok(read("server/src/version.ts").includes('"0.5.65"')&&read("server/src/version.ts").includes('"fix245"'),"期望服务器 v0.5.29");
 ok(read("docs/decisions.md").includes("fix198（v0.5.18"),"decisions 记录");
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 // 编译修复：when 穷尽含镜像柱（预览+标题+选项）
@@ -18,7 +18,7 @@ const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/Discov
 ok(vm.includes("if (!pluginManager.pluginsRestored) return"),"恢复未完成不启动聚合");
 ok(vm.includes("val onlineGate = Semaphore(3)"),"聚合降并发3路");
 ok((vm.match(/tier1Published = true/g)||[]).length===2,"三段常用梯队发布一次");
-ok(vm.includes("chartTier1")&&vm.includes("commonTier1"),"常用梯队名单");
+ok(vm.includes("chartTier1")&&vm.includes("playlistTier1"),"常用梯队名单");
 ok(!vm.includes("refreshSources(reloadOnline = false)\n                kotlinx.coroutines.delay(500)"),"恢复期不轮询写state");
 ok(vm.includes("pluginSuccessCount ="),"成功总数入state");
 // 括号新口径

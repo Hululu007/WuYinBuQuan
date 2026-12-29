@@ -15,7 +15,7 @@ let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.64"') && gradle.includes("?: 564000"),
+ok(gradle.includes('?: "0.5.65"') && gradle.includes("?: 565000"),
   "version 0.5.6/548000");
 
 const priority = read(base + "settings/SearchPriority.kt");
@@ -40,7 +40,7 @@ ok(vm.includes("ChartPriority") && vm.includes("chartFavs"),
   "榜单墙按常用过滤排序");
 ok(vm.includes("hasCharts"),
   "fix232下拉按能力列全部有效子分类");
-ok(vm.includes("chartFavChanged") && vm.includes("loadOnlineSection()"),
+ok(vm.includes("onSourceSettingsChange") && vm.includes("loadOnlineSection()"),
   "设置变更立即重排榜单墙");
 ok(vm.includes("chartSources.take(120)") && vm.includes("chartFavoriteCount"), "fix151缓存存全部榜单源+常用数");
 // 推荐歌单/MV 不擅自改：仍交错混排
@@ -48,12 +48,12 @@ ok((vm.match(/interleave\(/g) || []).length >= 2,
   "推荐歌单/MV推荐交错口径未改");
 
 const mine = read(base + "ui/MineScreen.kt");
-ok(mine.includes("榜单常用平台") &&
-  mine.includes("ChartFavoritesEditor") &&
-  mine.includes("搜索插件加入榜单常用"),
+ok(mine.includes("榜单常用优先") &&
+  mine.includes("SectionPriorityEditor") &&
+  mine.includes("恢复跟随全局"),
   "设置勾选+拖放+搜索加入");
-ok(mine.includes("常用插件（搜索优先）") &&
-  mine.includes("FavoritePluginsEditor"),
+ok(mine.includes("常用优先") &&
+  mine.includes("SectionPriorityEditor"),
   "fix106 搜索常用编辑器保留");
 
 const test = read(

@@ -6,6 +6,6 @@ let n=0; const ok=(c,m)=>{n++; if(!c){console.error('FAIL',m);process.exit(1)}};
 ok(t.includes('fix228：CI 慢机上 15s 启动超时偶发误红'),'timeout note');
 ok(t.includes('}, 60000);'),'start timeout 60s');
 ok(!t.includes('}, 15000);'),'old 15s timeout gone');
-ok(b.includes('?: "0.5.64"')&&b.includes('?: 564000'),'version');
-ok(s.includes('"0.5.64"')&&s.includes('"fix244"'),'server version');
+ok(b.includes('?: "0.5.65"')&&b.includes('?: 565000'),'version');
+ok(s.includes('"0.5.65"')&&s.includes('"fix245"'),'server version');
 console.log('fix228-verify',n,'ok');

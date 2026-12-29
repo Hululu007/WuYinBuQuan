@@ -6013,6 +6013,25 @@ const server = createServer((req, res) => {
         return;
       }
 
+      // fix245 NAS 统计对比：服务器歌单/收藏已同步数 +
+      // NAS 曲库扫描数，客户端与本机一一对比核对
+      if (path === "/api/sync/counts" && method === "GET") {
+        if (!requireAuth(req, res)) return;
+        const cnt = (sql: string): number => {
+          const row = db.prepare(sql).get() as Row;
+          return Number(row.n ?? 0);
+        };
+        sendJson(res, 200, {
+          ok: true,
+          playlistCount: cnt(
+            "SELECT COUNT(*) AS n FROM playlists WHERE deleted = 0"),
+          favoriteCount: cnt(
+            "SELECT COUNT(*) AS n FROM favorites WHERE deleted = 0"),
+          nasTrackCount: trackCount(),
+        });
+        return;
+      }
+
       if (path === "/api/sync/pull" && method === "GET") {
         if (!requireAuth(req, res)) return;
         const cursor = parseCursor(url.searchParams.get("cursor"));

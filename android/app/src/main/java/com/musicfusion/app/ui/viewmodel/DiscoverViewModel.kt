@@ -59,6 +59,51 @@ class DiscoverViewModel(
         trackIndex[locator] = track
     }
 
+    // fix245 四板块常用优先：各板块按本板块名单（跟随全局/
+    // 自定义），能力名单只含本板块有能力插件
+    private fun sectionNames(
+        section: com.musicfusion.app.settings.DiscoverSection,
+        plugins: List<LoadedPlugin>,
+    ): List<String> = plugins.filter { pl ->
+        when (section) {
+            com.musicfusion.app.settings.DiscoverSection.SEARCH ->
+                com.musicfusion.app.plugin.PluginCapability.SEARCH in
+                    pl.manifest.capabilities
+            com.musicfusion.app.settings.DiscoverSection.PLAYLIST ->
+                pl.manifest.hasPlaylists
+            com.musicfusion.app.settings.DiscoverSection.MV ->
+                pl.manifest.hasMvRecommend || pl.manifest.hasMvUrl ||
+                    com.musicfusion.app.plugin.PluginCapability.MV in
+                    pl.manifest.capabilities ||
+                    pl.manifest.supportedSearchTypes
+                        .any { it == "mv" || it == "video" } ||
+                    com.musicfusion.app.plugin
+                        .isMvMusicPlatform(pl.manifest.name)
+            com.musicfusion.app.settings.DiscoverSection.CHART ->
+                pl.manifest.hasCharts
+        }
+    }.map { it.manifest.name }.distinct()
+
+    private fun sectionFavorites(
+        section: com.musicfusion.app.settings.DiscoverSection,
+        plugins: List<LoadedPlugin>,
+    ): List<String> = com.musicfusion.app.settings.SectionPriority
+        .effectiveFavorites(
+            section, sectionNames(section, plugins), sourceSettings)
+
+    private fun sectionOrdered(
+        section: com.musicfusion.app.settings.DiscoverSection,
+        plugins: List<LoadedPlugin>,
+    ): List<String> {
+        val order = com.musicfusion.app.settings.SectionPriority
+            .ordered(
+                section, sectionNames(section, plugins),
+                sourceSettings)
+        val rest = plugins.map { it.manifest.name }
+            .distinct().filter { it !in order }
+        return order + rest
+    }
+
     /**
      * fix150 单来源失败/返回试听提示片段时自动补源：常用插件
      * 并发搜同歌（歌名归一相等，且歌手重合或时长差<=8s），
@@ -205,6 +250,7 @@ class DiscoverViewModel(
             // fix123 缓存同序：旧缓存按导入序落盘，恢复时按常用优先
             // 轮次重排（同轮常用在前），首屏不再冷门平台打头
             val playlists = reorderCachedCards(
+                com.musicfusion.app.settings.DiscoverSection.PLAYLIST,
                 cards("playlists").mapIndexed { i, o ->
                 com.musicfusion.app.ui.PlaylistCardUi(
                     key = "cache-pl-$i",
@@ -227,6 +273,7 @@ class DiscoverViewModel(
                 )
             }
             val mvs = reorderCachedCards(
+                com.musicfusion.app.settings.DiscoverSection.MV,
                 cards("mvs").mapIndexed { i, o ->
                 com.musicfusion.app.ui.MvCardUi(
                     key = "cache-mv-$i",
@@ -256,13 +303,13 @@ class DiscoverViewModel(
                     // 更多胶囊点开全部，不先露6卡
                     chartFavoriteCount =
                         if (it.chartCards.isEmpty())
-                            com.musicfusion.app.settings.ChartPriority
-                                .effectiveFavorites(
-                                    charts.map { c -> c.pluginName },
-                                    sourceSettings
-                                        .chartFavoritePlugins,
-                                    sourceSettings
-                                        .chartFavoritesCustomized,
+                            com.musicfusion.app.settings
+                                .SectionPriority.effectiveFavorites(
+                                    com.musicfusion.app.settings
+                                        .DiscoverSection.CHART,
+                                    charts.map { c -> c.pluginName }
+                                        .distinct(),
+                                    sourceSettings,
                                 ).count { fav ->
                                     charts.any { c ->
                                         c.pluginName == fav } }
@@ -462,12 +509,10 @@ class DiscoverViewModel(
                     chartCardUi(i, pl, c) },
                 // fix232 按当前卡片常用设置重算（旧缓存 6 卡
                 // 口径不带入默认 4 卡）
-                chartFavoriteCount = com.musicfusion.app.settings
-                    .ChartPriority.effectiveFavorites(
-                        plugins.map { it.manifest.name },
-                        sourceSettings.chartFavoritePlugins,
-                        sourceSettings.chartFavoritesCustomized,
-                    ).count { fav ->
+                chartFavoriteCount = sectionFavorites(
+                    com.musicfusion.app.settings.DiscoverSection.CHART,
+                    plugins,
+                ).count { fav ->
                         chSources.any { (pl, _) ->
                             pl.manifest.name == fav } },
                 mvRecommendations = mvSrc.mapIndexed { i, (pl, m) ->
@@ -491,11 +536,8 @@ class DiscoverViewModel(
 
     private fun onlineSignature(plugins: List<LoadedPlugin>): String =
         plugins.map { it.manifest.id }.sorted().joinToString(",") + "|" +
-            sourceSettings.chartFavoritesCustomized + ":" +
-            sourceSettings.chartFavoritePlugins.joinToString(",") + "|" +
-            sourceSettings.favoritesCustomized + ":" +
-            sourceSettings.favoritePlugins.joinToString(",") + "|" +
-            sourceSettings.commonFirstEnabled
+            com.musicfusion.app.settings.SectionPriority
+                .signature(sourceSettings)
 
     /**
      * 空载推荐本地分区：最近播放/收藏/本地歌曲各取前 10，
@@ -666,14 +708,9 @@ class DiscoverViewModel(
         val key = (selected?.manifest?.name ?: "ALL") + "|" +
             _state.value.selectedTagIndex + "|" +
             plugins.joinToString(",") { it.manifest.id } + "|" +
-            // fix107 榜单常用变更要重排榜单墙
-            sourceSettings.chartFavoritesCustomized + ":" +
-            sourceSettings.chartFavoritePlugins.joinToString(",") + "|" +
-            // fix123 常用插件变更要重排推荐歌单/MV推荐
-            sourceSettings.favoritesCustomized + ":" +
-            sourceSettings.favoritePlugins.joinToString(",") + "|" +
-            // fix145 常用优先开关变更要按新口径重排三段
-            sourceSettings.commonFirstEnabled
+            // fix245 全局/四板块常用任一变更重排三段
+            com.musicfusion.app.settings.SectionPriority
+                .signature(sourceSettings)
         if (onlineJob?.isActive == true && onlineKey == key) return
         // fix151 插件尚未恢复完（init 时名单为空）不先跑一轮
         // 空加载，恢复完成后 refreshSources 再进来判定缓存/刷新
@@ -688,33 +725,30 @@ class DiscoverViewModel(
         // fix123 推荐歌单/MV推荐常用优先：交错顺序常用插件在前
         // （默认网易云/QQ/酷狗/汽水/酷我/咪咕/B站，自定义常用
         // 同序），其余平台随后补位；榜单仍走 ChartPriority 口径
-        val priorityOrder = com.musicfusion.app.settings.SearchPriority
-            .ordered(
-                plugins.map { it.manifest.name },
-                sourceSettings.favoritePlugins,
-                sourceSettings.favoritesCustomized,
-            )
+        // fix245 推荐歌单/MV 各按本板块序入队与排序
+        val playlistOrder = sectionOrdered(
+            com.musicfusion.app.settings.DiscoverSection.PLAYLIST,
+            plugins)
+        val mvOrder = sectionOrdered(
+            com.musicfusion.app.settings.DiscoverSection.MV, plugins)
+        val chartOrder = sectionOrdered(
+            com.musicfusion.app.settings.DiscoverSection.CHART,
+            plugins)
         // fix145 开：常用先入队加载、全部完成后统一刷新常用在前；
         // 关：按原名单入队，谁先加载成功谁先上屏
         val commonFirst = sourceSettings.commonFirstEnabled
         val priorityPlugins = if (commonFirst) plugins.sortedBy {
-            priorityOrder.indexOf(it.manifest.name)
+            playlistOrder.indexOf(it.manifest.name)
+        } else plugins
+        val mvPriorityPlugins = if (commonFirst) plugins.sortedBy {
+            mvOrder.indexOf(it.manifest.name)
         } else plugins
         // fix136 发现页加载优化：缓存已先显（restoreOnlineCache），
         // 加载队列按常用优先入队，长尾后台补齐，不再按导入序
         // 让冷门插件占满 6 路闸门、常用平台排队干等
-        val chartLaunchOrder = run {
-            val favs = com.musicfusion.app.settings.ChartPriority
-                .effectiveFavorites(
-                    plugins.map { it.manifest.name },
-                    sourceSettings.chartFavoritePlugins,
-                    sourceSettings.chartFavoritesCustomized,
-                )
-            if (commonFirst) plugins.sortedBy {
-                favs.indexOf(it.manifest.name)
-                    .let { i -> if (i < 0) Int.MAX_VALUE else i }
-            } else plugins
-        }
+        val chartLaunchOrder = if (commonFirst) plugins.sortedBy {
+            chartOrder.indexOf(it.manifest.name)
+        } else plugins
         _state.update {
             it.copy(
                 onlinePlugins = priorityPlugins.map { p -> p.manifest.name },
@@ -724,23 +758,17 @@ class DiscoverViewModel(
                 // 推荐的插件（只剩网易云），误判其余 MV 插件
                 // 不存在；实际酷狗/汽水/QQ/音悦台等有 MV 取链/
                 // 搜索通道，只是无推荐列表通道本轮无卡。
-                playlistPlugins = priorityPlugins
-                    .filter { it.manifest.hasPlaylists }
-                    .map { it.manifest.name },
-                chartPlugins = priorityPlugins
-                    .filter { it.manifest.hasCharts }
-                    .map { it.manifest.name },
-                mvSectionPlugins = priorityPlugins
-                    .filter {
-                        it.manifest.hasMvRecommend ||
-                            it.manifest.hasMvUrl ||
-                            com.musicfusion.app.plugin
-                                .PluginCapability.MV in
-                                it.manifest.capabilities ||
-                            it.manifest.supportedSearchTypes
-                                .any { t -> t == "mv" || t == "video" }
-                    }
-                    .map { it.manifest.name },
+                playlistPlugins = sectionNames(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.PLAYLIST, plugins)
+                    .sortedBy { playlistOrder.indexOf(it) },
+                chartPlugins = sectionNames(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.CHART, plugins)
+                    .sortedBy { chartOrder.indexOf(it) },
+                mvSectionPlugins = sectionNames(
+                    com.musicfusion.app.settings.DiscoverSection.MV,
+                    plugins).sortedBy { mvOrder.indexOf(it) },
                 pluginResourceLabels = priorityPlugins.associate {
                     it.manifest.name to it.manifest.resourceLabels() },
                 selectedOnlinePlugin = selected?.manifest?.name,
@@ -754,19 +782,15 @@ class DiscoverViewModel(
         }
         // fix198 常用梯队名单：梯队到齐即发布一次（6个常用先
         // 上屏），其余后台静默、全部完成再刷新一次，不逐个跳版
-        val chartTier1 = com.musicfusion.app.settings.ChartPriority
-            .effectiveFavorites(
-                plugins.map { it.manifest.name },
-                sourceSettings.chartFavoritePlugins,
-                sourceSettings.chartFavoritesCustomized,
-            ).toSet()
-        val commonOrdered = com.musicfusion.app.settings.SearchPriority
-            .effectiveFavorites(
-                plugins.map { it.manifest.name },
-                sourceSettings.favoritePlugins,
-                sourceSettings.favoritesCustomized,
-            )
-        val commonTier1 = commonOrdered.toSet()
+        val chartTier1 = sectionFavorites(
+            com.musicfusion.app.settings.DiscoverSection.CHART,
+            plugins).toSet()
+        val playlistTier1 = sectionFavorites(
+            com.musicfusion.app.settings.DiscoverSection.PLAYLIST,
+            plugins).toSet()
+        val mvOrdered = sectionFavorites(
+            com.musicfusion.app.settings.DiscoverSection.MV, plugins)
+        val mvTier1 = mvOrdered.toSet()
         // fix66 分段上屏：三段并发、哪段先回哪段先显示。旧口径
         // charts->playlists->mvs 三阶段串行 awaitAll 且最后才
         // 一次性更新 UI，任一插件慢/超时整页等满三段超时叠加。
@@ -823,17 +847,12 @@ class DiscoverViewModel(
                                         // fix107 榜单墙只显示常用平台
                                         // （默认六个三行6卡，每平台首榜）；
                                         // 全量仍拉取保下拉可选长尾平台
-                                        val chartFavs = com.musicfusion
-                                            .app.settings.ChartPriority
-                                            .effectiveFavorites(
-                                                plugins.map {
-                                                    it.manifest.name
-                                                },
-                                                sourceSettings
-                                                    .chartFavoritePlugins,
-                                                sourceSettings
-                                                    .chartFavoritesCustomized,
-                                            )
+                                        val chartFavs =
+                                            sectionFavorites(
+                                                com.musicfusion.app
+                                                    .settings
+                                                    .DiscoverSection
+                                                    .CHART, plugins)
                                         val favSources = chartFavs
                                             .mapNotNull { favName ->
                                                 ordered.firstOrNull {
@@ -859,7 +878,7 @@ class DiscoverViewModel(
                                         chartSources = if (commonFirst)
                                             favSources + extraSources
                                                 .sortedBy { (pl, _) ->
-                                                    priorityOrder.indexOf(
+                                                    chartOrder.indexOf(
                                                         pl.manifest.name)
                                                 }
                                         else ordered.mapNotNull {
@@ -951,7 +970,7 @@ class DiscoverViewModel(
                                         // 其余静默到全部完成再刷新
                                         if (commonFirst &&
                                             acc.size < plugins.size) {
-                                            val tier1Done = commonTier1
+                                            val tier1Done = playlistTier1
                                                 .all { name ->
                                                     acc.values.any {
                                                         it.first.manifest
@@ -1014,13 +1033,13 @@ class DiscoverViewModel(
                         val arrival = mutableListOf<String>()
                         val lock = kotlinx.coroutines.sync.Mutex()
                         coroutineScope {
-                            priorityPlugins.forEach { plugin ->
+                            mvPriorityPlugins.forEach { plugin ->
                                 launch {
                                     val mvs = onlineGate.withPermit {
                                         fetchMvs(plugin,
                                             synthesize =
                                                 plugin.manifest.name in
-                                                    commonTier1)
+                                                    mvTier1)
                                     }
                                     lock.withLock {
                                         acc[plugin.manifest.id] =
@@ -1029,8 +1048,7 @@ class DiscoverViewModel(
                                         if (onlineKey != key)
                                             return@withLock
                                         mvSources = orderMvSources(
-                                            acc, arrival,
-                                            commonOrdered)
+                                            acc, arrival, mvOrdered)
                                         val fresh = mvSources
                                             .mapIndexed { i, (pl, m) ->
                                                 mvCardUi(i, pl, m)
@@ -1125,17 +1143,18 @@ class DiscoverViewModel(
      * 卡片聚成一团。
      */
     private fun <T> reorderCachedCards(
+        section: com.musicfusion.app.settings.DiscoverSection,
         cards: List<T>,
         pluginName: (T) -> String,
     ): List<T> {
         // fix145 关：缓存也保持上次加载成功先后，不强行常用在前
         if (!sourceSettings.commonFirstEnabled) return cards
         if (cards.size < 2) return cards
-        val order = com.musicfusion.app.settings.SearchPriority.ordered(
-            cards.map(pluginName).distinct(),
-            sourceSettings.favoritePlugins,
-            sourceSettings.favoritesCustomized,
-        )
+        // fix245 缓存重排按本板块名单
+        val order = com.musicfusion.app.settings.SectionPriority
+            .ordered(
+                section, cards.map(pluginName).distinct(),
+                sourceSettings)
         val seen = mutableMapOf<String, Int>()
         return cards.map { card ->
             val name = pluginName(card)
@@ -1756,12 +1775,10 @@ class DiscoverViewModel(
     }
 
     fun refreshSources(reloadOnline: Boolean = true) {
-        // fix106 全站插件顺序：常用在前（子分类/下拉同序）
-        val names = com.musicfusion.app.settings.SearchPriority.ordered(
-            pluginManager.searchPlugins().map { it.manifest.name },
-            sourceSettings.favoritePlugins,
-            sourceSettings.favoritesCustomized,
-        )
+        // fix245 子分类顺序按搜索板块名单
+        val names = sectionOrdered(
+            com.musicfusion.app.settings.DiscoverSection.SEARCH,
+            pluginManager.searchPlugins())
         val linkOnly = pluginManager.linkOnlyPlugins().map { it.manifest.name }
         _state.update {
             it.copy(
@@ -1862,23 +1879,13 @@ class DiscoverViewModel(
     fun onSourceSettingsChange(
         settings: com.musicfusion.app.settings.DiscoverSourceSettings,
     ) {
-        val chartFavChanged =
-            settings.chartFavoritePlugins !=
-                sourceSettings.chartFavoritePlugins ||
-                settings.chartFavoritesCustomized !=
-                sourceSettings.chartFavoritesCustomized
-        // fix123 常用插件勾选/排序后立即重排推荐歌单/MV推荐
-        val favChanged =
-            settings.favoritePlugins != sourceSettings.favoritePlugins ||
-                settings.favoritesCustomized !=
-                sourceSettings.favoritesCustomized
-        val commonFirstChanged =
-            settings.commonFirstEnabled !=
-                sourceSettings.commonFirstEnabled
+        // fix245 全局/四板块常用任一变更立即重排
+        val favChanged = com.musicfusion.app.settings
+            .SectionPriority.signature(settings) !=
+            com.musicfusion.app.settings.SectionPriority
+                .signature(sourceSettings)
         sourceSettings = settings
-        // fix107/fix145 常用勾选/排序/开关后立即按新口径重排
-        if (chartFavChanged || favChanged || commonFirstChanged)
-            loadOnlineSection()
+        if (favChanged) loadOnlineSection()
         // 全部固定首位，其余按设置顺序
         val visible = buildList {
             if (settings.showAll) add(com.musicfusion.app.ui.DiscoverScope.ALL)
@@ -1922,12 +1929,9 @@ class DiscoverViewModel(
         val plugins = if (wantOnline) {
             val selected = searchable
                 .filter { it.manifest.name in _state.value.selectedSources }
-            val order = com.musicfusion.app.settings.SearchPriority
-                .ordered(
-                    selected.map { it.manifest.name },
-                    sourceSettings.favoritePlugins,
-                    sourceSettings.favoritesCustomized,
-                )
+            val order = sectionOrdered(
+                com.musicfusion.app.settings.DiscoverSection.SEARCH,
+                selected)
             selected.sortedBy { order.indexOf(it.manifest.name) }
         } else emptyList()
         if (scope == com.musicfusion.app.ui.DiscoverScope.ONLINE &&
@@ -2054,12 +2058,9 @@ class DiscoverViewModel(
                 }
             }
             if (plugins.isEmpty() && !wantJellyfin) publish()
-            val (tier1Names, _) =
-                com.musicfusion.app.settings.SearchPriority.tiers(
-                    plugins.map { it.manifest.name },
-                    sourceSettings.favoritePlugins,
-                    sourceSettings.favoritesCustomized,
-                )
+            val tier1Names = sectionFavorites(
+                com.musicfusion.app.settings.DiscoverSection.SEARCH,
+                plugins)
             val tier1 = plugins.filter { it.manifest.name in tier1Names }
             val tier2 = plugins.filter { it.manifest.name !in tier1Names }
             suspend fun searchOne(plugin: LoadedPlugin, timeoutMs: Long) {

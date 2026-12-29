@@ -115,7 +115,47 @@ fun AppNav(container: AppContainer) {
         customAccent = themeSettings.customAccent,
         drawBackground = true,
     ) {
-        val tokens = LocalMusicFusionTokens.current
+        // fix245 进程重建恢复播放队列详情（暂停态不空壳）
+    LaunchedEffect(Unit) {
+        container.playerViewModel.restorePersistedIfNeeded()
+    }
+    // fix245 通知权限运行时申请：未授权时媒体前台服务
+    // 通知不展示、后台保活易被系统回收；首次有当前曲时
+    // 申请一次，拒绝不反复弹
+    var notificationPermissionAsked by rememberSaveable {
+        mutableStateOf(false)
+    }
+    val notificationPermissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission(),
+        ) { }
+    LaunchedEffect(playerState.title) {
+        if (playerState.title.isNotBlank() &&
+            !notificationPermissionAsked &&
+            android.os.Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) != android.content.pm.PackageManager
+                .PERMISSION_GRANTED) {
+            notificationPermissionAsked = true
+            notificationPermissionLauncher.launch(
+                android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    // fix245 详情空壳兜底：展开态恢复但无当前曲（恢复也
+    // 无队列）时回发现页，不留无歌名 0:00 空壳
+    LaunchedEffect(playerExpanded, playerState.title) {
+        if (playerExpanded && playerState.title.isBlank()) {
+            container.playerViewModel.restorePersistedIfNeeded()
+            if (container.playerViewModel.state.value.title
+                    .isBlank()) {
+                playerExpanded = false
+                current = Tab.DISCOVER
+            }
+        }
+    }
+
+    val tokens = LocalMusicFusionTokens.current
         val view = LocalView.current
         // 全屏沉浸下系统栏透明，图标明暗随 App 主题（而非系统主题）；
         // 底部菜单背景由此延伸到屏幕最底边，不再留白边
@@ -212,6 +252,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val syncStatus by container.syncManager.status.collectAsState()
     val serverVersionLabel by container.syncManager.serverVersionLabel.collectAsState()
     val syncNasState by container.syncManager.nasState.collectAsState()
+    val serverCounts by container.syncManager.serverCounts
+        .collectAsState()
     // fix76 Jellyfin/Navidrome 状态与自研服务端合并三态
     val jellyfinConfig by container.jellyfinManager.config
         .collectAsState()
@@ -1953,8 +1995,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 if (minutes != null)
                     container.radioPlayer.setSleepTimer(null)
             },
-            // fix243 播放音质下拉临时档：只管当前歌不反向改
-            // 设置默认，显示实际成功音质，下一首恢复默认
+            // fix245 播放音质下拉手动档：管整个队列不反向改
+            // 设置默认，显示实际成功音质，新队列恢复默认
             playQuality = playerState.temporaryQuality
                 ?: qualitySettings.playQuality,
             onPlayQualityChange = { tier ->
@@ -2718,6 +2760,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         LaunchedEffect(Unit) {
                             container.syncManager.refreshNasDownloads()
                             container.syncManager.refreshNasLibrary()
+                            container.syncManager.refreshServerCounts()
                         }
                         // fix170 收藏卡来源印戳：在线标具体插件
                         // 子分类，本地/NAS 标本地/NAS（共用解析）
@@ -2872,6 +2915,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 downloads = downloads,
                                 message = libraryMessage,
                                 lastSyncAt = serverConfig?.lastSyncAt,
+                                serverCounts = serverCounts,
                                 jellyfinConfig = jellyfinConfig,
                                 jellyfinBrowse = jellyfinBrowse,
                             ),

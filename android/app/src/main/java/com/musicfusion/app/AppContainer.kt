@@ -433,6 +433,9 @@ class AppContainer(context: Context) {
             pluginHealthStore.behaviorOf(pluginId)
         },
         rescueSources = { track -> discoverViewModel.rescueSources(track) },
+        registerTrack = { locator, track ->
+            discoverViewModel.registerTrack(locator, track)
+        },
     )
 
     init {

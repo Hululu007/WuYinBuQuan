@@ -3,11 +3,11 @@ const r = p => fs.readFileSync(p, 'utf8');
 let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 
-// 版本 v0.5.64/fix243 全仓一致
+// 版本 v0.5.65/fix243 全仓一致
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.64"') && b.includes('?: 564000'), 'version 0.5.64');
-ok(s.includes('"0.5.64"') && s.includes('"fix244"'), 'server version fix243');
+ok(b.includes('?: "0.5.65"') && b.includes('?: 565000'), 'version 0.5.65');
+ok(s.includes('"0.5.65"') && s.includes('"fix245"'), 'server version fix243');
 
 const mine = r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');
 const wizard = r('android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt');
@@ -32,7 +32,7 @@ ok(lib.includes('pendingBatchUnfavorite') &&
    lib.includes('onBatchUnfavorite'), 'favorite batch unfavorite');
 
 // 3) NAS 同步统计去扫描入口
-ok(lib.includes('本机：歌单') && lib.includes('服务器：NAS 曲库'),
+ok(lib.includes('歌单：本机') && lib.includes('服务器'),
    'nas sync stats');
 ok(!lib.includes('Text("扫描本地音乐")') ||
    lib.includes('扫描本地音乐")\n                                }'),
@@ -87,11 +87,11 @@ ok((player.match(/\(vizHeight \+ 24\)\.dp/g) || []).length === 2,
    'lyric reserve vizHeight+24 both layouts');
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
 ok(mp.includes('v0.1 主骨架与界面原型') &&
-   mp.includes('v0.2 发现页搜歌/听歌/识曲') &&
-   mp.includes('v0.3 模块化/NAS服务端') &&
-   mp.includes('v0.4 界面优化与车载设备连接'), 'roadmap wording');
-ok(mp.includes('TOTAL_DONE = 32') &&
-   mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 22, 107)'),
+   mp.includes('v0.2 发现页与播放外观') &&
+   mp.includes('v0.3 NAS曲库与设备连接') &&
+   mp.includes('v0.4 插件取链与下载音质'), 'roadmap wording');
+ok(mp.includes('TOTAL_DONE = 33') &&
+   mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 23, 107)'),
    'counts 32/175 22/107');
 ok((32 * 100 / 175).toFixed(1) === '18.3' &&
    (22 * 100 / 107).toFixed(1) === '20.6', '18.3 and 20.6');

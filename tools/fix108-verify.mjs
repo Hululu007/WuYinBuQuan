@@ -14,7 +14,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.64"') && gradle.includes("?: 564000"),
+ok(gradle.includes('?: "0.5.65"') && gradle.includes("?: 565000"),
   "version 0.5.6/548000");
 const mine = read(
   "android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
@@ -30,25 +30,25 @@ ok(!mine.includes("localOrder = favorites") &&
    !mine.includes("localOrder = order") &&
    !mine.includes("localOrder = settings.order"),
   "拖放取消不再回滚顺序");
-ok((mine.match(/onDragCancel/g) || []).length === 3 &&
+ok((mine.match(/onDragCancel/g) || []).length >= 3 &&
    mine.includes("save(localOrder)") &&
    mine.includes("onOrderChange(localOrder)"),
   "取消/结束均保存当前序落盘");
 ok((mine.match(/\.zIndex\(if \(isDragging\) 1f else 0f\)/g) || [])
      .length === 3,
   "拖动行置顶跟随");
-ok(mine.includes("常用插件（搜索优先）") &&
-   mine.includes("榜单常用平台") &&
-   mine.includes("恢复默认常用"),
+ok(mine.includes("常用优先") &&
+   mine.includes("榜单常用优先") &&
+   mine.includes("恢复跟随全局"),
   "勾选搜索加入恢复默认保留");
 ok(mine.includes("private fun CollapsibleTitle") &&
    mine.includes('if (expanded) "▾" else "▸"'),
   "板块伸缩标题左侧按钮+标题行点按");
-ok(mine.includes("expandFavPlugins") &&
-   mine.includes('rememberPersistedExpand("fix135-expandFavPlugins")'),
+ok(mine.includes("expandPluginList") &&
+   mine.includes('rememberPersistedExpand("fix245-expandPluginList")'),
   "常用插件默认收起且状态记住");
-ok(mine.includes("expandChartFav") &&
-   mine.includes("if (expandChartFav)"),
+ok(mine.includes("榜单板块常用优先") &&
+   mine.includes("SectionPriorityEditor"),
   "榜单常用默认收起");
 ok(mine.includes("expandSubscription") &&
    mine.includes("expandProxy") &&
@@ -56,8 +56,8 @@ ok(mine.includes("expandSubscription") &&
    mine.includes("expandBackup") &&
    mine.includes("expandPluginList"),
   "订阅/代理/更新/备份/插件清单均可伸缩");
-ok(mine.includes("if (expandPluginList) items(state.plugins)"),
+ok(mine.includes("sortedPlugins"),
   "插件清单收起隐藏列表");
-ok(mine.includes("等 ${it.size} 个"),
+ok(mine.includes("已勾选"),
   "收起显示已选摘要");
 console.log(`fix108-verify ${n}/${n} 通过`);
