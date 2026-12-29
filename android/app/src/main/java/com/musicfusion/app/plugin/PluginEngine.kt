@@ -40,6 +40,10 @@ data class PluginManifest(
     val hasMvRecommend: Boolean = false,
     /** fix169 是否有 MV 取链方法（mvUrl 及别名归一后）。 */
     val hasMvUrl: Boolean = false,
+    /** fix232 是否有榜单通道（getTopLists 及别名归一后）。 */
+    val hasCharts: Boolean = false,
+    /** fix232 是否有推荐歌单通道（getRecommendSheetsByTag 等）。 */
+    val hasPlaylists: Boolean = false,
 )
 
 /**

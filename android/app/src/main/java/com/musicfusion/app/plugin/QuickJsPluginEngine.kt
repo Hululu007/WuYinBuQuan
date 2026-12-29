@@ -197,6 +197,8 @@ class QuickJsPluginEngine(
               version: safe(() => p.version || "0.0.0", "0.0.0"),
               author: safe(() => p.author || null, null),
               hasSearch: hasFn("search"),
+              hasCharts: hasFn("getTopLists"),
+              hasPlaylists: hasFn("getRecommendSheetsByTag"),
               hasPlay: hasFn("getMediaSource"),
               hasLyric: hasFn("getLyric"),
               hasMv: hasFn("mvSearch") || hasFn("mvUrl") ||
@@ -296,6 +298,8 @@ class QuickJsPluginEngine(
             hasMvRecommend = m.optBoolean("hasMvRecommend") ||
                 isMvMusicPlatform(platform),
             hasMvUrl = m.optBoolean("hasMvUrl"),
+            hasCharts = m.optBoolean("hasCharts"),
+            hasPlaylists = m.optBoolean("hasPlaylists"),
         )
         // fix89 导入时 id 未知：manifest 确定后按真实 id 读本地
         // userVariables 更新 env（getter/getUserVariables 同源）。

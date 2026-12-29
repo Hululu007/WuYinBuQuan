@@ -223,6 +223,26 @@ class PlayerViewModel(
     /** fix200 MV 直播歌词 Job：按 MV 歌名/歌手在线匹配，取不到不显示。 */
     private var mvLyricJob: Job? = null
     private var mvLyricKey: String? = null // fix221 同 MV 不重复取消重匹配
+    private var mvLyricLastAttemptAtMs = 0L
+
+    /**
+     * fix232 MV 桌面歌词补匹配：旧口径起播时只试两轮，
+     * 未命中便整首放弃；回发现页胶囊开桌面歌词也不再
+     * 触发，只显歌名。现开桌面歌词时、以及 MV 播放中
+     * 歌词仍空每 20 秒，自动补匹配一轮（同 MV 在途
+     * 不重复、已有歌词不重跑）。
+     */
+    fun ensureMvDesktopLyric() {
+        if (!mvDirect) return
+        val st = _state.value
+        if (st.title.isBlank() || st.lyricLines.isNotEmpty()) return
+        if (mvLyricJob?.isActive == true) return
+        mvLyricKey = null // 强制新一轮，不被同歌去重挡住
+        loadMvLyric(st.title, st.artistText,
+            detailPlugin?.manifest?.name ?: "",
+            directPlugin = detailPlugin,
+            directCandidate = detailCandidate)
+    }
 
     /**
      * fix200 MV 直播（与当前听歌无关）接管前清旧歌词：旧实现只换
@@ -268,6 +288,7 @@ class PlayerViewModel(
         val key = title + "|" + artistText
         if (mvLyricKey == key && mvLyricJob?.isActive == true) return
         mvLyricKey = key
+        mvLyricLastAttemptAtMs = System.currentTimeMillis()
         mvLyricJob?.cancel()
         // fix207 诊断状态：匹配中明示（桌面歌词/歌词区可见），
         // 不再只有歌名让人猜是失败还是没开始
@@ -2133,6 +2154,14 @@ class PlayerViewModel(
                 }
                 PlaybackService.setCurrentLyricLine(
                     st.lyricLines.getOrNull(lineIndex)?.text ?: "")
+                // fix232 MV 播放中歌词仍空：20 秒补匹配一轮，
+                // 回发现页开桌面歌词即有同步歌词
+                if (mvDirect && st.lyricLines.isEmpty() &&
+                    mvLyricJob?.isActive != true &&
+                    System.currentTimeMillis() -
+                        mvLyricLastAttemptAtMs > 20_000L) {
+                    ensureMvDesktopLyric()
+                }
                 // fix226 切后台再回前台歌词没了自愈：后台期间
                 // 歌词加载失败/被取消后状态停在空行，回前台
                 // 无人重试。播放中空歌词每 10s 自动重拉，

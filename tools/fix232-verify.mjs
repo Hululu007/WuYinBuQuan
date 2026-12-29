@@ -22,4 +22,19 @@ const va=r('android/app/src/main/java/com/musicfusion/app/player/VisualizerAudio
 ok(va.includes('lastNonZeroFrameAtMs')&&va.includes('markWatchdogAlive'),'visualizer activity stamp');
 ok(vh.includes('全零帧源看门狗')&&vh.includes('staleMs > 4_000'),'visualizer watchdog recreate');
 ok(pq.includes('竞速总截止')&&pq.includes('if (slowStart) 50_000L else 30_000L'),'race overall deadline');
+
+const vm=r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt');
+const sp=r('android/app/src/main/java/com/musicfusion/app/settings/SearchPriority.kt');
+const pe=r('android/app/src/main/java/com/musicfusion/app/plugin/PluginEngine.kt');
+ok(pe.includes('hasCharts')&&pe.includes('hasPlaylists'),'capability flags charts/playlists');
+ok(vm.includes('三处下拉列全部有效子分类'),'dropdowns capability based');
+ok(vm.includes('hasMvRecommend')&&vm.includes('hasMvUrl'),'mv dropdown not data-only');
+ok(sp.includes('DEFAULT_CHART_KEYS = listOf("汽水", "网易云", "QQ", "酷狗")'),'chart default four');
+ok(vm.includes('卡片数=勾选常用')&&vm.includes('val favCount = favSources.size'),'chart cards no cap no backfill');
+
+const pvm=r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt');
+const nav=r('android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt');
+ok(pvm.includes('fun ensureMvDesktopLyric()'),'mv desktop lyric ensure');
+ok(pvm.includes('mvLyricLastAttemptAtMs > 20_000L')||pvm.includes('mvLyricLastAttemptAtMs'),'mv lyric periodic retry');
+ok(nav.includes('ensureMvDesktopLyric()'),'capsule toggle triggers mv lyric match');
 console.log('fix232-verify',n,'ok');

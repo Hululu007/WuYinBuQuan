@@ -25,7 +25,7 @@ ok(priority.includes(
   "默认六平台用户指定顺序");
 ok(!priority.split("object ChartPriority")[1].includes('"B站"'),
   "榜单默认无 B站（与搜索常用区分）");
-ok(priority.includes("CHART_MAX = 6"), "榜单默认三行 6 卡补位");
+ok(priority.includes('DEFAULT_CHART_KEYS = listOf("汽水", "网易云", "QQ", "酷狗")'), "fix232榜单默认4卡");
 ok(priority.includes('"网易云", "汽水", "QQ", "酷狗"'),
   "fix106 搜索常用默认序未被混改");
 
@@ -38,8 +38,8 @@ ok(store.includes("chartFavoritePlugins") &&
 const vm = read(base + "ui/viewmodel/DiscoverViewModel.kt");
 ok(vm.includes("ChartPriority") && vm.includes("chartFavs"),
   "榜单墙按常用过滤排序");
-ok(vm.includes("chartPlugins = ordered"),
-  "下拉仍列全部有资源平台");
+ok(vm.includes("hasCharts"),
+  "fix232下拉按能力列全部有效子分类");
 ok(vm.includes("chartFavChanged") && vm.includes("loadOnlineSection()"),
   "设置变更立即重排榜单墙");
 ok(vm.includes("chartSources.take(120)") && vm.includes("chartFavoriteCount"), "fix151缓存存全部榜单源+常用数");
@@ -59,7 +59,7 @@ ok(mine.includes("常用插件（搜索优先）") &&
 const test = read(
   "android/app/src/test/java/com/musicfusion/app/settings/" +
   "SearchPriorityTest.kt");
-ok(test.includes("chartDefaultSixInUserOrder") &&
+ok(test.includes("chartDefaultFourInUserOrder") &&
   test.includes("chartCustomOrderNoCap"),
   "单测覆盖默认序与自定义不限数量");
 

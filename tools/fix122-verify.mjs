@@ -11,7 +11,7 @@ const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 ok(read("android/app/build.gradle.kts").includes('?: "0.5.52"'), "version 0.5.1");
 const s = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 ok(s.includes("chartPlaceholderCount"), "占位计数");
-ok(s.includes("6 - visibleChartCards.size"), "未满6占位补齐");
+ok(s.includes("minOf(4, state.chartFavoriteCount"), "fix232未满4占位补齐");
 ok(s.includes("榜单加载中…"), "加载中明示");
 ok(s.includes("state.chartsLoading"), "仅加载中占位");
 console.log(`fix122 verify ${n} checks passed`);

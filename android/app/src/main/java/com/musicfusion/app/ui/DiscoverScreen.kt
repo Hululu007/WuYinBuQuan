@@ -573,13 +573,15 @@ fun DiscoverScreen(
             chartsExpanded -> state.chartCards
             else -> state.chartCards.take(state.chartFavoriteCount)
         }
-        // fix122 默认6卡加载占位：逐个到达上屏期间未凑满6卡
-        // 先占位明示加载中（真机曾2卡→4卡跳变像丢卡），
-        // 到达即按常用序补齐、占位逐个消失；展开/单平台不占位
+        // fix232 卡片占位按已显示常用数补到默认 4 卡
+        // （勾选更多时到达即显，占位不超默认数防跳版）；
+        // 展开/单平台不占位
         val chartPlaceholderCount =
             if (state.selectedOnlinePlugin == null && !chartsExpanded &&
                 state.chartsLoading)
-                (6 - visibleChartCards.size).coerceAtLeast(0)
+                (minOf(4, state.chartFavoriteCount
+                    .coerceAtLeast(4)) -
+                    visibleChartCards.size).coerceAtLeast(0)
             else 0
         val showMoreChartsButton =
             state.selectedOnlinePlugin == null &&
@@ -887,7 +889,13 @@ fun DiscoverScreen(
                             )
                             if (state.mvRecommendations.isEmpty()) {
                                 Text(
-                                    "正在加载各平台 MV 推荐…",
+                                    // fix232 选中只有单曲 MV
+                                    // 通道、无推荐列表的平台
+                                    // 如实明示，不假装加载中
+                                    if (state.mvsLoading)
+                                        "正在加载各平台 MV 推荐…"
+                                    else "该平台暂无 MV 推荐列表" +
+                                        "（单曲 MV 仍可搜）",
                                     fontSize = tokens.bodySize,
                                     color = tokens.onSurfaceMuted,
                                 )

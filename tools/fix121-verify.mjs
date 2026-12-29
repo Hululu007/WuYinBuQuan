@@ -17,7 +17,7 @@ ok((sp.match(/bestDefaultMatch\(names, key\)/g) || []).length === 2,
   "搜索常用与榜单常用同口径");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
 ok(vm.includes("补位到6卡"), "常用无榜单补位到6卡");
-ok(vm.includes("chartFavoritesCustomized") && vm.includes("CHART_MAX"),
+ok(vm.includes("chartFavoritesCustomized") && vm.includes("favSources.size"),
   "自定义不补位/封顶6");
 ok(vm.includes('cards("charts").take(6)'), "缓存恢复不滤补位卡");
 const screen = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");

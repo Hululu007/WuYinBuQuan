@@ -422,12 +422,25 @@ class DiscoverViewModel(
                 pluginResourceLabels = plugins.associate {
                     it.manifest.name to it.manifest.resourceLabels() },
                 selectedOnlinePlugin = null,
-                playlistPlugins = plSources.map { (pl, _) ->
-                    pl.manifest.name }.distinct(),
-                chartPlugins = chSources.map { (pl, _) ->
-                    pl.manifest.name }.distinct(),
-                mvSectionPlugins = mvSrc.map { (pl, _) ->
-                    pl.manifest.name }.distinct(),
+                // fix232 缓存套用下拉同样按能力列全部有效
+                // 子分类，不只列缓存卡来源
+                playlistPlugins = plugins
+                    .filter { it.manifest.hasPlaylists }
+                    .map { it.manifest.name },
+                chartPlugins = plugins
+                    .filter { it.manifest.hasCharts }
+                    .map { it.manifest.name },
+                mvSectionPlugins = plugins
+                    .filter {
+                        it.manifest.hasMvRecommend ||
+                            it.manifest.hasMvUrl ||
+                            com.musicfusion.app.plugin
+                                .PluginCapability.MV in
+                                it.manifest.capabilities ||
+                            it.manifest.supportedSearchTypes
+                                .any { t -> t == "mv" || t == "video" }
+                    }
+                    .map { it.manifest.name },
                 playlistTags = emptyList(), selectedTagIndex = -1,
                 playlistsHasMore = false,
                 playlistsLoading = false, chartsLoading = false,
@@ -438,8 +451,16 @@ class DiscoverViewModel(
                     playlistCardUi(i, pl, sh) },
                 chartCards = chSources.mapIndexed { i, (pl, c) ->
                     chartCardUi(i, pl, c) },
-                chartFavoriteCount = root.optInt("chartFavoriteCount")
-                    .coerceIn(0, chSources.size),
+                // fix232 按当前卡片常用设置重算（旧缓存 6 卡
+                // 口径不带入默认 4 卡）
+                chartFavoriteCount = com.musicfusion.app.settings
+                    .ChartPriority.effectiveFavorites(
+                        plugins.map { it.manifest.name },
+                        sourceSettings.chartFavoritePlugins,
+                        sourceSettings.chartFavoritesCustomized,
+                    ).count { fav ->
+                        chSources.any { (pl, _) ->
+                            pl.manifest.name == fav } },
                 mvRecommendations = mvSrc.mapIndexed { i, (pl, m) ->
                     mvCardUi(i, pl, m) },
             )
@@ -688,6 +709,29 @@ class DiscoverViewModel(
         _state.update {
             it.copy(
                 onlinePlugins = priorityPlugins.map { p -> p.manifest.name },
+                // fix232 三处下拉列全部有效子分类（按能力枚举，
+                // 别名归一后探测），与本轮是否有数据、与榜单
+                // 卡片显示设置独立：MV 下拉旧口径只列本轮返回
+                // 推荐的插件（只剩网易云），误判其余 MV 插件
+                // 不存在；实际酷狗/汽水/QQ/音悦台等有 MV 取链/
+                // 搜索通道，只是无推荐列表通道本轮无卡。
+                playlistPlugins = priorityPlugins
+                    .filter { it.manifest.hasPlaylists }
+                    .map { it.manifest.name },
+                chartPlugins = priorityPlugins
+                    .filter { it.manifest.hasCharts }
+                    .map { it.manifest.name },
+                mvSectionPlugins = priorityPlugins
+                    .filter {
+                        it.manifest.hasMvRecommend ||
+                            it.manifest.hasMvUrl ||
+                            com.musicfusion.app.plugin
+                                .PluginCapability.MV in
+                                it.manifest.capabilities ||
+                            it.manifest.supportedSearchTypes
+                                .any { t -> t == "mv" || t == "video" }
+                    }
+                    .map { it.manifest.name },
                 pluginResourceLabels = priorityPlugins.associate {
                     it.manifest.name to it.manifest.resourceLabels() },
                 selectedOnlinePlugin = selected?.manifest?.name,
@@ -823,37 +867,20 @@ class DiscoverViewModel(
                                         // 亦然，修设置勾 6 个发现只出
                                         // 4 卡不一致）；勾选超过 6 个
                                         // 全显示，取消全部则 0 卡。
-                                        val favCount = when {
-                                            sourceSettings
-                                                .chartFavoritesCustomized &&
-                                                chartFavs.isEmpty() -> 0
-                                            !commonFirst -> minOf(
-                                                com.musicfusion.app.settings
-                                                    .ChartPriority.CHART_MAX,
-                                                chartSources.size)
-                                            else -> maxOf(
-                                                favSources.size,
-                                                minOf(
-                                                    com.musicfusion.app
-                                                        .settings
-                                                        .ChartPriority
-                                                        .CHART_MAX,
-                                                    chartSources.size))
-                                        }
+                                        // fix232 卡片数=勾选常用
+                                        // 实际有榜单数，无上限、
+                                        // 不补位到固定数（默认
+                                        // 4 个，勾多少显多少，
+                                        // 取消全部 0 卡）
+                                        val favCount = favSources.size
                                         val fresh = chartSources
                                             .mapIndexed { i, (pl, c) ->
                                                 chartCardUi(i, pl, c)
                                             }
                                         _state.update {
                                             it.copy(
-                                                // fix105 只列有榜单资源的插件
-                                                chartPlugins = ordered
-                                                    .filter { (_, cs) ->
-                                                        cs.isNotEmpty()
-                                                    }
-                                                    .map { (pl, _) ->
-                                                        pl.manifest.name
-                                                    },
+                                                // fix232 下拉按能力列全，
+                                                // 不被本轮有数据名单覆盖
                                                 // 加载中保缓存防闪空；
                                                 // 拉完为空（常用全取消/
                                                 // 无榜单）如实清空
@@ -943,13 +970,6 @@ class DiscoverViewModel(
                                             }
                                         _state.update {
                                             it.copy(
-                                                playlistPlugins = ordered
-                                                    .filter { (_, ss) ->
-                                                        ss.isNotEmpty()
-                                                    }
-                                                    .map { (pl, _) ->
-                                                        pl.manifest.name
-                                                    },
                                                 playlistTags = emptyList(),
                                                 selectedTagIndex = -1,
                                                 playlistsHasMore = false,
@@ -1020,13 +1040,6 @@ class DiscoverViewModel(
                                             }
                                         _state.update {
                                             it.copy(
-                                                mvSectionPlugins = ordered
-                                                    .filter { (_, ms) ->
-                                                        ms.isNotEmpty()
-                                                    }
-                                                    .map { (pl, _) ->
-                                                        pl.manifest.name
-                                                    },
                                                 mvRecommendations =
                                                     fresh.ifEmpty {
                                                         it.mvRecommendations

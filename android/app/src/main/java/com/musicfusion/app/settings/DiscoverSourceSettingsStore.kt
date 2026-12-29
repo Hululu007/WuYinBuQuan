@@ -76,18 +76,10 @@ class DiscoverSourceSettingsStore(
                 ?.let { it + listOf("LOCAL", "NAS", "ONLINE").filter { k -> k !in it } }
                 ?: listOf("LOCAL", "NAS", "ONLINE"),
         )
-        // fix231 统一一份全局常用：旧榜单常用已自定义时以它为准
-        // 同步到搜索/推荐歌单/MV推荐/榜单，保存与发现页一致；
-        // 只有搜索常用自定义时反向同步榜单。
-        val unified = when {
-            loaded.chartFavoritesCustomized -> loaded.copy(
-                favoritePlugins = loaded.chartFavoritePlugins,
-                favoritesCustomized = true)
-            loaded.favoritesCustomized -> loaded.copy(
-                chartFavoritePlugins = loaded.favoritePlugins,
-                chartFavoritesCustomized = true)
-            else -> loaded
-        }
+        // fix232 榜单卡片常用与全局常用独立设置（下拉列全部
+        // 有效子分类、卡片默认 4 个可勾选增删无上限），
+        // 不再互相覆盖同步；各自保存各自生效。
+        val unified = loaded
         if (!userChanged) {
             _state.value = if (unified.anyVisible) unified
                 else DiscoverSourceSettings()

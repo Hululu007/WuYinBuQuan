@@ -79,18 +79,19 @@ object SearchPriority {
  * 设置›界面与导航可勾选+拖放自定义（fix123 移入），恢复默认清自定义。
  */
 object ChartPriority {
-    /** 默认榜单常用匹配词（按序，插件名包含即命中，每词取首个）。 */
-    // fix231 与全局常用同名单同序
-    val DEFAULT_CHART_KEYS = SearchPriority.DEFAULT_FAVORITE_KEYS
-
-    /** 榜单墙上限：三行 6 个。 */
-    const val CHART_MAX = 6
+    /** 默认榜单卡片常用匹配词（按序，每词取首个）。
+     * fix232 用户定：默认卡片只显示汽水/网易云/QQ/酷狗
+     * 4 个（真机榜单有效子分类就这 4 个有数据），与全局
+     * 常用 6 个、与榜单下拉全部有效子分类独立设置；
+     * 其余平台可在设置勾选加入卡片显示，数量无上限、
+     * 拖放自定义顺序。 */
+    val DEFAULT_CHART_KEYS = listOf("汽水", "网易云", "QQ", "酷狗")
 
     /** 未自定义时按默认词从已装插件名里挑（保持默认序）。 */
     fun defaultFavorites(names: List<String>): List<String> =
         DEFAULT_CHART_KEYS.mapNotNull { key ->
             bestDefaultMatch(names, key)
-        }.distinct().take(CHART_MAX)
+        }.distinct()
 
     /** 生效名单：自定义用用户名单（过滤已卸载、去重、不限数量）。 */
     fun effectiveFavorites(

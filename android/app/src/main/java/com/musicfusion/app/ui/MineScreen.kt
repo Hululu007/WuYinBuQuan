@@ -971,9 +971,9 @@ fun MineScreen(
                     ) { expandChartFav = !expandChartFav }
                     if (expandChartFav) {
                     Text(
-                        "发现页榜单按此顺序优先显示（默认三行 6 个，" +
-                            "勾选更多全显示，无榜单的常用自动补位）；" +
-                            "长按拖放调整顺序，与全局常用同步。",
+                        "发现页榜单卡片按此顺序显示（默认汽水/网易云/" +
+                            "QQ/酷狗 4 个，可勾选其余平台加入、无上限）；" +
+                            "长按拖放调整顺序，与下拉和全局常用独立。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
@@ -4011,22 +4011,19 @@ private fun FavoritePluginsEditor(
     emptyText = "暂无可搜索插件，导入后可在此勾选常用",
     searchLabel = "搜索插件加入常用",
     onSave = { list ->
-        // fix231 一份全局常用：搜索/推荐/MV/榜单/插件清单同步
+        // fix232 全局常用只管搜索/推荐/MV优先序，榜单卡片
+        // 常用独立设置不随之改
         onChange(settings.copy(
-            favoritePlugins = list, favoritesCustomized = true,
-            chartFavoritePlugins = list,
-            chartFavoritesCustomized = true))
+            favoritePlugins = list, favoritesCustomized = true))
     },
     onReset = {
         onChange(settings.copy(
             favoritePlugins = emptyList(),
-            favoritesCustomized = false,
-            chartFavoritePlugins = emptyList(),
-            chartFavoritesCustomized = false))
+            favoritesCustomized = false))
     },
 )
 
-/** fix107 榜单常用平台编辑器（fix231 与全局常用同一份名单）。 */
+/** fix107 榜单卡片常用编辑器（fix232 与全局常用/下拉独立）。 */
 @Composable
 private fun ChartFavoritesEditor(
     names: List<String>,
@@ -4048,15 +4045,12 @@ private fun ChartFavoritesEditor(
     onSave = { list ->
         onChange(settings.copy(
             chartFavoritePlugins = list,
-            chartFavoritesCustomized = true,
-            favoritePlugins = list, favoritesCustomized = true))
+            chartFavoritesCustomized = true))
     },
     onReset = {
         onChange(settings.copy(
             chartFavoritePlugins = emptyList(),
-            chartFavoritesCustomized = false,
-            favoritePlugins = emptyList(),
-            favoritesCustomized = false))
+            chartFavoritesCustomized = false))
     },
 )
 

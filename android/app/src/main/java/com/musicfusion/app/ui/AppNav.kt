@@ -2034,6 +2034,11 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     mineMessage = "电视端请用环境模式大字歌词"
                 } else {
                     desktopLyricOn = !desktopLyricOn
+                    // fix232 开桌面歌词时 MV 歌词未匹配到
+                    // 立即补匹配，不只显歌名
+                    if (desktopLyricOn)
+                        container.playerViewModel
+                            .ensureMvDesktopLyric()
                 }
             },
             transparentBackground = transparent,

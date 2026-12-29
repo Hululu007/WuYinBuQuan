@@ -79,10 +79,10 @@ ok(store.includes("unexpected end of stream") && store.includes("for (attempt in
 
 // 子分类下拉：空资源过滤 + 下拉内搜索
 const vm = read(ui + "viewmodel/DiscoverViewModel.kt");
-ok(vm.includes("chartPlugins = ordered") &&
-  vm.includes("playlistPlugins = ordered") &&
-  vm.includes("mvSectionPlugins = ordered"),
-  "三段下拉只列有资源插件");
+ok(vm.includes("hasCharts") &&
+  vm.includes("hasPlaylists") &&
+  vm.includes("hasMvRecommend"),
+  "fix232三段下拉按能力列全部有效子分类");
 ok(discover.includes("搜索平台") && discover.includes("无匹配平台") &&
   discover.includes("state.playlistPlugins") &&
   discover.includes("state.mvSectionPlugins") &&
