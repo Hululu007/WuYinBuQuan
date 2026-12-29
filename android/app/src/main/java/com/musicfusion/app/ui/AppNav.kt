@@ -417,6 +417,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         mutableStateOf<String?>(null)
     }
     var wizardRestoreDoneNonce by remember { mutableStateOf(0) }
+    // fix233 向导还原/结束自动连 NAS 同步：成功后置位防重复同步，
+    // 进行中闩锁防还原同步与结束同步并发两路
+    var wizardAutoSynced by rememberSaveable { mutableStateOf(false) }
+    var wizardAutoSyncInFlight by remember { mutableStateOf(false) }
     var pluginSyncHints by remember { mutableStateOf<List<String>>(emptyList()) }
     var pluginUpdatableCount by remember { mutableStateOf(0) }
     val scope = container.appScope
@@ -1215,20 +1219,26 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 }
                 container.discoverViewModel.refreshSources()
                 val importNote = pluginBackupImportMessage(result)
-                if (oneKeyRestorePending) {
-                    oneKeyRestorePending = false
-                    // fix133 一键还原合并清单：本地导入新增/覆盖/
-                    // 失败 + 服务器同步上行/下行/待人工确认冲突
-                    if (container.syncManager.isConnected) {
-                        mineMessage = "本地备份已合并，正在与服务器同步…"
-                        importNote + "；服务器" + syncResultMessage(
-                            container.syncManager.syncNow())
-                    } else {
-                        importNote + "；未连接服务器，仅本地还原" +
-                            "（连接后可在备份与还原里再同步合并）"
+                // fix233 还原后自动连 NAS 并同步（旧口径只有一键
+                // 还原同步，向导还原只存配置不刷新三态不同步，
+                // 歌单/收藏要手动点立即同步才回来）：三入口同口径
+                if (oneKeyRestorePending) oneKeyRestorePending = false
+                if (container.syncManager.isConnected) {
+                    mineMessage = "本地备份已合并，正在与服务器同步…"
+                    if (wizardRestorePending) {
+                        wizardRestoreMessage =
+                            "备份已还原，正在自动连接NAS服务器并同步…"
                     }
+                    container.syncManager.refreshNasState()
+                    val syncResult = container.syncManager.syncNow()
+                    if (syncResult is SyncResult.Success) {
+                        wizardAutoSynced = true
+                    }
+                    importNote + "；服务器" +
+                        syncResultMessage(syncResult)
                 } else {
-                    importNote
+                    importNote + "；未连接服务器，仅本地还原" +
+                        "（连接后可在备份与还原里再同步合并）"
                 }
             }.getOrElse { "备份导入失败：${it.message ?: "未知错误"}" }
             mineMessage = restoreResult
@@ -1259,9 +1269,35 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         .collectAsState(initial = "loading")
     var wizardOpen by rememberSaveable { mutableStateOf(false) }
     var wizardDismissed by rememberSaveable { mutableStateOf(false) }
+    // fix233 向导步数上提 AppNav：去设置手动操作时挂起向导
+    // （不 finish），返回继续同一步，不丢进度
+    var wizardStep by rememberSaveable { mutableStateOf(0) }
+    var wizardSuspended by rememberSaveable { mutableStateOf(false) }
+    // fix233 向导结束自动用还原/已连接配置连 NAS 同步一次：
+    // 还原时已同步成功不重复，未连配置不触发
+    val launchWizardAutoSync: () -> Unit = {
+        if (container.syncManager.isConnected &&
+            !wizardAutoSyncInFlight && !wizardAutoSynced
+        ) {
+            wizardAutoSyncInFlight = true
+            scope.launch {
+                mineMessage = "正在自动连接NAS服务器并同步…"
+                container.syncManager.refreshNasState()
+                val syncResult = container.syncManager.syncNow()
+                if (syncResult is SyncResult.Success) {
+                    wizardAutoSynced = true
+                }
+                mineMessage = syncResultMessage(syncResult)
+                wizardAutoSyncInFlight = false
+            }
+        }
+    }
     val finishWizard: () -> Unit = {
         wizardOpen = false
+        wizardSuspended = false
+        wizardStep = 0
         wizardDismissed = true
+        launchWizardAutoSync()
         // fix141 向导完成/跳过落「设置」页：本地包批量导入等
         // 进度提示（mineMessage）只在设置页显示，用户能看到
         // 导入进度与结果，不再停在发现页干等
@@ -1273,7 +1309,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             }
         }
     }
-    val showWizard = !wizardDismissed &&
+    val showWizard = !wizardDismissed && !wizardSuspended &&
         (wizardOpen ||
             (wizardDoneValue == null && installedPluginCount == 0))
     if (showWizard) {
@@ -1286,6 +1322,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             pluginCount = installedPluginCount.coerceAtLeast(0),
             restoreMessage = wizardRestoreMessage,
             restoreDoneNonce = wizardRestoreDoneNonce,
+            step = wizardStep,
+            onStepChange = { wizardStep = it },
             onSceneChange = { scene ->
                 // fix179 场景只启用全包内置模块不下载；
                 // 启用失败回退听歌模式可重试
@@ -1341,13 +1379,16 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             onThemeStyleChange = applyThemeWithBinding,
             onThemeModeChange = container.themeStore::setThemeMode,
             onGoNasSettings = {
-                // 登录暂指路现有 NAS 服务器设置（云同步下一批）
-                finishWizard()
+                // fix233 去设置登录不关向导：挂起保留步数，
+                // 底栏「返回新手向导继续下一步」回同一步
+                wizardOpen = true
+                wizardSuspended = true
                 current = Tab.MINE
                 highlightNasNonce++
             },
             onGoPluginSettings = {
-                finishWizard()
+                wizardOpen = true
+                wizardSuspended = true
                 current = Tab.MINE
                 highlightPluginsNonce++
             },
@@ -1370,6 +1411,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             },
             onFinish = finishWizard,
         )
+    }
+
+    // fix233 向导挂起在设置页时系统返回回向导同一步
+    BackHandler(enabled = wizardSuspended && !wizardDismissed &&
+        current == Tab.MINE && !playerExpanded) {
+        wizardSuspended = false
     }
 
     // K 歌麦克风权限：授权后开麦（USB 麦优先，见 karaoke/MicCapture.kt）
@@ -2050,6 +2097,28 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         containerColor = Color.Transparent,
         bottomBar = {
             Column {
+                // fix233 向导去设置手动操作后一键回向导继续下一步
+                if (wizardSuspended && !wizardDismissed) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .background(tokens.primary.copy(alpha = 0.14f))
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = { wizardSuspended = false },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                "返回新手向导继续下一步 ›",
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        TextButton(onClick = finishWizard) {
+                            Text("放弃向导")
+                        }
+                    }
+                }
                 // fix194 改保存位置后一键返回原下载弹窗继续
                 (downloadReturn?.track?.title
                     ?: downloadReturnMv?.title)?.let { backTitle ->
@@ -3914,6 +3983,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         },
                         onOpenWizard = {
                             wizardDismissed = false
+                            wizardSuspended = false
+                            wizardStep = 0
+                            wizardAutoSynced = false
                             wizardOpen = true
                         },
                         onOpenVisualizer = {

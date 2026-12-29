@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.52"')&&read("android/app/build.gradle.kts").includes("?: 552000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.53"')&&read("android/app/build.gradle.kts").includes("?: 553000"),"version 0.5.6/548000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(sp.includes('"十项全能"'),"开屏十项全能趣味文案");
 ok(sp.includes("搜听歌曲/电台、看MV、K歌、演奏、"),"开屏功能简介");

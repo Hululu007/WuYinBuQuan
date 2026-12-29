@@ -198,6 +198,9 @@ fun OnboardingWizardDialog(
     restoreMessage: String? = null,
     /** fix218 还原成功信号：递增即自动进下一步/摘要。 */
     restoreDoneNonce: Int = 0,
+    /** fix233 步数由 AppNav 持有：去设置挂起返回不丢步。 */
+    step: Int = 0,
+    onStepChange: (Int) -> Unit = {},
     onSceneChange: (WizardScene) -> Unit,
     onModuleToggle: (String, Boolean) -> Unit = { _, _ -> },
     onDiscoverSourceChange: (DiscoverSourceSettings) -> Unit,
@@ -216,7 +219,6 @@ fun OnboardingWizardDialog(
     onFinish: () -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
-    var step by rememberSaveable { mutableStateOf(0) }
     var sceneName by rememberSaveable {
         mutableStateOf(WizardScene.fromNav(navSettings).name)
     }
@@ -226,7 +228,7 @@ fun OnboardingWizardDialog(
     // fix218 还原成功自动继续：来源步进主题步，NAS/备份步
     // 进配置摘要；失败不发信号，留在本步看结果可重试
     LaunchedEffect(restoreDoneNonce) {
-        if (restoreDoneNonce > 0 && step < lastStep) step++
+        if (restoreDoneNonce > 0 && step < lastStep) onStepChange(step + 1)
     }
     AlertDialog(
         // 点外部/返回键等同跳过保留默认，不再自动弹
@@ -306,7 +308,7 @@ fun OnboardingWizardDialog(
         },
         confirmButton = {
             if (step < lastStep) {
-                TextButton(onClick = { step++ }) { Text("下一步") }
+                TextButton(onClick = { onStepChange(step + 1) }) { Text("下一步") }
             } else {
                 TextButton(onClick = onFinish) { Text("开始使用") }
             }
@@ -314,13 +316,13 @@ fun OnboardingWizardDialog(
         dismissButton = {
             Row {
                 if (step > 0) {
-                    TextButton(onClick = { step-- }) {
+                    TextButton(onClick = { onStepChange(step - 1) }) {
                         Text("上一步")
                     }
                 }
                 if (step < lastStep) {
                     // 每步可跳过保留默认：本步不改直接进下一步
-                    TextButton(onClick = { step++ }) {
+                    TextButton(onClick = { onStepChange(step + 1) }) {
                         Text("跳过本步")
                     }
                 }

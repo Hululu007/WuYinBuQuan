@@ -1,0 +1,17 @@
+import fs from 'node:fs';
+const r=p=>fs.readFileSync(p,'utf8');
+const nav=r('android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt');
+const wiz=r('android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt');
+const b=r('android/app/build.gradle.kts'); const s=r('server/src/version.ts');
+let n=0; const ok=(c,m)=>{n++; if(!c){console.error('FAIL',m);process.exit(1)}};
+ok(b.includes('?: "0.5.53"')&&b.includes('?: 553000'),'version');
+ok(s.includes('"0.5.53"')&&s.includes('"fix233"'),'server version');
+ok(nav.includes('备份已还原，正在自动连接NAS服务器并同步'),'wizard restore auto sync message');
+ok(nav.includes('container.syncManager.refreshNasState()')&&nav.includes('wizardAutoSynced = true'),'restore refresh+sync');
+ok(!nav.includes('if (oneKeyRestorePending) {\n                    oneKeyRestorePending = false'),'sync not one-key only');
+ok(nav.includes('val launchWizardAutoSync')&&nav.includes('launchWizardAutoSync()'),'finish auto sync');
+ok(nav.includes('wizardSuspended = true')&&!nav.includes('onGoNasSettings = {\n                // 登录暂指路'),'go settings suspends not finish');
+ok(nav.includes('返回新手向导继续下一步'),'return bar');
+ok(nav.includes('wizardStep')&&wiz.includes('onStepChange'),'step hoisted');
+ok(!wiz.includes('step++')&&!wiz.includes('step--'),'no local step mutation');
+console.log('fix233-verify',n,'ok');

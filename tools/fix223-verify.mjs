@@ -13,6 +13,6 @@ ok(q.includes('插件 Error 不穿出崩进程'),'throwable guard');
 ok(vm.includes('直查与跨插件竞速并行'),'mv lyric parallel');
 ok(vm.includes('keepMvLyric'),'mv lyric keep alive');
 ok(vm.includes('racePlugins'),'mv lyric top16');
-ok(b.includes('?: "0.5.52"')&&b.includes('?: 552000'),'version');
-ok(s.includes('"0.5.52"')&&s.includes('"fix232"'),'server version');
+ok(b.includes('?: "0.5.53"')&&b.includes('?: 553000'),'version');
+ok(s.includes('"0.5.53"')&&s.includes('"fix233"'),'server version');
 console.log('fix223-verify',n,'ok');

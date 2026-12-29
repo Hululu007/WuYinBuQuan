@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.52"')&&read("android/app/build.gradle.kts").includes("?: 552000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.53"')&&read("android/app/build.gradle.kts").includes("?: 553000"),"version 0.5.6/548000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 const idx=x=>sp.indexOf(x);
 ok(idx("logo_splash")<idx('listOf("宫"')&&idx('listOf("宫"')<idx('listOf("五", "音", "不", "全")')&&idx('listOf("五", "音", "不", "全")')<idx('"十项全能", fontSize')&&idx('"十项全能", fontSize')<idx('listOf("发现", "MV"'),"按上下顺序Logo五音不全逐字十项全能胶囊依次加载");
