@@ -783,7 +783,12 @@ class AppContainer(context: Context) {
         if (tracks.isEmpty()) return false
         val start = tracks.indexOfFirst { it.recordingId == startId }
         if (start < 0 && !fallbackToFirst) return false
-        playerViewModel.playQueue(tracks, if (start >= 0) start else 0)
+        // fix237 播放全部（fallbackToFirst）关联顺序方式，
+        // 防单曲循环/随机残留；单曲点播不改方式
+        playerViewModel.playQueue(tracks, if (start >= 0) start else 0,
+            if (fallbackToFirst)
+                com.musicfusion.app.player.PlayOrder.SEQUENTIAL
+            else null)
         return true
     }
 

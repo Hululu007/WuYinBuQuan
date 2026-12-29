@@ -16,4 +16,8 @@ ok(h.includes('版权试听无法播放，已自动跳到下一首'),'trial noti
 const t=q.slice(q.indexOf('private fun tryNextSourceOrTrack'),q.indexOf('private fun handleAllSourcesFailed'));
 ok(t.includes('handleAllSourcesFailed(track,'),'exhausted routes to skip');
 ok(!q.includes('consecutiveTrialSkips'),'counter renamed');
+const ac=r('android/app/src/main/java/com/musicfusion/app/AppContainer.kt');
+ok(ac.includes('if (fallbackToFirst)')&&ac.includes('PlayOrder.SEQUENTIAL'),'local play-all sequential');
+const nav=r('android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt');
+ok(nav.includes('PlayOrder.SHUFFLE')&&nav.includes('PlayOrder.SEQUENTIAL'),'online play-all sequential');
 console.log('fix237-verify',n,'ok');
