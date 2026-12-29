@@ -15,6 +15,6 @@ ok((mine.match(/max = Int\.MAX_VALUE/g)||[]).length>=2,'editors unlimited');
 ok(mine.includes('全局常用优先（长按拖放排序')&&mine.includes('设为常用优先'),'plugin list drag global + per-plugin set common');
 ok((mine.match(/chartFavoritePlugins = list/g)||[]).length>=1&&(mine.match(/favoritePlugins = list/g)||[]).length>=1,'both editors save own list');
 ok(vm.includes('val favCount = favSources.size'),'fix232 chart cards ticked count no cap');
-ok(b.includes('?: "0.5.54"')&&b.includes('?: 554000'),'version');
-ok(s.includes('"0.5.54"')&&s.includes('"fix234"'),'server version');
+ok(b.includes('?: "0.5.55"')&&b.includes('?: 555000'),'version');
+ok(s.includes('"0.5.55"')&&s.includes('"fix235"'),'server version');
 console.log('fix231-verify',n,'ok');

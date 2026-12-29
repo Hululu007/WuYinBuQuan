@@ -1541,7 +1541,10 @@ class PlayerViewModel(
         mvDirect = true
         clearLyricForMvDirect()
         queue.pause()
+        // fix235 exitMv 会清 mvDirect，直播接管须恢复，
+        // 否则歌词匹配/桌面歌词补匹配全被 !mvDirect 判死
         if (_state.value.mvState.mode != MvMode.AUDIO) exitMv()
+        mvDirect = true
         applyMvEvent(MvEvent.EnterMv("loading:" + title, 0))
         _state.update {
             it.copy(title = title, artistText = artistText,
@@ -1599,6 +1602,10 @@ class PlayerViewModel(
         if (_state.value.mvState.mode != MvMode.AUDIO)
             exitMv(keepMvLyric =
                 mvLyricKey == title + "|" + artistText)
+        // fix235 同上：exitMv 清掉的 mvDirect 必须恢复，
+        // 这是 MV 桌面歌词只显歌名的根因（fix232 补匹配
+        // 入口 ensureMvDesktopLyric 也被 !mvDirect 挡住）
+        mvDirect = true
         // fix221 同 MV 点击时已提前匹配歌词，不清掉重来
         if (mvLyricKey != title + "|" + artistText)
             clearLyricForMvDirect()

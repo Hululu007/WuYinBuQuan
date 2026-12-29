@@ -7,8 +7,8 @@ const dv=r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverV
 const ds=r('android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt');
 const b=r('android/app/build.gradle.kts'); const s=r('server/src/version.ts');
 let n=0; const ok=(c,m)=>{n++; if(!c){console.error('FAIL',m);process.exit(1)}};
-ok(b.includes('?: "0.5.54"')&&b.includes('?: 554000'),'version');
-ok(s.includes('"0.5.54"')&&s.includes('"fix234"'),'server version');
+ok(b.includes('?: "0.5.55"')&&b.includes('?: 555000'),'version');
+ok(s.includes('"0.5.55"')&&s.includes('"fix235"'),'server version');
 ok(!nav.includes('detail.tracks.shuffled()'),'no shuffled queue');
 ok(nav.includes('PlayOrder.SHUFFLE')&&nav.includes('PlayOrder.SEQUENTIAL'),'buttons set order');
 ok(vm.includes('order: PlayOrder? = null')&&vm.includes('queue.setPlayOrder(order)'),'vm passes order');
@@ -24,4 +24,4 @@ ok(dv.includes('synthesize')&&dv.includes('plugin.chartTracks()')&&dv.includes('
 ok(dv.includes('mvId != "0"'),'mv no fake card');
 ok(ds.includes('visibleChartCards')&&ds.includes('chartsExpanded')&&ds.includes('更多在线音乐平台榜单'),'chart default+more capsule');
 ok(dv.includes('缓存首屏同口径'),'chart cache fav count');
-console.log('fix234-verify',n,'ok');
+console.log('fix235-verify',n,'ok');
