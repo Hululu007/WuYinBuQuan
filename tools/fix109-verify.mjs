@@ -12,7 +12,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.53"') && gradle.includes("?: 553000"),
+ok(gradle.includes('?: "0.5.54"') && gradle.includes("?: 554000"),
   "version 0.5.6/548000");
 const discover = read(
   "android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");

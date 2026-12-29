@@ -186,6 +186,71 @@ class PlaybackQueue(
     /** fix138 播放方式，fix199 加列表循环：顺序→列表循环→随机→单曲循环。 */
     var playOrder: PlayOrder = PlayOrder.SEQUENTIAL
         private set
+    /** fix234 随机一轮不重复：本轮已播下标集（当前曲在内），
+     *  抽取/预选候选排除已播，全部播完才开新一轮。 */
+    private val shufflePlayed = mutableSetOf<Int>()
+    /** fix234 随机历史栈：上一首回刚听过的那首（非队列前一首）。 */
+    private val shuffleHistory = mutableListOf<Int>()
+    /** fix234 上一首后下一首优先回刚才离开的那首（前进栈）。 */
+    private val shuffleForward = mutableListOf<Int>()
+
+    /** fix234 直接设定播放方式（随机/播放全部按钮用）：
+     *  进随机重置一轮已播/历史，方式与按钮语义永远一致。 */
+    fun setPlayOrder(order: PlayOrder) {
+        playOrder = order
+        shufflePlan.clear()
+        shuffleForward.clear()
+        if (order == PlayOrder.SHUFFLE) {
+            shufflePlayed.clear()
+            if (index in queue.indices) shufflePlayed.add(index)
+            shuffleHistory.clear()
+        }
+        prefetchUpcoming()
+    }
+
+    /** fix234 统一切曲落点：记随机历史/已播后起播。
+     *  recordHistory=false 用于上一首回历史本身。 */
+    private fun moveTo(target: Int, recordHistory: Boolean = true) {
+        if (target !in queue.indices) return
+        if (recordHistory && index in queue.indices &&
+            target != index) {
+            shuffleHistory.add(index)
+            shuffleForward.clear()
+        }
+        shufflePlayed.add(target)
+        autoPausedByCarDisconnect = false
+        index = target; sourceIndex = 0
+        val gen = ++generation
+        stopCurrentImmediately()
+        queue.getOrNull(index)?.let(onTrackLoading)
+        resetHttpRecovery()
+        launchPlay(gen)
+    }
+
+    /** fix234 随机抽下一首：前进栈优先，其次预选计划，
+     *  再从未播候选现抽；一轮播完开新一轮（排除当前曲）。 */
+    private fun drawShuffleTarget(): Int {
+        if (queue.size <= 1) return -1
+        while (shuffleForward.isNotEmpty()) {
+            val f = shuffleForward.removeAt(shuffleForward.lastIndex)
+            if (f in queue.indices && f != index) return f
+        }
+        shufflePlan.removeAll {
+            it !in queue.indices || it == index ||
+                it in shufflePlayed }
+        shufflePlan.firstOrNull()?.let {
+            shufflePlan.remove(it); return it }
+        var candidates = queue.indices.filter {
+            it != index && it !in shufflePlayed }
+        if (candidates.isEmpty()) {
+            // 一轮播完：开新一轮，当前曲仍排除防连播同一首
+            shufflePlayed.clear()
+            shufflePlayed.add(index)
+            shufflePlan.clear()
+            candidates = queue.indices.filter { it != index }
+        }
+        return candidates.random()
+    }
     fun cyclePlayOrder(): PlayOrder {
         playOrder = when (playOrder) {
             PlayOrder.SEQUENTIAL -> PlayOrder.REPEAT_ALL
@@ -196,6 +261,12 @@ class PlaybackQueue(
         // fix201 模式变了预取目标随之变：清随机预选，按新模式
         // 重新预取下 2 首（播放中才有意义，失败吞掉）
         shufflePlan.clear()
+        shuffleForward.clear()
+        if (playOrder == PlayOrder.SHUFFLE) {
+            shufflePlayed.clear()
+            if (index in queue.indices) shufflePlayed.add(index)
+            shuffleHistory.clear()
+        }
         // fix203 暂停时切到随机也要预选+预取，手动下一首
         // 用的就是预取好的那首（原仅播放中预取）
         prefetchUpcoming()
@@ -209,13 +280,7 @@ class PlaybackQueue(
         consecutiveTrialSkips = 0 // fix227 手动点播重新计数
         // fix203 手动跳播保留随机预选（目标仍有效，upcoming
         // 会滤掉当前曲补抽），不清计划免预取作废
-        autoPausedByCarDisconnect = false
-        index = i; sourceIndex = 0
-        val gen = ++generation
-        stopCurrentImmediately()
-        queue.getOrNull(index)?.let(onTrackLoading)
-        resetHttpRecovery()
-        launchPlay(gen)
+        moveTo(i)
     }
     private var sourceIndex: Int = 0
     private var rescueTriedFor: String? = null
@@ -327,15 +392,21 @@ class PlaybackQueue(
                     .filter { it != index }.distinct()
             PlayOrder.SHUFFLE -> {
                 if (queue.size == 1) return emptyList()
+                // fix234 前进栈是下一首真目标，预取先对齐它；
+                // 预选候选排除本轮已播（一轮不重复）
+                val forward = shuffleForward.asReversed().filter {
+                    it in queue.indices && it != index }
                 shufflePlan.removeAll {
-                    it !in queue.indices || it == index }
-                while (shufflePlan.size < count) {
+                    it !in queue.indices || it == index ||
+                        it in shufflePlayed || it in forward }
+                while (forward.size + shufflePlan.size < count) {
                     val candidates = queue.indices.filter {
-                        it != index && it !in shufflePlan }
+                        it != index && it !in shufflePlan &&
+                            it !in shufflePlayed && it !in forward }
                     if (candidates.isEmpty()) break
                     shufflePlan.add(candidates.random())
                 }
-                shufflePlan.take(count)
+                (forward + shufflePlan).take(count)
             }
         }
     }
@@ -806,7 +877,12 @@ class PlaybackQueue(
         // 下载入库合并到在线记录的歌也先播本机文件
         queue = tracks.map { SourcePriority.prioritize(it) }
         shufflePlan.clear() // fix201 队列换了随机预选失效
+        // fix234 新队列新一轮：已播只记起播曲，历史/前进清空
+        shufflePlayed.clear()
+        shuffleHistory.clear()
+        shuffleForward.clear()
         index = startIndex.coerceIn(0, maxOf(0, tracks.lastIndex))
+        if (index in queue.indices) shufflePlayed.add(index)
         sourceIndex = 0
         val gen = ++generation
         // 切歌立即停旧声：取链要数秒，旧实现旧曲一直播到新链
@@ -871,20 +947,11 @@ class PlaybackQueue(
         // fix138 随机：跳随机一首（不与当前同首）；单曲循环
         // 手动下一首仍顺序前进（循环只管播完自动）；
         // fix199 列表循环队尾手动下一首回第一首，顺序保持停
+        // fix234 随机走 drawShuffleTarget：一轮不重复、
+        // 上一首后优先回刚才那首、预选计划仍优先消费
         val target = when {
-            playOrder == PlayOrder.SHUFFLE && queue.size > 1 -> {
-                // fix201 优先消费预选计划（预取的就是这首），
-                // 计划失效才现抽
-                val planned = shufflePlan.firstOrNull {
-                    it in queue.indices && it != index }
-                if (planned != null) {
-                    shufflePlan.remove(planned); planned
-                } else {
-                    var r = index
-                    while (r == index) r = queue.indices.random()
-                    r
-                }
-            }
+            playOrder == PlayOrder.SHUFFLE && queue.size > 1 ->
+                drawShuffleTarget()
             index < queue.lastIndex -> index + 1
             playOrder == PlayOrder.REPEAT_ALL &&
                 queue.isNotEmpty() -> 0
@@ -892,13 +959,8 @@ class PlaybackQueue(
         }
         if (target >= 0) {
             consecutiveTrialSkips = 0 // fix227 手动下一首清零
-            autoPausedByCarDisconnect = false
-            index = target; sourceIndex = 0
-            val gen = ++generation
-            stopCurrentImmediately()
-            queue.getOrNull(index)?.let(onTrackLoading)
-            resetHttpRecovery()
-            launchPlay(gen)
+            moveTo(target, recordHistory =
+                playOrder == PlayOrder.SHUFFLE)
             // fix203 切歌即补抽随机计划并预取再下一首，
             // 不等本曲起播成功才开始（连续切歌也命中）
             prefetchUpcoming()
@@ -907,22 +969,34 @@ class PlaybackQueue(
 
     /** 上一首（非 suspend，语义同 [next]）。 */
     fun previous() {
-        // fix199 列表循环在第一首手动上一首绕回最后一首
+        // fix234 随机上一首回历史栈（刚听过的那首），
+        // 当前曲入前进栈，下一首优先回它；无历史才回落
+        // 队列前一首。非随机保持原口径（列表循环绕回队尾）
+        if (playOrder == PlayOrder.SHUFFLE &&
+            shuffleHistory.isNotEmpty()) {
+            var target = -1
+            while (shuffleHistory.isNotEmpty()) {
+                val h = shuffleHistory.removeAt(
+                    shuffleHistory.lastIndex)
+                if (h in queue.indices && h != index) {
+                    target = h; break
+                }
+            }
+            if (target >= 0) {
+                if (index in queue.indices)
+                    shuffleForward.add(index)
+                moveTo(target, recordHistory = false)
+                prefetchUpcoming()
+                return
+            }
+        }
         val target = when {
             index > 0 -> index - 1
             playOrder == PlayOrder.REPEAT_ALL &&
                 queue.isNotEmpty() -> queue.lastIndex
             else -> -1
         }
-        if (target >= 0) {
-            autoPausedByCarDisconnect = false
-            index = target; sourceIndex = 0
-            val gen = ++generation
-            stopCurrentImmediately()
-            queue.getOrNull(index)?.let(onTrackLoading)
-            resetHttpRecovery()
-            launchPlay(gen)
-        }
+        if (target >= 0) moveTo(target, recordHistory = false)
     }
 
     fun seekTo(positionMs: Long) = player.seekTo(positionMs)
@@ -1040,17 +1114,8 @@ class PlaybackQueue(
             return
         }
         val target = when (playOrder) {
-            PlayOrder.SHUFFLE -> {
-                val planned = shufflePlan.firstOrNull {
-                    it in queue.indices && it != index }
-                if (planned != null) {
-                    shufflePlan.remove(planned); planned
-                } else {
-                    var r = index
-                    while (r == index) r = queue.indices.random()
-                    r
-                }
-            }
+            // fix234 试听跳歌与下一首同一抽取（一轮不重复）
+            PlayOrder.SHUFFLE -> drawShuffleTarget()
             PlayOrder.SEQUENTIAL ->
                 if (index < queue.lastIndex) index + 1 else -1
             // 列表循环绕回；单曲循环本曲播不了也续下一首
@@ -1066,14 +1131,9 @@ class PlaybackQueue(
         // 提示，5 秒淡出（fix226）
         onSourceFallback(track,
             "《${track.title}》版权试听无法播放，已自动跳到下一首")
-        autoPausedByCarDisconnect = false
-        index = target; sourceIndex = 0
         rescueTriedFor = null
-        val gen = ++generation
-        stopCurrentImmediately()
-        queue.getOrNull(index)?.let(onTrackLoading)
-        resetHttpRecovery()
-        launchPlay(gen)
+        moveTo(target, recordHistory =
+            playOrder == PlayOrder.SHUFFLE)
         prefetchUpcoming()
     }
 

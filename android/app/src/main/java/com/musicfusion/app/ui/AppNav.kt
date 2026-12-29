@@ -2452,10 +2452,17 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         val detail = discoverState.detail
                         if (detail != null &&
                             detail.tracks.isNotEmpty()) {
-                            val tracks = if (shuffle)
-                                detail.tracks.shuffled()
-                            else detail.tracks
-                            container.playerViewModel.playQueue(tracks, 0)
+                            // fix234 随机播放不再打乱入队：原序
+                            // 入队+切随机方式，第一首为列表首曲
+                            // （吃首曲预取），之后随机跳转一轮
+                            // 不重复；播放全部原序+顺序方式
+                            container.playerViewModel.playQueue(
+                                detail.tracks, 0,
+                                if (shuffle)
+                                    com.musicfusion.app.player
+                                        .PlayOrder.SHUFFLE
+                                else com.musicfusion.app.player
+                                    .PlayOrder.SEQUENTIAL)
                             playerExpanded = true
                         }
                     },

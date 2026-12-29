@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.musicfusion.app.data.MergedTrackUi
 import com.musicfusion.app.data.SourceBadgeUi
+import com.musicfusion.app.player.PlayOrder
 import com.musicfusion.app.player.PlaybackQueue
 import com.musicfusion.app.player.PlaybackService
 import com.musicfusion.app.player.MvAudioMode
@@ -1780,7 +1781,13 @@ class PlayerViewModel(
         }
     }
 
-    fun playQueue(rawTracks: List<MergedTrackUi>, startIndex: Int) {
+    /** fix234 order 非空时同步设定播放方式（随机播放按钮=
+     *  原序入队+随机方式，播放全部=原序+顺序方式），
+     *  播放页方式图标随之更新，不再打乱队列冒充随机。 */
+    fun playQueue(
+        rawTracks: List<MergedTrackUi>, startIndex: Int,
+        order: PlayOrder? = null,
+    ) {
         takeoverFromRadio()
         // fix100 本地来源优先：乐观 UI 与队列同序，本地点播
         // 副标题即显示本地音乐、不显示取链文案
@@ -1828,6 +1835,10 @@ class PlayerViewModel(
         }
         // fix195 点歌进详情即触发歌词加载，不等取链起播
         track?.sources?.firstOrNull()?.let { startLyricLoad(track, it) }
+        if (order != null) {
+            queue.setPlayOrder(order)
+            _state.update { it.copy(playOrderLabel = order.label) }
+        }
         queue.setQueue(tracks, startIndex)
     }
 
