@@ -558,7 +558,8 @@ class PlaybackQueue(
         val badge = track.sources.firstOrNull {
             it.kind == BadgeKind.ONLINE && !breakerOpen(it)
         } ?: return
-        val cached = urlCache[badge.locator + "|" + qualityTier]
+        // fix243 预取缓存键用设置默认档（与 resolveUrl 预取口径一致）
+        val cached = urlCache[badge.locator + "|" + playQuality()]
         if (cached != null &&
             System.currentTimeMillis() - cached.atMs < 600_000L) {
             if (prebufferAudio) {
