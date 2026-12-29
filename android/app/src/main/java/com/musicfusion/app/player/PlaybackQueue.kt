@@ -300,11 +300,11 @@ class PlaybackQueue(
     private var lastPersistAtMs: Long = 0
 
     /** fix245 播放状态落盘（队列/下标/进度/方式/手动音质）。 */
-    fun persistPlaybackState(positionMs: Long = positionMs) {
+    fun persistPlaybackState(positionMs: Long? = null) {
         lastPersistAtMs = System.currentTimeMillis()
         runCatching {
             PlaybackStateStore.save(
-                appContext, queue, index, sourceIndex, positionMs,
+                appContext, queue, index, sourceIndex, positionMs ?: this.positionMs,
                 playOrder, temporaryQuality, trackOf)
         }
     }

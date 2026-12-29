@@ -115,46 +115,6 @@ fun AppNav(container: AppContainer) {
         customAccent = themeSettings.customAccent,
         drawBackground = true,
     ) {
-        // fix245 进程重建恢复播放队列详情（暂停态不空壳）
-    LaunchedEffect(Unit) {
-        container.playerViewModel.restorePersistedIfNeeded()
-    }
-    // fix245 通知权限运行时申请：未授权时媒体前台服务
-    // 通知不展示、后台保活易被系统回收；首次有当前曲时
-    // 申请一次，拒绝不反复弹
-    var notificationPermissionAsked by rememberSaveable {
-        mutableStateOf(false)
-    }
-    val notificationPermissionLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestPermission(),
-        ) { }
-    LaunchedEffect(playerState.title) {
-        if (playerState.title.isNotBlank() &&
-            !notificationPermissionAsked &&
-            android.os.Build.VERSION.SDK_INT >= 33 &&
-            context.checkSelfPermission(
-                android.Manifest.permission.POST_NOTIFICATIONS,
-            ) != android.content.pm.PackageManager
-                .PERMISSION_GRANTED) {
-            notificationPermissionAsked = true
-            notificationPermissionLauncher.launch(
-                android.Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
-    // fix245 详情空壳兜底：展开态恢复但无当前曲（恢复也
-    // 无队列）时回发现页，不留无歌名 0:00 空壳
-    LaunchedEffect(playerExpanded, playerState.title) {
-        if (playerExpanded && playerState.title.isBlank()) {
-            container.playerViewModel.restorePersistedIfNeeded()
-            if (container.playerViewModel.state.value.title
-                    .isBlank()) {
-                playerExpanded = false
-                current = Tab.DISCOVER
-            }
-        }
-    }
-
     val tokens = LocalMusicFusionTokens.current
         val view = LocalView.current
         // 全屏沉浸下系统栏透明，图标明暗随 App 主题（而非系统主题）；
@@ -237,6 +197,47 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     val mvChannelState by container.mvChannelViewModel.state.collectAsState()
     val karaokeState by container.karaokeViewModel.state.collectAsState()
     val playerState by container.playerViewModel.state.collectAsState()
+        // fix245 进程重建恢复播放队列详情（暂停态不空壳）
+    LaunchedEffect(Unit) {
+        container.playerViewModel.restorePersistedIfNeeded()
+    }
+    // fix245 通知权限运行时申请：未授权时媒体前台服务
+    // 通知不展示、后台保活易被系统回收；首次有当前曲时
+    // 申请一次，拒绝不反复弹
+    var notificationPermissionAsked by rememberSaveable {
+        mutableStateOf(false)
+    }
+    val notificationPermissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission(),
+        ) { }
+    val notificationContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(playerState.title) {
+        if (playerState.title.isNotBlank() &&
+            !notificationPermissionAsked &&
+            android.os.Build.VERSION.SDK_INT >= 33 &&
+            notificationContext.checkSelfPermission(
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) != android.content.pm.PackageManager
+                .PERMISSION_GRANTED) {
+            notificationPermissionAsked = true
+            notificationPermissionLauncher.launch(
+                android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    // fix245 详情空壳兜底：展开态恢复但无当前曲（恢复也
+    // 无队列）时回发现页，不留无歌名 0:00 空壳
+    LaunchedEffect(playerExpanded, playerState.title) {
+        if (playerExpanded && playerState.title.isBlank()) {
+            container.playerViewModel.restorePersistedIfNeeded()
+            if (container.playerViewModel.state.value.title
+                    .isBlank()) {
+                playerExpanded = false
+                current = Tab.DISCOVER
+            }
+        }
+    }
+
     val mvPickerState by container.playerViewModel.mvPicker.collectAsState()
     val mvDetailState by container.playerViewModel.mvDetail.collectAsState()
     // fix171追加 通用播放胶囊会话：电台状态顶层收集
