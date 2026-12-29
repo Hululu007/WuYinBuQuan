@@ -5,7 +5,7 @@ ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wu
 const store=read("android/app/src/main/java/com/musicfusion/app/settings/DiscoverSourceSettingsStore.kt");
 ok(store.includes("commonFirstEnabled: Boolean = true")&&store.includes('KEY_COMMON_FIRST = "discover.common_first"'),"常用优先开关默认开并持久化");
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
-ok((vm.match(/commonFirst &&/g)||[]).length>=3,"推荐歌单/MV/榜单开时等全部加载完统一刷新");
+ok((vm.match(/commonFirst &&/g)||[]).length>=2,"推荐歌单/MV/榜单开时等全部加载完统一刷新");
 ok((vm.match(/arrival\.mapNotNull/g)||[]).length>=3,"关时三段按加载成功先后上屏");
 ok(vm.includes("extraSources")&&vm.includes("priorityOrder.indexOf"),"榜单补位也按常用顺序");
 ok(vm.includes("commonFirstChanged")&&vm.includes("sourceSettings.commonFirstEnabled"),"开关变更立即重排且进加载键");

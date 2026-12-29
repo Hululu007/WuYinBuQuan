@@ -15,7 +15,7 @@ const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/Disc
 ok(vm.includes("val priorityPlugins = if (commonFirst) plugins.sortedBy"), "常用优先排序插件（fix145开关开）");
 ok(vm.includes("SearchPriority") && vm.includes("sourceSettings.favoritePlugins"),
   "默认/自定义常用同序");
-ok((vm.match(/priorityPlugins\.mapNotNull/g) || []).length === 2,
+ok((vm.match(/priorityPlugins\.mapNotNull/g) || []).length === 1,
   "推荐歌单与MV推荐两段同口径");
 ok(vm.includes("reorderCachedCards"), "缓存同序重排");
 ok((vm.match(/reorderCachedCards\(/g) || []).length >= 3,

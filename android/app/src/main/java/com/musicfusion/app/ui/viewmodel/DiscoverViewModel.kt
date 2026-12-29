@@ -255,8 +255,21 @@ class DiscoverViewModel(
                     recommendedPlaylists =
                         it.recommendedPlaylists.ifEmpty { playlists },
                     chartCards = it.chartCards.ifEmpty { charts },
+                    // fix234 缓存首屏同口径：先显默认4个/
+                    // 自定义常用个数（按缓存卡名匹配），
+                    // 更多胶囊点开全部，不先露6卡
                     chartFavoriteCount =
-                        if (it.chartCards.isEmpty()) charts.size
+                        if (it.chartCards.isEmpty())
+                            com.musicfusion.app.settings.ChartPriority
+                                .effectiveFavorites(
+                                    charts.map { c -> c.pluginName },
+                                    sourceSettings
+                                        .chartFavoritePlugins,
+                                    sourceSettings
+                                        .chartFavoritesCustomized,
+                                ).count { fav ->
+                                    charts.any { c ->
+                                        c.pluginName == fav } }
                         else it.chartFavoriteCount,
                     mvRecommendations =
                         it.mvRecommendations.ifEmpty { mvs },
@@ -751,12 +764,13 @@ class DiscoverViewModel(
                 sourceSettings.chartFavoritePlugins,
                 sourceSettings.chartFavoritesCustomized,
             ).toSet()
-        val commonTier1 = com.musicfusion.app.settings.SearchPriority
+        val commonOrdered = com.musicfusion.app.settings.SearchPriority
             .effectiveFavorites(
                 plugins.map { it.manifest.name },
                 sourceSettings.favoritePlugins,
                 sourceSettings.favoritesCustomized,
-            ).toSet()
+            )
+        val commonTier1 = commonOrdered.toSet()
         // fix66 分段上屏：三段并发、哪段先回哪段先显示。旧口径
         // charts->playlists->mvs 三阶段串行 awaitAll 且最后才
         // 一次性更新 UI，任一插件慢/超时整页等满三段超时叠加。
@@ -993,47 +1007,34 @@ class DiscoverViewModel(
                         }
                     }
                     launch {
+                        // fix234 MV推荐排序定版：常用优先各平台
+                        // 先各列一张在前面（按常用序），后面按
+                        // 加载到达速度交错；常用慢时先到平台
+                        // （多为网易云）多卡先上屏预加载，后台
+                        // 其他常用到达即自动刷新、替换前排为
+                        // 各常用一张，不再等梯队到齐才发布。
                         val acc = mutableMapOf<String, Pair<LoadedPlugin,
                             List<com.musicfusion.app.plugin.MvCandidate>>>()
                         val arrival = mutableListOf<String>()
                         val lock = kotlinx.coroutines.sync.Mutex()
-                        var tier1Published = false
                         coroutineScope {
                             priorityPlugins.forEach { plugin ->
                                 launch {
-                                    val mvs = onlineGate.withPermit { fetchMvs(plugin) }
+                                    val mvs = onlineGate.withPermit {
+                                        fetchMvs(plugin,
+                                            synthesize =
+                                                plugin.manifest.name in
+                                                    commonTier1)
+                                    }
                                     lock.withLock {
                                         acc[plugin.manifest.id] =
                                             plugin to mvs
                                         arrival += plugin.manifest.id
-                                        if (onlineKey != key) return@withLock
-                                        // fix198 常用梯队到齐发布一次，
-                                        // 其余静默到全部完成再刷新
-                                        if (commonFirst &&
-                                            acc.size < plugins.size) {
-                                            val tier1Done = commonTier1
-                                                .all { name ->
-                                                    acc.values.any {
-                                                        it.first.manifest
-                                                            .name == name
-                                                    }
-                                                }
-                                            if (!tier1Done ||
-                                                tier1Published)
-                                                return@withLock
-                                            tier1Published = true
-                                        }
-                                        val ordered = if (commonFirst)
-                                            priorityPlugins.mapNotNull {
-                                                acc[it.manifest.id]
-                                            }
-                                        else arrival.mapNotNull {
-                                            acc[it]
-                                        }
-                                        mvSources = interleave(
-                                            ordered.map { (pl, ms) ->
-                                                ms.map { pl to it }
-                                            })
+                                        if (onlineKey != key)
+                                            return@withLock
+                                        mvSources = orderMvSources(
+                                            acc, arrival,
+                                            commonOrdered)
                                         val fresh = mvSources
                                             .mapIndexed { i, (pl, m) ->
                                                 mvCardUi(i, pl, m)
@@ -1045,7 +1046,8 @@ class DiscoverViewModel(
                                                         it.mvRecommendations
                                                     },
                                                 mvsLoading =
-                                                    acc.size < plugins.size,
+                                                    acc.size <
+                                                        plugins.size,
                                             )
                                         }
                                     }
@@ -1097,7 +1099,7 @@ class DiscoverViewModel(
                         }
                     }
                     launch {
-                        val mvs = fetchMvs(selected)
+                        val mvs = fetchMvs(selected, synthesize = true)
                         if (onlineKey != key) return@launch
                         mvSources = mvs.map { selected to it }
                         _state.update {
@@ -1198,8 +1200,39 @@ class DiscoverViewModel(
         return tags
     }
 
+    /**
+     * fix234 MV推荐排序：常用各平台首卡按常用序在前，
+     * 其余按加载到达序交错轮次排后面（先到先露、多卡
+     * 预加载），常用后到时前排自动替换。只排已有可播卡。
+     */
+    private fun orderMvSources(
+        acc: Map<String, Pair<LoadedPlugin,
+            List<com.musicfusion.app.plugin.MvCandidate>>>,
+        arrival: List<String>,
+        commonOrdered: List<String>,
+    ): List<Pair<LoadedPlugin,
+        com.musicfusion.app.plugin.MvCandidate>> {
+        val byName = acc.values.associateBy { it.first.manifest.name }
+        val front = commonOrdered.mapNotNull { name ->
+            byName[name]?.let { (pl, ms) ->
+                ms.firstOrNull()?.let { pl to it }
+            }
+        }
+        val frontKeys = front.map {
+            it.first.manifest.id to it.second.platformMvId
+        }.toSet()
+        val restLists = arrival.mapNotNull { acc[it] }
+            .map { (pl, ms) ->
+                ms.filter {
+                    (pl.manifest.id to it.platformMvId) !in frontKeys
+                }.map { pl to it }
+            }
+        return front + interleave(restLists)
+    }
+
     private suspend fun fetchMvs(
         plugin: LoadedPlugin,
+        synthesize: Boolean = false,
     ): List<com.musicfusion.app.plugin.MvCandidate> {
         val cache = cacheOf(plugin)
         cache.mvs?.let {
@@ -1208,9 +1241,38 @@ class DiscoverViewModel(
                 NEGATIVE_CACHE_TTL_MS) return it
         }
         // fix89 内层 eval 30s，外层须更宽否则慢插件未回先取消
-        val mvs = withTimeoutOrNull(35_000) {
+        var mvs = withTimeoutOrNull(35_000) {
             runCatching { plugin.recommendedMvs() }.getOrNull()
         }.orEmpty()
+        // fix234 无 MV 推荐列表但有 MV 取链通道的常用平台
+        // （酷狗/QQ/汽水等）：拿首榜歌曲筛带 mvId 的合成
+        // MV 卡，只出有取链通道+mvId 的可播卡，不假卡；
+        // 合成失败/无 mvId 如实为空，该平台前排不占位。
+        if (mvs.isEmpty() && synthesize &&
+            plugin.manifest.hasMvUrl) {
+            mvs = withTimeoutOrNull(25_000) {
+                runCatching { plugin.chartTracks() }.getOrNull()
+            }.orEmpty()
+                .filter { !it.mvId.isNullOrBlank() &&
+                    it.mvId != "0" }
+                .take(12)
+                .map { t ->
+                    com.musicfusion.app.plugin.MvCandidate(
+                        platformMvId = t.mvId!!,
+                        title = t.title,
+                        artists = t.artists,
+                        durationMs = t.durationMs,
+                        coverUrl = t.coverUrl,
+                        rawJson = JSONObject()
+                            .put("id", t.mvId)
+                            .put("title", t.title)
+                            .put("artist",
+                                t.artists.joinToString(" / "))
+                            .put("artwork", t.coverUrl ?: "")
+                            .toString(),
+                    )
+                }
+        }
         // 空结果负缓存60s（fix55 不永久隐藏 + fix66 不反复排队）
         cache.mvs = mvs
         cache.mvsAt = System.currentTimeMillis()

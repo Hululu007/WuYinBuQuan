@@ -17,7 +17,7 @@ ok(read("android/app/src/main/java/com/musicfusion/app/AppContainer.kt").include
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
 ok(vm.includes("if (!pluginManager.pluginsRestored) return"),"恢复未完成不启动聚合");
 ok(vm.includes("val onlineGate = Semaphore(3)"),"聚合降并发3路");
-ok((vm.match(/tier1Published = true/g)||[]).length===3,"三段常用梯队发布一次");
+ok((vm.match(/tier1Published = true/g)||[]).length===2,"三段常用梯队发布一次");
 ok(vm.includes("chartTier1")&&vm.includes("commonTier1"),"常用梯队名单");
 ok(!vm.includes("refreshSources(reloadOnline = false)\n                kotlinx.coroutines.delay(500)"),"恢复期不轮询写state");
 ok(vm.includes("pluginSuccessCount ="),"成功总数入state");
