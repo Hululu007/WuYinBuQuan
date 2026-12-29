@@ -1,0 +1,18 @@
+import fs from 'node:fs';
+const r=p=>fs.readFileSync(p,'utf8');
+const vm=r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt');
+const nav=r('android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt');
+const b=r('android/app/build.gradle.kts'); const s=r('server/src/version.ts');
+let n=0; const ok=(c,m)=>{n++; if(!c){console.error('FAIL',m);process.exit(1)}};
+ok(b.includes('?: "0.5.56"')&&b.includes('?: 556000'),'version');
+ok(s.includes('"0.5.56"')&&s.includes('"fix236"'),'server version');
+const exit=vm.slice(vm.indexOf('fun exitMv'),vm.indexOf('fun onMvModeSelected'));
+ok(exit.includes('if (!queue.isPlaying) queue.togglePlay()'),'exitMv queue state');
+ok(!exit.includes('if (!_state.value.isPlaying) queue.togglePlay()'),'no mv state check');
+ok(exit.includes('startLyricLoad(resumeTrack, resumeBadge)'),'lyric retrigger');
+const sw=vm.slice(vm.indexOf('fun switchMvDirectToMusic'),vm.indexOf('fun setDynamicBackground'));
+ok(sw.includes('awaitAll()')&&sw.includes('coroutineScope'),'parallel search');
+ok(vm.includes('tracks.getOrNull(idx) ?: current'),'currentTrack queue index');
+ok(vm.includes('fun prepareKaraokeFromCurrentDetail()'),'karaoke detail seed');
+ok(nav.includes('prepareKaraokeFromCurrentDetail()'),'nav uses detail seed');
+console.log('fix236-verify',n,'ok');

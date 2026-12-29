@@ -9,7 +9,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.55"') && gradle.includes("?: 555000"), "version 0.5.6/548000");
+ok(gradle.includes('?: "0.5.56"') && gradle.includes("?: 556000"), "version 0.5.6/548000");
 ok(gradle.includes('archivesName.set("wuyinbuquan-v$appVersionName")'), "APK名带v wuyinbuquan-v0.5.6-debug.apk");
 const sheet = read("android/app/src/main/java/com/musicfusion/app/ui/DownloadQualitySheet.kt");
 ok(sheet.includes("QualityCapsules(") && !sheet.includes("QualityDropdown("), "下载弹窗不用下拉改胶囊");

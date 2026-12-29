@@ -1345,13 +1345,23 @@ class PlayerViewModel(
                 addAll(pluginManager.searchPlugins()
                     .filter { it !== preferred }.take(7))
             }
+            // fix236 并行搜同歌：旧串行最多 8 插件 x 12s，
+            // MV切听歌长时间卡歌词加载中不播放；并行后
+            // 同插件优先、其余按序取首个命中，总等待封顶 12s
+            val pages = coroutineScope {
+                plugins.map { plugin ->
+                    async {
+                        plugin to withTimeoutOrNull(12_000L) {
+                            runCatching {
+                                plugin.search("$title $artist".trim(), 1)
+                            }.getOrNull()
+                        }
+                    }
+                }.awaitAll()
+            }
             var found: Pair<LoadedPlugin, PluginTrack>? = null
-            for (plugin in plugins) {
-                val page = withTimeoutOrNull(12_000L) {
-                    runCatching {
-                        plugin.search("$title $artist".trim(), 1)
-                    }.getOrNull()
-                } ?: continue
+            for ((plugin, pageOrNull) in pages) {
+                val page = pageOrNull ?: continue
                 val hit = page.tracks.firstOrNull { cand ->
                     normalizeSongName(cand.title) ==
                         normalizeSongName(title) &&
@@ -1653,7 +1663,21 @@ class PlayerViewModel(
                 current?.durationMs,
             )
             queue.seekTo(songPos)
-            if (!_state.value.isPlaying) queue.togglePlay()
+            // fix236 MV切听歌卡暂停：_state.isPlaying 是 MV 播放态，
+            // 接管形态队列本就暂停，旧判断永不恢复歌曲出声；
+            // 改按队列真实播放态恢复，并补触发歌词加载
+            // （MV 歌词已清、同曲不走 onTrackChanged，旧口径
+            // 歌词状态卡 LOADING 出不来）
+            if (!queue.isPlaying) queue.togglePlay()
+            _state.update { it.copy(isPlaying = true) }
+            val resumeTrack = current
+            val resumeBadge = currentBadge
+            if (resumeTrack != null && resumeBadge != null &&
+                _state.value.lyricLines.isEmpty()) {
+                lyricJob?.cancel(); lyricJob = null
+                lyricJobLocator = null
+                startLyricLoad(resumeTrack, resumeBadge)
+            }
         }
         mvPlayer?.stop()
         // fix223 点击时提前匹配的歌词任务在 playMvDirect
@@ -2127,7 +2151,29 @@ class PlayerViewModel(
         }
     }
 
-    fun currentTrack(): MergedTrackUi? = current
+    /** fix236 当前播放曲以队列下标为准：current 变量在
+     *  MV直播/模式切换后可能残留队列首曲，切K歌带错歌名。 */
+    fun currentTrack(): MergedTrackUi? {
+        val (tracks, idx) = queue.queueSnapshot()
+        return tracks.getOrNull(idx) ?: current
+    }
+
+    /** fix236 切K歌种子：详情当前曲（state 标题）与队列
+     *  当前曲不一致时（如 MV切听歌在途、队列仍是旧队列
+     *  首曲），带详情当前曲歌名/歌手，不带队列首曲；
+     *  一致返回 null 走 currentTrack 原路径。 */
+    fun prepareKaraokeFromCurrentDetail(): MvKaraokeSeed? {
+        val st = _state.value
+        if (st.title.isBlank()) return null
+        if (currentTrack()?.title == st.title) return null
+        return MvKaraokeSeed(
+            title = st.title,
+            artists = st.artistText
+                .split("/", "、", "&", ",")
+                .map { it.trim() }.filter { it.isNotBlank() },
+            durationMs = st.durationMs.takeIf { it > 0 },
+        )
+    }
 
     /** fix128 播放详情改音质：宿主先落盘新档，再同进度重取链。 */
     fun replayCurrentForQuality() = queue.replayCurrent()

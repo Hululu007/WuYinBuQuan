@@ -1792,8 +1792,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                     com.musicfusion.app.ui.PlayMode.KARAOKE -> {
                         // fix189 MV直播切K歌用 MV 本身歌名入队并暂停 MV，
                         // 不拿上一首歌点歌、不叠播；听歌态走原路径
+                        // fix236 详情当前曲与队列不一致时带
+                        // 当前曲，不带队列首曲（歌名错根因）
                         val seed = container.playerViewModel
                             .prepareKaraokeFromMv()
+                            ?: container.playerViewModel
+                                .prepareKaraokeFromCurrentDetail()
                         if (seed != null) {
                             container.karaokeViewModel.enqueue(
                                 null, seed.title, seed.artists,
