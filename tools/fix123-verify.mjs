@@ -28,6 +28,6 @@ const mine = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.k
 ok(mine.includes('SettingsEntry("常用插件", "设置 › 界面与导航 › 发现页 › 搜索"'), "常用插件搜索归界面与导航");
 ok(mine.includes('SettingsEntry("榜单常用平台", "设置 › 界面与导航 › 发现页 › 榜单"'), "榜单常用搜索归界面与导航");
 ok(mine.indexOf("fix132 发现页设置归类") < mine.indexOf("if (settingsPage == SettingsPage.PLUGINS)"), "常用/榜单常用不在插件页");
-for (const title of ["发现页","主题","播放可视化","播放控制","NAS服务器","存储管理","下载设置","在线播放默认音质","播放设置","版本与更新","开源许可"])
+for (const title of ["发现页","主题","播放可视化","播放控制","NAS服务器","存储管理","下载设置","在线播放默认音质","播放设置","版本说明","开源许可"])
   ok(mine.includes(`"${title}", expand`), `板块伸缩 ${title}`);
 console.log(`fix123 verify ${n} checks passed`);

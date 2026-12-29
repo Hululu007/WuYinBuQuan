@@ -507,7 +507,7 @@ fun MineScreen(
         SettingsEntry("设备投放", "设置 › 设备连接",
             "投放 DLNA 电视 音箱 耳机 Android Auto AUX USB",
             SettingsPage.DEVICES, sectionBase + 1),
-        SettingsEntry("版本与更新", "设置 › 关于",
+        SettingsEntry("版本说明", "设置 › 关于",
             "版本 更新 关于 版本号 appVersion", SettingsPage.ABOUT, sectionBase + 1),
         SettingsEntry("GitHub 仓库", "设置 › 关于",
             "GitHub 仓库地址 源码 github.com/shanmuxin86/WuYinBuQuan",
@@ -713,7 +713,7 @@ fun MineScreen(
                 Triple(SettingsPage.DEVICES, "设备连接",
                     "车载蓝牙 · 耳机音箱 · DLNA投放"),
                 Triple(SettingsPage.ABOUT, "关于",
-                    "版本与更新 · 开源许可 · 法律声明"),
+                    "版本说明 · 开源许可 · 法律声明"),
             ).forEach { (page, title, subtitle) ->
                 // fix135 备份与还原移到关于之前
                 if (page == SettingsPage.ABOUT) {
@@ -3080,7 +3080,7 @@ fun MineScreen(
                         Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
                     CollapsibleTitle(
-                        "版本与更新", expandAboutVersion,
+                        "版本说明", expandAboutVersion,
                     ) { expandAboutVersion = !expandAboutVersion }
                     if (expandAboutVersion) {
                     Text(
@@ -3089,14 +3089,16 @@ fun MineScreen(
                     )
                     // fix89 版本号 PackageManager 实读，不写死
                     Text(
-                        "版本 v${state.appVersionName}" +
+                        "版本号：v${state.appVersionName}" +
                             if (state.appVersionCode > 0)
                                 "（${state.appVersionCode}）" else "",
                         fontSize = tokens.bodySize,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        "更新经 GitHub 发布：github.com/shanmuxin86/WuYinBuQuan",
+                        "里程碑路线图：v0.5 模块化+发现听歌（当前进行中）" +
+                            " → v0.6 MV → v0.7 K歌 → v0.8 演奏" +
+                            " → v0.9 写歌 → v0.10 电台 → v1.0 全模块齐",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )                    }
@@ -3105,7 +3107,7 @@ fun MineScreen(
             }
         }
         item {
-            // fix211 GitHub 仓库地址单独一项（版本与更新下面）：
+            // fix211 GitHub 仓库地址单独一项（版本说明下面）：
             // 点击系统跳转，装有 GitHub App 进已登录页，
             // 未装/未登录进浏览器登录页
             val repoContext =
@@ -3134,6 +3136,11 @@ fun MineScreen(
                         androidx.compose.ui.Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "软件发布与更新",
+                            fontSize = tokens.sectionTitleSize,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                         Text(
                             "GitHub 仓库",
                             fontSize = tokens.sectionTitleSize,

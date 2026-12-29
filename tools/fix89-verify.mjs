@@ -105,8 +105,8 @@ ok(pluginEngine.includes("hasMvRecommend: Boolean = false") &&
 // 关于页版本实读带 v 前缀、无写死
 ok(container.includes("getPackageInfo(context.packageName, 0).versionName") &&
   container.includes("longVersionCode") &&
-  mine.includes('"版本 v${state.appVersionName}"') &&
-  mine.includes("更新经 GitHub 发布") &&
+  mine.includes('"版本号：v${state.appVersionName}"') &&
+  mine.includes("里程碑路线图") &&
   mine.includes("版本 更新 关于 版本号") &&
   !/版本 v0\.\d/.test(mine),
   "about version v+PackageManager, search direct, no hardcoded");

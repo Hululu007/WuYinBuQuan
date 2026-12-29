@@ -66,8 +66,8 @@ check("识曲真实链路+未连未配明示", recognition.includes("正在聆�
   recognition.includes("服务端识曲未配置") &&
   recognition.includes("未连接服务端"));
 
-// 5) 关于：版本与更新/开源许可/法律声明；全文十条+隐私，与 docs 同步
-check("关于三项", mine.includes('"版本与更新"') &&
+// 5) 关于：版本说明/开源许可/法律声明；全文十条+隐私，与 docs 同步
+check("关于三项", mine.includes('"版本说明"') &&
   mine.includes('"开源许可"') && mine.includes('"法律声明"'));
 for (let i = 1; i <= 10; i++) {
   check(`免责第${i}条在应用内`, legal.includes(`"${i}. `));
