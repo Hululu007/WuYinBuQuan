@@ -217,8 +217,9 @@ fun OnboardingWizardDialog(
     onImportLocalBundle: () -> Unit,
     /** 欢迎/来源步：从加密备份还原（现有 launcher）。 */
     onImportBackup: () -> Unit,
-    /** 完成或整包跳过：落完成标记并关闭。 */
-    onFinish: () -> Unit,
+    /** fix241 完成(true)/整包跳过(false)：落完成标记并关闭；
+     * 跳过且未改选项时 AppNav 不自动重连同步。 */
+    onFinish: (Boolean) -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
     var sceneName by rememberSaveable {
@@ -239,7 +240,7 @@ fun OnboardingWizardDialog(
     }
     AlertDialog(
         // 点外部/返回键等同跳过保留默认，不再自动弹
-        onDismissRequest = onFinish,
+        onDismissRequest = { onFinish(false) },
         title = {
             Column(
                 verticalArrangement =
@@ -317,7 +318,7 @@ fun OnboardingWizardDialog(
             if (step < lastStep) {
                 TextButton(onClick = { onStepChange(step + 1) }) { Text("下一步") }
             } else {
-                TextButton(onClick = onFinish) { Text("开始使用") }
+                TextButton(onClick = { onFinish(true) }) { Text("开始使用") }
             }
         },
         dismissButton = {
@@ -333,7 +334,7 @@ fun OnboardingWizardDialog(
                         Text("跳过本步")
                     }
                 }
-                TextButton(onClick = onFinish) {
+                TextButton(onClick = { onFinish(false) }) {
                     Text(if (step == 0) "跳过，本地使用" else "跳过向导")
                 }
             }

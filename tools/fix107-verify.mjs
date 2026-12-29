@@ -15,7 +15,7 @@ let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.60"') && gradle.includes("?: 560000"),
+ok(gradle.includes('?: "0.5.61"') && gradle.includes("?: 561000"),
   "version 0.5.6/548000");
 
 const priority = read(base + "settings/SearchPriority.kt");

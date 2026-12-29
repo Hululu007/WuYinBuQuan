@@ -86,7 +86,18 @@ class RetrieverMetadataReader(private val context: Context) : MetadataReader {
     )
 }
 
-data class ScanReport(val scanned: Int, val added: Int, val merged: Int, val skipped: Int)
+/**
+ * fix241 带文件键集合：MediaStore 与目录直扫两路会扫到
+ * 同一文件，三路汇总按文件键并集计数，2 个文件不再报
+ * 共 4 首合并 4。键为文件路径（SAF 树为文档 id）。
+ */
+data class ScanReport(
+    val scanned: Int, val added: Int, val merged: Int,
+    val skipped: Int,
+    val scannedKeys: Set<String> = emptySet(),
+    val addedKeys: Set<String> = emptySet(),
+    val mergedKeys: Set<String> = emptySet(),
+)
 
 class LocalLibraryImporter(
     private val context: Context,
@@ -98,6 +109,9 @@ class LocalLibraryImporter(
     /** MediaStore 扫描：系统音乐库全量（权限由 UI 层申请后调用）。 */
     suspend fun scanMediaStore(): ScanReport = withContext(Dispatchers.IO) {
         var scanned = 0; var added = 0; var merged = 0; var skipped = 0
+        val scannedKeys = mutableSetOf<String>()
+        val addedKeys = mutableSetOf<String>()
+        val mergedKeys = mutableSetOf<String>()
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
@@ -106,6 +120,8 @@ class LocalLibraryImporter(
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.MIME_TYPE,
+            // fix241 文件路径作去重键（与目录直扫绝对路径同口径）
+            MediaStore.Audio.Media.DATA,
         )
         context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection,
@@ -125,33 +141,46 @@ class LocalLibraryImporter(
                     album = cursor.getString(3),
                     durationMs = cursor.getLong(4).takeIf { it > 0 },
                 )
+                val key = cursor.getString(7)?.takeIf { it.isNotBlank() }
+                    ?: uri.toString()
+                scannedKeys += key
                 when (ingest(uri.toString(), meta, cursor.getLong(5),
                     cursor.getString(6)?.substringAfterLast('/'))) {
-                    IngestResult.ADDED -> added++
-                    IngestResult.MERGED -> merged++
+                    IngestResult.ADDED -> { added++; addedKeys += key }
+                    IngestResult.MERGED -> { merged++; mergedKeys += key }
                     IngestResult.SKIPPED -> skipped++
                 }
             }
         }
-        ScanReport(scanned, added, merged, skipped)
+        ScanReport(scanned, added, merged, skipped,
+            scannedKeys, addedKeys, mergedKeys)
     }
 
     /** 目录递归扫描（下载目录/用户选定目录的 File 形态；SAF Uri 树后续步）。 */
     suspend fun scanDirectory(dir: File): ScanReport = withContext(Dispatchers.IO) {
         var scanned = 0; var added = 0; var merged = 0; var skipped = 0
+        val scannedKeys = mutableSetOf<String>()
+        val addedKeys = mutableSetOf<String>()
+        val mergedKeys = mutableSetOf<String>()
         dir.walkTopDown()
             .filter { it.isFile && it.extension.lowercase() in audioExts }
             .forEach { file ->
                 scanned++
                 val meta = metadata.read(file).withFilenameFallback(file)
+                scannedKeys += file.absolutePath
                 when (ingest(file.absolutePath, meta, file.length(),
                     file.extension.lowercase())) {
-                    IngestResult.ADDED -> added++
-                    IngestResult.MERGED -> merged++
+                    IngestResult.ADDED -> {
+                        added++; addedKeys += file.absolutePath
+                    }
+                    IngestResult.MERGED -> {
+                        merged++; mergedKeys += file.absolutePath
+                    }
                     IngestResult.SKIPPED -> skipped++
                 }
             }
-        ScanReport(scanned, added, merged, skipped)
+        ScanReport(scanned, added, merged, skipped,
+            scannedKeys, addedKeys, mergedKeys)
     }
 
     /**
@@ -163,6 +192,9 @@ class LocalLibraryImporter(
         withContext(Dispatchers.IO) {
             var scanned = 0; var added = 0
             var merged = 0; var skipped = 0
+            val scannedKeys = mutableSetOf<String>()
+            val addedKeys = mutableSetOf<String>()
+            val mergedKeys = mutableSetOf<String>()
             val tree = Uri.parse(treeUri)
             val stack = ArrayDeque<String>()
             stack.add(DocumentsContract.getTreeDocumentId(tree))
@@ -196,17 +228,23 @@ class LocalLibraryImporter(
                             .buildDocumentUriUsingTree(tree, docId)
                         val meta = metadata.read(docUri)
                             .withFilenameFallback(name)
+                        scannedKeys += docId
                         when (ingest(docUri.toString(), meta,
                             if (cursor.isNull(3)) null
                             else cursor.getLong(3), ext)) {
-                            IngestResult.ADDED -> added++
-                            IngestResult.MERGED -> merged++
+                            IngestResult.ADDED -> {
+                                added++; addedKeys += docId
+                            }
+                            IngestResult.MERGED -> {
+                                merged++; mergedKeys += docId
+                            }
                             IngestResult.SKIPPED -> skipped++
                         }
                     }
                 }
             }
-            ScanReport(scanned, added, merged, skipped)
+            ScanReport(scanned, added, merged, skipped,
+            scannedKeys, addedKeys, mergedKeys)
         }
 
     /**

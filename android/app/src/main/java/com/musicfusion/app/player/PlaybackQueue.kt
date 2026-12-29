@@ -350,6 +350,26 @@ class PlaybackQueue(
     )
     private var prefetched: PrefetchedUrl? = null
     private var prefetchJob: Job? = null
+
+    /**
+     * fix241 插件取链熔断：同一插件前台连续失败 3 次会话内
+     * 熔断 5 分钟，竞速跳过、主源熔断不等宽限直接换源，
+     * 成功即恢复。只记前台取链，预取短预算失败不计数。
+     */
+    private val resolveBreaker =
+        com.musicfusion.app.plugin.ResolveCircuitBreaker()
+
+    /** fix241 来源插件是否熔断中（无 pluginId 不熔断）。 */
+    private fun breakerOpen(badge: SourceBadgeUi): Boolean =
+        badge.pluginId?.let {
+            resolveBreaker.isOpen(it, System.currentTimeMillis())
+        } == true
+
+    /** fix241 来源插件是否已证退化（连续失败 >=1，分档收紧）。 */
+    private fun breakerDegraded(badge: SourceBadgeUi): Boolean =
+        badge.pluginId?.let {
+            resolveBreaker.consecutiveFailures(it) >= 1
+        } == true
     /**
      * fix141 直链缓存：已取链成功的在线来源按 locator+档位
      * 缓存 10 分钟（与预取同 TTL）。最近播放重播、搜索结果
@@ -485,8 +505,10 @@ class PlaybackQueue(
         track: MergedTrackUi, prebufferAudio: Boolean,
         priority: Boolean = false,
     ) {
+        // fix241 预取避开熔断中插件（必失败占取链门），
+        // 改预取未熔断来源；全部熔断不预取
         val badge = track.sources.firstOrNull {
-            it.kind == BadgeKind.ONLINE
+            it.kind == BadgeKind.ONLINE && !breakerOpen(it)
         } ?: return
         val cached = urlCache[badge.locator + "|" + playQuality()]
         if (cached != null &&
@@ -553,10 +575,12 @@ class PlaybackQueue(
             coroutineScope {
             targets.forEachIndexed { order, next ->
               launch {
-                val badge = next.sources.firstOrNull()
-                    ?: return@launch
-                if (badge.kind != BadgeKind.ONLINE)
-                    return@launch
+                // fix241 预取选第一个未熔断在线来源（原只取
+                // 首来源，熔断中预取必失败）；无则不预取。
+                // 起播后700ms触发已提前，核查无队列阻塞。
+                val badge = next.sources.firstOrNull {
+                    it.kind == BadgeKind.ONLINE && !breakerOpen(it)
+                } ?: return@launch
                 val tier = playQuality()
                 val cached = urlCache[badge.locator + "|" + tier]
                 val fresh = cached != null &&
@@ -1200,19 +1224,34 @@ class PlaybackQueue(
     private suspend fun resolveWithRace(
         track: MergedTrackUi, startIndex: Int,
     ): RaceOutcome = coroutineScope {
-        val candidates = (startIndex..track.sources.lastIndex)
+        val onlineCandidates = (startIndex..track.sources.lastIndex)
             .filter { track.sources[it].kind == BadgeKind.ONLINE }
+        // fix241 熔断中插件不参与竞速（连续失败已证解析源
+        // 退化，再等只是拖慢换源）；全部候选都熔断或只剩
+        // 单来源时不跳过，照常全试不放弃。
+        val healthyCandidates = onlineCandidates.filter {
+            !breakerOpen(track.sources[it])
+        }
+        val candidates = healthyCandidates
+            .takeIf { it.isNotEmpty() } ?: onlineCandidates
+        val mainBadge = track.sources.getOrNull(startIndex)
+        val mainOpen = mainBadge?.let(::breakerOpen) == true
+        // fix241 主源已证退化（连续失败>=1）：他源加入延迟与
+        // 扣住宽限收紧，健康主源参数不变不误杀慢成功
+        val mainDegraded = mainBadge?.let(::breakerDegraded) == true
         val channel = Channel<RaceOutcome>(Channel.UNLIMITED)
         val jobs = mutableListOf<Job>()
         // fix208 起始来源是内部整链型（QQ 单次取链串行多源
         // 最坏几十秒）时其余来源/补源零延迟并行竞速，不再
         // 错峰等它先跑——网易云等快源先成功即胜出，QQ 链
         // 随后取消；普通插件保持错峰防频控。
-        val slowStart = track.sources.getOrNull(startIndex)
-            ?.let(::isInternalChain) == true
+        // fix241 主源熔断同理零延迟：不再等宽限直接换源。
+        val slowStart = mainOpen ||
+            mainBadge?.let(::isInternalChain) == true
         candidates.forEachIndexed { order, idx ->
             jobs += launch {
-                if (!slowStart && order == 1) delay(4_000) // fix219 主源宽限
+                if (!slowStart && order == 1)
+                    delay(if (mainDegraded) 1_500 else 4_000)
                 else if (!slowStart && order >= 2) delay(6_000)
                 val badge = track.sources[idx]
                 val outcome = try {
@@ -1254,9 +1293,11 @@ class PlaybackQueue(
                 // fix217 补源前3个来源并行竞速：旧口径只取
                 // 第一个补源，网易云失败时酷狗等快源排不上，
                 // 要手动切歌才自动换源成功
+                // fix241 补源优先未熔断插件，熔断中的排最后
+                // （全部熔断时仍照常试，不放弃）
                 val badges = extra.filter {
                     it.kind == BadgeKind.ONLINE
-                }.take(3)
+                }.sortedBy { breakerOpen(it) }.take(3)
                 if (badges.isEmpty()) {
                     channel.trySend(RaceOutcome(startIndex, null,
                         "补源未找到其他来源"))
@@ -1338,11 +1379,22 @@ class PlaybackQueue(
         // 上限45s+余量）到点判主源超时，走补源重试/报错；
         // 已扣住补源胜出结果的直接用它起播。正常秒切
         // 路径远在截止内，不受影响。
-        val raceDeadlineMs = raceStartMs +
-            if (slowStart) 50_000L else 30_000L
+        // fix241 退化主源竞速总截止 30s→15s、扣住宽限
+        // 10s→6s（参考兜底约12s，含排队逐档留余量）；
+        // 健康主源与内部整链型不变，不误杀慢成功
+        val graceMs = if (mainDegraded && !slowStart)
+            DEGRADED_GRACE_MS else MAIN_SOURCE_GRACE_MS
+        // fix241 主源熔断且非内部整链时截止 15s（slowStart
+        // 含熔断零延迟，不能一律给整链的 50s 拖慢换源）
+        val mainInternal = mainBadge?.let(::isInternalChain) == true
+        val raceDeadlineMs = raceStartMs + when {
+            mainInternal -> 50_000L
+            mainOpen || mainDegraded -> 15_000L
+            else -> 30_000L
+        }
         while (remaining > 0 && winner == null) {
             val outcome = if (held != null && !mainDone) {
-                val waitMs = MAIN_SOURCE_GRACE_MS -
+                val waitMs = graceMs -
                     (System.currentTimeMillis() - raceStartMs)
                 if (waitMs <= 0) {
                     winner = held; null
@@ -1377,7 +1429,7 @@ class PlaybackQueue(
             if (outcome.resolved != null) {
                 val elapsed = System.currentTimeMillis() - raceStartMs
                 if (outcome.sourceIndex != startIndex && !mainDone &&
-                    elapsed < MAIN_SOURCE_GRACE_MS) {
+                    elapsed < graceMs) {
                     held = outcome
                 } else {
                     winner = outcome
@@ -1537,8 +1589,16 @@ class PlaybackQueue(
                 lastActualQuality = actualQuality
                 onTrackChanged(track, badge, actualQuality)
                 if (startLabel != null && badge.label != startLabel) {
+                    // fix241 主源熔断中明示跳过原因，用户知道
+                    // 不是这首歌的问题、5分钟后自动恢复试探
+                    val startBadge = track.sources
+                        .firstOrNull { it.label == startLabel }
                     onSourceFallback(track,
-                        "${startLabel}取链慢/失败，已换" +
+                        if (startBadge != null &&
+                            breakerOpen(startBadge))
+                            "${startLabel}连续取链失败已暂时跳过，" +
+                                "已换${badge.label}播放"
+                        else "${startLabel}取链慢/失败，已换" +
                             "${badge.label}播放")
                 }
                 consecutiveAutoSkips = 0 // fix227 起播成功清零
@@ -1714,10 +1774,27 @@ class PlaybackQueue(
                                             .PluginResolveBehavior
                                             .INTERNAL_CHAIN)
                                     PREFETCH_BUDGET_MS
-                                else com.musicfusion.app.plugin
-                                    .QualityFallbackLogic.budgetFor(
+                                else {
+                                    val fullBudget =
+                                        com.musicfusion.app.plugin
+                                            .QualityFallbackLogic
+                                            .budgetFor(
+                                                resolveBehaviorOf(
+                                                    plugin.manifest.id))
+                                    // fix241 已证退化插件整轮预算
+                                    // 封顶15s快失败换源；内部整链
+                                    // 型不封顶（整链需走完兜底）
+                                    if (resolveBreaker
+                                            .consecutiveFailures(
+                                                plugin.manifest.id) >= 1 &&
                                         resolveBehaviorOf(
-                                            plugin.manifest.id)),
+                                            plugin.manifest.id) !=
+                                            com.musicfusion.app.plugin
+                                                .PluginResolveBehavior
+                                                .INTERNAL_CHAIN)
+                                        minOf(fullBudget, 15_000L)
+                                    else fullBudget
+                                },
                                 traceOf = {
                                     com.musicfusion.app.plugin
                                         .AttemptTrace(
@@ -1729,6 +1806,9 @@ class PlaybackQueue(
                                 plugin.playUrl(pluginTrack, tier, cap)
                             }
                             }
+                    // fix241 取链成功清零熔断（预取成功同样
+                    // 证明解析源恢复，一并恢复）
+                    resolveBreaker.recordSuccess(plugin.manifest.id)
                     onResolveDiagnostic(
                         plugin.manifest, resolution.attempts,
                         resolution.actualTier, resolution.result.url,
@@ -1739,6 +1819,20 @@ class PlaybackQueue(
                         resolution.actualTier)
                 } catch (e: com.musicfusion.app.plugin
                     .QualityFallbackException) {
+                    // fix241 只记前台取链失败：预取（含首曲
+                    // priority 预取）失败不计数，防预取掐断
+                    // 误杀熔断；预取成功仍清零恢复（见上）
+                    if (!forPrefetch) {
+                        val tripped = resolveBreaker.recordFailure(
+                            plugin.manifest.id,
+                            System.currentTimeMillis())
+                        if (tripped) {
+                            android.util.Log.w(
+                                "ResolveBreaker",
+                                "${badge.label} 连续取链失败" +
+                                    "已熔断5分钟，竞速暂时跳过")
+                        }
+                    }
                     onResolveDiagnostic(
                         plugin.manifest, e.attempts, null, null,
                         e.behavior, roundTrace())
@@ -1813,6 +1907,8 @@ class PlaybackQueue(
         const val PREFETCH_TIMEOUT_MS = 25_000L
         /** fix220 主源宽限：补源胜出先扣住等主源至此上限。 */
         const val MAIN_SOURCE_GRACE_MS = 10_000L
+        /** fix241 退化主源扣住宽限（连续失败后收紧）。 */
+        const val DEGRADED_GRACE_MS = 6_000L
     }
 
     /** 音质标签 → kbps 估算（flac 按 1000，解析不出返回 null 不参与比较）。 */

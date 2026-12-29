@@ -14,14 +14,14 @@ ok(pq.includes('fix232 值带预算受限标记')&&pq.includes('shared.second'),
 ok(pq.includes('全预算重试一次再判主源失败'),'foreground full-budget retry');
 ok(pq.includes('catch (e: kotlinx.coroutines.CancellationException) {\n                throw e'),'cancellation propagates');
 ok(t.includes('fastSuccessDoesNotClassifyPerTierNull')&&t.includes('internalChainBehaviorSurvivesFastSuccess'),'unit tests');
-ok(b.includes('?: "0.5.60"')&&b.includes('?: 560000'),'version');
-ok(s.includes('"0.5.60"')&&s.includes('"fix240"'),'server version');
+ok(b.includes('?: "0.5.61"')&&b.includes('?: 561000'),'version');
+ok(s.includes('"0.5.61"')&&s.includes('"fix241"'),'server version');
 
 const vh=r('android/app/src/main/java/com/musicfusion/app/ui/VisualizerHost.kt');
 const va=r('android/app/src/main/java/com/musicfusion/app/player/VisualizerAudioSource.kt');
 ok(va.includes('lastNonZeroFrameAtMs')&&va.includes('markWatchdogAlive'),'visualizer activity stamp');
 ok(vh.includes('全零帧源看门狗')&&vh.includes('staleMs > 4_000'),'visualizer watchdog recreate');
-ok(pq.includes('竞速总截止')&&pq.includes('if (slowStart) 50_000L else 30_000L'),'race overall deadline');
+ok(pq.includes('竞速总截止')&&pq.includes('mainInternal -> 50_000L')&&pq.includes('mainOpen || mainDegraded -> 15_000L')&&pq.includes('else -> 30_000L'),'race overall deadline');
 
 const vm=r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt');
 const sp=r('android/app/src/main/java/com/musicfusion/app/settings/SearchPriority.kt');

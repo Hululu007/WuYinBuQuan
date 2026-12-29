@@ -11,7 +11,9 @@ package com.musicfusion.app.ui
  *
  * fix240 分母同步进度表新快照（总 175 项、v0.5 内 107 项）；
  * 百分比改一位小数显示：整数显示时总进度与版本内进度容易
- * 撞成同一个数（如同显 17%），一位小数可区分（16.0%/16.8%）。
+ * 撞成同一个数（如同显 17%），一位小数可区分。
+ * fix241 完成数同步（MV 歌词校准真机通过转完成）：
+ * 总 29/175=16.6%、v0.5 内 19/107=17.8%。
  */
 data class MilestoneProgress(
     val version: String,
@@ -23,7 +25,7 @@ data class MilestoneProgress(
     val percentText: String get() = percentTextOf(done, total)
 
     companion object {
-        /** done/total 的一位小数百分比文本，如 28/175→"16.0"。 */
+        /** done/total 的一位小数百分比文本，如 29/175→"16.6"。 */
         fun percentTextOf(done: Int, total: Int): String {
             if (total <= 0) return "0.0"
             val tenths = (done * 1000 + total / 2) / total
@@ -33,16 +35,16 @@ data class MilestoneProgress(
 }
 
 object MilestoneRoadmap {
-    // 进度表快照 2026-12-29（fix240 同步）：全部 175 项，已完成 28 项。
-    const val TOTAL_DONE = 28
+    // 进度表快照 2026-12-29（fix241 同步）：全部 175 项，已完成 29 项。
+    const val TOTAL_DONE = 29
     const val TOTAL_TASKS = 175
 
-    /** 总进度一位小数百分比文本（不含 %），如 "16.0"。 */
+    /** 总进度一位小数百分比文本（不含 %），如 "16.6"。 */
     val totalPercentText: String
         get() = MilestoneProgress.percentTextOf(TOTAL_DONE, TOTAL_TASKS)
 
     val milestones = listOf(
-        MilestoneProgress("v0.5", "模块化+发现听歌", 18, 107),
+        MilestoneProgress("v0.5", "模块化+发现听歌", 19, 107),
         MilestoneProgress("v0.6", "MV", 2, 14),
         MilestoneProgress("v0.7", "K歌", 0, 16),
         MilestoneProgress("v0.8", "演奏", 0, 6),

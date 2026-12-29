@@ -414,6 +414,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     // fix218 向导内从备份还原：不关向导、不切设置页，进度与
     // 结果回显向导内，成功以 nonce 通知向导自动进下一步/摘要
     var wizardRestorePending by remember { mutableStateOf(false) }
+    // fix241 本轮向导是否改过选项/还原成功：纯跳过未改
+    // 不自动重连同步，走完或改过才同步（声明须在还原
+    // launcher 之前，还原成功回调要赋值）
+    var wizardChanged by rememberSaveable { mutableStateOf(false) }
     var wizardRestoreMessage by rememberSaveable {
         mutableStateOf<String?>(null)
     }
@@ -1296,6 +1300,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 // 成功才自动进下一步/摘要；失败留在本步可重试
                 if (!restoreResult.startsWith("备份导入失败")) {
                     wizardRestoreDoneNonce++
+                    wizardChanged = true // fix241 还原算改动
                 }
             }
         }
@@ -1340,7 +1345,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             }
         }
     }
-    val finishWizard: () -> Unit = {
+    val finishWizard: (Boolean) -> Unit = { completed ->
         wizardOpen = false
         wizardSuspended = false
         wizardStep = 0
@@ -1349,7 +1354,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         // 自动连接服务器同步保留（用户真机确认同步成功）
         wizardRestoreMessage = null
         wizardRestoreDoneNonce = 0
-        launchWizardAutoSync()
+        // fix241 跳过且未改选项不重连同步（用户要求）；
+        // 走完向导或改过选项/还原成功才自动同步
+        if (completed || wizardChanged) launchWizardAutoSync()
+        wizardChanged = false
         // fix240 向导结束申请音频权限：未授权弹申请（只弹一次），
         // 授权后自动扫描本地歌曲，不等用户进本地页才发现 0 首
         requestLocalScan(false)
@@ -1382,6 +1390,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             step = wizardStep,
             onStepChange = { wizardStep = it },
             onSceneChange = { scene ->
+                wizardChanged = true // fix241
                 // fix179 场景只启用全包内置模块不下载；
                 // 启用失败回退听歌模式可重试
                 runCatching {
@@ -1414,6 +1423,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 }
             },
             onModuleToggle = { key, enabled ->
+                wizardChanged = true // fix241
                 when (key) {
                     "discover" -> container.navSettingsStore
                         .setDiscoverEnabled(enabled)
@@ -1429,12 +1439,22 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         .setRadioEnabled(enabled)
                 }
             },
-            onDiscoverSourceChange =
-                container.discoverSourceSettingsStore::set,
-            onDeviceConnectionChange =
-                container.deviceConnectionSettingsStore::set,
-            onThemeStyleChange = applyThemeWithBinding,
-            onThemeModeChange = container.themeStore::setThemeMode,
+            onDiscoverSourceChange = { settings ->
+                wizardChanged = true // fix241
+                container.discoverSourceSettingsStore.set(settings)
+            },
+            onDeviceConnectionChange = { settings ->
+                wizardChanged = true // fix241
+                container.deviceConnectionSettingsStore.set(settings)
+            },
+            onThemeStyleChange = { style ->
+                wizardChanged = true // fix241
+                applyThemeWithBinding(style)
+            },
+            onThemeModeChange = { mode ->
+                wizardChanged = true // fix241
+                container.themeStore.setThemeMode(mode)
+            },
             onGoNasSettings = {
                 // fix233 去设置登录不关向导：挂起保留步数，
                 // 底栏「返回新手向导继续下一步」回同一步
@@ -2179,7 +2199,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 fontWeight = FontWeight.Bold,
                             )
                         }
-                        TextButton(onClick = finishWizard) {
+                        TextButton(onClick = { finishWizard(false) }) {
                             Text("放弃向导")
                         }
                     }
@@ -2781,15 +2801,20 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                                 .scanTree(it)
                                         }.getOrNull()
                                     }
-                                    val scanned = (report?.scanned ?: 0) +
-                                        (pub?.scanned ?: 0) +
-                                        (tree?.scanned ?: 0)
-                                    val added = (report?.added ?: 0) +
-                                        (pub?.added ?: 0) +
-                                        (tree?.added ?: 0)
-                                    val merged = (report?.merged ?: 0) +
-                                        (pub?.merged ?: 0) +
-                                        (tree?.merged ?: 0)
+                                    // fix241 三路按文件键并集计数：
+                                    // MediaStore 与目录直扫同一
+                                    // 文件只数一次（2文件不再报4首）
+                                    val reports = listOfNotNull(
+                                        report, pub, tree)
+                                    val scanned = reports
+                                        .flatMap { it.scannedKeys }
+                                        .toSet().size
+                                    val added = reports
+                                        .flatMap { it.addedKeys }
+                                        .toSet().size
+                                    val merged = reports
+                                        .flatMap { it.mergedKeys }
+                                        .toSet().size
                                     val skipped = (report?.skipped ?: 0) +
                                         (pub?.skipped ?: 0) +
                                         (tree?.skipped ?: 0)
@@ -4100,6 +4125,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             // 从第 1 步开始，不被旧信号推到第 2 步
                             wizardRestoreMessage = null
                             wizardRestoreDoneNonce = 0
+                            wizardChanged = false // fix241 新一轮重计
                             wizardOpen = true
                         },
                         onOpenVisualizer = {
