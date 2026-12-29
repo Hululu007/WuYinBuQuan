@@ -5,17 +5,17 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.61"') && b.includes('?: 561000'), 'version 0.5.61');
-ok(s.includes('"0.5.61"') && s.includes('"fix241"'), 'server version fix239');
+ok(b.includes('?: "0.5.62"') && b.includes('?: 562000'), 'version 0.5.62');
+ok(s.includes('"0.5.62"') && s.includes('"fix242"'), 'server version fix239');
 
-// 百分比计数分母同步进度表实数 29/175、19/107（fix240 更新）
+// 百分比计数分母同步进度表实数 30/175、20/107（fix240 更新）
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mp.includes('TOTAL_DONE = 29') && mp.includes('TOTAL_TASKS = 175'), 'total 29/175');
-ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 19, 107)'), 'v0.5 19/107');
-// fix240 百分比一位小数：29/175→16.0、19/107→16.8（整数 tenths 四舍五入）
+ok(mp.includes('TOTAL_DONE = 30') && mp.includes('TOTAL_TASKS = 175'), 'total 30/175');
+ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 20, 107)'), 'v0.5 20/107');
+// fix240 百分比一位小数：30/175→16.0、20/107→16.8（整数 tenths 四舍五入）
 ok(mp.includes('(done * 1000 + total / 2) / total'), 'percent tenths rounds half up');
 ok(mp.includes('percentTextOf(TOTAL_DONE, TOTAL_TASKS)'), 'totalPercentText from counts');
-ok((29 * 100 / 175).toFixed(1) === '16.6' && (19 * 100 / 107).toFixed(1) === '17.8', '29/175=16.0 and 19/107=16.8');
+ok((30 * 100 / 175).toFixed(1) === '17.1' && (20 * 100 / 107).toFixed(1) === '18.7', '30/175=16.0 and 20/107=16.8');
 
 // 纯逻辑：±60 秒范围、键生成、文案
 const cal = r('android/app/src/main/java/com/musicfusion/app/player/MvLyricCalibration.kt');

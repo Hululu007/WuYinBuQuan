@@ -14,6 +14,9 @@ package com.musicfusion.app.ui
  * 撞成同一个数（如同显 17%），一位小数可区分。
  * fix241 完成数同步（MV 歌词校准真机通过转完成）：
  * 总 29/175=16.6%、v0.5 内 19/107=17.8%。
+ * fix242 完成数同步（本地扫描真机通过转完成）：
+ * 总 30/175=17.1%、v0.5 内 20/107=18.7%；路线图补
+ * 小版本节点，当前段放大+链接色突出（MineScreen 富文本）。
  */
 data class MilestoneProgress(
     val version: String,
@@ -35,8 +38,8 @@ data class MilestoneProgress(
 }
 
 object MilestoneRoadmap {
-    // 进度表快照 2026-12-29（fix241 同步）：全部 175 项，已完成 29 项。
-    const val TOTAL_DONE = 29
+    // 进度表快照 2026-12-29（fix242 同步）：全部 175 项，已完成 30 项。
+    const val TOTAL_DONE = 30
     const val TOTAL_TASKS = 175
 
     /** 总进度一位小数百分比文本（不含 %），如 "16.6"。 */
@@ -44,7 +47,7 @@ object MilestoneRoadmap {
         get() = MilestoneProgress.percentTextOf(TOTAL_DONE, TOTAL_TASKS)
 
     val milestones = listOf(
-        MilestoneProgress("v0.5", "模块化+发现听歌", 19, 107),
+        MilestoneProgress("v0.5", "模块化+发现听歌", 20, 107),
         MilestoneProgress("v0.6", "MV", 2, 14),
         MilestoneProgress("v0.7", "K歌", 0, 16),
         MilestoneProgress("v0.8", "演奏", 0, 6),
@@ -63,9 +66,25 @@ object MilestoneRoadmap {
             ?: milestones.first()
     }
 
+    /** fix242 路线图条目：小版本历史节点 + 里程碑。
+     *  milestoneVersion 非空的条目与当前里程碑比对高亮。 */
+    data class RoadmapEntry(
+        val label: String,
+        val milestoneVersion: String? = null,
+    )
+
+    val roadmapEntries: List<RoadmapEntry> =
+        listOf(
+            RoadmapEntry("v0.1→v0.2 发现识曲"),
+            RoadmapEntry("v0.2→v0.4 界面NAS车载"),
+        ) + milestones.map {
+            RoadmapEntry("${it.version} ${it.name}", it.version)
+        }
+
     fun roadmapLine(current: MilestoneProgress): String =
-        milestones.joinToString(" → ") {
-            if (it == current) "${it.version} ${it.name}（当前）"
-            else "${it.version} ${it.name}"
+        roadmapEntries.joinToString(" → ") {
+            if (it.milestoneVersion == current.version)
+                "${it.label}（当前）"
+            else it.label
         }
 }

@@ -242,20 +242,33 @@ fun OnboardingWizardDialog(
         // 点外部/返回键等同跳过保留默认，不再自动弹
         onDismissRequest = { onFinish(false) },
         title = {
-            Column(
-                verticalArrangement =
-                    Arrangement.spacedBy(tokens.chipSpacing),
+            // fix242 跳过向导只放右上角防误触（每步统一，
+            // 含第1步与摘要步），底部不再放
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment =
+                    androidx.compose.ui.Alignment.Top,
             ) {
-                Text(
-                    WIZARD_STEP_TITLES[step],
-                    fontSize = tokens.sectionTitleSize,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    "新手向导 ${step + 1}/${WIZARD_STEP_TITLES.size}",
-                    fontSize = tokens.captionSize,
-                    color = tokens.onSurfaceMuted,
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.chipSpacing),
+                ) {
+                    Text(
+                        WIZARD_STEP_TITLES[step],
+                        fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "新手向导 ${step + 1}/" +
+                            "${WIZARD_STEP_TITLES.size}",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+                TextButton(onClick = { onFinish(false) }) {
+                    Text("跳过向导")
+                }
             }
         },
         text = {
@@ -333,9 +346,6 @@ fun OnboardingWizardDialog(
                     TextButton(onClick = { onStepChange(step + 1) }) {
                         Text("跳过本步")
                     }
-                }
-                TextButton(onClick = { onFinish(false) }) {
-                    Text(if (step == 0) "跳过，本地使用" else "跳过向导")
                 }
             }
         },

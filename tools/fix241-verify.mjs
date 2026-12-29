@@ -3,11 +3,11 @@ const r = p => fs.readFileSync(p, 'utf8');
 let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 
-// 版本 v0.5.61/fix241 全仓一致
+// 版本 v0.5.62/fix241 全仓一致
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.61"') && b.includes('?: 561000'), 'version 0.5.61');
-ok(s.includes('"0.5.61"') && s.includes('"fix241"'), 'server version fix241');
+ok(b.includes('?: "0.5.62"') && b.includes('?: 562000'), 'version 0.5.62');
+ok(s.includes('"0.5.62"') && s.includes('"fix242"'), 'server version fix241');
 
 // 1) 熔断纯逻辑：连续失败3次熔断5分钟，成功清零，到期半开
 const breaker = r('android/app/src/main/java/com/musicfusion/app/plugin/ResolveCircuitBreaker.kt');
@@ -72,13 +72,13 @@ ok(nav.includes('if (completed || wizardChanged) launchWizardAutoSync()'),
 ok(nav.includes('wizardChanged = true // fix241'),
    'wizard change tracking');
 
-// 5) 关于页完成数 29/175、19/107（16.6%/17.8%）
+// 5) 关于页完成数 30/175、20/107（17.1%/18.7%）
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mp.includes('TOTAL_DONE = 29') && mp.includes('TOTAL_TASKS = 175'),
-   'total 29/175');
-ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 19, 107)'),
-   'v0.5 19/107');
-ok((29 * 100 / 175).toFixed(1) === '16.6' &&
-   (19 * 100 / 107).toFixed(1) === '17.8', '16.6 and 17.8');
+ok(mp.includes('TOTAL_DONE = 30') && mp.includes('TOTAL_TASKS = 175'),
+   'total 30/175');
+ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 20, 107)'),
+   'v0.5 20/107');
+ok((30 * 100 / 175).toFixed(1) === '17.1' &&
+   (20 * 100 / 107).toFixed(1) === '18.7', '17.1 and 18.7');
 
 console.log('fix241-verify', n, 'ok');

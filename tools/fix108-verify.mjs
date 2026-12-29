@@ -14,7 +14,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.61"') && gradle.includes("?: 561000"),
+ok(gradle.includes('?: "0.5.62"') && gradle.includes("?: 562000"),
   "version 0.5.6/548000");
 const mine = read(
   "android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");

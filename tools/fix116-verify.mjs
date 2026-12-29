@@ -12,7 +12,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.61"') && gradle.includes("?: 561000"),
+ok(gradle.includes('?: "0.5.62"') && gradle.includes("?: 562000"),
   "version 0.5.6/548000");
 const wizard = read(
   "android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt");
@@ -20,7 +20,7 @@ for (const title of ["场景模式", "导入插件 / 订阅地址", "外观主�
     "设备连接", "NAS / 备份还原（可选）", "配置摘要"]) {
   ok(wizard.includes(`"${title}"`), `六步含「${title}」`);
 }
-ok(wizard.includes("跳过本步") && wizard.includes("跳过，本地使用") &&
+ok(wizard.includes("跳过本步") && wizard.includes("跳过向导") &&
    wizard.includes("开始使用") && wizard.includes("上一步"),
   "每步可跳过保留默认 + 摘要开始使用");
 ok(wizard.includes("登录 NAS 服务器还原") &&

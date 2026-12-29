@@ -562,9 +562,14 @@ private fun ClassicPlayer(
                 .heightIn(min = 96.dp)
                 .clipToBounds().clickable { onOpenLyrics() },
         ) {
+            // fix242 歌词区底部预留波形带：歌词行只排在波形
+            // 上方，下一句不被盖；波形在预留带内、进度条上方。
+            // 可视化关/矮屏不预留，歌词区恢复原样。
             LyricBlock(state, tokens, centered = true,
                 lyricEffect = appearance.lyricEffect,
-                modifier = Modifier.fillMaxSize())
+                modifier = Modifier.fillMaxSize().padding(
+                    bottom = if (visualizerEnabled && vizHeight > 0)
+                        (vizHeight + 4).dp else 0.dp))
             // fix157 可视化背景全透明叠在歌词区下部，歌词透出
             PlayerVisualizerOverlay(
                 visualizerEnabled, vizHeight, visualizerFrameSource,
@@ -718,7 +723,11 @@ private fun StagePlayer(
                     lyricInactive = gradient?.lyricInactive,
                     muted = gradient?.muted,
                     lyricEffect = appearance.lyricEffect,
-                    modifier = Modifier.fillMaxSize(),
+                    // fix242 同经典：底部预留波形带不盖下一句
+                    modifier = Modifier.fillMaxSize().padding(
+                        bottom = if (visualizerEnabled &&
+                            vizHeight > 0) (vizHeight + 4).dp
+                        else 0.dp),
                 )
                 // fix157 可视化背景全透明叠在歌词区下部，歌词透出
                 PlayerVisualizerOverlay(

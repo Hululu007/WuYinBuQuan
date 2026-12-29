@@ -43,6 +43,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -317,6 +320,14 @@ fun MineScreen(
     var expandBackup by rememberPersistedExpand("fix135-expandBackup")
     var expandPluginList by rememberPersistedExpand("fix135-expandPluginList")
     var expandLocalPlugin by rememberPersistedExpand("fix182-expandLocalPlugin")
+    // fix242 插件与音源三段可折叠胶囊：默认展开第一段
+    // （应用模块），其余默认收起，展开/收起持久记住
+    var expandAppModules by rememberPersistedExpand(
+        "fix242-expandAppModules", defaultExpanded = true)
+    var expandSceneModes by rememberPersistedExpand(
+        "fix242-expandSceneModes")
+    var expandPluginSources by rememberPersistedExpand(
+        "fix242-expandPluginSources")
     // fix123 设置各板块伸缩一致（▸/▾ 在标题前）；fix135 默认收起
     var expandDiscoverPage by rememberPersistedExpand("fix135-expandDiscoverPage")
     var expandThemeCard by rememberPersistedExpand("fix135-expandThemeCard")
@@ -421,6 +432,8 @@ fun MineScreen(
     androidx.compose.runtime.LaunchedEffect(highlightPluginsNonce) {
         if (highlightPluginsNonce > 0) {
             settingsPage = SettingsPage.PLUGINS
+            // fix242 向导指路订阅入口：展开音源插件段免找不到
+            expandPluginSources = true
             highlightItem(sectionBase + 1)
             onHighlightNonceConsumed()
         }
@@ -1154,15 +1167,20 @@ fun MineScreen(
             // fix182 去重：开关+拖放排序只此一处（原界面与
             // 导航›底部菜单已删）；设置固定最后不可开关，
             // fix216 除设置固定外全部底部菜单可手动开关
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
             Column(
+                modifier = Modifier.padding(tokens.cardPadding),
                 verticalArrangement =
                     Arrangement.spacedBy(tokens.itemSpacing),
             ) {
-                Text(
-                    "应用模块", fontSize = tokens.sectionTitleSize,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.primary,
-                )
+                CollapsibleTitle(
+                    "应用模块", expandAppModules,
+                    summary = "底部菜单开关与拖放排序",
+                ) { expandAppModules = !expandAppModules }
+                if (expandAppModules) {
                 Text(
                     "安装包已包含全部模块，开关只启用/停用" +
                         "底部菜单，不用下载；发现/我的/MV/K歌/" +
@@ -1193,13 +1211,26 @@ fun MineScreen(
                     "设", "设置", "固定最后 · 不可开关排序",
                     enabled = true, switchEnabled = false,
                 ) {}
-                // fix182 三标题并列同级：与「应用模块」一模一样
-                Text(
-                    "场景模式一键组合",
-                    fontSize = tokens.sectionTitleSize,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.primary,
-                )
+                }
+            }
+            }
+        }
+        item {
+            // fix242 场景模式独立胶囊段（原与应用模块同 item）
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+            Column(
+                modifier = Modifier.padding(tokens.cardPadding),
+                verticalArrangement =
+                    Arrangement.spacedBy(tokens.itemSpacing),
+            ) {
+                CollapsibleTitle(
+                    "场景模式一键组合", expandSceneModes,
+                    summary = "一键切换底部菜单组合",
+                ) { expandSceneModes = !expandSceneModes }
+                if (expandSceneModes) {
                 // fix183 场景预设独立入口完善：当前场景显示 +
                 // 自定义组合保存（开关本身已落盘，保存即标记当前组合）
                 val currentScene = WizardScene.entries.firstOrNull {
@@ -1299,17 +1330,31 @@ fun MineScreen(
                             )
                         }
                 }
+                }
+            }
             }
         }
         item {
-            // fix182 与「应用模块」同级同样式；本地音源插件
-            // 不再右侧按钮，改下方胶囊可收缩板块
-            Text(
-                "音源插件", fontSize = tokens.sectionTitleSize,
-                fontWeight = FontWeight.SemiBold,
-                color = tokens.primary,
-            )
+            // fix242 音源插件整段胶囊：收起隐藏本地导入/
+            // 在线订阅/一键更新/备份还原/插件清单全部子项，
+            // 子项原有折叠状态不变
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                ) {
+                    CollapsibleTitle(
+                        "音源插件", expandPluginSources,
+                        summary = "本地导入 · 在线订阅 · 插件清单",
+                    ) {
+                        expandPluginSources = !expandPluginSources
+                    }
+                }
+            }
         }
+        if (expandPluginSources) {
         item {
             // fix182 本地音源插件与在线订阅地址并列同级：
             // 胶囊卡 + ▸/▾ 可收缩，展开选导入方式
@@ -2526,6 +2571,7 @@ fun MineScreen(
             }
         }
         }
+        }
         if (settingsPage == SettingsPage.LIBRARY) {
         item {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -3099,9 +3145,33 @@ fun MineScreen(
                     // 当前里程碑按版本号动态选，v0.6.x 自动算 v0.6）
                     val milestone = MilestoneRoadmap
                         .currentFor(state.appVersionName)
+                    // fix242 路线图含小版本节点；当前段放大+
+                    // 加粗+链接色（与 GitHub 地址同 tokens.primary）
+                    // +括号（当前），其余 caption 灰字
                     Text(
-                        "里程碑路线图：" +
-                            MilestoneRoadmap.roadmapLine(milestone),
+                        buildAnnotatedString {
+                            append("里程碑路线图：")
+                            MilestoneRoadmap.roadmapEntries
+                                .forEachIndexed { index, entry ->
+                                    if (index > 0) append(" → ")
+                                    if (entry.milestoneVersion ==
+                                        milestone.version) {
+                                        withStyle(SpanStyle(
+                                            color = tokens.primary,
+                                            fontSize =
+                                                tokens.bodySize,
+                                            fontWeight =
+                                                FontWeight.Bold,
+                                        )) {
+                                            append(
+                                                entry.label +
+                                                    "（当前）")
+                                        }
+                                    } else {
+                                        append(entry.label)
+                                    }
+                                }
+                        },
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
