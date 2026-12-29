@@ -60,8 +60,10 @@ fun QualityDropdown(
         ) {
             // fix167 胶囊文字横向单行绝不折行竖排，长来源名
             // 由来源文字省略让位（PlayerTitleBlock 权重）
+            // fix243 动态显示实际成功音质（actual 非空时以
+            // 实际档为胶囊主文案，选定档不同时小字注明）
             Text(
-                QualityLogic.label(selected),
+                QualityLogic.label(actual ?: selected),
                 fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 color = tokens.onSurface,
                 maxLines = 1, softWrap = false,
@@ -71,7 +73,7 @@ fun QualityDropdown(
                 maxLines = 1, softWrap = false,
             )
             if (actual != null && actual != selected) Text(
-                "（实际 ${QualityLogic.label(actual)}）",
+                "（选定 ${QualityLogic.label(selected)}）",
                 fontSize = 11.5.sp, color = tokens.onSurfaceMuted,
                 maxLines = 1, softWrap = false,
             )

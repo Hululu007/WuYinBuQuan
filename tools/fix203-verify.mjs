@@ -7,11 +7,11 @@ const r = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.62"') &&
-  read("android/app/build.gradle.kts").includes("?: 562000"),
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.63"') &&
+  read("android/app/build.gradle.kts").includes("?: 563000"),
   "version 0.5.29/548000");
-ok(read("server/src/version.ts").includes('"0.5.62"') &&
-  read("server/src/version.ts").includes('"fix242"'),
+ok(read("server/src/version.ts").includes('"0.5.63"') &&
+  read("server/src/version.ts").includes('"fix243"'),
   "期望服务器 v0.5.29/fix203");
 const viz = read("android/app/src/main/java/com/musicfusion/app/player/VisualizerAudioSource.kt");
 ok(viz.includes("fun pcmToMagnitudes") && viz.includes("pcmToMagnitudes(pcm)"),
@@ -19,7 +19,7 @@ ok(viz.includes("fun pcmToMagnitudes") && viz.includes("pcmToMagnitudes(pcm)"),
 const q = read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt");
 ok(q.includes("generateAudioSessionId") && q.includes("setAudioSessionId"),
   "播放器显式下发音频会话id");
-ok(q.includes("inFlightResolves") && q.includes("shared.first.await()"),
+ok(q.includes("inFlightResolves") && q.includes("shared.deferred.await()"),
   "在途取链共享前台等预取结果不取消重取");
 ok(q.includes("delay(700)"),
   "预取延后700ms连续切歌也完得成");

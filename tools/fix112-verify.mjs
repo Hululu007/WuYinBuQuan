@@ -11,7 +11,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.62"') && gradle.includes("?: 562000"),
+ok(gradle.includes('?: "0.5.63"') && gradle.includes("?: 563000"),
   "version 0.5.6/548000");
 const store = read(
   "android/app/src/main/java/com/musicfusion/app/plugin/PluginStore.kt");
@@ -45,9 +45,9 @@ ok(nav.includes("pluginFileLauncher") &&
   "单文件导入（系统/MT/MP）保留兼容");
 const mine = read(
   "android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
-ok(mine.includes('"本地音源插件", expandLocalPlugin,') &&
+ok(mine.includes('"本地插件导入", expandLocalPlugin,') &&
    mine.includes("onImportLocalBundle"),
-  "本地音源插件胶囊可收缩入口（fix182）");
+  "本地插件导入胶囊可收缩入口（fix243 改名）");
 ok(mine.includes("批量导入本地包（zip / 清单 json）") &&
    mine.includes("单个插件文件（系统文件选择器）"),
   "批量优先 + 单文件保留");

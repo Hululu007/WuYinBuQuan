@@ -417,7 +417,10 @@ class LocalDownloader(
         val row = dao.byId(taskId) ?: return false
         // NAS 镜像行（fix43）重试走服务端接口，不走本机下载
         if (row.target in setOf("nas", "mv")) return false
-        if (row.status != "failed" || row.url.isBlank()) return false
+        // fix243 暂停任务继续下载同重试路（重新取链整文件下，
+        // 一期无断点续传，暂停明示不冒充续传）
+        if (row.status !in setOf("failed", "paused") ||
+            row.url.isBlank()) return false
         val reset = row.copy(
             status = "pending", error = null, progress = 0f,
             bytesDone = 0, bytesTotal = -1, localPath = null,
@@ -455,6 +458,53 @@ class LocalDownloader(
         }
         dao.delete(taskId)
         return true
+    }
+
+    /**
+     * fix243 全部暂停：取消本机进行中任务并标 paused
+     * （NAS 任务服务端跑不在此列）；继续时整文件重新下载。
+     * 返回暂停条数。
+     */
+    suspend fun pauseAll(): Int {
+        var count = 0
+        for (task in dao.listAll()) {
+            if (task.target in setOf("nas", "mv")) continue
+            if (task.status !in ACTIVE_STATUSES) continue
+            jobs[task.id]?.cancelAndJoin()
+            activeFiles.remove(task.id)?.let { partial ->
+                withContext(Dispatchers.IO) { partial.delete() }
+            }
+            dao.update(task.copy(
+                status = "paused", error = null,
+                updatedAt = Instant.now().toString(),
+            ))
+            count++
+        }
+        return count
+    }
+
+    /** fix243 全部继续：paused 任务逐个重新加入下载队列。 */
+    suspend fun resumeAll(): Int {
+        var count = 0
+        for (task in dao.listAll()) {
+            if (task.status == "paused" && retry(task.id)) count++
+        }
+        return count
+    }
+
+    /**
+     * fix243 清理已完成记录：只删 done 任务行，文件保留
+     * 在本地/NAS 曲库（删文件走单条删除确认）。返回条数。
+     */
+    suspend fun clearCompletedRecords(): Int {
+        var count = 0
+        for (task in dao.listAll()) {
+            if (task.status == "done") {
+                dao.delete(task.id)
+                count++
+            }
+        }
+        return count
     }
 
     /**

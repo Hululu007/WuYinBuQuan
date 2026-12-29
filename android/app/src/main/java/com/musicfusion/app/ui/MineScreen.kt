@@ -302,6 +302,11 @@ fun MineScreen(
     onPlayQualityChange: (QualityTier) -> Unit = {},
     onDownloadDestModeChange: (DownloadDestMode) -> Unit = {},
     onAutoDowngradeChange: (Boolean) -> Unit = {},
+    /** fix243 音质缺失策略变更（播放/下载分开）。 */
+    onPlayMissingPolicyChange:
+        (com.musicfusion.app.plugin.QualityMissingPolicy) -> Unit = {},
+    onDownloadMissingPolicyChange:
+        (com.musicfusion.app.plugin.QualityMissingPolicy) -> Unit = {},
     /** fix89 保存插件 userVariables（保存后宿主重载插件生效）。 */
     onSaveUserVariables: (String, Map<String, String>) -> Unit =
         { _, _ -> },
@@ -320,14 +325,13 @@ fun MineScreen(
     var expandBackup by rememberPersistedExpand("fix135-expandBackup")
     var expandPluginList by rememberPersistedExpand("fix135-expandPluginList")
     var expandLocalPlugin by rememberPersistedExpand("fix182-expandLocalPlugin")
-    // fix242 插件与音源三段可折叠胶囊：默认展开第一段
-    // （应用模块），其余默认收起，展开/收起持久记住
+    // fix243 插件与音源八段同级折叠：场景模式置顶默认
+    // 展开第一段，其余默认收起，展开/收起持久记住（新键
+    // 免旧三段口径持久值覆盖新顺序默认）
     var expandAppModules by rememberPersistedExpand(
-        "fix242-expandAppModules", defaultExpanded = true)
+        "fix243-expandAppModules")
     var expandSceneModes by rememberPersistedExpand(
-        "fix242-expandSceneModes")
-    var expandPluginSources by rememberPersistedExpand(
-        "fix242-expandPluginSources")
+        "fix243-expandSceneModes", defaultExpanded = true)
     // fix123 设置各板块伸缩一致（▸/▾ 在标题前）；fix135 默认收起
     var expandDiscoverPage by rememberPersistedExpand("fix135-expandDiscoverPage")
     var expandThemeCard by rememberPersistedExpand("fix135-expandThemeCard")
@@ -432,8 +436,8 @@ fun MineScreen(
     androidx.compose.runtime.LaunchedEffect(highlightPluginsNonce) {
         if (highlightPluginsNonce > 0) {
             settingsPage = SettingsPage.PLUGINS
-            // fix242 向导指路订阅入口：展开音源插件段免找不到
-            expandPluginSources = true
+            // fix243 向导指路订阅入口：展开在线订阅段免找不到
+            expandSubscription = true
             highlightItem(sectionBase + 1)
             onHighlightNonceConsumed()
         }
@@ -1162,11 +1166,7 @@ fun MineScreen(
             }
         }
         item {
-            // fix179 应用模块板块（原型01）：全包内置只启用/
-            // 停用不下载，停用只隐藏底部菜单不删数据。
-            // fix182 去重：开关+拖放排序只此一处（原界面与
-            // 导航›底部菜单已删）；设置固定最后不可开关，
-            // fix216 除设置固定外全部底部菜单可手动开关
+            // fix243 场景模式置顶同级折叠段
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
@@ -1177,57 +1177,7 @@ fun MineScreen(
                     Arrangement.spacedBy(tokens.itemSpacing),
             ) {
                 CollapsibleTitle(
-                    "应用模块", expandAppModules,
-                    summary = "底部菜单开关与拖放排序",
-                ) { expandAppModules = !expandAppModules }
-                if (expandAppModules) {
-                Text(
-                    "安装包已包含全部模块，开关只启用/停用" +
-                        "底部菜单，不用下载；发现/我的/MV/K歌/" +
-                        "演奏/写歌/电台都可手动开启关闭；" +
-                        "长按拖放排序（电视左栏同步）；" +
-                        "只有设置固定最后不可开关排序；" +
-                        "停用不删数据，发现停用后搜索仍可" +
-                        "从设置等入口到达。",
-                    fontSize = tokens.captionSize,
-                    color = tokens.onSurfaceMuted,
-                )
-                AppModuleOrderEditor(
-                    order = state.navTabOrder,
-                    enabled = mapOf(
-                        Tab.DISCOVER to state.navDiscoverEnabled,
-                        Tab.LIBRARY to state.navLibraryEnabled,
-                        Tab.MV to state.navMvEnabled,
-                        Tab.KARAOKE to state.navKaraokeEnabled,
-                        Tab.PERFORMANCE to
-                            state.navPerformanceEnabled,
-                        Tab.WRITESONG to state.navWriteSongEnabled,
-                        Tab.RADIO to state.navRadioEnabled,
-                    ),
-                    onToggle = onNavTabToggle,
-                    onOrderChange = onNavOrderChange,
-                )
-                AppModuleCard(
-                    "设", "设置", "固定最后 · 不可开关排序",
-                    enabled = true, switchEnabled = false,
-                ) {}
-                }
-            }
-            }
-        }
-        item {
-            // fix242 场景模式独立胶囊段（原与应用模块同 item）
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardShape, colors = cardColors,
-            ) {
-            Column(
-                modifier = Modifier.padding(tokens.cardPadding),
-                verticalArrangement =
-                    Arrangement.spacedBy(tokens.itemSpacing),
-            ) {
-                CollapsibleTitle(
-                    "场景模式一键组合", expandSceneModes,
+                    "场景模式", expandSceneModes,
                     summary = "一键切换底部菜单组合",
                 ) { expandSceneModes = !expandSceneModes }
                 if (expandSceneModes) {
@@ -1335,28 +1285,342 @@ fun MineScreen(
             }
         }
         item {
-            // fix242 音源插件整段胶囊：收起隐藏本地导入/
-            // 在线订阅/一键更新/备份还原/插件清单全部子项，
-            // 子项原有折叠状态不变
+            // fix179 应用模块板块（原型01）：全包内置只启用/
+            // 停用不下载，停用只隐藏底部菜单不删数据。
+            // fix182 去重：开关+拖放排序只此一处（原界面与
+            // 导航›底部菜单已删）；设置固定最后不可开关，
+            // fix216 除设置固定外全部底部菜单可手动开关
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+            Column(
+                modifier = Modifier.padding(tokens.cardPadding),
+                verticalArrangement =
+                    Arrangement.spacedBy(tokens.itemSpacing),
+            ) {
+                CollapsibleTitle(
+                    "应用模块", expandAppModules,
+                    summary = "底部菜单开关与拖放排序",
+                ) { expandAppModules = !expandAppModules }
+                if (expandAppModules) {
+                Text(
+                    "安装包已包含全部模块，开关只启用/停用" +
+                        "底部菜单，不用下载；发现/我的/MV/K歌/" +
+                        "演奏/写歌/电台都可手动开启关闭；" +
+                        "长按拖放排序（电视左栏同步）；" +
+                        "只有设置固定最后不可开关排序；" +
+                        "停用不删数据，发现停用后搜索仍可" +
+                        "从设置等入口到达。",
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+                AppModuleOrderEditor(
+                    order = state.navTabOrder,
+                    enabled = mapOf(
+                        Tab.DISCOVER to state.navDiscoverEnabled,
+                        Tab.LIBRARY to state.navLibraryEnabled,
+                        Tab.MV to state.navMvEnabled,
+                        Tab.KARAOKE to state.navKaraokeEnabled,
+                        Tab.PERFORMANCE to
+                            state.navPerformanceEnabled,
+                        Tab.WRITESONG to state.navWriteSongEnabled,
+                        Tab.RADIO to state.navRadioEnabled,
+                    ),
+                    onToggle = onNavTabToggle,
+                    onOrderChange = onNavOrderChange,
+                )
+                AppModuleCard(
+                    "设", "设置", "固定最后 · 不可开关排序",
+                    enabled = true, switchEnabled = false,
+                ) {}
+                }
+            }
+            }
+        }
+        item {
+            // fix243 音源插件清单同级折叠段：胶囊卡
+            // + ▸/▾ 可收缩；展开保留统计/同步清单/列表
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
+                    // fix105 同步清单进度/结果在标题上方就近显示
+                    inlineNotice?.takeIf { isSyncNotice(it) }
+                        ?.let { TransientNotice(it) }
                     CollapsibleTitle(
-                        "音源插件", expandPluginSources,
-                        summary = "本地导入 · 在线订阅 · 插件清单",
+                        "音源插件清单", expandPluginList,
+                        summary = "共 ${state.plugins.size} 个，" +
+                            "已启用 ${state.plugins.count { it.enabled }} 个",
+                    ) { expandPluginList = !expandPluginList }
+                    if (expandPluginList) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
                     ) {
-                        expandPluginSources = !expandPluginSources
+                        Text(
+                            "（共 ${state.plugins.size} 个，" +
+                                "已启用 ${state.plugins.count { it.enabled }} 个）",
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurfaceMuted,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (state.serverConnected) {
+                            TextButton(onClick = onSyncPlugins) {
+                                Text("同步清单", maxLines = 1)
+                            }
+                        }
+                    }
+                    if (state.serverConnected) {
+                        Text(
+                            "插件清单与服务端同步，启停双向、更新只提示",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    // fix231 插件清单设全局常用优先：拖放排序+
+                    // 勾选任意数量+一键全选/取消；无独立设置时
+                    // 发现页搜索/推荐歌单/MV推荐/榜单默认按此全局
+                    Text(
+                        "全局常用优先（长按拖放排序，勾选任意数量；" +
+                            "发现页搜索、推荐歌单、MV推荐、榜单默认按此顺序）",
+                        fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    FavoritePluginsEditor(
+                        names = state.plugins.filter { it.enabled }
+                            .map { it.name }.distinct(),
+                        settings = state.discoverSourceSettings,
+                        onChange = onDiscoverSourceSettingsChange,
+                    )
                     }
                 }
             }
         }
-        if (expandPluginSources) {
+        items(state.pluginSyncHints) { hint ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Text(
+                    hint, fontSize = tokens.bodySize,
+                    modifier = Modifier.padding(tokens.cardPadding),
+                )
+            }
+        }
+        if (expandPluginList) items(state.plugins) { plugin ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+            ) {
+                Column(modifier = Modifier.padding(tokens.cardPadding)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            "${plugin.name} ${plugin.version}",
+                            fontSize = tokens.itemTitleSize,
+                            fontWeight = FontWeight.Medium,
+                            // 长名最多两行省略，weight 让出开关固定宽度，
+                            // 不再与 Switch 重叠（真机反馈）
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        )
+                        Switch(
+                            checked = plugin.enabled,
+                            onCheckedChange = { onTogglePlugin(plugin, it) },
+                        )
+                    }
+                    // 能力标注：可搜索 / 仅取链一目了然（LX 无 search，
+                    // 只取链播放；真机反馈用户误以为装了 LX 就能搜索）
+                    val canSearch = com.musicfusion.app.plugin.PluginCapability.SEARCH in
+                        plugin.capabilities
+                    Text(
+                        listOf(
+                            if (plugin.format.name == "LX") "LX 自定义源" else "MusicFree",
+                            if (canSearch) "可搜索" else "仅取链（不能搜索）",
+                            "可靠性 ${(plugin.reliability * 100).toInt()}%",
+                        ).joinToString(" · "),
+                        fontSize = tokens.captionSize,
+                        color = if (canSearch) tokens.primary
+                            else tokens.onSurfaceMuted,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    if (plugin.capabilities.isNotEmpty()) {
+                        Text(
+                            "能力：" + plugin.capabilities
+                                .sortedBy { it.ordinal }
+                                .joinToString("、") { capabilityLabel(it) },
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    // fix63 订阅来源与版本对比：远程更新版本明示
+                    val subUrl = plugin.subscriptionUrl ?: plugin.sourceUrl
+                    if (subUrl != null) {
+                        val remote = plugin.remoteVersion
+                        val updatable = remote != null &&
+                            com.musicfusion.app.plugin.PluginManager
+                                .compareVersions(remote, plugin.version) > 0
+                        // fix90 插件卡订阅来源显示自定义名
+                        val subName = state.pluginSubscription
+                            .subscriptionNames[subUrl]
+                        Text(
+                            "订阅来源：" +
+                                (subName?.let { "$it（$subUrl）" }
+                                    ?: subUrl) +
+                                if (updatable)
+                                    " · 可更新 $remote（当前 ${plugin.version}）"
+                                else if (remote != null) " · 已是最新"
+                                else "",
+                            fontSize = tokens.captionSize,
+                            color = if (updatable) tokens.primary
+                                else tokens.onSurfaceMuted,
+                            fontWeight = if (updatable)
+                                FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    // fix171 提供资源标记、fix174 补曲谱：歌曲/MV/K歌/曲谱/电台有才标
+                    // （能力探测+声明为准，音悦台 MV 本体、电台类
+                    // 平台一并标清，不再只报 MV推荐有无）。
+                    val manifest = state.pluginManifests[plugin.id]
+                    val resourceLabels = manifest?.resourceLabels() ?: buildList {
+                        if (com.musicfusion.app.plugin.PluginCapability.SEARCH in
+                            plugin.capabilities ||
+                            com.musicfusion.app.plugin.PluginCapability.PLAY in
+                            plugin.capabilities) add("歌曲")
+                        if (com.musicfusion.app.plugin.PluginCapability.MV in
+                            plugin.capabilities ||
+                            com.musicfusion.app.plugin.isMvMusicPlatform(
+                                plugin.name)) add("MV")
+                        if (com.musicfusion.app.plugin.PluginCapability
+                                .ACCOMPANIMENT in plugin.capabilities)
+                            add("K歌")
+                        if (com.musicfusion.app.plugin.PluginCapability.SCORE in
+                            plugin.capabilities ||
+                            com.musicfusion.app.plugin.isScorePlatform(
+                                plugin.name)) add("曲谱")
+                        if (com.musicfusion.app.plugin.PluginCapability.RADIO in
+                            plugin.capabilities ||
+                            com.musicfusion.app.plugin.isRadioPlatform(
+                                plugin.name)) add("电台")
+                    }
+                    if (resourceLabels.isNotEmpty()) {
+                        Text(
+                            "提供资源：" +
+                                resourceLabels.joinToString(" · "),
+                            fontSize = tokens.captionSize,
+                            color = tokens.primary,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    if (manifest != null) {
+                        Text(
+                            if (manifest.hasMvRecommend)
+                                "MV推荐：有（发现页可加载）"
+                            else "MV推荐：无（发现页不显示）",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    state.pluginHealth[plugin.id]?.let { health ->
+                        Text(
+                            "最近取链：" +
+                                (if (health.success) "成功 · "
+                                else "失败 · ") + health.message +
+                                if (health.attemptsSummary.isNotBlank())
+                                    "（${health.attemptsSummary}）"
+                                else "",
+                            fontSize = tokens.captionSize,
+                            color = if (health.success) tokens.primary
+                                else tokens.onSurfaceMuted,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        health.traceSummary?.let { trace ->
+                            Text(
+                                "请求轨迹：$trace",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        health.pluginLog?.let { log ->
+                            Text(
+                                "插件自报：$log",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        val enabledNames = state.plugins
+                            .filter { it.enabled }.map { it.name }
+                            .distinct()
+                        val globalFavs = com.musicfusion.app.settings
+                            .SearchPriority.effectiveFavorites(
+                                enabledNames,
+                                state.discoverSourceSettings
+                                    .favoritePlugins,
+                                state.discoverSourceSettings
+                                    .favoritesCustomized)
+                        Checkbox(
+                            checked = plugin.name in globalFavs,
+                            onCheckedChange = { checked ->
+                                val next = if (checked)
+                                    (globalFavs + plugin.name).distinct()
+                                else globalFavs.filter {
+                                    it != plugin.name
+                                }
+                                onDiscoverSourceSettingsChange(
+                                    state.discoverSourceSettings.copy(
+                                        favoritePlugins = next,
+                                        favoritesCustomized = true,
+                                        chartFavoritePlugins = next,
+                                        chartFavoritesCustomized = true))
+                            },
+                        )
+                        Text(
+                            "设为常用优先",
+                            fontSize = tokens.bodySize,
+                        )
+                    }
+                    Row {
+                        if (manifest?.userVariables?.isNotEmpty() == true) {
+                            TextButton(onClick = {
+                                configPlugin = plugin
+                            }) { Text("插件配置") }
+                        }
+                        if (subUrl != null) {
+                            TextButton(onClick = {
+                                onUpdateSubscriptionPlugin(plugin)
+                            }) { Text("单独更新") }
+                        }
+                        TextButton(onClick = {
+                            pendingRemove = plugin
+                        }) { Text("移除") }
+                    }
+                }
+            }
+        }
         item {
-            // fix182 本地音源插件与在线订阅地址并列同级：
+            // fix243 本地插件导入（模块插件化通用功能）：
             // 胶囊卡 + ▸/▾ 可收缩，展开选导入方式
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -1368,7 +1632,7 @@ fun MineScreen(
                         Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
                     CollapsibleTitle(
-                        "本地音源插件", expandLocalPlugin,
+                        "本地插件导入", expandLocalPlugin,
                         summary = "批量导入本地包 / 单个插件文件",
                     ) { expandLocalPlugin = !expandLocalPlugin }
                     if (expandLocalPlugin) {
@@ -2280,287 +2544,6 @@ fun MineScreen(
             }
             }
         }
-        item {
-            // fix182 插件清单与在线订阅地址并列同级：胶囊卡
-            // + ▸/▾ 可收缩；展开保留统计/同步清单/列表
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardShape, colors = cardColors,
-            ) {
-                Column(
-                    modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement =
-                        Arrangement.spacedBy(tokens.itemSpacing),
-                ) {
-                    // fix105 同步清单进度/结果在标题上方就近显示
-                    inlineNotice?.takeIf { isSyncNotice(it) }
-                        ?.let { TransientNotice(it) }
-                    CollapsibleTitle(
-                        "插件清单", expandPluginList,
-                        summary = "共 ${state.plugins.size} 个，" +
-                            "已启用 ${state.plugins.count { it.enabled }} 个",
-                    ) { expandPluginList = !expandPluginList }
-                    if (expandPluginList) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment =
-                            androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "（共 ${state.plugins.size} 个，" +
-                                "已启用 ${state.plugins.count { it.enabled }} 个）",
-                            fontSize = tokens.bodySize,
-                            color = tokens.onSurfaceMuted,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (state.serverConnected) {
-                            TextButton(onClick = onSyncPlugins) {
-                                Text("同步清单", maxLines = 1)
-                            }
-                        }
-                    }
-                    if (state.serverConnected) {
-                        Text(
-                            "插件清单与服务端同步，启停双向、更新只提示",
-                            fontSize = tokens.captionSize,
-                            color = tokens.onSurfaceMuted,
-                        )
-                    }
-                    // fix231 插件清单设全局常用优先：拖放排序+
-                    // 勾选任意数量+一键全选/取消；无独立设置时
-                    // 发现页搜索/推荐歌单/MV推荐/榜单默认按此全局
-                    Text(
-                        "全局常用优先（长按拖放排序，勾选任意数量；" +
-                            "发现页搜索、推荐歌单、MV推荐、榜单默认按此顺序）",
-                        fontSize = tokens.bodySize,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    FavoritePluginsEditor(
-                        names = state.plugins.filter { it.enabled }
-                            .map { it.name }.distinct(),
-                        settings = state.discoverSourceSettings,
-                        onChange = onDiscoverSourceSettingsChange,
-                    )
-                    }
-                }
-            }
-        }
-        items(state.pluginSyncHints) { hint ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardShape, colors = cardColors,
-            ) {
-                Text(
-                    hint, fontSize = tokens.bodySize,
-                    modifier = Modifier.padding(tokens.cardPadding),
-                )
-            }
-        }
-        if (expandPluginList) items(state.plugins) { plugin ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardShape, colors = cardColors,
-            ) {
-                Column(modifier = Modifier.padding(tokens.cardPadding)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            "${plugin.name} ${plugin.version}",
-                            fontSize = tokens.itemTitleSize,
-                            fontWeight = FontWeight.Medium,
-                            // 长名最多两行省略，weight 让出开关固定宽度，
-                            // 不再与 Switch 重叠（真机反馈）
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        )
-                        Switch(
-                            checked = plugin.enabled,
-                            onCheckedChange = { onTogglePlugin(plugin, it) },
-                        )
-                    }
-                    // 能力标注：可搜索 / 仅取链一目了然（LX 无 search，
-                    // 只取链播放；真机反馈用户误以为装了 LX 就能搜索）
-                    val canSearch = com.musicfusion.app.plugin.PluginCapability.SEARCH in
-                        plugin.capabilities
-                    Text(
-                        listOf(
-                            if (plugin.format.name == "LX") "LX 自定义源" else "MusicFree",
-                            if (canSearch) "可搜索" else "仅取链（不能搜索）",
-                            "可靠性 ${(plugin.reliability * 100).toInt()}%",
-                        ).joinToString(" · "),
-                        fontSize = tokens.captionSize,
-                        color = if (canSearch) tokens.primary
-                            else tokens.onSurfaceMuted,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    if (plugin.capabilities.isNotEmpty()) {
-                        Text(
-                            "能力：" + plugin.capabilities
-                                .sortedBy { it.ordinal }
-                                .joinToString("、") { capabilityLabel(it) },
-                            fontSize = tokens.captionSize,
-                            color = tokens.onSurfaceMuted,
-                        )
-                    }
-                    // fix63 订阅来源与版本对比：远程更新版本明示
-                    val subUrl = plugin.subscriptionUrl ?: plugin.sourceUrl
-                    if (subUrl != null) {
-                        val remote = plugin.remoteVersion
-                        val updatable = remote != null &&
-                            com.musicfusion.app.plugin.PluginManager
-                                .compareVersions(remote, plugin.version) > 0
-                        // fix90 插件卡订阅来源显示自定义名
-                        val subName = state.pluginSubscription
-                            .subscriptionNames[subUrl]
-                        Text(
-                            "订阅来源：" +
-                                (subName?.let { "$it（$subUrl）" }
-                                    ?: subUrl) +
-                                if (updatable)
-                                    " · 可更新 $remote（当前 ${plugin.version}）"
-                                else if (remote != null) " · 已是最新"
-                                else "",
-                            fontSize = tokens.captionSize,
-                            color = if (updatable) tokens.primary
-                                else tokens.onSurfaceMuted,
-                            fontWeight = if (updatable)
-                                FontWeight.Medium else FontWeight.Normal,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    // fix171 提供资源标记、fix174 补曲谱：歌曲/MV/K歌/曲谱/电台有才标
-                    // （能力探测+声明为准，音悦台 MV 本体、电台类
-                    // 平台一并标清，不再只报 MV推荐有无）。
-                    val manifest = state.pluginManifests[plugin.id]
-                    val resourceLabels = manifest?.resourceLabels() ?: buildList {
-                        if (com.musicfusion.app.plugin.PluginCapability.SEARCH in
-                            plugin.capabilities ||
-                            com.musicfusion.app.plugin.PluginCapability.PLAY in
-                            plugin.capabilities) add("歌曲")
-                        if (com.musicfusion.app.plugin.PluginCapability.MV in
-                            plugin.capabilities ||
-                            com.musicfusion.app.plugin.isMvMusicPlatform(
-                                plugin.name)) add("MV")
-                        if (com.musicfusion.app.plugin.PluginCapability
-                                .ACCOMPANIMENT in plugin.capabilities)
-                            add("K歌")
-                        if (com.musicfusion.app.plugin.PluginCapability.SCORE in
-                            plugin.capabilities ||
-                            com.musicfusion.app.plugin.isScorePlatform(
-                                plugin.name)) add("曲谱")
-                        if (com.musicfusion.app.plugin.PluginCapability.RADIO in
-                            plugin.capabilities ||
-                            com.musicfusion.app.plugin.isRadioPlatform(
-                                plugin.name)) add("电台")
-                    }
-                    if (resourceLabels.isNotEmpty()) {
-                        Text(
-                            "提供资源：" +
-                                resourceLabels.joinToString(" · "),
-                            fontSize = tokens.captionSize,
-                            color = tokens.primary,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                    if (manifest != null) {
-                        Text(
-                            if (manifest.hasMvRecommend)
-                                "MV推荐：有（发现页可加载）"
-                            else "MV推荐：无（发现页不显示）",
-                            fontSize = tokens.captionSize,
-                            color = tokens.onSurfaceMuted,
-                        )
-                    }
-                    state.pluginHealth[plugin.id]?.let { health ->
-                        Text(
-                            "最近取链：" +
-                                (if (health.success) "成功 · "
-                                else "失败 · ") + health.message +
-                                if (health.attemptsSummary.isNotBlank())
-                                    "（${health.attemptsSummary}）"
-                                else "",
-                            fontSize = tokens.captionSize,
-                            color = if (health.success) tokens.primary
-                                else tokens.onSurfaceMuted,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        health.traceSummary?.let { trace ->
-                            Text(
-                                "请求轨迹：$trace",
-                                fontSize = tokens.captionSize,
-                                color = tokens.onSurfaceMuted,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        health.pluginLog?.let { log ->
-                            Text(
-                                "插件自报：$log",
-                                fontSize = tokens.captionSize,
-                                color = tokens.onSurfaceMuted,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    Row(
-                        verticalAlignment =
-                            androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        val enabledNames = state.plugins
-                            .filter { it.enabled }.map { it.name }
-                            .distinct()
-                        val globalFavs = com.musicfusion.app.settings
-                            .SearchPriority.effectiveFavorites(
-                                enabledNames,
-                                state.discoverSourceSettings
-                                    .favoritePlugins,
-                                state.discoverSourceSettings
-                                    .favoritesCustomized)
-                        Checkbox(
-                            checked = plugin.name in globalFavs,
-                            onCheckedChange = { checked ->
-                                val next = if (checked)
-                                    (globalFavs + plugin.name).distinct()
-                                else globalFavs.filter {
-                                    it != plugin.name
-                                }
-                                onDiscoverSourceSettingsChange(
-                                    state.discoverSourceSettings.copy(
-                                        favoritePlugins = next,
-                                        favoritesCustomized = true,
-                                        chartFavoritePlugins = next,
-                                        chartFavoritesCustomized = true))
-                            },
-                        )
-                        Text(
-                            "设为常用优先",
-                            fontSize = tokens.bodySize,
-                        )
-                    }
-                    Row {
-                        if (manifest?.userVariables?.isNotEmpty() == true) {
-                            TextButton(onClick = {
-                                configPlugin = plugin
-                            }) { Text("插件配置") }
-                        }
-                        if (subUrl != null) {
-                            TextButton(onClick = {
-                                onUpdateSubscriptionPlugin(plugin)
-                            }) { Text("单独更新") }
-                        }
-                        TextButton(onClick = {
-                            pendingRemove = plugin
-                        }) { Text("移除") }
-                    }
-                }
-            }
-        }
         if (state.plugins.isEmpty()) {
             item {
                 Text(
@@ -2569,7 +2552,6 @@ fun MineScreen(
                     fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
                 )
             }
-        }
         }
         }
         if (settingsPage == SettingsPage.LIBRARY) {
@@ -2733,6 +2715,14 @@ fun MineScreen(
                     QualityChips(
                         state.qualitySettings.downloadQuality,
                         onDownloadQualityChange)
+                    Text(
+                        "默认音质缺失时",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    QualityPolicyChips(
+                        state.qualitySettings.downloadMissingPolicy,
+                        onDownloadMissingPolicyChange)
                     Text(
                         "点下载时面板默认预选这一档，单次可在面板里改选；" +
                             "与在线播放默认音质（设置 › 播放）分开设置、互不影响。",
@@ -2918,6 +2908,14 @@ fun MineScreen(
                     QualityChips(
                         state.qualitySettings.playQuality,
                         onPlayQualityChange)
+                    Text(
+                        "默认音质缺失时",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    QualityPolicyChips(
+                        state.qualitySettings.playMissingPolicy,
+                        onPlayMissingPolicyChange)
                     Text(
                         "在线播放按这一档向插件取链，该档不可用时自动换档" +
                             "并在播放页注明实际音质。与下载默认音质" +
@@ -3338,7 +3336,7 @@ fun MineScreen(
         // 文件选择器（按包名），未安装明示并回退系统选择器
         AlertDialog(
             onDismissRequest = { showImportFileChooser = false },
-            title = { Text("本地音源插件") },
+            title = { Text("本地插件导入") },
             text = {
                 Column {
                     // fix112 批量包优先：zip 或清单 json 一次装齐，
@@ -3765,12 +3763,13 @@ private data class ThemePreset(
 
 private val themePresets = listOf(
     // fix181 用户定版命名；风格/模式 id 不变，存量已选主题不丢
+    // fix243 主题顺序定版：原型/舞台同排，清新在魔幻前
     ThemePreset("原型推荐", "圆角•背景光晕", ThemeStyle.PROTOTYPE, ThemeMode.DARK),
-    ThemePreset("魔幻暗黑", "圆角•暗黑色系", ThemeStyle.ROUNDED, ThemeMode.DARK),
+    ThemePreset("舞台沉浸", "歌词舞台 · 黑夜", ThemeStyle.STAGE, ThemeMode.DARK),
     ThemePreset("清新明亮", "圆角•明亮白色", ThemeStyle.ROUNDED, ThemeMode.LIGHT),
+    ThemePreset("魔幻暗黑", "圆角•暗黑色系", ThemeStyle.ROUNDED, ThemeMode.DARK),
     ThemePreset("经典浅白", "方角•明亮白色", ThemeStyle.CLASSIC, ThemeMode.LIGHT),
     ThemePreset("经典深黑", "方角•深黑色系", ThemeStyle.CLASSIC, ThemeMode.DARK),
-    ThemePreset("舞台沉浸", "歌词舞台 · 黑夜", ThemeStyle.STAGE, ThemeMode.DARK),
 )
 
 /**
@@ -4823,6 +4822,36 @@ private fun QualityChips(
         available = null,
         onSelect = onChange,
     )
+}
+
+/** fix243 音质缺失策略三选 chips（更高/更低/任意匹配）。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QualityPolicyChips(
+    selected: com.musicfusion.app.plugin.QualityMissingPolicy,
+    onChange: (com.musicfusion.app.plugin
+        .QualityMissingPolicy) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    FlowRow(
+        horizontalArrangement =
+            Arrangement.spacedBy(tokens.chipSpacing),
+    ) {
+        com.musicfusion.app.plugin.QualityMissingPolicy.entries
+            .forEach { policy ->
+                FilterChip(
+                    selected = policy == selected,
+                    onClick = { onChange(policy) },
+                    label = {
+                        Text(
+                            com.musicfusion.app.settings
+                                .QualityLogic.policyLabel(policy),
+                            fontSize = tokens.bodySize,
+                        )
+                    },
+                )
+            }
+    }
 }
 
 /** fix88 默认下载去向单选 chips（记住上次/固定本机/固定 NAS）。 */

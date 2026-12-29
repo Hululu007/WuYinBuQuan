@@ -9,7 +9,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.62"') && gradle.includes("?: 562000"), "version 0.5.6/548000");
+ok(gradle.includes('?: "0.5.63"') && gradle.includes("?: 563000"), "version 0.5.6/548000");
 const dd = read("android/app/src/main/java/com/musicfusion/app/ui/QualityDropdown.kt");
 ok(dd.includes("DropdownMenu") && dd.includes("QualityTier.entries"), "共用音质下拉四档");
 ok(dd.includes("该来源未提供这一档") && dd.includes("enabled = !off"), "不支持档置灰明示");
@@ -26,7 +26,7 @@ ok(sheet.includes("QualityCapsules(") && !sheet.includes("QualityDropdown("), "�
 const mine = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 ok(mine.includes("QualityDropdown("), "设置默认音质同改下拉");
 const nav = read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
-ok(nav.includes("setPlayQuality(tier)") && nav.includes("replayCurrentForQuality()"), "改档落盘+重播接线");
+ok(nav.includes("setTemporaryQuality(tier)"), "改档临时档不反向改默认（fix243）");
 ok(player.includes("Color(0xF2080C14)") && !player.includes("tokens.card.copy(alpha = 0.85f)"), "按钮提示深底白字对比度");
 const queue2 = read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt");
 ok(queue2.includes("prefetchUpcoming()") && queue2.includes("600_000"), "下2首预取链10分钟缓存(fix201)");

@@ -30,6 +30,13 @@ import kotlinx.coroutines.CancellationException
  * 关时只试选定档（内部整链型同口径）。
  */
 
+/**
+ * fix243 音质缺失策略（用户定版，参考修改版 MusicFree 设置）：
+ * 默认档缺失时 HIGHER 只向更高档匹配、LOWER 只向更低档匹配、
+ * ANY 更高更低都过一遍只要匹配成功。播放/下载各一份设置。
+ */
+enum class QualityMissingPolicy { HIGHER, LOWER, ANY }
+
 /** 单档尝试结果分类（取链诊断用，不含 headers/Cookie/URL 查询串）。 */
 enum class AttemptOutcome { SUCCESS, EMPTY, ERROR, HTTP, TIMEOUT }
 
@@ -126,6 +133,9 @@ object QualityFallbackLogic {
     fun order(
         preferred: QualityTier,
         allowFallback: Boolean = true,
+        // fix243 缺失策略：ANY=旧口径更高升序→更低降序全过；
+        // HIGHER 只更高、LOWER 只更低（用户自定义，不冒充）
+        policy: QualityMissingPolicy = QualityMissingPolicy.ANY,
     ): List<QualityTier> {
         if (!allowFallback) return listOf(preferred)
         val higher = QualityTier.entries
@@ -133,7 +143,14 @@ object QualityFallbackLogic {
         val lower = QualityTier.entries
             .filter { it.ordinal < preferred.ordinal }
             .sortedByDescending { it.ordinal }
-        return listOf(preferred) + higher + lower
+        return when (policy) {
+            QualityMissingPolicy.HIGHER ->
+                listOf(preferred) + higher
+            QualityMissingPolicy.LOWER ->
+                listOf(preferred) + lower
+            QualityMissingPolicy.ANY ->
+                listOf(preferred) + higher + lower
+        }
     }
 
     /**
@@ -198,6 +215,7 @@ object QualityFallbackLogic {
     suspend fun resolve(
         preferred: QualityTier,
         allowFallback: Boolean = true,
+        policy: QualityMissingPolicy = QualityMissingPolicy.ANY,
         /** fix89 播放期恢复已试档位（直链 HTTP 坏状态），不再重试。 */
         excludeTiers: Set<QualityTier> = emptySet(),
         /** fix90 已持久化的插件行为判定（未知则本轮现判）。 */
@@ -212,7 +230,7 @@ object QualityFallbackLogic {
         // 内部整链型只试首选档一次：逐档重跑整链只加速频控
         val effectiveFallback = allowFallback &&
             behavior != PluginResolveBehavior.INTERNAL_CHAIN
-        val plan = order(preferred, effectiveFallback)
+        val plan = order(preferred, effectiveFallback, policy)
             .filter { it !in excludeTiers }.toMutableList()
         val attempts = mutableListOf<QualityAttempt>()
         val deadline = nowMs() + budgetMs

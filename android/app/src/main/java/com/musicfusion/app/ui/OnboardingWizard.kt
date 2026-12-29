@@ -620,12 +620,13 @@ private fun WizardThemeStep(
     WizardBodyText("选主题，点选即时预览整页换肤。")
     // fix183 六款定版主题名点选预览（与设置预设一致）
     val presets = listOf(
+        // fix243 主题顺序与设置同序
         Triple("原型推荐", ThemeStyle.PROTOTYPE, ThemeMode.DARK),
-        Triple("魔幻暗黑", ThemeStyle.ROUNDED, ThemeMode.DARK),
+        Triple("舞台沉浸", ThemeStyle.STAGE, ThemeMode.DARK),
         Triple("清新明亮", ThemeStyle.ROUNDED, ThemeMode.LIGHT),
+        Triple("魔幻暗黑", ThemeStyle.ROUNDED, ThemeMode.DARK),
         Triple("经典浅白", ThemeStyle.CLASSIC, ThemeMode.LIGHT),
         Triple("经典深黑", ThemeStyle.CLASSIC, ThemeMode.DARK),
-        Triple("舞台沉浸", ThemeStyle.STAGE, ThemeMode.DARK),
     )
     FlowRow(
         horizontalArrangement =

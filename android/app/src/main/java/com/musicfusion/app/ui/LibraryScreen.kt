@@ -17,6 +17,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.CardDefaults
@@ -80,6 +82,8 @@ data class LibraryUiState(
     val jellyfinBrowse: JellyfinBrowseState = JellyfinBrowseState(),
     /** 操作反馈（新建/删除歌单、取消收藏、下载重试/移除、扫描结果）。 */
     val message: String? = null,
+    /** fix243 NAS 同步统计：上次同步时间（null 未同步）。 */
+    val lastSyncAt: String? = null,
 )
 
 /** 我的页选项卡（顺序与原型一致，继续听卡直达对应项）。 */
@@ -123,6 +127,18 @@ fun LibraryScreen(
     onJellyfinOpen: (JellyfinItem) -> Unit = {},
     onJellyfinCloseCollection: () -> Unit = {},
     onPlayJellyfin: (List<MergedTrackUi>, Int) -> Unit = { _, _ -> },
+    /** fix243 歌单多选批量删除 / 收藏多选批量取消。 */
+    onDeletePlaylists: (List<PlaylistRow>) -> Unit = {},
+    onBatchUnfavorite: (List<RecordingRow>) -> Unit = {},
+    /** fix243 本地进入自动扫描开关（默认关，手动扫描为主）。 */
+    autoScanEnabled: Boolean = false,
+    onAutoScanChange: (Boolean) -> Unit = {},
+    /** fix243 NAS 立即同步（标题行同步图标/同步卡）。 */
+    onSyncNow: () -> Unit = {},
+    /** fix243 下载全部暂停/继续/清理已完成记录。 */
+    onPauseAllDownloads: () -> Unit = {},
+    onResumeAllDownloads: () -> Unit = {},
+    onClearCompletedDownloads: () -> Unit = {},
     /** 继续听卡直达选项卡请求（nonce 变化时切到该页）。 */
     tabRequest: LibraryTab? = null,
     tabRequestNonce: Int = 0,
@@ -131,6 +147,20 @@ fun LibraryScreen(
     var pendingDeletePlaylist by remember { mutableStateOf<PlaylistRow?>(null) }
     var pendingRenamePlaylist by remember { mutableStateOf<PlaylistRow?>(null) }
     var pendingDeleteDownload by remember { mutableStateOf<DownloadTaskRow?>(null) }
+    // fix243 多选模式（歌单/收藏各自独立，退出清空勾选）
+    var playlistMultiSelect by remember { mutableStateOf(false) }
+    var selectedPlaylistIds by remember {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    var pendingBatchDeletePlaylists by remember {
+        mutableStateOf(false)
+    }
+    var favoriteMultiSelect by remember { mutableStateOf(false) }
+    var selectedFavoriteIds by remember {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    var pendingBatchUnfavorite by remember { mutableStateOf(false) }
+    var pendingClearCompleted by remember { mutableStateOf(false) }
     // fix170 待删自有文件（曲目 + 位置说明，二次确认）
     var pendingDeleteTrack by remember {
         mutableStateOf<Pair<RecordingRow, String>?>(null)
@@ -294,15 +324,78 @@ fun LibraryScreen(
                 when (LibraryTab.entries[page]) {
                     LibraryTab.PLAYLISTS -> {
                         item {
+                            // fix243 标题行图标化：新建+多选删除
+                            // 图标与「我的歌单」同一行
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement =
                                     Arrangement.SpaceBetween,
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
                             ) {
                                 SectionTitle("我的歌单")
-                                TextButton(
-                                    onClick = { showCreatePlaylist = true },
-                                ) { Text("新建歌单") }
+                                Row {
+                                    IconButton(onClick = {
+                                        showCreatePlaylist = true
+                                    }) {
+                                        Icon(
+                                            painter = androidx.compose
+                                                .ui.res.painterResource(
+                                                    R.drawable
+                                                        .ic_library_add),
+                                            contentDescription = "新建歌单",
+                                            tint = tokens.primary,
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
+                                    IconButton(onClick = {
+                                        playlistMultiSelect =
+                                            !playlistMultiSelect
+                                        if (!playlistMultiSelect)
+                                            selectedPlaylistIds =
+                                                emptySet()
+                                    }) {
+                                        Icon(
+                                            painter = androidx.compose
+                                                .ui.res.painterResource(
+                                                    R.drawable
+                                                        .ic_library_multiselect),
+                                            contentDescription =
+                                                "多选删除歌单",
+                                            tint = if (
+                                                playlistMultiSelect)
+                                                tokens.primary
+                                            else tokens.onSurfaceMuted,
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            if (playlistMultiSelect) {
+                                Row(
+                                    verticalAlignment =
+                                        Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "已选 ${selectedPlaylistIds.size} 个歌单",
+                                        fontSize = tokens.captionSize,
+                                        color = tokens.onSurfaceMuted,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(
+                                        enabled =
+                                            selectedPlaylistIds
+                                                .isNotEmpty(),
+                                        onClick = {
+                                            pendingBatchDeletePlaylists =
+                                                true
+                                        },
+                                    ) { Text("删除所选") }
+                                    TextButton(onClick = {
+                                        playlistMultiSelect = false
+                                        selectedPlaylistIds = emptySet()
+                                    }) { Text("取消") }
+                                }
                             }
                         }
                         if (visiblePlaylists.isEmpty()) {
@@ -324,10 +417,78 @@ fun LibraryScreen(
                                 onRename = {
                                     pendingRenamePlaylist = playlist
                                 },
+                                selectionMode = playlistMultiSelect,
+                                selected = playlist.id in
+                                    selectedPlaylistIds,
+                                onToggleSelect = {
+                                    selectedPlaylistIds =
+                                        if (playlist.id in
+                                            selectedPlaylistIds)
+                                            selectedPlaylistIds -
+                                                playlist.id
+                                        else selectedPlaylistIds +
+                                            playlist.id
+                                },
                             )
                         }
                     }
                     LibraryTab.FAVORITES -> {
+                        item {
+                            // fix243 收藏标题行多选批量取消
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement =
+                                    Arrangement.SpaceBetween,
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
+                            ) {
+                                SectionTitle("我的收藏")
+                                IconButton(onClick = {
+                                    favoriteMultiSelect =
+                                        !favoriteMultiSelect
+                                    if (!favoriteMultiSelect)
+                                        selectedFavoriteIds = emptySet()
+                                }) {
+                                    Icon(
+                                        painter = androidx.compose.ui.res
+                                            .painterResource(
+                                                R.drawable
+                                                    .ic_library_multiselect),
+                                        contentDescription =
+                                            "多选取消收藏",
+                                        tint = if (favoriteMultiSelect)
+                                            tokens.primary
+                                        else tokens.onSurfaceMuted,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+                            if (favoriteMultiSelect) {
+                                Row(
+                                    verticalAlignment =
+                                        Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "已选 ${selectedFavoriteIds.size} 首",
+                                        fontSize = tokens.captionSize,
+                                        color = tokens.onSurfaceMuted,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(
+                                        enabled =
+                                            selectedFavoriteIds
+                                                .isNotEmpty(),
+                                        onClick = {
+                                            pendingBatchUnfavorite = true
+                                        },
+                                    ) { Text("取消收藏所选") }
+                                    TextButton(onClick = {
+                                        favoriteMultiSelect = false
+                                        selectedFavoriteIds = emptySet()
+                                    }) { Text("取消") }
+                                }
+                            }
+                        }
                         if (visibleFavorites.isEmpty()) {
                             item {
                                 EmptyHint("暂无收藏：在播放页点收藏后会出现在这里")
@@ -353,6 +514,17 @@ fun LibraryScreen(
                                 onPlayMv = { onPlayMvRecording(track) },
                                 onKaraoke = { onKaraokeRecording(track) },
                                 onPerform = { onPerformRecording(track) },
+                                selectionMode = favoriteMultiSelect,
+                                selected = track.id in
+                                    selectedFavoriteIds,
+                                onToggleSelect = {
+                                    selectedFavoriteIds =
+                                        if (track.id in
+                                            selectedFavoriteIds)
+                                            selectedFavoriteIds - track.id
+                                        else selectedFavoriteIds +
+                                            track.id
+                                },
                             )
                         }
                     }
@@ -367,21 +539,44 @@ fun LibraryScreen(
                                     Alignment.CenterVertically,
                             ) {
                                 SectionTitle("本地歌曲")
-                                Row {
-                                    TextButton(onClick = onScanLocal) {
-                                        Text("扫描下载目录")
-                                    }
-                                    TextButton(onClick = onScanLocal) {
-                                        Text("刷新列表")
-                                    }
+                                TextButton(onClick = onScanLocal) {
+                                    Text("扫描本地音乐")
                                 }
+                            }
+                            // fix243 进入自动扫描开关默认关：
+                            // 首次向导自动扫，后续手动为主，
+                            // 防本地文件过多每次进入自动加载
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(
+                                        "进入本地页自动扫描",
+                                        fontSize = tokens.bodySize,
+                                        color = tokens.onSurface,
+                                    )
+                                    Text(
+                                        "关：只手动扫描（首次向导" +
+                                            "仍自动扫一次）",
+                                        fontSize = tokens.captionSize,
+                                        color = tokens.onSurfaceMuted,
+                                    )
+                                }
+                                Switch(
+                                    checked = autoScanEnabled,
+                                    onCheckedChange = onAutoScanChange,
+                                )
                             }
                         }
                         if (visibleLocal.isEmpty()) {
                             item {
                                 EmptyHint(
                                     "暂无本地歌曲：在发现页搜索后下载到本机，" +
-                                        "或点页面下方「扫描本地音乐」导入",
+                                        "或点上方「扫描本地音乐」导入",
                                 )
                             }
                         }
@@ -445,9 +640,31 @@ fun LibraryScreen(
                         } else if (state.nasTracks.isNotEmpty() ||
                             state.jellyfinConfig == null) {
                             item {
-                                SectionTitle(
-                                    "NAS曲库 · 共 ${state.nasTracks.size} 首",
-                                )
+                                // fix243 NAS 标题行同步图标
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement =
+                                        Arrangement.SpaceBetween,
+                                    verticalAlignment =
+                                        Alignment.CenterVertically,
+                                ) {
+                                    SectionTitle(
+                                        "NAS曲库 · 共 " +
+                                            "${state.nasTracks.size} 首",
+                                    )
+                                    IconButton(onClick = onSyncNow) {
+                                        Icon(
+                                            painter = androidx.compose
+                                                .ui.res.painterResource(
+                                                    R.drawable
+                                                        .ic_library_sync),
+                                            contentDescription =
+                                                "立即同步",
+                                            tint = tokens.primary,
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
+                                }
                             }
                             if (visibleNas.isEmpty()) {
                                 item {
@@ -500,6 +717,30 @@ fun LibraryScreen(
                         }
                     }
                     LibraryTab.DOWNLOADS -> {
+                        item {
+                            // fix243 下载管理：全部暂停/继续/
+                            // 清理已完成记录（文件保留）
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement =
+                                    Arrangement.SpaceBetween,
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
+                            ) {
+                                SectionTitle("我的下载")
+                            }
+                            Row {
+                                TextButton(
+                                    onClick = onPauseAllDownloads,
+                                ) { Text("全部暂停") }
+                                TextButton(
+                                    onClick = onResumeAllDownloads,
+                                ) { Text("全部继续") }
+                                TextButton(onClick = {
+                                    pendingClearCompleted = true
+                                }) { Text("清理已完成") }
+                            }
+                        }
                         if (visibleDownloads.isEmpty()) {
                             item {
                                 EmptyHint(
@@ -534,7 +775,7 @@ fun LibraryScreen(
                     NasHintCard(
                         state = state,
                         onNasStatusClick = onNasStatusClick,
-                        onScanLocal = onScanLocal,
+                        onSyncNow = onSyncNow,
                     )
                 }
             }
@@ -565,6 +806,79 @@ fun LibraryScreen(
                 TextButton(onClick = { showCreatePlaylist = false }) {
                     Text("取消")
                 }
+            },
+        )
+    }
+    if (pendingBatchDeletePlaylists) {
+        AlertDialog(
+            onDismissRequest = {
+                pendingBatchDeletePlaylists = false
+            },
+            title = { Text("删除所选歌单") },
+            text = {
+                Text("确定删除所选 ${selectedPlaylistIds.size} 个歌单？" +
+                    "歌单内曲目的本地文件与曲库记录不受影响。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeletePlaylists(state.playlists.filter {
+                        it.id in selectedPlaylistIds
+                    })
+                    pendingBatchDeletePlaylists = false
+                    playlistMultiSelect = false
+                    selectedPlaylistIds = emptySet()
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingBatchDeletePlaylists = false
+                }) { Text("取消") }
+            },
+        )
+    }
+    if (pendingBatchUnfavorite) {
+        AlertDialog(
+            onDismissRequest = { pendingBatchUnfavorite = false },
+            title = { Text("取消收藏所选") },
+            text = {
+                Text("确定取消收藏所选 ${selectedFavoriteIds.size} 首？" +
+                    "歌曲文件与歌单不受影响。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onBatchUnfavorite(state.favorites.filter {
+                        it.id in selectedFavoriteIds
+                    })
+                    pendingBatchUnfavorite = false
+                    favoriteMultiSelect = false
+                    selectedFavoriteIds = emptySet()
+                }) { Text("取消收藏") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingBatchUnfavorite = false
+                }) { Text("取消") }
+            },
+        )
+    }
+    if (pendingClearCompleted) {
+        AlertDialog(
+            onDismissRequest = { pendingClearCompleted = false },
+            title = { Text("清理已完成下载记录") },
+            text = {
+                Text("只清理已完成任务记录，下载文件保留在" +
+                    "本地/NAS 曲库，不删除文件。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onClearCompletedDownloads()
+                    pendingClearCompleted = false
+                }) { Text("清理") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingClearCompleted = false
+                }) { Text("取消") }
             },
         )
     }
@@ -662,12 +976,16 @@ fun LibraryScreen(
     }
 }
 
-/** NAS 三态提示卡（页面最下面）：状态行可点跳配置，扫描入口保留。 */
+/**
+ * NAS 三态提示卡（页面最下面）：fix243 改同步统计——
+ * 本机歌单/收藏与服务器曲库数量对比+同步状态，
+ * 不再放扫描本地音乐（扫描只在本地页签）。
+ */
 @Composable
 private fun NasHintCard(
     state: LibraryUiState,
     onNasStatusClick: () -> Unit,
-    onScanLocal: () -> Unit,
+    onSyncNow: () -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
     Card(
@@ -696,13 +1014,33 @@ private fun NasHintCard(
                 },
                 fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
             )
+            if (state.nasState == NasConnectionState.CONNECTED) {
+                Text(
+                    "本机：歌单 ${state.playlists.size} 个 · " +
+                        "收藏 ${state.favorites.size} 首 · " +
+                        "本地歌曲 ${state.localTracks.size} 首",
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+                Text(
+                    "服务器：NAS 曲库 ${state.nasTracks.size} 首" +
+                        (state.lastSyncAt?.let {
+                            " · 上次同步 $it"
+                        } ?: " · 尚未同步"),
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+            }
             Row {
                 if (state.nasState != NasConnectionState.CONNECTED) {
                     TextButton(onClick = onNasStatusClick) {
                         Text("配置NAS服务器")
                     }
+                } else {
+                    TextButton(onClick = onSyncNow) {
+                        Text("立即同步歌单收藏")
+                    }
                 }
-                TextButton(onClick = onScanLocal) { Text("扫描本地音乐") }
             }
         }
     }
@@ -715,6 +1053,10 @@ private fun PlaylistCard(
     onOpen: () -> Unit,
     onDelete: () -> Unit,
     onRename: () -> Unit = {},
+    /** fix243 多选模式勾选框。 */
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     Card(
@@ -729,8 +1071,20 @@ private fun PlaylistCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                TextButton(onClick = onOpen) {
-                    Text(playlist.name, fontSize = tokens.itemTitleSize)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (selectionMode) {
+                        Checkbox(
+                            checked = selected,
+                            onCheckedChange = { onToggleSelect() },
+                        )
+                    }
+                    TextButton(
+                        onClick = if (selectionMode) onToggleSelect
+                        else onOpen,
+                    ) {
+                        Text(playlist.name,
+                            fontSize = tokens.itemTitleSize)
+                    }
                 }
                 Row {
                     // fix192 编辑改名与删除并列可见
@@ -884,6 +1238,10 @@ private fun TrackRow(
     duplicate: Boolean = false,
     /** fix170 更多下拉删除（仅自有文件卡传入）。 */
     onDelete: (() -> Unit)? = null,
+    /** fix243 多选模式勾选框（收藏批量取消）。 */
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
     onPlay: () -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
@@ -904,8 +1262,15 @@ private fun TrackRow(
                     .padding(end = sourceStampReserve(stampLabel)),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                if (selectionMode) {
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = { onToggleSelect() },
+                    )
+                }
                 TextButton(
-                    onClick = onPlay,
+                    onClick = if (selectionMode) onToggleSelect
+                    else onPlay,
                     modifier = Modifier.weight(1f, fill = false),
                 ) {
                     Text(
@@ -971,6 +1336,7 @@ private fun downloadQualityText(task: DownloadTaskRow): String? {
 private fun downloadStatusText(task: DownloadTaskRow): String = when (task.status) {
     "pending" -> if (task.target in setOf("nas", "mv"))
         "NAS 等待下载" else "等待下载"
+    "paused" -> "已暂停（全部继续后重新下载）"
     "downloading" -> if (task.progress > 0f)
         "下载中 ${(task.progress.coerceIn(0f, 1f) * 100).toInt()}%"
         else "下载中…"

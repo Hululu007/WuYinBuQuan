@@ -533,6 +533,7 @@ class PlayerViewModel(
                 // fix128 音质下拉数据：具体平台名/实际档/声明档位
                 sourceName = badge.label,
                 actualQuality = actualQuality,
+                temporaryQuality = queue.currentTemporaryQuality,
                 availableQualities =
                     com.musicfusion.app.settings.QualityLogic
                         .availableTiers(badge.qualities),
@@ -1953,6 +1954,9 @@ class PlayerViewModel(
                     track.sources.any { s -> s.kind == BadgeKind.MV } ||
                     pluginManager.mvPlugins().isNotEmpty(),
                 isLoading = true, playbackError = null,
+                // fix243 切歌恢复默认音质显示，实际音质待起播回显
+                temporaryQuality = queue.currentTemporaryQuality,
+                actualQuality = null,
                 shareUrl = null,
             )
         }
@@ -2199,7 +2203,15 @@ class PlayerViewModel(
         )
     }
 
-    /** fix128 播放详情改音质：宿主先落盘新档，再同进度重取链。 */
+    /**
+     * fix243 播放详情改音质：临时档只管当前歌，不反向改
+     * 设置默认；同进度重取链，实际音质回显，下一首恢复默认。
+     */
+    fun setTemporaryQuality(tier: QualityTier) {
+        queue.setTemporaryQuality(tier)
+        _state.update { it.copy(temporaryQuality = tier) }
+        queue.replayCurrent()
+    }
     fun replayCurrentForQuality() = queue.replayCurrent()
     fun currentBadge(): SourceBadgeUi? = currentBadge
 

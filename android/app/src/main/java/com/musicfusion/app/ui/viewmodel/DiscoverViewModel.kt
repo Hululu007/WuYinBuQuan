@@ -93,19 +93,15 @@ class DiscoverViewModel(
                         } ?: return@withPermit null
                         val hit = page.tracks.firstOrNull { cand ->
                             normalize(cand.title) == normalize(track.title) &&
-                                // fix217 优先同歌手：旧口径时长接近
-                                // 也算命中，慢冷换源歌名对歌手不同
-                                // 还不更新显示。原歌手为空才退时长
-                                (cand.artists.any { a ->
-                                    track.artists.any { b ->
-                                        normalize(a) == normalize(b)
-                                    }
-                                } || (track.artists.isEmpty() &&
-                                    cand.durationMs != null &&
-                                    track.durationMs != null &&
-                                    kotlin.math.abs(
-                                        cand.durationMs - track.durationMs,
-                                    ) <= 8_000L))
+                                // fix243 歌手严格校验：原曲每位
+                                // 歌手都须在候选内+时长差<=10s，
+                                // 同名翻唱/错歌手拒绝，宁可
+                                // 跳下一首不播错歌（真机第十二首）
+                                com.musicfusion.app.player
+                                    .ArtistMatchLogic.strictMatch(
+                                        track.artists, cand.artists,
+                                        track.durationMs,
+                                        cand.durationMs)
                         } ?: return@withPermit null
                         val locator =
                             "${plugin.manifest.id}:${hit.platformSongId}"

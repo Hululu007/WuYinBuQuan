@@ -3,11 +3,11 @@ const r = p => fs.readFileSync(p, 'utf8');
 let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 
-// 版本 v0.5.62/fix241 全仓一致
+// 版本 v0.5.63/fix241 全仓一致
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.62"') && b.includes('?: 562000'), 'version 0.5.62');
-ok(s.includes('"0.5.62"') && s.includes('"fix242"'), 'server version fix241');
+ok(b.includes('?: "0.5.63"') && b.includes('?: 563000'), 'version 0.5.63');
+ok(s.includes('"0.5.63"') && s.includes('"fix243"'), 'server version fix241');
 
 // 1) 熔断纯逻辑：连续失败3次熔断5分钟，成功清零，到期半开
 const breaker = r('android/app/src/main/java/com/musicfusion/app/plugin/ResolveCircuitBreaker.kt');
@@ -39,11 +39,11 @@ ok(queue.includes('minOf(fullBudget, 15_000L)'),
    'degraded budget cap 15s');
 ok(queue.includes('连续取链失败已暂时跳过'),
    'skip notice explicit');
-ok(queue.includes('resolveBreaker.recordSuccess(plugin.manifest.id)'),
-   'success resets breaker');
-ok(queue.includes('if (!forPrefetch) {') &&
-   queue.includes('resolveBreaker.recordFailure('),
-   'only foreground failures counted');
+ok(queue.includes('resolveBreaker.recordSuccess(it)') &&
+   queue.includes('成功清零推迟到真正起播成功'),
+   'play success resets breaker (fix243)');
+ok(queue.includes('if (!forPrefetch) recordBreakerFailure(badge)'),
+   'only foreground failures counted (fix243 helper)');
 // 预取避开熔断来源
 ok(queue.includes('it.kind == BadgeKind.ONLINE && !breakerOpen(it)'),
    'prefetch avoids open breaker');
@@ -74,11 +74,11 @@ ok(nav.includes('wizardChanged = true // fix241'),
 
 // 5) 关于页完成数 30/175、20/107（17.1%/18.7%）
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mp.includes('TOTAL_DONE = 30') && mp.includes('TOTAL_TASKS = 175'),
-   'total 30/175');
-ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 20, 107)'),
-   'v0.5 20/107');
-ok((30 * 100 / 175).toFixed(1) === '17.1' &&
-   (20 * 100 / 107).toFixed(1) === '18.7', '17.1 and 18.7');
+ok(mp.includes('TOTAL_DONE = 31') && mp.includes('TOTAL_TASKS = 175'),
+   'total 31/175');
+ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 21, 107)'),
+   'v0.5 21/107');
+ok((31 * 100 / 175).toFixed(1) === '17.7' &&
+   (21 * 100 / 107).toFixed(1) === '19.6', '17.7 and 19.6');
 
 console.log('fix241-verify', n, 'ok');

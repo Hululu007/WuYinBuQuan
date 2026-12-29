@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync,existsSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.62"')&&read("android/app/build.gradle.kts").includes("?: 562000"),"version v0.5.2里程碑(fix180改版)");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.63"')&&read("android/app/build.gradle.kts").includes("?: 563000"),"version v0.5.2里程碑(fix180改版)");
 const nav=read("android/app/src/main/java/com/musicfusion/app/settings/NavSettingsStore.kt");
 ok(nav.includes("writeSongEnabled: Boolean = true")&&nav.includes('"writesong"'),"写歌模块默认启用全包内置");
 ok(nav.includes("normalizeOrder")&&nav.includes("KEY_WRITESONG"),"存量顺序补写歌+持久化键");
@@ -15,7 +15,7 @@ const mine=read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt"
 ok(mine.includes('"应用模块"')&&mine.includes('"音源插件"'),"插件与音源两板块");
 for(const s of ["发现","MV","K歌","演奏","写歌","电台"])ok(mine.includes(`AppModuleCard(`)&&mine.includes(`"${s}"`),`模块卡 ${s}`);
 ok(mine.includes("内置 · 已安装")&&mine.includes("停用不删数据"),"模块卡内置已安装停用不删");
-ok(mine.includes("场景模式一键组合"),"设置场景一键组合");
+ok(mine.includes("\"场景模式\", expandSceneModes"),"设置场景模式（fix243 改名置顶）");
 const ws=read("android/app/src/main/java/com/musicfusion/app/ui/WriteSongScreen.kt");
 ok(ws.includes("我的词曲")&&ws.includes("自己写歌")&&ws.includes("AI 写歌")&&ws.includes("导入曲谱"),"写歌页原型四卡");
 ok(ws.includes("Suno 不开发")&&ws.includes("writesong.drafts"),"AI占位明示+草稿持久化");

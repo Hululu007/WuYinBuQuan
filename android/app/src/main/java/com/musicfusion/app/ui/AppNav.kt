@@ -374,6 +374,15 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     }
     /** 曲库页操作反馈（歌单/收藏/下载/扫描），LibraryScreen 顶部展示。 */
     var libraryMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    // fix243 本地进入自动扫描开关（默认关，app_settings 落盘；
+    // 首次向导结束仍自动扫一次，不受开关影响）
+    var localAutoScan by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        localAutoScan = runCatching {
+            container.database.settings()
+                .get("library.local_auto_scan") == "true"
+        }.getOrDefault(false)
+    }
     /** 发现页下载反馈（提交中/成功/失败），DiscoverScreen 内展示。 */
     var discoverDownloadMessage by rememberSaveable {
         mutableStateOf<String?>(null)
@@ -1944,12 +1953,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 if (minutes != null)
                     container.radioPlayer.setSleepTimer(null)
             },
-            // fix128 播放音质下拉改档：落盘为在线播放默认音质
-            // 并同进度重取链，设置›播放同值同步
-            playQuality = qualitySettings.playQuality,
+            // fix243 播放音质下拉临时档：只管当前歌不反向改
+            // 设置默认，显示实际成功音质，下一首恢复默认
+            playQuality = playerState.temporaryQuality
+                ?: qualitySettings.playQuality,
             onPlayQualityChange = { tier ->
-                container.qualitySettingsStore.setPlayQuality(tier)
-                container.playerViewModel.replayCurrentForQuality()
+                container.playerViewModel.setTemporaryQuality(tier)
             },
         )
 
@@ -2862,6 +2871,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 trackSourceLabels = trackSourceLabels,
                                 downloads = downloads,
                                 message = libraryMessage,
+                                lastSyncAt = serverConfig?.lastSyncAt,
                                 jellyfinConfig = jellyfinConfig,
                                 jellyfinBrowse = jellyfinBrowse,
                             ),
@@ -2908,7 +2918,86 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             },
                             // fix240 入口先申请音频权限，授权后自动扫描
                             onScanLocal = { requestLocalScan(true) },
-                            onLocalTabShown = { requestLocalScan(false) },
+                            // fix243 开关关时进本地页不自动扫
+                            onLocalTabShown = {
+                                if (localAutoScan)
+                                    requestLocalScan(false)
+                            },
+                            autoScanEnabled = localAutoScan,
+                            onAutoScanChange = { enabled ->
+                                localAutoScan = enabled
+                                scope.launch {
+                                    runCatching {
+                                        container.database.settings()
+                                            .put(AppSettingRow(
+                                                "library.local_auto_scan",
+                                                enabled.toString()))
+                                    }
+                                }
+                                libraryMessage = if (enabled)
+                                    "已打开进入本地页自动扫描"
+                                else "已关闭自动扫描，手动扫描为主"
+                            },
+                            onDeletePlaylists = { selected ->
+                                scope.launch {
+                                    var done = 0
+                                    selected.forEach { playlist ->
+                                        runCatching {
+                                            container.deletePlaylist(
+                                                playlist.id)
+                                            done++
+                                        }
+                                    }
+                                    libraryMessage =
+                                        "已删除 $done 个歌单"
+                                }
+                            },
+                            onBatchUnfavorite = { selected ->
+                                scope.launch {
+                                    var done = 0
+                                    selected.forEach { row ->
+                                        runCatching {
+                                            if (!container
+                                                    .toggleFavoriteRecording(
+                                                        row.id)) done++
+                                        }
+                                    }
+                                    libraryMessage =
+                                        "已取消收藏 $done 首"
+                                }
+                            },
+                            onSyncNow = {
+                                scope.launch {
+                                    libraryMessage = "正在同步歌单收藏…"
+                                    libraryMessage = syncResultMessage(
+                                        container.syncManager.syncNow())
+                                }
+                            },
+                            onPauseAllDownloads = {
+                                scope.launch {
+                                    val n = container.downloader
+                                        .pauseAll()
+                                    libraryMessage =
+                                        "已暂停 $n 个本机下载任务"
+                                }
+                            },
+                            onResumeAllDownloads = {
+                                scope.launch {
+                                    val n = container.downloader
+                                        .resumeAll()
+                                    libraryMessage =
+                                        "已继续 $n 个下载任务"
+                                }
+                            },
+                            onClearCompletedDownloads = {
+                                scope.launch {
+                                    val n = container.downloader
+                                        .clearCompletedRecords()
+                                    libraryMessage =
+                                        "已清理 $n 条已完成下载记录" +
+                                            "（文件保留）"
+                                }
+                            },
                             onOpenPlaylist = { playlist ->
                                 openPlaylistId = playlist.id
                             },
@@ -4173,6 +4262,12 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             container.qualitySettingsStore::setDestMode,
                         onAutoDowngradeChange =
                             container.qualitySettingsStore::setAutoDowngrade,
+                        onPlayMissingPolicyChange =
+                            container.qualitySettingsStore
+                                ::setPlayMissingPolicy,
+                        onDownloadMissingPolicyChange =
+                            container.qualitySettingsStore
+                                ::setDownloadMissingPolicy,
                         onSaveUserVariables = { pluginId, values ->
                             container.pluginHealthStore
                                 .saveUserVariables(pluginId, values)
@@ -4348,6 +4443,8 @@ private fun downloadTrack(
                 com.musicfusion.app.plugin.QualityFallbackLogic
                     .resolve(
                         quality, allowFallback = autoChange,
+                        policy = container.qualitySettingsStore
+                            .state.value.downloadMissingPolicy,
                         behavior = container.pluginHealthStore
                             .behaviorOf(plugin.manifest.id),
                         traceOf = {

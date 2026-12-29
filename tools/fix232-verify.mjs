@@ -10,12 +10,12 @@ ok(q.includes('fix232 快速成功不判定本档回null型'),'fast success no p
 ok(!q.includes('else PluginResolveBehavior.PER_TIER_NULL\n                }'),'success path no per-tier downgrade');
 ok(q.includes('if (traceOf().looksInternalChain)'),'success only upgrades internal chain');
 ok(h.includes('内部整链型只升不降'),'health behavior sticky internal');
-ok(pq.includes('fix232 值带预算受限标记')&&pq.includes('shared.second'),'shared prefetch budget flag');
+ok(pq.includes('fix232 带预算受限标记')&&pq.includes('shared.budgetLimited'),'shared prefetch budget flag');
 ok(pq.includes('全预算重试一次再判主源失败'),'foreground full-budget retry');
 ok(pq.includes('catch (e: kotlinx.coroutines.CancellationException) {\n                throw e'),'cancellation propagates');
 ok(t.includes('fastSuccessDoesNotClassifyPerTierNull')&&t.includes('internalChainBehaviorSurvivesFastSuccess'),'unit tests');
-ok(b.includes('?: "0.5.62"')&&b.includes('?: 562000'),'version');
-ok(s.includes('"0.5.62"')&&s.includes('"fix242"'),'server version');
+ok(b.includes('?: "0.5.63"')&&b.includes('?: 563000'),'version');
+ok(s.includes('"0.5.63"')&&s.includes('"fix243"'),'server version');
 
 const vh=r('android/app/src/main/java/com/musicfusion/app/ui/VisualizerHost.kt');
 const va=r('android/app/src/main/java/com/musicfusion/app/player/VisualizerAudioSource.kt');

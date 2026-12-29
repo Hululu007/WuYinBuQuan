@@ -99,6 +99,11 @@ class PlaybackQueue(
     /** fix88 在线播放默认音质现读（设置›播放，默认标准 320k；
      *  与下载默认音质、NAS 转码省流/手动码率互不影响）。 */
     private val playQuality: () -> QualityTier = { QualityTier.STANDARD },
+    /** fix243 默认播放音质缺失策略现读（更高/更低/任意）。 */
+    private val playMissingPolicy: () ->
+        com.musicfusion.app.plugin.QualityMissingPolicy = {
+            com.musicfusion.app.plugin.QualityMissingPolicy.ANY
+        },
     /** fix201 切歌预缓冲模式现读（设置›播放，默认仅 Wi-Fi/有线）。 */
     private val prebufferMode: () -> PrebufferMode = { PrebufferMode.WIFI },
     /** fix89 取链诊断回调（插件健康记录；成功/失败都报）。 */
@@ -219,6 +224,8 @@ class PlaybackQueue(
         }
         shufflePlayed.add(target)
         autoPausedByCarDisconnect = false
+        // fix243 切下一首恢复默认音质（临时档只管上一首）
+        if (target != index) temporaryQuality = null
         index = target; sourceIndex = 0
         val gen = ++generation
         stopCurrentImmediately()
@@ -312,6 +319,19 @@ class PlaybackQueue(
      * 用户切歌/换源时重置；同档先刷新新链，仍坏再换档。
      */
     private var lastActualQuality: QualityTier? = null
+    /**
+     * fix243 详情页临时音质：只管当前歌，不反向改设置默认；
+     * 切歌（moveTo/setQueue）清零恢复默认档取链与显示。
+     */
+    @Volatile private var temporaryQuality: QualityTier? = null
+    val currentTemporaryQuality: QualityTier?
+        get() = temporaryQuality
+    fun setTemporaryQuality(tier: QualityTier?) {
+        temporaryQuality = tier
+    }
+    /** 当前歌有效音质档（临时优先，其次设置默认）。 */
+    private fun effectiveQuality(): QualityTier =
+        temporaryQuality ?: playQuality()
     private var httpTriedTiers = mutableSetOf<QualityTier>()
     private var httpRecoveryRounds = 0
     private var httpRecoveryPreferred: QualityTier? = null
@@ -370,6 +390,22 @@ class PlaybackQueue(
         badge.pluginId?.let {
             resolveBreaker.consecutiveFailures(it) >= 1
         } == true
+
+    /**
+     * fix243 主源失败计数统一入口：硬失败/慢失败被换源/
+     * 版权试听都计；换源成功只清成功源自身不清主源。
+     * 真机前23首连续失败未触发根因：慢失败竞速取消不计数、
+     * 试听/错歌手在取链成功时已清零、预取成功清零，一并修。
+     */
+    private fun recordBreakerFailure(badge: SourceBadgeUi) {
+        val pluginId = badge.pluginId ?: return
+        if (resolveBreaker.recordFailure(
+                pluginId, System.currentTimeMillis())) {
+            android.util.Log.w(
+                "ResolveBreaker",
+                "${badge.label} 连续取链失败已熔断5分钟，竞速暂时跳过")
+        }
+    }
     /**
      * fix141 直链缓存：已取链成功的在线来源按 locator+档位
      * 缓存 10 分钟（与预取同 TTL）。最近播放重播、搜索结果
@@ -379,13 +415,25 @@ class PlaybackQueue(
      */
     private val urlCache = mutableMapOf<String, PrefetchedUrl>()
 
-    /** fix203 在途取链共享表（locator|档位 -> Deferred）。
-     * fix232 值带预算受限标记：后台预取只有20s短预算，
+    /** fix203 在途取链共享表（locator|档位 -> 在途取链）。
+     * fix232 带预算受限标记：后台预取只有20s短预算，
      * 前台点播共享到它失败时须全预算重试一次，不能把
-     * 预取的短预算失败当主源取链失败直接换源。 */
+     * 预取的短预算失败当主源取链失败直接换源。
+     * fix243 带创建方标记：预取创建的在途取链失败时
+     * resolveUrlFresh 按预取口径不计数，前台共享到该
+     * 失败须补记一次，failureRecorded 防多等待者重复计。 */
+    private class InFlightResolve(
+        val deferred: Deferred<Triple<String,
+            Map<String, String>, QualityTier?>?>,
+        val budgetLimited: Boolean,
+        val createdForPrefetch: Boolean,
+    ) {
+        val failureRecorded =
+            java.util.concurrent.atomic.AtomicBoolean(false)
+    }
+
     private val inFlightResolves =
-        mutableMapOf<String, Pair<Deferred<Triple<String,
-            Map<String, String>, QualityTier?>?>, Boolean>>()
+        mutableMapOf<String, InFlightResolve>()
 
     /**
      * fix201 随机预选计划（零等待 Z2）：随机模式提前抽好下 2 首
@@ -510,7 +558,7 @@ class PlaybackQueue(
         val badge = track.sources.firstOrNull {
             it.kind == BadgeKind.ONLINE && !breakerOpen(it)
         } ?: return
-        val cached = urlCache[badge.locator + "|" + playQuality()]
+        val cached = urlCache[badge.locator + "|" + qualityTier]
         if (cached != null &&
             System.currentTimeMillis() - cached.atMs < 600_000L) {
             if (prebufferAudio) {
@@ -896,6 +944,7 @@ class PlaybackQueue(
 
     fun setQueue(tracks: List<MergedTrackUi>, startIndex: Int = 0) {
         consecutiveAutoSkips = 0 // fix227 新队列重新计数
+        temporaryQuality = null // fix243 新队列恢复默认音质
         autoPausedByCarDisconnect = false
         // fix100 入队即按来源优先级排序：本地 > NAS > 在线，
         // 下载入库合并到在线记录的歌也先播本机文件
@@ -1442,8 +1491,20 @@ class PlaybackQueue(
             }
         }
         jobs.forEach { it.cancel() }
-        winner ?: held ?: RaceOutcome(
+        val outcome = winner ?: held ?: RaceOutcome(
             track.sources.lastIndex, null, lastError)
+        // fix243 主源慢失败被换源计主源失败：宽限/截止到点
+        // 主源仍未出结果被取消，旧口径不计数致熔断永不触发
+        // （真机前23首连续换源无跳过提示）。单来源慢失败
+        // 无胜出源（outcome 下标即起始下标）同样计数，故
+        // 不以胜出下标为条件。主源已硬失败时 mainDone 为
+        // true、resolveUrlFresh 已计数，不重复计；主源熔断
+        // 中本轮未试不计数（半开试探失败走硬失败路）。
+        if (!mainDone && !mainOpen && mainBadge != null &&
+            mainBadge.kind == BadgeKind.ONLINE) {
+            recordBreakerFailure(mainBadge)
+        }
+        outcome
     }
 
     private suspend fun playCurrent(gen: Int, resumeMs: Long = 0) {
@@ -1456,6 +1517,10 @@ class PlaybackQueue(
         // 已换源，显示=实际出声来源，不静默整单换源让用户
         // 以为 QQ 歌单后续都变网易云
         val startLabel = track.sources.getOrNull(sourceIndex)?.label
+        // fix243 原曲歌手/时长（补源 updatedTrack 会改显示
+        // 歌手，严格校验须以原曲为准防错歌手混入）
+        val originalArtists = track.artists
+        val originalDurationMs = track.durationMs
         // 逐个来源尝试：取链成功才交给 ExoPlayer，失败直接下一来源
         while (sourceIndex <= track.sources.lastIndex) {
             if (gen != generation) return // 已有更新的点击，旧取链作废
@@ -1510,6 +1575,16 @@ class PlaybackQueue(
                 lastError = attempt.exceptionOrNull()?.message
                     ?: "${badge.label} 取链失败"
             }
+            if (resolved != null && badge.trackArtists.isNotEmpty() &&
+                !ArtistMatchLogic.strictMatch(
+                    originalArtists, badge.trackArtists,
+                    originalDurationMs, null)) {
+                // fix243 换源歌手对不上拒绝该来源，继续下一
+                // 来源/补源，全对不上按播放方式跳下一首
+                lastError = "${badge.label} 歌手与原曲不一致，已拒绝"
+                sourceIndex++
+                continue
+            }
             if (resolved != null) {
                 val (url, headers, actualQuality) = resolved
                 httpFactory.setDefaultRequestProperties(headers)
@@ -1562,10 +1637,15 @@ class PlaybackQueue(
                     if (ShortClipLogic.isPromptClip(
                             track.durationMs, player.duration)) {
                         urlCache.remove(
-                            badge.locator + "|" + playQuality())
+                            badge.locator + "|" + effectiveQuality())
                         if (prefetched?.locator == badge.locator)
                             prefetched = null
                         stopCurrentImmediately()
+                        // fix243 版权试听计主源失败（旧口径先记
+                        // 成功清零）；先换下一来源/补源，全失败
+                        // 才按播放方式跳歌（下方 sourceIndex++
+                        // 继续循环即换源，不直接跳歌）
+                        recordBreakerFailure(badge)
                         sawTrialClip = true
                         lastError = "${badge.label} 返回试听/权限提示片段"
                         sourceIndex++
@@ -1575,6 +1655,13 @@ class PlaybackQueue(
                 if (resumeMs > 0) player.seekTo(resumeMs)
                 switchingTrack = false
                 player.play()
+                // fix243 成功清零推迟到真正起播成功：错歌手/
+                // 版权试听判定已过才按胜出 pluginId 清零，
+                // 取链拿到链不算成功（试听片段也拿得到链），
+                // 换源成功只清胜出源自身不清主源
+                badge.pluginId?.let {
+                    resolveBreaker.recordSuccess(it)
+                }
                 // fix84 起播即对齐通话通道路由（开关开且仅通话
                 // 车载连通时切 SCO+通话属性；SCO 连通需约一秒，
                 // 头一秒可能仍走原通道，与同类实现一致）
@@ -1638,18 +1725,22 @@ class PlaybackQueue(
         /** fix207 首曲预取前台优先（抢同插件取链门）。 */
         foregroundPriority: Boolean = false,
     ): Triple<String, Map<String, String>, QualityTier?>? {
+        // fix243 前台当前歌用有效档（临时优先），预取下一首
+        // 用设置默认档（临时档不带到下一首）
+        val qualityTier = if (forPrefetch) playQuality()
+            else effectiveQuality()
         // fix128 预取缓存命中：同来源同音质档 10 分钟内
         // 直接用预取直链；HTTP 恢复轮次不走缓存（要新链）
         if (!forPrefetch && badge.kind == BadgeKind.ONLINE &&
             httpRecoveryPreferred == null) {
             val hit = prefetched
             if (hit != null && hit.locator == badge.locator &&
-                hit.tier == playQuality() &&
+                hit.tier == qualityTier &&
                 System.currentTimeMillis() - hit.atMs < 600_000L) {
                 prefetched = null
                 return Triple(hit.url, hit.headers, hit.actualQuality)
             }
-            val cached = urlCache[badge.locator + "|" + playQuality()]
+            val cached = urlCache[badge.locator + "|" + qualityTier]
             if (cached != null &&
                 System.currentTimeMillis() - cached.atMs < 600_000L) {
                 return Triple(cached.url, cached.headers,
@@ -1662,40 +1753,56 @@ class PlaybackQueue(
         // HTTP 恢复轮次要新链，不共享。
         val fresh = if (badge.kind == BadgeKind.ONLINE &&
             httpRecoveryPreferred == null) {
-            val key = badge.locator + "|" + playQuality()
+            val key = badge.locator + "|" + qualityTier
             val budgetLimited = forPrefetch && !foregroundPriority &&
                 badge.pluginId?.let(resolveBehaviorOf) !=
                     com.musicfusion.app.plugin
                         .PluginResolveBehavior.INTERNAL_CHAIN
             val shared = synchronized(inFlightResolves) {
                 inFlightResolves.getOrPut(key) {
-                    scope.async {
+                    val d = scope.async {
                         resolveUrlFresh(track, badge, forPrefetch,
                             foregroundPriority)
-                    }.also { d ->
-                        d.invokeOnCompletion {
-                            synchronized(inFlightResolves) {
-                                if (inFlightResolves[key]?.first === d) {
-                                    inFlightResolves.remove(key)
+                    }
+                    InFlightResolve(d, budgetLimited, forPrefetch)
+                        .also { entry ->
+                            d.invokeOnCompletion {
+                                synchronized(inFlightResolves) {
+                                    if (inFlightResolves[key] ===
+                                            entry) {
+                                        inFlightResolves.remove(key)
+                                    }
                                 }
                             }
                         }
-                    } to budgetLimited
                 }
             }
             try {
-                shared.first.await()
+                shared.deferred.await()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 // fix232 前台共享到后台预取的20s短预算失败：
                 // 全预算重试一次再判主源失败（汽水/QQ首曲
-                // 预取未走完整链被掐、点播直接换源的放大器）
-                if (!forPrefetch && shared.second) {
+                // 预取未走完整链被掐、点播直接换源的放大器）；
+                // 重试失败由 resolveUrlFresh 前台口径计数
+                if (!forPrefetch && shared.budgetLimited) {
                     resolveUrlFresh(track, badge,
                         forPrefetch = false,
                         foregroundPriority = true)
-                } else throw e
+                } else {
+                    // fix243 前台共享到预取创建的在途取链
+                    // （优先预取/内部整链全预算，无重试路）
+                    // 失败：创建方按预取口径未计数，前台
+                    // 补记一次，CAS 防多等待者重复计
+                    if (!forPrefetch &&
+                        shared.createdForPrefetch &&
+                        shared.failureRecorded
+                            .compareAndSet(false, true)) {
+                        recordBreakerFailure(badge)
+                    }
+                    throw e
+                }
             }
         } else {
             resolveUrlFresh(track, badge, forPrefetch,
@@ -1710,8 +1817,8 @@ class PlaybackQueue(
                     .minByOrNull { it.value.atMs }?.key ?: break
                 urlCache.remove(oldest)
             }
-            urlCache[badge.locator + "|" + playQuality()] =
-                PrefetchedUrl(badge.locator, playQuality(),
+            urlCache[badge.locator + "|" + qualityTier] =
+                PrefetchedUrl(badge.locator, qualityTier,
                     fresh.first, fresh.second, fresh.third,
                     System.currentTimeMillis())
         }
@@ -1742,7 +1849,8 @@ class PlaybackQueue(
                 // 音质取插件返回 quality；失败文案带尝试摘要，
                 // 诊断记插件健康。来源耗尽仍不跳下一首。
                 val preferred = httpRecoveryPreferred
-                    ?: playQuality()
+                    ?: if (forPrefetch) playQuality()
+                    else effectiveQuality()
                 // fix90 按行为判定给预算：内部整链型单档 45s
                 // 不逐档重跑；轨迹增量供判定与健康卡 host 序列
                 val traceMark = plugin.requestTraceMark()
@@ -1757,6 +1865,7 @@ class PlaybackQueue(
                         com.musicfusion.app.plugin.QualityFallbackLogic
                             .resolve(
                                 preferred,
+                                policy = playMissingPolicy(),
                                 excludeTiers = httpTriedTiers,
                                 behavior = resolveBehaviorOf(
                                     plugin.manifest.id),
@@ -1806,9 +1915,10 @@ class PlaybackQueue(
                                 plugin.playUrl(pluginTrack, tier, cap)
                             }
                             }
-                    // fix241 取链成功清零熔断（预取成功同样
-                    // 证明解析源恢复，一并恢复）
-                    resolveBreaker.recordSuccess(plugin.manifest.id)
+                    // fix243 取链成功不清零：试听片段/错歌手
+                    // 也拿得到链，清零推迟到 playCurrent 真正
+                    // 起播成功处按胜出 pluginId 清（预取成功
+                    // 同样不清，防冲掉主源连续失败计数）
                     onResolveDiagnostic(
                         plugin.manifest, resolution.attempts,
                         resolution.actualTier, resolution.result.url,
@@ -1821,18 +1931,9 @@ class PlaybackQueue(
                     .QualityFallbackException) {
                     // fix241 只记前台取链失败：预取（含首曲
                     // priority 预取）失败不计数，防预取掐断
-                    // 误杀熔断；预取成功仍清零恢复（见上）
-                    if (!forPrefetch) {
-                        val tripped = resolveBreaker.recordFailure(
-                            plugin.manifest.id,
-                            System.currentTimeMillis())
-                        if (tripped) {
-                            android.util.Log.w(
-                                "ResolveBreaker",
-                                "${badge.label} 连续取链失败" +
-                                    "已熔断5分钟，竞速暂时跳过")
-                        }
-                    }
+                    // 误杀熔断；前台共享到预取在途失败由
+                    // resolveUrl 补记一次（fix243）
+                    if (!forPrefetch) recordBreakerFailure(badge)
                     onResolveDiagnostic(
                         plugin.manifest, e.attempts, null, null,
                         e.behavior, roundTrace())

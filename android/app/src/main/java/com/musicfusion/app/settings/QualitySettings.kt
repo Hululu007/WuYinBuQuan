@@ -3,6 +3,7 @@ package com.musicfusion.app.settings
 import com.musicfusion.app.data.DownloadTarget
 import com.musicfusion.app.data.db.AppSettingDao
 import com.musicfusion.app.data.db.AppSettingRow
+import com.musicfusion.app.plugin.QualityMissingPolicy
 import com.musicfusion.app.plugin.QualityTier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,11 @@ data class QualitySettings(
     /** 记住上次模式的上次去向（仅 DEVICE/NAS 音频去向）。 */
     val lastDest: DownloadTarget = DownloadTarget.DEVICE,
     val autoDowngrade: Boolean = true,
+    /** fix243 默认档缺失策略（播放/下载分开，默认都过一遍）。 */
+    val playMissingPolicy: QualityMissingPolicy =
+        QualityMissingPolicy.ANY,
+    val downloadMissingPolicy: QualityMissingPolicy =
+        QualityMissingPolicy.ANY,
 )
 
 object QualityLogic {
@@ -107,6 +113,14 @@ object QualityLogic {
             ?: default
     }
 
+    /** fix243 缺失策略中文名（设置 chips）。 */
+    fun policyLabel(policy: QualityMissingPolicy): String =
+        when (policy) {
+            QualityMissingPolicy.HIGHER -> "匹配更高音质"
+            QualityMissingPolicy.LOWER -> "匹配更低音质"
+            QualityMissingPolicy.ANY -> "任意匹配成功即可"
+        }
+
     /** 降一档；已是流畅返回 null（无可降）。 */
     fun downgrade(tier: QualityTier): QualityTier? =
         QualityTier.entries.getOrNull(tier.ordinal - 1)
@@ -171,9 +185,20 @@ class QualitySettingsStore(
                 else -> DownloadTarget.DEVICE
             },
             autoDowngrade = dao.get(KEY_AUTO_DOWNGRADE) != "false",
+            playMissingPolicy = parsePolicy(
+                dao.get(KEY_PLAY_MISSING_POLICY)),
+            downloadMissingPolicy = parsePolicy(
+                dao.get(KEY_DOWNLOAD_MISSING_POLICY)),
         )
         if (!userChanged) _state.value = loaded
     }
+
+    private fun parsePolicy(
+        value: String?,
+    ): QualityMissingPolicy =
+        QualityMissingPolicy.entries.firstOrNull {
+            it.name == value
+        } ?: QualityMissingPolicy.ANY
 
     private fun persist(key: String, value: String) {
         scope.launch {
@@ -214,11 +239,27 @@ class QualitySettingsStore(
         persist(KEY_AUTO_DOWNGRADE, enabled.toString())
     }
 
+    fun setPlayMissingPolicy(policy: QualityMissingPolicy) {
+        userChanged = true
+        _state.update { it.copy(playMissingPolicy = policy) }
+        persist(KEY_PLAY_MISSING_POLICY, policy.name)
+    }
+
+    fun setDownloadMissingPolicy(policy: QualityMissingPolicy) {
+        userChanged = true
+        _state.update { it.copy(downloadMissingPolicy = policy) }
+        persist(KEY_DOWNLOAD_MISSING_POLICY, policy.name)
+    }
+
     companion object {
         const val KEY_DOWNLOAD_QUALITY = "quality.download_default"
         const val KEY_PLAY_QUALITY = "quality.play_default"
         const val KEY_DEST_MODE = "quality.download_dest_mode"
         const val KEY_LAST_DEST = "quality.download_last_dest"
         const val KEY_AUTO_DOWNGRADE = "quality.auto_downgrade"
+        const val KEY_PLAY_MISSING_POLICY =
+            "quality.play_missing_policy"
+        const val KEY_DOWNLOAD_MISSING_POLICY =
+            "quality.download_missing_policy"
     }
 }

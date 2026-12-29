@@ -9,6 +9,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures
+    .detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
@@ -142,6 +145,8 @@ import androidx.compose.foundation.border
 /** fix82 播放界面按钮文字提示统一口径（胶囊/详情/舞台/歌词全屏
  *  共用）：显示 3 秒后 600ms 逐渐淡出消失，不再各处写死。 */
 private const val CONTROL_HINT_DELAY_MS = 3_000L
+/** fix243 歌词全屏手动滑动停手回跟随当前行延时。 */
+private const val LYRIC_MANUAL_FOLLOW_MS = 5_000L
 private const val CONTROL_HINT_FADE_MS = 600
 
 /** 逐字歌词行（与 protocol LyricLine 同构；无字级时间戳时宿主生成伪逐字）。 */
@@ -166,6 +171,9 @@ data class PlayerUiState(
      *  availableQualities 为来源声明档位，null=未声明四档可选。 */
     val sourceName: String = "",
     val actualQuality: com.musicfusion.app.plugin.QualityTier? = null,
+    /** fix243 详情页临时音质（只管当前歌，null=设置默认）。 */
+    val temporaryQuality:
+        com.musicfusion.app.plugin.QualityTier? = null,
     val availableQualities:
         Set<com.musicfusion.app.plugin.QualityTier>? = null,
     val qualityAdjustable: Boolean = false,
@@ -562,14 +570,15 @@ private fun ClassicPlayer(
                 .heightIn(min = 96.dp)
                 .clipToBounds().clickable { onOpenLyrics() },
         ) {
-            // fix242 歌词区底部预留波形带：歌词行只排在波形
-            // 上方，下一句不被盖；波形在预留带内、进度条上方。
+            // fix243 歌词区底部预留波形带加大（+24dp）：
+            // 真机 fix242 预留仍压当前行下沿；波形全透明
+            // 背景透见歌词，落在预留带内、进度条上方。
             // 可视化关/矮屏不预留，歌词区恢复原样。
             LyricBlock(state, tokens, centered = true,
                 lyricEffect = appearance.lyricEffect,
                 modifier = Modifier.fillMaxSize().padding(
                     bottom = if (visualizerEnabled && vizHeight > 0)
-                        (vizHeight + 4).dp else 0.dp))
+                        (vizHeight + 24).dp else 0.dp))
             // fix157 可视化背景全透明叠在歌词区下部，歌词透出
             PlayerVisualizerOverlay(
                 visualizerEnabled, vizHeight, visualizerFrameSource,
@@ -723,10 +732,10 @@ private fun StagePlayer(
                     lyricInactive = gradient?.lyricInactive,
                     muted = gradient?.muted,
                     lyricEffect = appearance.lyricEffect,
-                    // fix242 同经典：底部预留波形带不盖下一句
+                    // fix243 同经典：底部预留波形带加大不盖歌词
                     modifier = Modifier.fillMaxSize().padding(
                         bottom = if (visualizerEnabled &&
-                            vizHeight > 0) (vizHeight + 4).dp
+                            vizHeight > 0) (vizHeight + 24).dp
                         else 0.dp),
                 )
                 // fix157 可视化背景全透明叠在歌词区下部，歌词透出
@@ -2659,6 +2668,19 @@ private fun LyricBlock(
     // 详情/全屏共用 LyricBlock 同套，桌面歌词在 AppNav 同口径
     val posMs = (if (state.isPlaying) framePosMs else state.positionMs) +
         state.lyricOffsetMs
+    // fix243 歌词全屏上下滑动：拖动偏移显示窗口中心行，
+    // 停手 5 秒自动回跟随当前行；切歌清零。详情页不启用
+    // （点歌词进全屏手势不冲突）。
+    var manualShift by remember { mutableStateOf(0) }
+    var dragAccum by remember { mutableStateOf(0f) }
+    var lastDragAt by remember { mutableStateOf(0L) }
+    LaunchedEffect(state.title) { manualShift = 0 }
+    LaunchedEffect(lastDragAt) {
+        if (lastDragAt > 0 && manualShift != 0) {
+            delay(LYRIC_MANUAL_FOLLOW_MS)
+            manualShift = 0
+        }
+    }
     val align = if (centered) TextAlign.Center else TextAlign.Start
     val baseCurrentSize = if (expanded)
         (tokens.lyricCurrentSize.value + 8).sp else tokens.lyricCurrentSize
@@ -2679,7 +2701,21 @@ private fun LyricBlock(
     Column(
         // fix99 固定分区内顶部起排+裁切：内容再多也只占父级
         // weight 高度，绝不撑高整页挤出底部控制行
-        modifier = modifier.fillMaxWidth().clipToBounds(),
+        modifier = modifier.fillMaxWidth().clipToBounds()
+            .then(if (expanded) Modifier.pointerInput(Unit) {
+                detectVerticalDragGestures { change, dragAmount ->
+                    change.consume()
+                    dragAccum += dragAmount
+                    // 每拖约 48px 移一行：上滑看下文、下滑回上文
+                    val step = (dragAccum / 48f).toInt()
+                    if (step != 0) {
+                        manualShift = (manualShift - step)
+                            .coerceIn(-200, 200)
+                        dragAccum -= step * 48f
+                        lastDragAt = System.currentTimeMillis()
+                    }
+                }
+            } else Modifier),
         // fix131 行间距收小多显几行：全屏原 itemSpacing*2
         // 改 itemSpacing，详情改 3/4，配合前后行数增加
         verticalArrangement = Arrangement.spacedBy(
@@ -2706,10 +2742,15 @@ private fun LyricBlock(
         }
         val currentIndex = state.lyricLines
             .indexOfLast { it.startMs <= posMs }
+        // fix243 手动滑动窗口中心（钳制在歌词范围内）
+        val displayIndex = if (expanded)
+            (currentIndex + manualShift).coerceIn(
+                0, maxOf(0, state.lyricLines.lastIndex))
+        else currentIndex
         state.lyricLines
             .subList(
-                maxOf(0, currentIndex - if (expanded) 3 else 2),
-                maxOf(0, currentIndex),
+                maxOf(0, displayIndex - if (expanded) 3 else 2),
+                maxOf(0, displayIndex),
             )
             .forEach { line ->
                 Text(
@@ -2722,18 +2763,21 @@ private fun LyricBlock(
                     modifier = lineModifier,
                 )
             }
-        val current = state.lyricLines.getOrNull(currentIndex)
+        // 手动滑动时中心行按普通行显示，当前行仍高亮扫光
+        val current = state.lyricLines.getOrNull(displayIndex)
         if (current != null) {
             if (current.words.isEmpty() ||
                 lyricEffect == LyricEffect.PLAIN ||
-                lyricEffect == LyricEffect.LINE
+                lyricEffect == LyricEffect.LINE ||
+                displayIndex != currentIndex
             ) {
                 // 纯净：整行常色不扫光；整行高亮：到行整行亮起
                 Text(
                     current.text,
                     fontSize = currentSize,
                     fontWeight = FontWeight.Bold,
-                    color = if (lyricEffect == LyricEffect.PLAIN)
+                    color = if (lyricEffect == LyricEffect.PLAIN ||
+                        displayIndex != currentIndex)
                         inactiveColor else activeColor.copy(
                         alpha = if (lyricEffect == LyricEffect.GLOW &&
                             state.isPlaying) lyricPulse else 1f),
@@ -2792,7 +2836,7 @@ private fun LyricBlock(
             }
         }
         state.lyricLines
-            .drop(currentIndex + 1)
+            .drop(displayIndex + 1)
             .take(if (expanded) 7 else 4)
             .forEach { line ->
                 Text(

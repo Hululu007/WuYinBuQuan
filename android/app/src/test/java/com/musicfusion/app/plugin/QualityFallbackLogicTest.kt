@@ -295,4 +295,27 @@ class QualityFallbackLogicTest {
             QualityFallbackLogic.budgetFor(
                 PluginResolveBehavior.UNKNOWN))
     }
+
+    @Test
+    fun orderByMissingPolicy() {
+        // fix243 缺失策略：更高只升、更低只降、任意全过
+        assertEquals(
+            listOf(QualityTier.STANDARD, QualityTier.HIGH,
+                QualityTier.SUPER),
+            QualityFallbackLogic.order(
+                QualityTier.STANDARD,
+                policy = QualityMissingPolicy.HIGHER))
+        assertEquals(
+            listOf(QualityTier.HIGH, QualityTier.STANDARD,
+                QualityTier.LOW),
+            QualityFallbackLogic.order(
+                QualityTier.HIGH,
+                policy = QualityMissingPolicy.LOWER))
+        assertEquals(
+            listOf(QualityTier.STANDARD, QualityTier.HIGH,
+                QualityTier.SUPER, QualityTier.LOW),
+            QualityFallbackLogic.order(
+                QualityTier.STANDARD,
+                policy = QualityMissingPolicy.ANY))
+    }
 }

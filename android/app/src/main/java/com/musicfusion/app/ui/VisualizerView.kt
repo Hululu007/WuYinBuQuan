@@ -517,8 +517,11 @@ private fun DrawScope.drawLegacyMirrorFill(
         path.lineTo((i + 0.5f) * slot, centerY + half(i))
     }
     path.close()
+    // fix243 填充半透明：背景全透明透见下层歌词，
+    // 不再整片不透明渐变遮盖歌词行
     drawPath(path, brush = Brush.horizontalGradient(
-        listOf(startColor, endColor)))
+        listOf(startColor.copy(alpha = 0.35f),
+            endColor.copy(alpha = 0.35f))))
 }
 
 /** fix211 旧版方柱频谱：直角方柱、无峰值帽、底对齐。 */

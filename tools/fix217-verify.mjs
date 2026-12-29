@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.62"') &&
-  read("android/app/build.gradle.kts").includes("?: 562000"), "version 0.5.48/548000");
-ok(read("server/src/version.ts").includes('"0.5.62"') &&
-  read("server/src/version.ts").includes('"fix242"'), "期望服务器 v0.5.48/fix217");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.63"') &&
+  read("android/app/build.gradle.kts").includes("?: 563000"), "version 0.5.48/548000");
+ok(read("server/src/version.ts").includes('"0.5.63"') &&
+  read("server/src/version.ts").includes('"fix243"'), "期望服务器 v0.5.48/fix217");
 const screen = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 ok(screen.includes("pullDistance.toDp()") && screen.includes(".offset(y ="),
   "下拉内容跟随手指移动");
@@ -26,7 +26,7 @@ ok(queue.includes("补源前3个来源并行竞速") && queue.includes("delay(4_
   "远行取链失败补源竞速提前多源");
 ok(queue.includes("rest.chunked"), "可见行预取恢复分片串行成功口径");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt")
-  .includes("track.artists.isEmpty()"), "补源优先同歌手");
+  .includes("ArtistMatchLogic.strictMatch"), "补源歌手严格校验（fix243）");
 ok(queue.includes("badge.trackArtists") && queue.includes("badge.trackCoverUrl"),
   "换源标题歌手封面同步实际来源");
 ok(read("android/app/src/main/java/com/musicfusion/app/settings/SearchPriority.kt")
