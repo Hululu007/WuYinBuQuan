@@ -1,7 +1,7 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
 const g=read("android/app/build.gradle.kts");
-ok(g.includes('?: "0.5.57"')&&g.includes("?: 557000"),"v0.5.2/548000");
+ok(g.includes('?: "0.5.58"')&&g.includes("?: 558000"),"v0.5.2/548000");
 ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"包名 wuyinbuquan-v0.5.6-debug.apk");
 const mine=read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 ok(!mine.includes("expandNavMenu")&&!mine.includes("NavTabOrderEditor")&&!mine.includes("NavTabToggleRow"),"界面与导航底部菜单板块已删");
@@ -15,7 +15,7 @@ ok(mine.includes("电视左栏同步"),"电视左栏同步明示");
 const store=read("android/app/src/main/java/com/musicfusion/app/settings/NavSettingsStore.kt");
 ok(store.includes('"nav.tab_order"')&&store.includes('"nav.library_enabled"'),"存量顺序/开关落盘键不变");
 ok(read("docs/decisions.md").includes("fix182（v0.5.2"),"decisions 记录");
-ok(read("server/src/version.ts").includes('"0.5.57"')&&read("server/src/version.ts").includes('"fix237"'),"服务器版本常量");
+ok(read("server/src/version.ts").includes('"0.5.58"')&&read("server/src/version.ts").includes('"fix238"'),"服务器版本常量");
 ok((mine.match(/fontWeight = FontWeight\.SemiBold,\n\s+color = tokens\.primary/g)||[]).length>=3,"三标题同级同样式");
 ok(mine.includes('"本地音源插件", expandLocalPlugin,')&&mine.includes("选择导入方式"),"本地音源插件胶囊可收缩");
 ok(mine.includes('"插件清单", expandPluginList,')&&mine.includes("同步清单")&&mine.includes("if (expandPluginList) items(state.plugins)"),"插件清单胶囊可收缩内容保留");

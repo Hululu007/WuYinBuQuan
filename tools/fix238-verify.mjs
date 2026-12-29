@@ -1,0 +1,18 @@
+import fs from 'node:fs';
+const r=p=>fs.readFileSync(p,'utf8');
+let n=0; const ok=(c,m)=>{n++; if(!c){console.error('FAIL',m);process.exit(1)}};
+const b=r('android/app/build.gradle.kts'); const s=r('server/src/version.ts');
+ok(b.includes('?: "0.5.58"')&&b.includes('?: 558000'),'version');
+ok(s.includes('"0.5.58"')&&s.includes('"fix238"'),'server version');
+const mp=r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
+ok(mp.includes('TOTAL_DONE = 28')&&mp.includes('TOTAL_TASKS = 164'),'tracker counts');
+ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 18, 101)'),'v0.5 counts');
+ok(mp.includes('MilestoneProgress("v0.6", "MV", 2, 14)'),'v0.6 counts');
+ok(mp.includes('fun currentFor'),'dynamic milestone by version');
+ok(mp.includes('进行中不计入完成'),'honest口径');
+const mine=r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');
+ok(mine.includes('currentFor(state.appVersionName)'),'about uses dynamic');
+ok(mine.includes('已可用主功能：搜索、听歌、看MV'),'main functions');
+ok(mine.includes('总进度 ${MilestoneRoadmap.totalPercent}%'),'total percent');
+ok(mine.includes('内进度'),'milestone percent');
+console.log('fix238-verify',n,'ok');

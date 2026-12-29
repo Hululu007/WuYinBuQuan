@@ -3,8 +3,8 @@ const r=p=>fs.readFileSync(p,'utf8');
 const q=r('android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt');
 const b=r('android/app/build.gradle.kts'); const s=r('server/src/version.ts');
 let n=0; const ok=(c,m)=>{n++; if(!c){console.error('FAIL',m);process.exit(1)}};
-ok(b.includes('?: "0.5.57"')&&b.includes('?: 557000'),'version');
-ok(s.includes('"0.5.57"')&&s.includes('"fix237"'),'server version');
+ok(b.includes('?: "0.5.58"')&&b.includes('?: 558000'),'version');
+ok(s.includes('"0.5.58"')&&s.includes('"fix238"'),'server version');
 const h=q.slice(q.indexOf('private fun handleAllSourcesFailed'),q.indexOf('fun rescueCurrent'));
 ok(!h.includes('!trial ||'),'ordinary failure also skips');
 ok(h.includes('PlayOrder.SHUFFLE -> drawShuffleTarget()'),'shuffle draw');
@@ -25,5 +25,5 @@ ok(mine.includes('"版本说明"')&&!mine.includes('"版本与更新"'),'about v
 ok(mine.includes('版本号：v${state.appVersionName}'),'version label');
 ok(mine.includes('"软件发布与更新"'),'github section title');
 ok(!mine.includes('更新经 GitHub 发布'),'no duplicate github in version card');
-ok(mine.includes('里程碑路线图：v0.5 模块化+发现听歌（当前进行中）')&&mine.includes('v1.0 全模块齐'),'milestone roadmap');
+ok(mine.includes('里程碑路线图：')&&mine.includes('MilestoneRoadmap.roadmapLine'),'milestone roadmap');
 console.log('fix237-verify',n,'ok');

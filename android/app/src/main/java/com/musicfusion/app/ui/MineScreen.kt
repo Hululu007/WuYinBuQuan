@@ -3095,10 +3095,30 @@ fun MineScreen(
                         fontSize = tokens.bodySize,
                         fontWeight = FontWeight.Medium,
                     )
+                    // fix238 里程碑路线图+进度百分比（进度表实数口径，
+                    // 当前里程碑按版本号动态选，v0.6.x 自动算 v0.6）
+                    val milestone = MilestoneRoadmap
+                        .currentFor(state.appVersionName)
                     Text(
-                        "里程碑路线图：v0.5 模块化+发现听歌（当前进行中）" +
-                            " → v0.6 MV → v0.7 K歌 → v0.8 演奏" +
-                            " → v0.9 写歌 → v0.10 电台 → v1.0 全模块齐",
+                        "里程碑路线图：" +
+                            MilestoneRoadmap.roadmapLine(milestone),
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    Text(
+                        "已可用主功能：搜索、听歌、看MV、K歌骨架、" +
+                            "演奏/写歌骨架、电台、NAS曲库与备份还原" +
+                            "（各里程碑做全后逐个标完成）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    Text(
+                        "总进度 ${MilestoneRoadmap.totalPercent}%（进度表" +
+                            "${MilestoneRoadmap.TOTAL_DONE}/" +
+                            "${MilestoneRoadmap.TOTAL_TASKS} 项已完成）· " +
+                            "${milestone.version} 内进度 " +
+                            "${milestone.percent}%（${milestone.done}/" +
+                            "${milestone.total} 项已完成，进行中不计）",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )                    }
