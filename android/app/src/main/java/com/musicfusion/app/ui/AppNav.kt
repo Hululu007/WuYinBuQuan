@@ -46,6 +46,7 @@ import com.musicfusion.app.plugin.PluginBackupImportResult
 import com.musicfusion.app.plugin.QualityTier
 import com.musicfusion.app.player.PlaybackService
 import com.musicfusion.app.player.PlaybackSessionMode
+import com.musicfusion.app.library.LocalScanLogic
 import com.musicfusion.app.settings.QualityLogic
 import com.musicfusion.app.sync.SyncResult
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
@@ -425,6 +426,53 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
     var pluginUpdatableCount by remember { mutableStateOf(0) }
     val scope = container.appScope
     val context = LocalContext.current
+
+    // fix240 本地扫描音频权限：此前 READ_MEDIA_AUDIO 只声明
+    // 未运行时申请，卸载重装后扫描静默报 0 首。进本地页自动
+    // 扫描/手动扫描/向导结束共用 requestLocalScan：已授权直接
+    // 扫，未授权先申请、授权后自动扫、拒绝明示没权限。
+    // 自动路径只弹一次申请（拒绝后靠明示+手动扫描再申请），
+    // 手动点扫描每次都申请。扫描执行在曲库页分支 scanLocalNow，
+    // 经 nonce 桥接触发（曲库页未组合时下次进本地页执行，
+    // 与进页自动扫描同口径）。
+    var localScanRequestNonce by remember { mutableStateOf(0) }
+    var localScanRequestManual by remember { mutableStateOf(false) }
+    var localScanPendingManual by remember { mutableStateOf(false) }
+    var localScanPermissionAsked by rememberSaveable {
+        mutableStateOf(false)
+    }
+    fun hasAudioReadPermission(): Boolean =
+        context.checkSelfPermission(
+            LocalScanLogic.permissionForSdk(
+                android.os.Build.VERSION.SDK_INT),
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            localScanRequestManual = localScanPendingManual
+            localScanRequestNonce++
+        } else {
+            libraryMessage = LocalScanLogic.permissionDeniedMessage()
+        }
+    }
+    val requestLocalScan: (Boolean) -> Unit = { manual ->
+        when {
+            hasAudioReadPermission() -> {
+                localScanRequestManual = manual
+                localScanRequestNonce++
+            }
+            manual || !localScanPermissionAsked -> {
+                localScanPermissionAsked = true
+                localScanPendingManual = manual
+                audioPermissionLauncher.launch(
+                    LocalScanLogic.permissionForSdk(
+                        android.os.Build.VERSION.SDK_INT))
+            }
+            else -> libraryMessage =
+                LocalScanLogic.permissionDeniedMessage()
+        }
+    }
     val tokens = LocalMusicFusionTokens.current
 
     // fix88 下载面板（去向+音质两步选）：歌曲卡/集合详情菜单
@@ -1297,7 +1345,14 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         wizardSuspended = false
         wizardStep = 0
         wizardDismissed = true
+        // fix240 结束清旧还原提示与信号，下次打开从第 1 步干净开始；
+        // 自动连接服务器同步保留（用户真机确认同步成功）
+        wizardRestoreMessage = null
+        wizardRestoreDoneNonce = 0
         launchWizardAutoSync()
+        // fix240 向导结束申请音频权限：未授权弹申请（只弹一次），
+        // 授权后自动扫描本地歌曲，不等用户进本地页才发现 0 首
+        requestLocalScan(false)
         // fix141 向导完成/跳过落「设置」页：本地包批量导入等
         // 进度提示（mineMessage）只在设置页显示，用户能看到
         // 导入进度与结果，不再停在发现页干等
@@ -1322,6 +1377,8 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             pluginCount = installedPluginCount.coerceAtLeast(0),
             restoreMessage = wizardRestoreMessage,
             restoreDoneNonce = wizardRestoreDoneNonce,
+            // fix240 还原信号消费后清零，只自动进一次下一步
+            onRestoreDoneConsumed = { wizardRestoreDoneNonce = 0 },
             step = wizardStep,
             onStepChange = { wizardStep = it },
             onSceneChange = { scene ->
@@ -2676,20 +2733,41 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             }.getOrDefault(emptyMap())
                         }
                         // fix213 本地扫描：MediaStore+默认下载目录
-                        // Download/五音不全+自定义目录，手动/进页自动共用
+                        // Download/五音不全+自定义目录，手动/进页自动共用。
+                        // fix240 结果按权限/目录可读/真0首分类明示，
+                        // 不再静默报「共 0 首」；入口先经
+                        // requestLocalScan 申请音频权限，授权后经
+                        // nonce 桥接自动执行本扫描
                         val scanLocalNow: (Boolean) -> Unit = { manual ->
                             scope.launch {
                                 if (manual) libraryMessage = "正在扫描本地歌曲…"
                                 libraryMessage = runCatching {
-                                    val report = container.libraryImporter
-                                        .scanMediaStore()
+                                    // MediaStore 无权限时可能抛错或空游标，
+                                    // 单路失败不拖垮目录/自定义目录两路
+                                    val report = runCatching {
+                                        container.libraryImporter
+                                            .scanMediaStore()
+                                    }.getOrNull()
                                     val pubDir = java.io.File(
                                         android.os.Environment
                                             .getExternalStoragePublicDirectory(
                                                 android.os.Environment
                                                     .DIRECTORY_DOWNLOADS),
                                         "五音不全")
-                                    val pub = if (pubDir.isDirectory)
+                                    val pubDirState = when {
+                                        !pubDir.exists() ->
+                                            LocalScanLogic
+                                                .DownloadDirState.MISSING
+                                        pubDir.isDirectory &&
+                                            pubDir.listFiles() != null ->
+                                            LocalScanLogic
+                                                .DownloadDirState.READABLE
+                                        else -> LocalScanLogic
+                                            .DownloadDirState.UNREADABLE
+                                    }
+                                    val pub = if (pubDirState ==
+                                        LocalScanLogic.DownloadDirState
+                                            .READABLE)
                                         runCatching {
                                             container.libraryImporter
                                                 .scanDirectory(pubDir)
@@ -2703,30 +2781,46 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                                 .scanTree(it)
                                         }.getOrNull()
                                     }
-                                    val scanned = report.scanned +
+                                    val scanned = (report?.scanned ?: 0) +
                                         (pub?.scanned ?: 0) +
                                         (tree?.scanned ?: 0)
-                                    val added = report.added +
+                                    val added = (report?.added ?: 0) +
                                         (pub?.added ?: 0) +
                                         (tree?.added ?: 0)
-                                    val merged = report.merged +
+                                    val merged = (report?.merged ?: 0) +
                                         (pub?.merged ?: 0) +
                                         (tree?.merged ?: 0)
-                                    val skipped = report.skipped +
+                                    val skipped = (report?.skipped ?: 0) +
                                         (pub?.skipped ?: 0) +
                                         (tree?.skipped ?: 0)
-                                    if (!manual && added == 0 &&
-                                        merged == 0) libraryMessage
-                                    else "扫描完成：共 $scanned 首，" +
-                                        "新增 $added，合并 $merged" +
-                                        if (skipped > 0)
-                                            "，跳过 $skipped" else ""
+                                    // fix240 分类文案：没权限/目录不可读/
+                                    // 真0首明示；自动无新增返回 null
+                                    // 保留原提示不打扰
+                                    LocalScanLogic.message(
+                                        manual = manual,
+                                        hasPermission =
+                                            hasAudioReadPermission(),
+                                        downloadDir = pubDirState,
+                                        scanned = scanned,
+                                        added = added,
+                                        merged = merged,
+                                        skipped = skipped,
+                                    ) ?: libraryMessage
                                 }.getOrElse {
                                     if (manual)
                                         "扫描失败：${it.message ?: "未知错误"}" +
                                             "（可能未授予音频读取权限）"
                                     else libraryMessage
                                 }
+                            }
+                        }
+                        // fix240 权限授权/已授权扫描请求桥接：
+                        // nonce 变化执行一次并消费清零，防重进曲库页重复触发
+                        LaunchedEffect(localScanRequestNonce) {
+                            if (localScanRequestNonce > 0) {
+                                val manual = localScanRequestManual
+                                localScanRequestNonce = 0
+                                scanLocalNow(manual)
                             }
                         }
                         LibraryScreen(
@@ -2787,8 +2881,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     }
                                 }
                             },
-                            onScanLocal = { scanLocalNow(true) },
-                            onLocalTabShown = { scanLocalNow(false) },
+                            // fix240 入口先申请音频权限，授权后自动扫描
+                            onScanLocal = { requestLocalScan(true) },
+                            onLocalTabShown = { requestLocalScan(false) },
                             onOpenPlaylist = { playlist ->
                                 openPlaylistId = playlist.id
                             },
@@ -4001,6 +4096,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             wizardSuspended = false
                             wizardStep = 0
                             wizardAutoSynced = false
+                            // fix240 手动重开清旧还原提示与信号，
+                            // 从第 1 步开始，不被旧信号推到第 2 步
+                            wizardRestoreMessage = null
+                            wizardRestoreDoneNonce = 0
                             wizardOpen = true
                         },
                         onOpenVisualizer = {

@@ -12,7 +12,7 @@ const test = read("android/app/src/test/java/com/musicfusion/app/plugin/Subscrip
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.59"') && gradle.includes("?: 559000"),
+ok(gradle.includes('?: "0.5.60"') && gradle.includes("?: 560000"),
   "version 0.5.6/548000");
 
 // raw -> api contents 转换

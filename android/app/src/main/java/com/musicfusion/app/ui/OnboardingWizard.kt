@@ -198,6 +198,8 @@ fun OnboardingWizardDialog(
     restoreMessage: String? = null,
     /** fix218 还原成功信号：递增即自动进下一步/摘要。 */
     restoreDoneNonce: Int = 0,
+    /** fix240 还原信号消费回调：消费后清零，防重开向导再触发。 */
+    onRestoreDoneConsumed: () -> Unit = {},
     /** fix233 步数由 AppNav 持有：去设置挂起返回不丢步。 */
     step: Int = 0,
     onStepChange: (Int) -> Unit = {},
@@ -226,9 +228,14 @@ fun OnboardingWizardDialog(
         .firstOrNull { it.name == sceneName } ?: WizardScene.FULL
     val lastStep = WIZARD_STEP_TITLES.lastIndex
     // fix218 还原成功自动继续：来源步进主题步，NAS/备份步
-    // 进配置摘要；失败不发信号，留在本步看结果可重试
+    // 进配置摘要；失败不发信号，留在本步看结果可重试。
+    // fix240 信号只消费一次：消费后回调清零，否则 nonce>0
+    // 残留会让每次重开向导都从第 1 步被自动推到第 2 步
     LaunchedEffect(restoreDoneNonce) {
-        if (restoreDoneNonce > 0 && step < lastStep) onStepChange(step + 1)
+        if (restoreDoneNonce > 0) {
+            if (step < lastStep) onStepChange(step + 1)
+            onRestoreDoneConsumed()
+        }
     }
     AlertDialog(
         // 点外部/返回键等同跳过保留默认，不再自动弹

@@ -3113,11 +3113,11 @@ fun MineScreen(
                         color = tokens.onSurfaceMuted,
                     )
                     Text(
-                        "总进度 ${MilestoneRoadmap.totalPercent}%（进度表" +
+                        "总进度 ${MilestoneRoadmap.totalPercentText}%（进度表" +
                             "${MilestoneRoadmap.TOTAL_DONE}/" +
                             "${MilestoneRoadmap.TOTAL_TASKS} 项已完成）· " +
                             "${milestone.version} 内进度 " +
-                            "${milestone.percent}%（${milestone.done}/" +
+                            "${milestone.percentText}%（${milestone.done}/" +
                             "${milestone.total} 项已完成，进行中不计）",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,

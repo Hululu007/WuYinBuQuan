@@ -2,8 +2,8 @@
 import { readFileSync } from "node:fs";
 const read=(p)=>readFileSync(p,"utf8"); let n=0;
 const ok=(c,m)=>{if(!c)throw new Error(m);n++;};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.59"')&&read("android/app/build.gradle.kts").includes("?: 559000"),"version");
-ok(read("server/src/version.ts").includes('"0.5.59"')&&read("server/src/version.ts").includes('"fix239"'),"server");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.60"')&&read("android/app/build.gradle.kts").includes("?: 560000"),"version");
+ok(read("server/src/version.ts").includes('"0.5.60"')&&read("server/src/version.ts").includes('"fix240"'),"server");
 const q=read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt");
 ok(q.includes("MAIN_SOURCE_GRACE_MS = 10_000L"),"主源宽限10s");
 ok(q.includes("held = outcome")&&q.includes("winner ?: held"),"补源胜出扣住等主源");

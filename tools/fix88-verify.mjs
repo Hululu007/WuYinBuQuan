@@ -26,7 +26,7 @@ const retryTest = read("android/app/src/test/java/com/musicfusion/app/download/D
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.59"') && gradle.includes("?: 559000"),
+ok(gradle.includes('?: "0.5.60"') && gradle.includes("?: 560000"),
   "version 0.5.6/548000");
 
 // 下载面板两步选（去向+四档音质，置灰/未声明/同时设为默认）
