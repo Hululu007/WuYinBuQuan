@@ -277,7 +277,7 @@ class PlaybackQueue(
     /** 播放列表点选跳播。 */
     fun playIndex(i: Int) {
         if (i !in queue.indices) return
-        consecutiveTrialSkips = 0 // fix227 手动点播重新计数
+        consecutiveAutoSkips = 0 // fix227 手动点播重新计数
         // fix203 手动跳播保留随机预选（目标仍有效，upcoming
         // 会滤掉当前曲补抽），不清计划免预取作废
         moveTo(i)
@@ -286,7 +286,7 @@ class PlaybackQueue(
     private var rescueTriedFor: String? = null
     /** fix227 连续版权试听自动跳歌计数：防全队列试听时
      *  无限循环跳；起播成功/手动切歌清零。 */
-    private var consecutiveTrialSkips: Int = 0
+    private var consecutiveAutoSkips: Int = 0
     /** fix227 已见试听片段的曲目键：补源轮次 generic 失败
      *  时仍按试听自动下一首，不卡住。 */
     private var trialSeenFor: String? = null
@@ -871,7 +871,7 @@ class PlaybackQueue(
     }
 
     fun setQueue(tracks: List<MergedTrackUi>, startIndex: Int = 0) {
-        consecutiveTrialSkips = 0 // fix227 新队列重新计数
+        consecutiveAutoSkips = 0 // fix227 新队列重新计数
         autoPausedByCarDisconnect = false
         // fix100 入队即按来源优先级排序：本地 > NAS > 在线，
         // 下载入库合并到在线记录的歌也先播本机文件
@@ -958,7 +958,7 @@ class PlaybackQueue(
             else -> -1
         }
         if (target >= 0) {
-            consecutiveTrialSkips = 0 // fix227 手动下一首清零
+            consecutiveAutoSkips = 0 // fix227 手动下一首清零
             moveTo(target, recordHistory =
                 playOrder == PlayOrder.SHUFFLE)
             // fix203 切歌即补抽随机计划并预取再下一首，
@@ -1088,28 +1088,26 @@ class PlaybackQueue(
         } else if (tryRescue(track)) {
             // fix150 自动补到其他插件来源，继续换源播放
         } else {
-            // 来源耗尽只上报不自动跳下一首：静默跳歌会让播放页
-            // 与用户点击的歌曲不一致且无任何提示（真机回归）。
-            onAllSourcesFailed(track, "播放失败：所有来源均不可用" +
+            // fix237 来源耗尽按播放方式跳下一首（明示提示）
+            handleAllSourcesFailed(track, "播放失败：所有来源均不可用" +
                 (error?.let { "（${it.errorCodeName}：${it.message ?: "播放器错误"}）" } ?: ""))
         }
     }
 
     /**
-     * fix227 版权试听自动下一首：全部来源/补源都只给试听
-     * 权限片段时旧口径只上报卡住不动，用户真机《陽光》卡
-     * 0:00 不续播队列。现明示提示（5 秒淡出）后按播放
-     * 方式跳下一首继续队列；顺序队尾/单曲队列/连续跳满
-     * 全队列仍上报失败停住，防无限循环。非试听失败口径
-     * 不变（仍上报不跳，免静默跳过用户点播的歌）。
+     * fix227 版权试听自动下一首；fix237 用户拍板普通取链/
+     * 换源全失败同样按播放方式跳下一首（顺序队尾停、列表
+     * 循环绕回、随机一轮不重复抽、单曲续下一首），明示
+     * 提示 5 秒淡出；单曲队列/连续跳满全队列上报停住，
+     * 防无限循环。
      */
     private fun handleAllSourcesFailed(
         track: MergedTrackUi, message: String,
     ) {
         val trial = message.contains("试听") ||
             message.contains("权限提示")
-        if (!trial || queue.size <= 1 ||
-            consecutiveTrialSkips >= queue.size - 1) {
+        if (queue.size <= 1 ||
+            consecutiveAutoSkips >= queue.size - 1) {
             onAllSourcesFailed(track, message)
             return
         }
@@ -1126,11 +1124,12 @@ class PlaybackQueue(
             onAllSourcesFailed(track, message)
             return
         }
-        consecutiveTrialSkips++
+        consecutiveAutoSkips++
         // 提示须在切歌前发（VM 按当前曲守卫），切歌不清除
         // 提示，5 秒淡出（fix226）
-        onSourceFallback(track,
-            "《${track.title}》版权试听无法播放，已自动跳到下一首")
+        onSourceFallback(track, if (trial)
+            "《${track.title}》版权试听无法播放，已自动跳到下一首"
+            else "《${track.title}》取链失败，已自动跳到下一首")
         rescueTriedFor = null
         moveTo(target, recordHistory =
             playOrder == PlayOrder.SHUFFLE)
@@ -1542,7 +1541,7 @@ class PlaybackQueue(
                         "${startLabel}取链慢/失败，已换" +
                             "${badge.label}播放")
                 }
-                consecutiveTrialSkips = 0 // fix227 起播成功清零
+                consecutiveAutoSkips = 0 // fix227 起播成功清零
                 trialSeenFor = null
                 prefetchUpcoming()
                 return

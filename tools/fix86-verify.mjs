@@ -18,7 +18,7 @@ const test = read(
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.56"') && gradle.includes("?: 556000"),
+ok(gradle.includes('?: "0.5.57"') && gradle.includes("?: 557000"),
   "version 0.5.6/548000 (fix89 bump)");
 
 // 车载判定：只认 CAR_AUDIO/HANDSFREE，耳机/音箱/未知不触发

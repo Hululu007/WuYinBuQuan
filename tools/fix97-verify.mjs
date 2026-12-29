@@ -12,7 +12,7 @@ const test = read("android/app/src/test/java/com/musicfusion/app/plugin/Subscrip
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.56"') && gradle.includes("?: 556000"),
+ok(gradle.includes('?: "0.5.57"') && gradle.includes("?: 557000"),
   "version 0.5.6/548000");
 
 // 先解码再编码，+ 保护，owner/repo/branch/path 全走同一口径
