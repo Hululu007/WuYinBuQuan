@@ -30,7 +30,7 @@ class LyricGapSpeedTest {
         // pos>=endMs 与 pos<next.startMs 永不同时成立，
         // 空档预告永不出现；改用伪逐字封顶时刻判定。
         val lines = listOf(
-            line(0, 20_000, "上一句呀"),
+            line(0, 20_000, "上一句呀呀"),
             line(20_000, 24_000, "下一句"),
         )
         // 5 字封顶 5*400=2000ms：唱时不判空档，之后判
@@ -64,7 +64,7 @@ class LyricGapSpeedTest {
     @Test
     fun `伪逐字均分且间奏封顶`() {
         val words = pseudoLyricWords(
-            line(10_000, 14_000, "四个字呀"), 60_000)
+            line(10_000, 14_000, "四个字呀呀"), 60_000)
         assertEquals(5, words.size)
         assertEquals(10_000L, words.first().startMs)
         // 每字约 400ms 封顶：5 字共 2 秒，不摊到间奏尾
