@@ -466,8 +466,8 @@ object SearchTabLogic {
             val declared = (declaredTypeCounts["sheet"] ?: 0) +
                 (declaredTypeCounts["playlist"] ?: 0)
             "宿主暂未开放插件歌单（sheet）搜索类型" +
-                if (declared > 0)
-                    "（$declared 个插件声明了该类型）" else "" +
+                (if (declared > 0)
+                    "（$declared 个插件声明了该类型）" else "") +
                 "，以下为已加载推荐歌单中标题匹配「" +
                 keyword.trim() + "」的真实歌单，" +
                 "不冒充全量歌单搜索"
