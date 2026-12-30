@@ -4,11 +4,11 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.72"') && b.includes('?: 572000'), 'version 0.5.71');
-ok(s.includes('"0.5.72"') && s.includes('"fix252"'), 'server fix249');
+ok(b.includes('?: "0.5.73"') && b.includes('?: 573000'), 'version 0.5.71');
+ok(s.includes('"0.5.73"') && s.includes('"fix253"'), 'server fix249');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 40') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 30, 107)'),
+ok(mile.includes('TOTAL_DONE = 41') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 31, 107)'),
    'counts 38/175 28/107');
 // 1 队列标题第二行
 const nav = r('android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt');
@@ -59,8 +59,9 @@ const ps249 = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.k
 ok(ps249.includes('去方形外框') && !ps249.includes('唱机底座'),
    'turntable no square frame');
 ok(th.includes('歌名/歌手/音源·画质分行'), 'theatre info lines');
-ok(th.includes('MvSeek10Button') && th.includes('MvSleepTimerButton'),
-   'theatre seek10 sleep');
+ok(th.includes('MvSeek10Button') && th.includes('MvSpeedButton') &&
+   !th.includes('MvSleepTimerButton'),
+   'theatre seek10 speed no sleep fix253');
 const ps = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
 ok(ps.includes('detail = mvDetail') &&
    ps.includes('coverPalette = coverPalette'),

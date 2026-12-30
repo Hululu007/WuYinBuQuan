@@ -70,6 +70,10 @@ private const val KEY_DOWNLOAD_KNOWN =
     "sync.download_records.known"
 private const val KEY_DOWNLOAD_TOMBSTONES =
     "sync.download_records.tombstones"
+// fix253 收藏墓碑：known 快照差集判本机取消收藏
+private const val KEY_FAVORITE_KNOWN = "sync.favorites.known"
+private const val KEY_FAVORITE_TOMBSTONES =
+    "sync.favorites.tombstones"
 
 class SyncManager(
     private val database: AppDatabase,
@@ -686,6 +690,28 @@ class SyncManager(
             AppSettingRow(key, JSONArray(capped).toString()))
     }
 
+    private suspend fun loadTombstoneMap(
+        key: String,
+    ): MutableMap<String, String> {
+        val raw = database.settings().get(key)
+            ?: return mutableMapOf()
+        return runCatching {
+            val obj = JSONObject(raw)
+            obj.keys().asSequence()
+                .filter { it.isNotBlank() }
+                .associateWith { obj.optString(it) }
+                .filterValues { it.isNotBlank() }
+                .toMutableMap()
+        }.getOrDefault(mutableMapOf())
+    }
+
+    private suspend fun saveTombstoneMap(
+        key: String, map: Map<String, String>,
+    ) {
+        database.settings().put(
+            AppSettingRow(key, JSONObject(map).toString()))
+    }
+
     private suspend fun collectPush(cursor: String?): JSONObject {
         val recordings = database.recordings().listAll()
         val allSources = database.sources().listAll()
@@ -721,6 +747,17 @@ class SyncManager(
         val playlists = database.playlists().listAll()
         val items = database.playlists().listAllItems().groupBy { it.playlistId }
         val favorites = database.favorites().listAll()
+        // fix253 收藏墓碑：known 差集=本机取消收藏，
+        // 上行 deleted 信封（删除时刻 LWW），服务器
+        // 应用后计数同步减少、下行不再复活
+        val favoriteTombstones = FavoriteSyncLogic
+            .updatedTombstones(
+                known = loadIdSet(KEY_FAVORITE_KNOWN),
+                present = favorites.map { it.recordingId }.toSet(),
+                existing = loadTombstoneMap(KEY_FAVORITE_TOMBSTONES),
+                nowIso = Instant.now().toString(),
+            )
+        saveTombstoneMap(KEY_FAVORITE_TOMBSTONES, favoriteTombstones)
         val history = database.playHistory().listAll()
 
         return JSONObject()
@@ -789,13 +826,22 @@ class SyncManager(
                     .put("createdAt", row.createdAt).put("updatedAt", row.updatedAt)
                 envelope(entity, row.updatedAt)
             }))
-            .put("favorites", JSONArray(favorites.map {
-                envelope(
-                    JSONObject().put("recordingId", it.recordingId)
-                        .put("createdAt", it.createdAt),
-                    it.createdAt,
-                )
-            }))
+            .put("favorites", JSONArray(
+                favorites.map {
+                    envelope(
+                        JSONObject()
+                            .put("recordingId", it.recordingId)
+                            .put("createdAt", it.createdAt),
+                        it.createdAt,
+                    )
+                } + favoriteTombstones.map { (id, deletedAt) ->
+                    envelope(
+                        JSONObject().put("recordingId", id)
+                            .put("createdAt", deletedAt),
+                        deletedAt,
+                    ).put("deleted", true)
+                },
+            ))
             .put("history", JSONArray(history.map {
                 val entity = JSONObject()
                     .put("id", it.id).put("recordingId", it.recordingId)
@@ -968,24 +1014,76 @@ class SyncManager(
             }
             applied++
         }
-        forEachEnvelope(response, "favorites") { entity, _, deleted ->
+        // fix253 收藏全量下行合并 + 小修墓碑时间比较：
+        // 删除前残留信封不复活，删除后重新收藏（远端更新
+        // 时刻新于墓碑）允许复活并清墓碑；旧删除信封不
+        // 删删除后重新收藏的本地行
+        val favoriteTombstones =
+            loadTombstoneMap(KEY_FAVORITE_TOMBSTONES)
+        val localFavorites = database.favorites().listAll()
+            .associateBy { it.recordingId }.toMutableMap()
+        forEachEnvelope(response, "favorites") { entity, updatedAt, deleted ->
             val recordingId = entity.optString("recordingId")
             if (recordingId.isBlank()) { skipped++; return@forEachEnvelope }
             if (deleted) {
-                database.favorites().remove("local", recordingId); applied++
+                val local = localFavorites[recordingId]
+                if (!FavoriteSyncLogic.shouldApplyRemoteDeletion(
+                        local?.createdAt, updatedAt)) {
+                    return@forEachEnvelope
+                }
+                if (local != null) {
+                    database.favorites().remove("local", recordingId)
+                    localFavorites.remove(recordingId)
+                }
+                val knownDeletedAt = favoriteTombstones[recordingId]
+                if (knownDeletedAt == null ||
+                    FavoriteSyncLogic.isAfter(updatedAt, knownDeletedAt)) {
+                    favoriteTombstones[recordingId] = updatedAt
+                }
+                applied++
+                return@forEachEnvelope
+            }
+            if (!FavoriteSyncLogic.shouldApplyRemote(
+                    recordingId, favoriteTombstones, updatedAt)) {
                 return@forEachEnvelope
             }
             if (database.recordings().byId(recordingId) == null) {
                 skipped++; return@forEachEnvelope
             }
-            database.favorites().add(
-                FavoriteRow(
+            // 复活/更新时刻取信封 updatedAt 与实体 createdAt
+            // 较新者（服务器重新收藏只更新 updated_at，
+            // created_at 仍是最初收藏时刻）
+            val entityCreatedAt = entity.optString(
+                "createdAt", Instant.now().toString())
+            val effectiveCreatedAt =
+                if (FavoriteSyncLogic.isAfter(updatedAt, entityCreatedAt)) {
+                    updatedAt
+                } else {
+                    entityCreatedAt
+                }
+            val local = localFavorites[recordingId]
+            if (local == null) {
+                val row = FavoriteRow(
                     recordingId = recordingId,
-                    createdAt = entity.optString("createdAt", Instant.now().toString()),
-                ),
-            )
-            applied++
+                    createdAt = effectiveCreatedAt,
+                )
+                database.favorites().add(row)
+                localFavorites[recordingId] = row
+                applied++
+            } else if (FavoriteSyncLogic.isAfter(
+                    effectiveCreatedAt, local.createdAt)) {
+                // 远端重新收藏更新本地时刻，防旧删除信封
+                // 之后再把复活的收藏删掉
+                database.favorites().remove("local", recordingId)
+                val row = local.copy(createdAt = effectiveCreatedAt)
+                database.favorites().add(row)
+                localFavorites[recordingId] = row
+                applied++
+            }
+            // 已应用存活收藏即清墓碑（复活后不再拦）
+            favoriteTombstones.remove(recordingId)
         }
+        saveTombstoneMap(KEY_FAVORITE_TOMBSTONES, favoriteTombstones)
         forEachEnvelope(response, "history") { entity, updatedAt, deleted ->
             val id = entity.optString("id")
             if (id.isBlank()) { skipped++; return@forEachEnvelope }
@@ -1070,6 +1168,13 @@ class SyncManager(
                 it.status != "deleted" }
                 .map { it.id.removePrefix("sync:") }
                 .filter { !it.startsWith("sync:") }.toSet(),
+        )
+        // fix253 刷新收藏已知快照：下次同步缺失即判
+        // 本机取消收藏生成墓碑
+        saveIdSet(
+            KEY_FAVORITE_KNOWN,
+            database.favorites().listAll()
+                .map { it.recordingId }.toSet(),
         )
         return MergeStats(
             applied = applied, skipped = skipped,

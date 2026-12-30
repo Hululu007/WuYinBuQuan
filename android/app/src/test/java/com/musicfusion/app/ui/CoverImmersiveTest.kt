@@ -139,6 +139,41 @@ class CoverImmersiveTest {
     }
 
     @Test
+    fun `舞台未唱色低饱和且对比达标`() {
+        // fix253 小修：舞台未唱改背景色相低饱和灰调，
+        // 不再向已唱色插值同色系；全色相验饱和低、
+        // 色相近背景、对渐变+光晕合成背景 ≥3:1
+        for (hue in 0 until 360 step 15) {
+            val dominant = hslColor(hue.toFloat(), 0.65f, 0.45f)
+            val gradient = stageGradientFrom(
+                CoverPalette(dominant = dominant, accent = dominant))
+            val rgb = (gradient.lyricInactive.red * 255).toInt() shl 16 or
+                ((gradient.lyricInactive.green * 255).toInt() shl 8) or
+                (gradient.lyricInactive.blue * 255).toInt()
+            val (inactiveHue, inactiveSat, _) = rgbToHsv(rgb)
+            assertTrue(
+                "hue=$hue inactiveSat=$inactiveSat 应低饱和",
+                inactiveSat <= 0.16f)
+            assertTrue(
+                "hue=$hue inactiveHue=$inactiveHue 应近背景色相",
+                hueDistance(inactiveHue, hue.toFloat()) <= 20f)
+            val bgs = listOf(
+                gradient.start, gradient.mid,
+                gradient.glow.copy(alpha = 0.28f)
+                    .compositeOver(gradient.start),
+                gradient.glow.copy(alpha = 0.28f)
+                    .compositeOver(gradient.mid),
+            )
+            assertTrue(
+                "hue=$hue inactive contrast=" +
+                    bgs.minOf {
+                        contrastRatio(gradient.lyricInactive, it) },
+                bgs.minOf {
+                    contrastRatio(gradient.lyricInactive, it) } >= 3.0f)
+        }
+    }
+
+    @Test
     fun `对比度不足自动调整已达标不动`() {
         val bg = hslColor(0f, 0.5f, 0.25f)
         val weak = hslColor(0f, 0.5f, 0.35f)

@@ -3025,9 +3025,36 @@ function applySyncPush(body: JsonRecord, userId: string): { pendingMatches: numb
 }
 
 function syncPull(cursor: number, pendingMatches: number, userId?: string): JsonRecord {
-  const recordings = (
-    db.prepare("SELECT * FROM recordings WHERE sync_seq > ? ORDER BY sync_seq").all(cursor) as Row[]
-  ).map((row) => envelopeOf(row, recordingEntity(row)));
+  // fix253 收藏全量下行（同下载记录口径）：游标增量会让
+  // 合并时被跳过/游标已越过的收藏永远补不回，计数全量
+  // 口径差一条永远不一致；按 user 过滤，附带其引用
+  // recordings（游标外也补，客户端合并幂等）
+  const favoriteRows = (
+    userId
+      ? db.prepare(
+          "SELECT * FROM favorites WHERE user_id = ? ORDER BY sync_seq",
+        ).all(userId) as Row[]
+      : db.prepare(
+          "SELECT * FROM favorites WHERE sync_seq > ? ORDER BY sync_seq",
+        ).all(cursor) as Row[]
+  );
+  const recordingRows = db.prepare(
+    "SELECT * FROM recordings WHERE sync_seq > ? ORDER BY sync_seq",
+  ).all(cursor) as Row[];
+  const seenRecordingIds = new Set(recordingRows.map((r) => String(r.id)));
+  for (const fav of favoriteRows) {
+    if (Number(fav.deleted ?? 0) === 1) continue;
+    const rid = String(fav.recording_id);
+    if (seenRecordingIds.has(rid)) continue;
+    const row = db.prepare("SELECT * FROM recordings WHERE id = ?")
+      .get(rid) as Row | undefined;
+    if (row) {
+      recordingRows.push(row);
+      seenRecordingIds.add(rid);
+    }
+  }
+  const recordings = recordingRows.map(
+    (row) => envelopeOf(row, recordingEntity(row)));
   const sources = (
     db.prepare("SELECT * FROM sources WHERE sync_seq > ? ORDER BY sync_seq").all(cursor) as Row[]
   ).map((row) => envelopeOf(row, sourceEntity(row)));
@@ -3049,9 +3076,7 @@ function syncPull(cursor: number, pendingMatches: number, userId?: string): Json
       updatedAt: String(row.updated_at),
     });
   });
-  const favorites = (
-    db.prepare("SELECT * FROM favorites WHERE sync_seq > ? ORDER BY sync_seq").all(cursor) as Row[]
-  ).map((row) =>
+  const favorites = favoriteRows.map((row) =>
     envelopeOf(
       { ...row, updated_at: row.updated_at ?? row.created_at },
       { recordingId: String(row.recording_id), createdAt: String(row.created_at) },
@@ -6165,8 +6190,11 @@ const server = createServer((req, res) => {
           ok: true,
           playlistCount: cnt(
             "SELECT COUNT(*) AS n FROM playlists WHERE deleted = 0"),
+          // fix253 收藏计数按用户过滤（旧口径全用户合计，
+          // 与本机数对不上）
           favoriteCount: cnt(
-            "SELECT COUNT(*) AS n FROM favorites WHERE deleted = 0"),
+            "SELECT COUNT(*) AS n FROM favorites " +
+            "WHERE deleted = 0 AND user_id = ?", countsUserId),
           nasTrackCount: trackCount(),
           // fix246 本地清单数（只清单标记，不含本机路径/文件）
           localListCount: cnt(

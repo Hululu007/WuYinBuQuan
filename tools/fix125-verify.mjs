@@ -9,7 +9,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.72"') && gradle.includes("?: 572000"),
+ok(gradle.includes('?: "0.5.73"') && gradle.includes("?: 573000"),
   "version 0.5.6/548000");
 const test = read(
   "android/app/src/test/java/com/musicfusion/app/ui/WizardSceneTest.kt");

@@ -4,12 +4,12 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.72"') && b.includes('?: 572000'), 'version 0.5.71');
-ok(s.includes('"0.5.72"') && s.includes('"fix252"'), 'server fix251');
+ok(b.includes('?: "0.5.73"') && b.includes('?: 573000'), 'version 0.5.71');
+ok(s.includes('"0.5.73"') && s.includes('"fix253"'), 'server fix251');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 40') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 30, 107)'),
-   'counts 40/175 30/107');
+ok(mile.includes('TOTAL_DONE = 41') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 31, 107)'),
+   'counts 41/175 31/107');
 // 1 图标+3秒提示共用组件
 const tip = r('android/app/src/main/java/com/musicfusion/app/ui/ControlIconTip.kt');
 ok(tip.includes('fun ControlIconTipButton') &&
@@ -55,7 +55,7 @@ const ps = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt')
 ok(ps.includes('ic_lyric_up') && ps.includes('ic_lyric_down') &&
    ps.includes('ic_lyric_reset') && ps.includes('ic_lyric_save'),
    'lyric panel icons');
-ok(ps.includes('步进一行三等分不错行') &&
+ok(ps.includes('步进自绘胶囊显数字') &&
    ps.includes('tokens.card.compositeOver(tokens.background)'),
    'lyric panel step row + contrast bg fix252');
 ok(!ps.includes('Text("歌词后退 ↑")') &&
@@ -110,11 +110,11 @@ ok(tip.includes('onInteraction') &&
 ok(mv.includes('底行控制全图标+3秒提示+重置隐藏') &&
    mv.includes('桌面歌词图标+3秒提示') &&
    mv.includes('controlsInteractionSeq') &&
-   mv.includes('sleepMenuOpen') &&
+   !mv.includes('sleepMenuOpen') &&
    mv.includes('onValueChangeFinished = resetControlsAutoHide'),
    'mv detail controls tip auto-hide reset');
 ok(theatre.includes('controlsInteractionSeq') &&
-   theatre.includes('sleepMenuOpen') &&
+   !theatre.includes('sleepMenuOpen') &&
    theatre.includes('onValueChangeFinished = resetControlsAutoHide') &&
    (theatre.match(/onInteraction = resetControlsAutoHide/g) || []).length >= 8,
    'mv theatre controls tip auto-hide reset');
@@ -131,7 +131,7 @@ ok(mv.includes('播放层文字/图标统一白色') &&
    theatre.includes('Brush.verticalGradient'),
    'mv overlay same color scrim contrast');
 ok(!theatre.includes('TextButton(') &&
-   theatre.includes('总设置放倍速原位置对应位') &&
+   theatre.includes('总设置移右上角') &&
    theatre.includes('description = "MV播放控制"'),
    'theatre all icon functions settings top right');
 ok(ps.includes('mvCustomizeOpen') &&

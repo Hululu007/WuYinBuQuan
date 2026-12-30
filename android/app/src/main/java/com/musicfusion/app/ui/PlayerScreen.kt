@@ -48,6 +48,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -389,10 +391,7 @@ fun PlayerScreen(
                 queueIndex = mvDetail.queueIndex,
                 queueSize = mvDetail.queueSize,
                 detail = mvDetail,
-                sleepTimerRemainingMinutes =
-                    sleepTimerRemainingMinutes,
-                sleepTimerSetMinutes = sleepTimerSetMinutes,
-                onSleepTimer = onSleepTimer,
+                // fix253 全屏去睡眠按钮（面板内仍有）
                 onOpenCustomize = { mvCustomizeOpen = true },
                 onCycleSpeed = onCycleMvSpeed,
             )
@@ -1403,47 +1402,87 @@ private fun LyricOffsetPanel(
                 fontSize = tokens.captionSize, color = tokens.primary,
             )
         }
-        // fix251 步进一行三等分不错行（旧竖排三 chip 占位错行）
+        // fix253 步进自绘胶囊显数字：FilterChip 三等分
+        // 每格约 35dp 内边距吃掉标签，真机只见圆圈不见
+        // 数字；自绘无内边距，0.5秒/1秒/5秒完整显示
+        // fix253 小修 步进输入小数点：stepText 不再以
+        // stepMs 为 remember key——旧口径输「2.」时解析
+        // 成 2 秒改 stepMs 触发重建、文本被重置成「2」，
+        // 小数点被吃掉，再输数字变 25 而不是 2.5。文本
+        // 独立保存中间态（空/「0.」/「2.」都保留），
+        // 点三档时同步回写文本
+        var stepText by rememberSaveable {
+            mutableStateOf(
+                if (stepMs % 1000L == 0L) "${stepMs / 1000}"
+                else "${stepMs / 1000.0}")
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            listOf(500L to "0.5", 1_000L to "1", 5_000L to "5")
+            listOf(500L to "0.5秒", 1_000L to "1秒", 5_000L to "5秒")
                 .forEach { (ms, label) ->
-                    FilterChip(
-                        selected = stepMs == ms,
-                        onClick = { stepMs = ms },
-                        enabled = hasLyric,
-                        label = {
-                            Text("${label}秒", maxLines = 1,
-                                fontWeight = FontWeight.SemiBold)
-                        },
-                        modifier = Modifier.weight(1f),
-                        // fix252 步进显式高对比：选中 primary 底 +
-                        // background 字（primary 已对背景确保
-                        // ≥4.5:1，对称成立）；未选中 card 合成底
-                        // + onSurface 字，不走 Material 默认灰
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = tokens.card
-                                .compositeOver(tokens.background),
-                            labelColor = tokens.onSurface,
-                            selectedContainerColor = tokens.primary,
-                            selectedLabelColor = tokens.background,
-                            disabledContainerColor = tokens.card
-                                .compositeOver(tokens.background)
-                                .copy(alpha = 0.5f),
-                            disabledLabelColor =
-                                tokens.onSurfaceMuted,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = hasLyric,
-                            selected = stepMs == ms,
-                            borderColor = tokens.outline,
-                            selectedBorderColor = tokens.primary,
-                        ),
-                    )
+                    val selected = stepMs == ms
+                    Box(
+                        modifier = Modifier.weight(1f).height(36.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                if (selected) tokens.primary
+                                else tokens.card.compositeOver(
+                                    tokens.background))
+                            .border(
+                                1.dp,
+                                if (selected) tokens.primary
+                                else tokens.outline,
+                                RoundedCornerShape(18.dp))
+                            .clickable(enabled = hasLyric) {
+                                stepMs = ms
+                                stepText =
+                                    if (ms % 1000L == 0L) {
+                                        "${ms / 1000}"
+                                    } else {
+                                        "${ms / 1000.0}"
+                                    }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label, maxLines = 1,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) tokens.background
+                                else tokens.onSurface,
+                        )
+                    }
                 }
         }
+        // fix253 步进秒数可输入自定义（0.1–30 秒），
+        // 与三档同状态源，输入合法即生效
+        OutlinedTextField(
+            value = stepText,
+            onValueChange = { raw ->
+                // 只收数字+单个小数点（整数位 ≤2、小数位
+                // ≤3），中间态「」「0.」「2.」原样保留
+                // 不重置；合法值四舍五入到毫秒生效
+                // （0.29 秒旧截断成 289ms）
+                if (raw.matches(Regex("""\d{0,2}(\.\d{0,3})?"""))) {
+                    stepText = raw
+                    raw.toDoubleOrNull()
+                        ?.takeIf { it in 0.1..30.0 }
+                        ?.let {
+                            stepMs = kotlin.math.round(it * 1000)
+                                .toLong()
+                        }
+                }
+            },
+            enabled = hasLyric,
+            singleLine = true,
+            label = { Text("步进秒数", fontSize = 12.sp) },
+            suffix = { Text("秒", fontSize = 12.sp) },
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth(),
+        )
         // fix251 方向/重置/保存全图标+点按上方3秒提示；
         // 竖排方向与歌词进度一致：后退（上）→ 前进（下）
         ControlIconTipButton(
@@ -4270,6 +4309,16 @@ private fun LyricBlock(
                                             state.isPlaying
                                         ) lyricPulse else 1f),
                                     fontWeight = FontWeight.Bold,
+                                    // fix253 已唱字同色光晕，
+                                    // 扫光边界一眼可辨
+                                    shadow = if (fraction > 0f)
+                                        androidx.compose.ui.graphics
+                                            .Shadow(
+                                                color = activeColor
+                                                    .copy(alpha = 0.65f),
+                                                blurRadius = 14f,
+                                            )
+                                    else null,
                                     // 逐字跳动：唱到的字放大
                                     fontSize = if (
                                         lyricEffect == LyricEffect.BOUNCE &&

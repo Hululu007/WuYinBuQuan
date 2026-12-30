@@ -107,11 +107,7 @@ fun MvTheatreScreen(
     queueSize: Int = 0,
     /** fix249 全屏信息分行：歌名/歌手/音源·画质。 */
     detail: MvDetailUiState = MvDetailUiState(),
-    /** fix249 睡眠定时（与听歌同状态源）。 */
-    sleepTimerRemainingMinutes: Int? = null,
-    sleepTimerSetMinutes: Int? = null,
-    onSleepTimer: (Int?) -> Unit = {},
-    /** fix251 小修 总设置放底行倍速原位置对应位。 */
+    /** fix253 总设置放右上角；睡眠只在总设置面板内。 */
     onOpenCustomize: () -> Unit = {},
     /** fix251 小修 倍速移播放内容区。 */
     onCycleSpeed: () -> Unit = {},
@@ -124,7 +120,6 @@ fun MvTheatreScreen(
     // fix251 小修 任意控制操作重置自动隐藏计时；睡眠菜单
     // 打开期间暂停隐藏，3 秒提示不被控制层提前收走。
     var controlsInteractionSeq by remember { mutableStateOf(0) }
-    var sleepMenuOpen by remember { mutableStateOf(false) }
     val resetControlsAutoHide: () -> Unit = {
         controlsVisible = true
         controlsInteractionSeq++
@@ -148,10 +143,9 @@ fun MvTheatreScreen(
     }
     LaunchedEffect(
         controlsVisible, mvState.lastError,
-        controlsInteractionSeq, sleepMenuOpen,
+        controlsInteractionSeq,
     ) {
-        if (controlsVisible && mvState.lastError == null &&
-            !sleepMenuOpen) {
+        if (controlsVisible && mvState.lastError == null) {
             kotlinx.coroutines.delay(
                 CONTROLS_AUTO_HIDE_MS +
                     if (controlsInteractionSeq > 0) 200L else 0L)
@@ -256,7 +250,14 @@ fun MvTheatreScreen(
                         )
                     }
                 }
-                Spacer(Modifier.size(44.dp))
+                // fix253 总设置移右上角（底行不再放）
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_visualizer,
+                    description = "MV播放控制",
+                    onClick = onOpenCustomize,
+                    tint = Color.White,
+                    onInteraction = resetControlsAutoHide,
+                )
             }
             Box(modifier = Modifier.weight(1f))
             if (mvState.lastError != null) {
@@ -303,19 +304,17 @@ fun MvTheatreScreen(
                     color = Color.White, fontSize = tokens.captionSize,
                 )
             }
-            // fix249 居中后退/前进 10 秒；fix250 小修
-            // 睡眠定时/横竖屏同行两端（左/右），±10 居中
+            // fix253 倍速左端/横竖屏右端，±10 秒居中
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MvSleepTimerButton(
-                    remainingMinutes = sleepTimerRemainingMinutes,
-                    setMinutes = sleepTimerSetMinutes,
-                    onSleepTimer = onSleepTimer,
-                    tint = Color.White,
+                // fix253 睡眠去掉（总设置面板内仍有），
+                // 倍速移原睡眠位置（左端）
+                MvSpeedButton(
+                    speed = detail.speed,
+                    onCycleSpeed = onCycleSpeed,
                     onInteraction = resetControlsAutoHide,
-                    onMenuOpenChange = { sleepMenuOpen = it },
                 )
                 Spacer(Modifier.weight(1f))
                 MvSeek10Button(
@@ -337,11 +336,7 @@ fun MvTheatreScreen(
                         else state.positionMs + 10_000L)
                 }
                 Spacer(Modifier.weight(1f))
-                MvSpeedButton(
-                    speed = detail.speed,
-                    onCycleSpeed = onCycleSpeed,
-                    onInteraction = resetControlsAutoHide,
-                )
+                Spacer(Modifier.size(44.dp))
                 // 横屏切换最右图标（不靠重力感应，fix251）
                 ControlIconTipButton(
                     iconRes = R.drawable.ic_screen_rotation,
@@ -380,16 +375,7 @@ fun MvTheatreScreen(
                     iconSize = 28.dp,
                     onInteraction = resetControlsAutoHide,
                 )
-                // fix251 小修 总设置放倍速原位置对应位
-                // （底行第二位），倍速已移播放内容区
-                ControlIconTipButton(
-                    iconRes = R.drawable.ic_visualizer,
-                    description = "MV播放控制",
-                    onClick = onOpenCustomize,
-                    tint = Color.White,
-                    iconSize = 28.dp,
-                    onInteraction = resetControlsAutoHide,
-                )
+                // fix253 总设置已移右上角，底行只留上下支/播放
                 ControlIconTipButton(
                     iconRes = if (state.isPlaying)
                         R.drawable.ic_player_pause

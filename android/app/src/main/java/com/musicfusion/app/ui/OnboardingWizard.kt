@@ -415,7 +415,7 @@ private fun WizardWelcomeStep(
     onImportBackup: () -> Unit,
 ) {
     WizardBodyText(
-        "搜 / 听 / 看 / 唱 / 存都在一个应用里。" +
+        "搜/听/看/唱/演/写/存都在一个应用里。" +
             "有 NAS 服务器账号可先登录还原曲库与设置；" +
             "没有也可以跳过，本地使用，之后随时在设置里连接。")
     WizardActionCard(
@@ -728,6 +728,9 @@ private fun WizardSummaryStep(
     coverFollowPlayer: Boolean = true,
 ) {
     val tokens = LocalMusicFusionTokens.current
+    // fix253 第 6 步摘要补七字真诀（用户定版）
+    WizardBodyText(
+        "搜/听/看/唱/演/写/存都在一个应用里。")
     WizardBodyText("确认一下刚才的选择，之后都能在设置里改。")
     val rows = listOf(
         "场景模式" to "${scene.label}（底部菜单：" +

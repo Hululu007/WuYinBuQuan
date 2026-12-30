@@ -363,15 +363,19 @@ try {
     assert.deepEqual(pl.entity.recordingIds, ["rec_sync"]);
     assert.ok(pull1.playlists.some((e) => e.entity.id === "pl_legacy"));
     assert.ok(pull1.favorites.some((e) => e.entity.recordingId === "rec_sync"));
-    assert.ok(pull1.favorites.some((e) => e.entity.recordingId === "rec_legacy"));
+    // fix253 收藏按用户过滤：owner1 的旧收藏不下行给 anyone
+    assert.ok(!pull1.favorites.some((e) => e.entity.recordingId === "rec_legacy"));
     assert.ok(pull1.history.some((e) => e.entity.id === "hist_1" && e.entity.positionMs === 12345));
     assert.ok(Number(pull1.cursor) > 0);
   });
   const pull2 = (await getJson(`/api/sync/pull?cursor=${pull1.cursor}`)).body;
-  check("二次 pull（新游标）无新数据且游标不变", () => {
-    for (const key of ["recordings", "sources", "playlists", "favorites", "history"]) {
+  check("二次 pull（新游标）无增量且游标不变，收藏全量下行 fix253", () => {
+    for (const key of ["sources", "playlists", "history"]) {
       assert.deepEqual(pull2[key], [], key);
     }
+    // fix253 收藏全量+引用 recording 附带，客户端幂等合并
+    assert.ok(pull2.favorites.some((e) => e.entity.recordingId === "rec_sync"));
+    assert.ok(pull2.recordings.some((e) => e.entity.id === "rec_sync"));
     assert.equal(pull2.cursor, pull1.cursor);
   });
   const badCursor = await getJson("/api/sync/pull?cursor=abc");
@@ -391,7 +395,8 @@ try {
   const pull3 = (await getJson(`/api/sync/pull?cursor=${pull1.cursor}`)).body;
   check("LWW 旧版本不覆盖标题且不推进游标数据", () => {
     assert.equal(library3.recordings.find((r) => r.id === "rec_sync").title, "同步歌");
-    assert.deepEqual(pull3.recordings, []);
+    // fix253 附带下行的收藏引用 recording 标题仍为旧值未被覆盖
+    assert.ok(pull3.recordings.every((e) => e.entity.title !== "旧标题"));
   });
   // LWW：新版本覆盖
   const t2 = "2026-01-03T00:00:00.000Z";

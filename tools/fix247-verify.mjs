@@ -5,11 +5,11 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.72"') && b.includes('?: 572000'), 'version 0.5.71');
-ok(s.includes('"0.5.72"') && s.includes('"fix252"'), 'server fix248');
+ok(b.includes('?: "0.5.73"') && b.includes('?: 573000'), 'version 0.5.71');
+ok(s.includes('"0.5.73"') && s.includes('"fix253"'), 'server fix248');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 40') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 30, 107)'),
+ok(mile.includes('TOTAL_DONE = 41') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 31, 107)'),
    'counts 38/175 28/107');
 
 const player = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
@@ -84,11 +84,12 @@ ok(gapTest.includes('普通行endMs等于下一句开始也判间奏空档') &&
 // 追加 MV 详情两行：画质/倍速/桌面歌词/歌词校准；爱心/下载/分享
 const mv = r('android/app/src/main/java/com/musicfusion/app/ui/MvDetailScreen.kt');
 const mvRow = mv.slice(mv.indexOf('private fun MvDetailActionRow'));
-const mvOrder = ['mvQualityShortLabel', 'ic_visualizer', 'description = "桌面歌词"',
-  'ic_lyric_adjust', 'ic_player_favorite', 'ic_player_download'].map(s => mvRow.indexOf(s));
+const mvOrder = ['mvQualityShortLabel', 'ic_visualizer', 'MvSleepTimerButton',
+  'MvSpeedButton', 'ic_player_favorite', 'description = "桌面歌词"',
+  'ic_lyric_adjust', 'ic_player_download'].map(s => mvRow.indexOf(s));
 ok(mvOrder.every((v, i) => v >= 0 &&
   (i === 0 || v > mvOrder[i - 1])),
-  'mv action order quality settings lrc calibration fav download share');
+  'mv action order quality settings sleep speed fav lrc calibration download fix253');
 ok(mvRow.includes('"LRC"') &&
    mvRow.includes('description = "下载 MV"') &&
    !mvRow.includes('Text(\n                        "下载 MV"') &&

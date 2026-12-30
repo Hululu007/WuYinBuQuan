@@ -3275,7 +3275,7 @@ fun MineScreen(
                     ) { expandAboutVersion = !expandAboutVersion }
                     if (expandAboutVersion) {
                     Text(
-                        "五音不全 · 发现听歌 / MV / K歌 / 演奏 / 写歌 / 电台六模块融合播放器",
+                        "五音不全•搜歌、听歌(发现)/看MV(MV)/KTV式唱歌(K歌)/搜谱、学习演奏(演奏)/人与AI创作(写歌)/听收音机(电台)六模块统一融合播放器",
                         fontSize = tokens.bodySize,
                     )
                     // fix89 版本号 PackageManager 实读，不写死
@@ -3321,9 +3321,9 @@ fun MineScreen(
                         color = tokens.onSurfaceMuted,
                     )
                     Text(
-                        "已可用主功能：搜索、听歌、看MV、K歌骨架、" +
-                            "演奏/写歌骨架、电台、NAS曲库与备份还原" +
-                            "（各里程碑做全后逐个标完成）",
+                        "已可用主功能：文字/语音搜索、听歌、识曲、看MV、" +
+                            "K歌/演奏/写歌骨架、电台、服务器端NAS曲库与备份还原" +
+                            "(各里程碑功能做全后逐个标注完成)",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )

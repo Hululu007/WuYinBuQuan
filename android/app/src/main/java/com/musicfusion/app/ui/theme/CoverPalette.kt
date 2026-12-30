@@ -37,8 +37,8 @@ data class StageGradient(
     /** 歌词已唱色：辅色提亮到可读区间（舞台页 LyricBlock 必须消费，
      *  否则取色只换背景、歌词仍是令牌白，联动断链）。 */
     val lyricActive: Color,
-    /** 歌词未唱/上下行色：由已唱色向中段底色混合，保证弱化但可读
-     *  （令牌 lyricInactive 在亮色封面渐变上对比度仅约 2.4:1）。 */
+    /** 歌词未唱/上下行色：背景色相低饱和灰调（fix253 小修，
+     *  与已唱互补高饱和双重拉开），保证弱化但可读。 */
     val lyricInactive: Color,
     /** 歌手/译文/次要控件色：主色向白混合（令牌 muted 在亮封面
      *  渐变起始段对比度仅约 1.8:1）。 */
@@ -106,10 +106,24 @@ fun stageGradientFrom(palette: CoverPalette): StageGradient {
     val lyric = complementaryAccent(
         palette.dominant, backgrounds, dark = true,
         minContrast = 4.5f)
-    // 未唱色弱化但保底 ≥3:1（大字弱化行可读下限）
-    val inactive = ensureContrastAgainst(
-        lerp(mid, lyric, 0.55f), backgrounds, dark = true,
-        minContrast = 3.0f)
+    // fix253 小修 舞台未唱色低饱和：旧口径由中段底色向
+    // 已唱色插值 55%，与已唱同色系接近、扫光边界不明显；
+    // 改背景（dominant）色相 12% 低饱和灰调，与已唱互补
+    // 高饱和色相+饱和双重拉开。只沿明度提亮保 ≥3:1，
+    // 不走 ensureContrastAgainst（其饱和下限 25% 会重新
+    // 把未唱色拉回高饱和）
+    val dominantRgb = (palette.dominant.red * 255).toInt() shl 16 or
+        ((palette.dominant.green * 255).toInt() shl 8) or
+        (palette.dominant.blue * 255).toInt()
+    val (dominantHue, _, _) = rgbToHsv(dominantRgb)
+    var inactiveLightness = 0.62f
+    while (inactiveLightness < 0.92f &&
+        backgrounds.minOf {
+            contrastRatio(
+                hslColor(dominantHue, 0.12f, inactiveLightness), it)
+        } < 3.0f
+    ) inactiveLightness += 0.02f
+    val inactive = hslColor(dominantHue, 0.12f, inactiveLightness)
     // 次要文字保底 ≥4.5:1（歌手/来源行小字）
     val muted = ensureContrastAgainst(
         lerp(start, Color.White, 0.78f), backgrounds,
@@ -457,8 +471,12 @@ fun immersivePaletteFrom(base: Color, dark: Boolean): ImmersivePalette {
     val secondary = ensureContrastAgainst(
         hslColor(hue + 150f, 0.55f, if (dark) 0.68f else 0.32f),
         backgrounds, dark, 3.0f)
+    // fix253 扫光对比：未唱改背景色相低饱和灰调，
+    // 旧口径由背景向已唱插值 55% 同色系太接近，
+    // 扫过边界不明显；已唱互补高饱和双重拉开
     val lyricInactive = ensureContrastAgainst(
-        lerp(mid, primary, 0.55f), backgrounds, dark, 3.0f)
+        hslColor(hue, 0.12f, if (dark) 0.62f else 0.38f),
+        backgrounds, dark, 3.0f)
     val muted = ensureContrastAgainst(
         lerp(top, if (dark) Color.White else Color.Black, 0.72f),
         backgrounds, dark, 4.5f)

@@ -8,14 +8,14 @@ class MilestoneProgressTest {
 
     @Test
     fun `总进度与v05内进度一位小数可区分`() {
-        // 进度表快照（fix250）：总 40/175≈22.9%，v0.5 内 30/107≈28.0%
-        assertEquals("22.9", MilestoneRoadmap.totalPercentText)
+        // 进度表快照（fix253）：总 41/175≈23.4%，v0.5 内 31/107≈29.0%
+        assertEquals("23.4", MilestoneRoadmap.totalPercentText)
         val v05 = MilestoneRoadmap.currentFor("0.5.66")
         assertEquals("v0.5", v05.version)
-        assertEquals(30, v05.done)
+        assertEquals(31, v05.done)
         assertEquals(107, v05.total)
-        assertEquals("28.0", v05.percentText)
-        assertEquals(40, MilestoneRoadmap.TOTAL_DONE)
+        assertEquals("29.0", v05.percentText)
+        assertEquals(41, MilestoneRoadmap.TOTAL_DONE)
         assertEquals(175, MilestoneRoadmap.TOTAL_TASKS)
     }
 
@@ -40,7 +40,7 @@ class MilestoneProgressTest {
             "v0.1 主骨架与界面原型 → v0.2 发现页与播放外观 → " +
                 "v0.3 NAS曲库与设备连接 → " +
                 "v0.4 插件取链与下载音质 → " +
-                "v0.5 模块化+发现听歌（当前） → v0.6 MV → " +
+                "v0.5 模块化/发现听歌识曲（当前） → v0.6 MV → " +
                 "v0.7 K歌 → v0.8 演奏 → v0.9 写歌 → " +
                 "v0.10 电台 → v1.0 全模块齐",
             line,

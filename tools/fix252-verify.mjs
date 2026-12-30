@@ -4,12 +4,12 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.72"') && b.includes('?: 572000'), 'version 0.5.72');
-ok(s.includes('"0.5.72"') && s.includes('"fix252"'), 'server fix252');
+ok(b.includes('?: "0.5.73"') && b.includes('?: 573000'), 'version 0.5.72');
+ok(s.includes('"0.5.73"') && s.includes('"fix253"'), 'server fix252');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 40') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 30, 107)'),
-   'counts 40/175 30/107');
+ok(mile.includes('TOTAL_DONE = 41') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 31, 107)'),
+   'counts 41/175 31/107');
 // 1 胶囊跟随封面反差：令牌配色，无写死深蓝/绿
 const ps = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
 ok(ps.includes('胶囊跟随封面反差') &&
@@ -71,9 +71,9 @@ ok(htest.includes('历史成功失败编解码往返') &&
    htest.includes('全自动主题派生选中'),
    'history+preset tests');
 // 5 歌词微调步进对比
-ok(ps.includes('步进显式高对比') &&
-   ps.includes('selectedContainerColor = tokens.primary') &&
-   ps.includes('selectedLabelColor = tokens.background') &&
+ok(ps.includes('步进自绘胶囊显数字') &&
+   ps.includes('if (selected) tokens.primary') &&
+   ps.includes('if (selected) tokens.background') &&
    ps.includes('tokens.card.compositeOver(tokens.background)'),
    'lyric step chip contrast');
 ok(ps.includes('fun MvPlaybackControlOverlay') &&

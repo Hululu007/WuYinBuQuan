@@ -269,11 +269,6 @@ fun MvDetailScreen(
             queueSize = detail.queueSize,
             onPlayPreviousMv = onPlayPreviousMv,
             onPlayNextMv = onPlayNextMv,
-            sleepTimerRemainingMinutes = sleepTimerRemainingMinutes,
-            sleepTimerSetMinutes = sleepTimerSetMinutes,
-            onSleepTimer = onSleepTimer,
-            speed = detail.speed,
-            onCycleSpeed = onCycleSpeed,
         )
         if (detail.loading) {
             Text(
@@ -347,6 +342,12 @@ fun MvDetailScreen(
                 onMvLyricOffsetReset = onMvLyricOffsetReset,
                 desktopLyricOn = desktopLyricOn,
                 onToggleDesktopLyric = onToggleDesktopLyric,
+                sleepTimerRemainingMinutes =
+                    sleepTimerRemainingMinutes,
+                sleepTimerSetMinutes = sleepTimerSetMinutes,
+                onSleepTimer = onSleepTimer,
+                speed = detail.speed,
+                onCycleSpeed = onCycleSpeed,
             )
             // fix249 MV 桌面歌词未匹配才显手动匹配入口，
             // 匹配成功（有歌词行）整行不显示
@@ -505,27 +506,21 @@ private fun MvDetailVideoArea(
     queueSize: Int = 0,
     onPlayPreviousMv: () -> Unit = {},
     onPlayNextMv: () -> Unit = {},
-    sleepTimerRemainingMinutes: Int? = null,
-    sleepTimerSetMinutes: Int? = null,
-    onSleepTimer: (Int?) -> Unit = {},
-    /** fix251 小修 倍速移播放内容区（总设置占动作行原位）。 */
-    speed: Float = 1f,
-    onCycleSpeed: () -> Unit = {},
+    // fix253 睡眠/倍速已移总设置行，内容区不再收参数
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
-    // fix251 小修 任意控制操作重置自动隐藏计时；睡眠菜单
-    // 打开期间暂停隐藏，提示 3 秒+淡出不被控制层提前收走。
+    // fix251 小修 任意控制操作重置自动隐藏计时，
+    // 提示 3 秒+淡出不被控制层提前收走。
     var controlsInteractionSeq by remember { mutableStateOf(0) }
-    var sleepMenuOpen by remember { mutableStateOf(false) }
     val resetControlsAutoHide: () -> Unit = {
         controlsVisible = true
         controlsInteractionSeq++
     }
     LaunchedEffect(
         controlsVisible, state.isPlaying,
-        controlsInteractionSeq, sleepMenuOpen,
+        controlsInteractionSeq,
     ) {
-        if (controlsVisible && state.isPlaying && !sleepMenuOpen) {
+        if (controlsVisible && state.isPlaying) {
             kotlinx.coroutines.delay(
                 CONTROLS_AUTO_HIDE_MS +
                     if (controlsInteractionSeq > 0) 200L else 0L)
@@ -576,14 +571,9 @@ private fun MvDetailVideoArea(
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MvSleepTimerButton(
-                    remainingMinutes = sleepTimerRemainingMinutes,
-                    setMinutes = sleepTimerSetMinutes,
-                    onSleepTimer = onSleepTimer,
-                    tint = Color.White,
-                    onInteraction = resetControlsAutoHide,
-                    onMenuOpenChange = { sleepMenuOpen = it },
-                )
+                // fix253 睡眠/倍速移总设置行，内容区只留
+                // ±10 秒居中+全屏右端，左端等宽占位保居中
+                Spacer(Modifier.size(44.dp))
                 Spacer(Modifier.weight(1f))
                 MvSeek10Button(
                     forward = false,
@@ -603,11 +593,6 @@ private fun MvDetailVideoArea(
                         else state.positionMs + 10_000L)
                 }
                 Spacer(Modifier.weight(1f))
-                MvSpeedButton(
-                    speed = speed,
-                    onCycleSpeed = onCycleSpeed,
-                    onInteraction = resetControlsAutoHide,
-                )
                 // fix251 全屏图标按钮+3秒提示
                 ControlIconTipButton(
                     iconRes = R.drawable.ic_player_fullscreen,
@@ -707,20 +692,23 @@ internal fun MvSpeedButton(
     speed: Float,
     onCycleSpeed: () -> Unit,
     onInteraction: () -> Unit = {},
+    // fix253 详情总设置行用主题色，全屏内容区白字黑底
+    tint: Color = Color.White,
+    backgroundColor: Color = Color.Black.copy(alpha = 0.35f),
 ) {
     val label = "${speed}x".replace(".0x", "x")
     ControlIconTipButton(
         description = "倍速",
         tipText = "倍速 $label",
         onClick = onCycleSpeed,
-        tint = Color.White,
+        tint = tint,
         buttonSize = 44.dp,
         onInteraction = onInteraction,
-        backgroundColor = Color.Black.copy(alpha = 0.35f),
+        backgroundColor = backgroundColor,
     ) {
         Text(
             label,
-            color = Color.White,
+            color = tint,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -818,8 +806,8 @@ internal fun MvSleepTimerButton(
 }
 
 /**
- * fix247 MV 详情动作区两行：上行画质/总设置/桌面歌词/歌词校准，
- * 下行收藏爱心/下载/分享（图标，下载不再占文字位）。
+ * fix253 MV 详情动作区两行：上行画质/总设置/睡眠/倍速，
+ * 下行收藏爱心/桌面歌词/歌词校准/下载。
  * 动作行按钮一次出齐，单画质/不可下载/不可收藏置灰不后补。
  */
 @Composable
@@ -835,13 +823,19 @@ private fun MvDetailActionRow(
     onMvLyricOffsetReset: () -> Unit = {},
     desktopLyricOn: Boolean = false,
     onToggleDesktopLyric: () -> Unit = {},
+    // fix253 睡眠/倍速移总设置行
+    sleepTimerRemainingMinutes: Int? = null,
+    sleepTimerSetMinutes: Int? = null,
+    onSleepTimer: (Int?) -> Unit = {},
+    speed: Float = 1f,
+    onCycleSpeed: () -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     var qualityMenuOpen by remember { mutableStateOf(false) }
     var downloadMenuOpen by remember { mutableStateOf(false) }
     var calibrationOpen by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
-    // 上行：画质/总设置（倍速原位置）/桌面歌词/歌词校准
+    // 上行：画质/总设置/睡眠/倍速（fix253）
     Row(
         modifier = Modifier.fillMaxWidth()
             .padding(top = tokens.itemSpacing),
@@ -897,6 +891,38 @@ private fun MvDetailActionRow(
             onClick = onToggleCustomize,
             tint = tokens.onSurface,
         )
+        // fix253 睡眠/倍速移总设置行（画质/总设置/睡眠/倍速）
+        MvSleepTimerButton(
+            remainingMinutes = sleepTimerRemainingMinutes,
+            setMinutes = sleepTimerSetMinutes,
+            onSleepTimer = onSleepTimer,
+            tint = tokens.onSurface,
+        )
+        MvSpeedButton(
+            speed = speed,
+            onCycleSpeed = onCycleSpeed,
+            tint = tokens.onSurface,
+            backgroundColor = Color.Transparent,
+        )
+    }
+    // 下行图标：收藏爱心/桌面歌词/歌词校准/下载
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .padding(bottom = tokens.itemSpacing),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ControlIconTipButton(
+            iconRes = if (state.favorite)
+                R.drawable.ic_player_favorite_filled
+            else R.drawable.ic_player_favorite,
+            description = "收藏",
+            tipText = if (state.favorite) "已取消收藏" else "已收藏",
+            onClick = onToggleFavorite,
+            enabled = detail.canFavorite,
+            tint = tokens.onSurface,
+        )
+        // fix253 桌面歌词/歌词校准移爱心后
         // fix247 桌面歌词开关：同播放胶囊 LRC 图标口径
         // （开主色无删除线；关灰色加水平删除线），同状态源
         // fix251 小修 桌面歌词图标+3秒提示（开/关状态文案）
@@ -930,24 +956,6 @@ private fun MvDetailActionRow(
             iconRes = R.drawable.ic_lyric_adjust,
             description = "歌词校准",
             onClick = { calibrationOpen = !calibrationOpen },
-            tint = tokens.onSurface,
-        )
-    }
-    // 下行图标：收藏爱心/下载/分享
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .padding(bottom = tokens.itemSpacing),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ControlIconTipButton(
-            iconRes = if (state.favorite)
-                R.drawable.ic_player_favorite_filled
-            else R.drawable.ic_player_favorite,
-            description = "收藏",
-            tipText = if (state.favorite) "已取消收藏" else "已收藏",
-            onClick = onToggleFavorite,
-            enabled = detail.canFavorite,
             tint = tokens.onSurface,
         )
         // fix247 下载 MV 改下载图标，下拉选去向口径不变
