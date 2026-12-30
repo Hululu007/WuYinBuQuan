@@ -60,8 +60,11 @@ class SearchPriorityTest {
             listOf("汽水音乐", "网易云音乐", "QQ音乐"),
             ChartPriority.defaultFavorites(all),
         )
-        assertEquals("QQ音乐",
-            SearchPriority.defaultFavorites(all)[2])
+        // fix257 常用默认四家序：网易云/QQ/汽水（名单无酷狗）
+        assertEquals(
+            listOf("网易云音乐", "QQ音乐", "汽水音乐"),
+            SearchPriority.defaultFavorites(all),
+        )
     }
 
     @Test fun orderedFavoritesFirst() {
