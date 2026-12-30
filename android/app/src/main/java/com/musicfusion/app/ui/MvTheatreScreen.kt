@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -43,8 +43,6 @@ import android.content.pm.ActivityInfo
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -93,40 +91,6 @@ fun MvVideoSurface(mvPlayer: MvPlayer, modifier: Modifier = Modifier) {
     )
 }
 
-/** 剧院控件键：焦点时白底黑字，TV D-pad 位置一目了然。 */
-@Composable
-private fun TheatreButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    emphasized: Boolean = false,
-    enabled: Boolean = true,
-) {
-    val tokens = LocalMusicFusionTokens.current
-    var focused by remember { mutableStateOf(false) }
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier
-            .onFocusChanged { focused = it.isFocused }
-            .background(
-                if (focused) Color.White else Color.Transparent,
-                RoundedCornerShape(tokens.buttonRadius),
-            ),
-    ) {
-        Text(
-            text,
-            fontSize = if (emphasized) tokens.sectionTitleSize
-            else tokens.bodySize,
-            fontWeight = if (emphasized || focused) FontWeight.Bold
-            else FontWeight.Normal,
-            color = if (focused) Color.Black
-            else Color.White.copy(alpha = if (enabled) 1f else 0.35f),
-            maxLines = 1,
-        )
-    }
-}
-
 @Composable
 fun MvTheatreScreen(
     state: PlayerUiState,
@@ -147,12 +111,24 @@ fun MvTheatreScreen(
     sleepTimerRemainingMinutes: Int? = null,
     sleepTimerSetMinutes: Int? = null,
     onSleepTimer: (Int?) -> Unit = {},
+    /** fix251 小修 总设置放底行倍速原位置对应位。 */
+    onOpenCustomize: () -> Unit = {},
+    /** fix251 小修 倍速移播放内容区。 */
+    onCycleSpeed: () -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     val playFocus = remember { FocusRequester() }
     // 纯净剧院控制层自动隐藏（fix93）：进剧院/点画面唤出，
     // 3.5 秒无操作淡出；有错误时常显不藏
     var controlsVisible by remember { mutableStateOf(true) }
+    // fix251 小修 任意控制操作重置自动隐藏计时；睡眠菜单
+    // 打开期间暂停隐藏，3 秒提示不被控制层提前收走。
+    var controlsInteractionSeq by remember { mutableStateOf(0) }
+    var sleepMenuOpen by remember { mutableStateOf(false) }
+    val resetControlsAutoHide: () -> Unit = {
+        controlsVisible = true
+        controlsInteractionSeq++
+    }
     // fix249 横屏切换不靠重力感应：程序设方向，电视同样可用；
     // 退出全屏恢复未指定方向，不锁死全 App
     val theatreContext = LocalContext.current
@@ -170,9 +146,15 @@ fun MvTheatreScreen(
                 ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
-    LaunchedEffect(controlsVisible, mvState.lastError) {
-        if (controlsVisible && mvState.lastError == null) {
-            kotlinx.coroutines.delay(CONTROLS_AUTO_HIDE_MS)
+    LaunchedEffect(
+        controlsVisible, mvState.lastError,
+        controlsInteractionSeq, sleepMenuOpen,
+    ) {
+        if (controlsVisible && mvState.lastError == null &&
+            !sleepMenuOpen) {
+            kotlinx.coroutines.delay(
+                CONTROLS_AUTO_HIDE_MS +
+                    if (controlsInteractionSeq > 0) 200L else 0L)
             controlsVisible = false
         }
     }
@@ -192,20 +174,43 @@ fun MvTheatreScreen(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-            ) { controlsVisible = !controlsVisible },
+            ) {
+                if (controlsVisible) controlsVisible = false
+                else resetControlsAutoHide()
+            },
     ) {
         MvVideoSurface(mvPlayer, Modifier.fillMaxSize())
         AnimatedVisibility(
             visible = controlsVisible || mvState.lastError != null,
             enter = fadeIn(), exit = fadeOut(),
         ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // fix251 小修 播放层文字/图标统一白色，上下
+            // 渐变遮罩保亮画面对比，随控制层显隐。
+            Box(
+                modifier = Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.55f),
+                        0.35f to Color.Transparent,
+                        0.65f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.65f),
+                    ),
+                ),
+            )
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(tokens.screenPadding)) {
             Row(
                 modifier = barModifier,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TheatreButton("退出全屏", onClick = onExitTheatre)
+                // fix251 退出全屏/MV详情重复只留一个图标按钮
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_player_fullscreen_exit,
+                    description = "退出全屏",
+                    onClick = onExitTheatre,
+                    tint = Color.White,
+                    onInteraction = resetControlsAutoHide,
+                )
                 // fix249 歌名/歌手/音源·画质分行显示
                 Column(
                     modifier = Modifier.weight(1f)
@@ -251,7 +256,7 @@ fun MvTheatreScreen(
                         )
                     }
                 }
-                TheatreButton("MV 详情", onClick = onExitTheatre)
+                Spacer(Modifier.size(44.dp))
             }
             Box(modifier = Modifier.weight(1f))
             if (mvState.lastError != null) {
@@ -277,15 +282,16 @@ fun MvTheatreScreen(
                         (state.positionMs.toFloat() / state.durationMs)
                             .coerceIn(0f, 1f) else 0f,
                     onValueChange = { fraction ->
+                        resetControlsAutoHide()
                         if (state.durationMs > 0)
                             onSeek((fraction * state.durationMs).toLong())
                     },
+                    onValueChangeFinished = resetControlsAutoHide,
                     modifier = Modifier.weight(1f),
                     // fix187 未播放段半透明白，不用默认深色黑段
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
-                        activeTrackColor =
-                            LocalMusicFusionTokens.current.primary,
+                        activeTrackColor = Color.White,
                         inactiveTrackColor =
                             Color.White.copy(alpha = 0.35f),
                     ),
@@ -308,14 +314,22 @@ fun MvTheatreScreen(
                     setMinutes = sleepTimerSetMinutes,
                     onSleepTimer = onSleepTimer,
                     tint = Color.White,
+                    onInteraction = resetControlsAutoHide,
+                    onMenuOpenChange = { sleepMenuOpen = it },
                 )
                 Spacer(Modifier.weight(1f))
-                MvSeek10Button(forward = false) {
+                MvSeek10Button(
+                    forward = false,
+                    onInteraction = resetControlsAutoHide,
+                ) {
                     onSeek((state.positionMs - 10_000L)
                         .coerceAtLeast(0L))
                 }
                 Spacer(Modifier.size(48.dp))
-                MvSeek10Button(forward = true) {
+                MvSeek10Button(
+                    forward = true,
+                    onInteraction = resetControlsAutoHide,
+                ) {
                     onSeek(
                         if (state.durationMs > 0)
                             (state.positionMs + 10_000L)
@@ -323,9 +337,15 @@ fun MvTheatreScreen(
                         else state.positionMs + 10_000L)
                 }
                 Spacer(Modifier.weight(1f))
-                // 横屏切换最右（不靠重力感应）
-                TheatreButton(
-                    if (landscape) "竖屏" else "横屏",
+                MvSpeedButton(
+                    speed = detail.speed,
+                    onCycleSpeed = onCycleSpeed,
+                    onInteraction = resetControlsAutoHide,
+                )
+                // 横屏切换最右图标（不靠重力感应，fix251）
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_screen_rotation,
+                    description = if (landscape) "切换竖屏" else "切换横屏",
                     onClick = {
                         landscape = !landscape
                         (theatreContext as? Activity)
@@ -340,6 +360,8 @@ fun MvTheatreScreen(
                             else ActivityInfo
                                 .SCREEN_ORIENTATION_PORTRAIT
                     },
+                    tint = Color.White,
+                    onInteraction = resetControlsAutoHide,
                 )
             }
             Spacer(Modifier.height(tokens.itemSpacing))
@@ -348,18 +370,50 @@ fun MvTheatreScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TheatreButton("上一支", onClick = onPreviousMv,
-                    enabled = queueIndex > 0)
-                TheatreButton(
-                    if (state.isPlaying) "暂停" else "播放",
+                // fix251 播放控制全图标+点按上方3秒提示
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_player_prev,
+                    description = "上一支",
+                    onClick = onPreviousMv,
+                    enabled = queueIndex > 0,
+                    tint = Color.White,
+                    iconSize = 28.dp,
+                    onInteraction = resetControlsAutoHide,
+                )
+                // fix251 小修 总设置放倍速原位置对应位
+                // （底行第二位），倍速已移播放内容区
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_visualizer,
+                    description = "播放界面功能开关",
+                    onClick = onOpenCustomize,
+                    tint = Color.White,
+                    iconSize = 28.dp,
+                    onInteraction = resetControlsAutoHide,
+                )
+                ControlIconTipButton(
+                    iconRes = if (state.isPlaying)
+                        R.drawable.ic_player_pause
+                    else R.drawable.ic_player_play,
+                    description = if (state.isPlaying) "暂停" else "播放",
                     onClick = onTogglePlay,
                     modifier = Modifier.focusRequester(playFocus),
-                    emphasized = true,
+                    tint = Color.White,
+                    buttonSize = 56.dp,
+                    iconSize = 36.dp,
+                    onInteraction = resetControlsAutoHide,
                 )
-                TheatreButton("下一支", onClick = onNextMv,
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_player_next,
+                    description = "下一支",
+                    onClick = onNextMv,
                     enabled = queueIndex >= 0 &&
-                        queueIndex < queueSize - 1)
+                        queueIndex < queueSize - 1,
+                    tint = Color.White,
+                    iconSize = 28.dp,
+                    onInteraction = resetControlsAutoHide,
+                )
             }
+        }
         }
         }
     }

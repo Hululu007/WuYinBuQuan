@@ -43,3 +43,24 @@ fun mvQualityDisplayLabel(
         else -> label
     }
 }
+
+/**
+ * fix251 画质胶囊简化描述：按钮只显精简档名（超清/高清/
+ * 标清/流畅），下拉选项与来源行显具体分辨率
+ * （mvQualityDisplayLabel）。按详细标注反推档名，
+ * 认不出的保留原样不编造。
+ */
+fun mvQualityShortLabel(raw: String?): String {
+    val label = raw?.trim().orEmpty()
+    if (label.isBlank()) return label
+    val detailed = mvQualityDisplayLabel(label)
+    val height = Regex("""(\d{3,4})P""").find(detailed)
+        ?.groupValues?.get(1)?.toIntOrNull()
+    return when {
+        height != null && height >= 1080 -> "超清"
+        height != null && height >= 720 -> "高清"
+        height != null && height >= 480 -> "标清"
+        height != null -> "流畅"
+        else -> label
+    }
+}

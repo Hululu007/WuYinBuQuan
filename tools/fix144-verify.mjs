@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.70"')&&g.includes("?: 570000"),"version 0.5.6/548000");
+const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.71"')&&g.includes("?: 571000"),"version 0.5.6/548000");
 ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.5.6-debug.apk");
 const s=read("android/app/src/main/java/com/musicfusion/app/ui/RecognitionScreen.kt");
 ok(s.includes("uploadedRounds < RecognitionLogic.MAX_ROUNDS"),"fix244最多4轮采集自动重试");
@@ -12,7 +12,7 @@ ok(read("docs/decisions.md").includes("fix144"),"decisions 记录 fix144");
 const nav=read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 const ks=read("android/app/src/main/java/com/musicfusion/app/ui/KaraokeScreen.kt");
 ok(ks.includes("fullscreen: Boolean = false")&&ks.includes("进入K歌全屏开唱"),"底部点歌页进全屏入口");
-ok(ks.includes("‹ 返回听歌")&&!ks.includes("返回听歌详情"),"返回听歌只在全屏且用词通俗");
+ok(ks.includes("‹ $backLabel") && ks.includes("返回听歌")&&!ks.includes("返回听歌详情"),"返回听歌只在全屏且用词通俗");
 ok(nav.includes("karaokeFullscreen")&&nav.includes("fullscreen = true"),"独立K歌全屏接线");
-ok(nav.includes("onEnterFullscreen = { karaokeFullscreen = true }"),"底部页点歌进全屏");
+ok(nav.includes("onEnterFullscreen = { karaokeReturnToMv = false; karaokeFullscreen = true }"),"底部页点歌进全屏");
 console.log(`fix144 verify ${n} checks passed`);

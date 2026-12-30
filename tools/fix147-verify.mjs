@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.70"')&&g.includes("?: 570000"),"version 0.5.6/548000");
+const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.71"')&&g.includes("?: 571000"),"version 0.5.6/548000");
 ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.5.6-debug.apk");
 const mv=read("android/app/src/main/java/com/musicfusion/app/ui/MvDetailScreen.kt");
 ok(mv.includes("WindowInsets.statusBars.getTop")&&mv.includes(".padding(top = statusBarTop)")&&mv.includes(".height(56.dp)"),"MV顶栏状态栏下方56dp实底安全区(fix156原始insets)");
@@ -8,6 +8,6 @@ ok(mv.includes("applyStatusBarsPadding = false"),"MV顶栏不双重状态栏内�
 ok(mv.indexOf("PlayerTopBar(")<mv.indexOf("MvDetailVideoArea("),"视频区顺序在顶栏之后不遮选项卡");
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 ok(ps.includes("applyStatusBarsPadding: Boolean = true")&&ps.includes(".height(56.dp)"),"共用顶栏固定56dp且默认保留状态栏安全区");
-ok(read("android/app/src/main/java/com/musicfusion/app/ui/KaraokeScreen.kt").includes("‹ 返回听歌")&&!read("android/app/src/main/java/com/musicfusion/app/ui/KaraokeScreen.kt").includes("返回听歌详情"),"K歌全屏文案返回听歌通俗");
+ok(read("android/app/src/main/java/com/musicfusion/app/ui/KaraokeScreen.kt").includes("‹ $backLabel")&&!read("android/app/src/main/java/com/musicfusion/app/ui/KaraokeScreen.kt").includes("返回听歌详情"),"K歌全屏文案返回听歌通俗");
 ok(read("docs/decisions.md").includes("fix147"),"decisions 记录 fix147");
 console.log(`fix147 verify ${n} checks passed`);

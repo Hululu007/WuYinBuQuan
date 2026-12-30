@@ -3440,11 +3440,46 @@ fun MineScreen(
                         "开源许可", expandLicenseCard,
                     ) { expandLicenseCard = !expandLicenseCard }
                     if (expandLicenseCard) {
+                    // fix251 开源许可 GitHub 仓库文字链接跳转
+                    val licenseContext =
+                        androidx.compose.ui.platform
+                            .LocalContext.current
                     Text(
-                        "本应用以 GNU AGPL-3.0 许可证开源，按现状提供，" +
-                            "不作任何明示或默示担保。源码与许可证全文见" +
-                            " GitHub 仓库。",
+                        buildAnnotatedString {
+                            append(
+                                "本应用以 GNU AGPL-3.0 许可证开源，" +
+                                    "按现状提供，不作任何明示或默示" +
+                                    "担保。源码与许可证全文见 ")
+                            pushStringAnnotation(
+                                "URL",
+                                "https://github.com/" +
+                                    "shanmuxin86/WuYinBuQuan")
+                            withStyle(SpanStyle(
+                                color = tokens.primary,
+                                textDecoration =
+                                    androidx.compose.ui.text.style
+                                        .TextDecoration.Underline,
+                            )) {
+                                append("GitHub 仓库")
+                            }
+                            pop()
+                            append("。")
+                        },
                         fontSize = tokens.bodySize,
+                        modifier = Modifier.clickable {
+                            runCatching {
+                                licenseContext.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent
+                                            .ACTION_VIEW,
+                                        android.net.Uri.parse(
+                                            "https://github.com/" +
+                                                "shanmuxin86/" +
+                                                "WuYinBuQuan"),
+                                    ),
+                                )
+                            }
+                        },
                     )                    }
 
                 }

@@ -32,4 +32,16 @@ class MvQualityLabelTest {
         assertEquals("原画", mvQualityDisplayLabel("原画"))
         assertEquals("", mvQualityDisplayLabel(null))
     }
+
+    @Test
+    fun `胶囊简化下拉具体`() {
+        // fix251 胶囊短名，下拉/来源行详细分辨率
+        assertEquals("超清", mvQualityShortLabel("1080P"))
+        assertEquals("超清", mvQualityShortLabel("超清"))
+        assertEquals("高清", mvQualityShortLabel("720"))
+        assertEquals("标清", mvQualityShortLabel("标清"))
+        assertEquals("流畅", mvQualityShortLabel("360P"))
+        assertEquals("原画", mvQualityShortLabel("原画"))
+        assertEquals("1080P", mvQualityDisplayLabel("超清"))
+    }
 }

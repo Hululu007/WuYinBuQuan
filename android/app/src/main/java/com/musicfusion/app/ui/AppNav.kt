@@ -324,6 +324,9 @@ private fun AppNavContent(
         mutableStateOf<Pair<String, List<String>>?>(null)
     }
     var karaokeFullscreen by rememberSaveable { mutableStateOf(false) }
+    // fix251 K歌来源：MV 详情/影院进返回 MV 详情，
+    // 听歌/发现/底部页进返回听歌（从哪跳回哪）
+    var karaokeReturnToMv by rememberSaveable { mutableStateOf(false) }
     // fix148 K歌开唱返回听歌后，下次切底部K歌页清空搜歌内容
     var clearKaraokeSearchOnTabEnter by rememberSaveable {
         mutableStateOf(false)
@@ -1029,6 +1032,7 @@ private fun AppNavContent(
                     inLibrary = true, recordingId = row.id,
                 )
                 container.karaokeViewModel.enterFromPlayer(track)
+                karaokeReturnToMv = false
                 karaokeFullscreen = true
             }
         }
@@ -1682,14 +1686,15 @@ private fun AppNavContent(
     // lyricLines 只可能是同歌 MV 歌词或 MV 在线匹配歌词；
     // 无歌词时只显 MV 歌名·歌手。演奏同理不串听歌歌词。
     val desktopCurrentLine = when {
+        // fix251 小修 K歌会话优先于保留的 MV，桌面歌词同源
+        desktopKaraokeActive ->
+            karaokeState.currentLyric.ifBlank {
+                karaokeState.title + " · K歌" }
         desktopMvActive -> playerState.lyricLines
             .getOrNull(currentLyricIndex)?.text
             ?: (mvDetailState.title + " · MV")
         desktopRadioActive ->
             (radioPlayingSession?.name ?: "电台") + " · 直播"
-        desktopKaraokeActive ->
-            karaokeState.currentLyric.ifBlank {
-                karaokeState.title + " · K歌" }
         current == Tab.PERFORMANCE &&
             !performanceSeedTitle.isNullOrBlank() ->
             performanceSeedTitle + " · 演奏"
@@ -1698,11 +1703,11 @@ private fun AppNavContent(
             ?: playerState.title
     }
     val desktopNextLine = when {
+        desktopKaraokeActive -> karaokeState.nextLyric
         desktopMvActive -> playerState.lyricLines
             .getOrNull(currentLyricIndex + 1)?.text
             ?: mvDetailState.artistText
         desktopRadioActive -> ""
-        desktopKaraokeActive -> karaokeState.nextLyric
         current == Tab.PERFORMANCE &&
             !performanceSeedTitle.isNullOrBlank() -> ""
         else -> playerState.lyricLines
@@ -1829,7 +1834,10 @@ private fun AppNavContent(
         BackHandler {
             clearKaraokeSearchOnTabEnter = true
             karaokeFullscreen = false
-            if (playerState.title.isNotBlank()) playerExpanded = true
+            // fix251 MV 来源回 MV 详情（暂停保留同位置），
+            // 其余回听歌详情
+            if (karaokeReturnToMv ||
+                playerState.title.isNotBlank()) playerExpanded = true
             else current = Tab.DISCOVER
         }
         KaraokeScreen(
@@ -1883,10 +1891,13 @@ private fun AppNavContent(
             onUploadRecording =
                 container.karaokeViewModel::uploadLastRecording,
             fullscreen = true,
+            backLabel = if (karaokeReturnToMv)
+                "返回 MV 详情" else "返回听歌",
             onBackToMusic = {
                 clearKaraokeSearchOnTabEnter = true
                 karaokeFullscreen = false
-                if (playerState.title.isNotBlank())
+                if (karaokeReturnToMv ||
+                    playerState.title.isNotBlank())
                     playerExpanded = true
                 else current = Tab.DISCOVER
             },
@@ -1999,6 +2010,13 @@ private fun AppNavContent(
                         // fix94 动态背景开着切回听歌作背景，否则退 MV
                         container.playerViewModel.onMusicModeSelected()
                     com.musicfusion.app.ui.PlayMode.KARAOKE -> {
+                        karaokeReturnToMv =
+                            playerState.mvState.mode ==
+                                com.musicfusion.app.player.MvMode.MV_DETAIL ||
+                            playerState.mvState.mode ==
+                                com.musicfusion.app.player.MvMode.MV_THEATRE ||
+                            playerState.mvState.mode ==
+                                com.musicfusion.app.player.MvMode.MV_LOADING
                         // fix189 MV直播切K歌用 MV 本身歌名入队并暂停 MV，
                         // 不拿上一首歌点歌、不叠播；听歌态走原路径
                         // fix236 详情当前曲与队列不一致时带
@@ -2317,7 +2335,19 @@ private fun AppNavContent(
     // 返回任意页不回退旧歌。优先级：正在出声的模式优先；
     // MV 形态未退出（mode!=AUDIO 且有 MV 标题）即使暂停也
     // 保持 MV 会话，直到点新歌（fix115 playQueue 重置 mvState）。
+    // fix251 小修 例外：K歌全屏/伴奏会话优先级高于保留 MV，
+    // 胶囊/锁屏/通知先归 K歌，防点胶囊恢复 MV 与伴奏叠播；
+    // 退出 K歌后保留 MV 会话自然恢复。
     val nowPlayingSession: NowPlayingSession? = when {
+        karaokeState.title.isNotBlank() &&
+            (karaokeState.isPlayingAccompaniment ||
+                karaokeFullscreen) -> NowPlayingSession(
+            mode = NowPlayingMode.KARAOKE,
+            title = karaokeState.title,
+            subtitle = karaokeState.artists.joinToString(" / "),
+            badge = "K歌",
+            isPlaying = karaokeState.isPlayingAccompaniment,
+        )
         playerState.mvState.mode !=
             com.musicfusion.app.player.MvMode.AUDIO &&
             mvDetailState.title.isNotBlank() -> NowPlayingSession(
@@ -2339,15 +2369,6 @@ private fun AppNavContent(
                 badge = "直播",
                 isPlaying = radioIsPlayingSession,
             )
-        karaokeState.title.isNotBlank() &&
-            (karaokeState.isPlayingAccompaniment ||
-                karaokeFullscreen) -> NowPlayingSession(
-            mode = NowPlayingMode.KARAOKE,
-            title = karaokeState.title,
-            subtitle = karaokeState.artists.joinToString(" / "),
-            badge = "K歌",
-            isPlaying = karaokeState.isPlayingAccompaniment,
-        )
         current == Tab.PERFORMANCE &&
             !performanceSeedTitle.isNullOrBlank() ->
             NowPlayingSession(
@@ -2638,6 +2659,7 @@ private fun AppNavContent(
                     // 行内 K歌快捷：点歌入队并切 K歌页（同播放页口径）
                     onKaraoke = { track ->
                         container.karaokeViewModel.enterFromPlayer(track)
+                        karaokeReturnToMv = false
                         karaokeFullscreen = true
                     },
                     onPerform = { track ->
@@ -3538,6 +3560,7 @@ private fun AppNavContent(
                     onSongSearch = container.karaokeViewModel::searchSongs,
                     onEnqueueSongResult = { result ->
                         container.karaokeViewModel.enqueueSongResult(result)
+                        karaokeReturnToMv = false
                         karaokeFullscreen = true
                     },
                     onStartHostRoom =
@@ -3579,7 +3602,7 @@ private fun AppNavContent(
                         container.karaokeViewModel::cycleReverbPreset,
                     onUploadRecording =
                         container.karaokeViewModel::uploadLastRecording,
-                    onEnterFullscreen = { karaokeFullscreen = true },
+                    onEnterFullscreen = { karaokeReturnToMv = false; karaokeFullscreen = true },
                 )
                 Tab.PERFORMANCE -> PerformanceScreen(
                     nasState = nasState,

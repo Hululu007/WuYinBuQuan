@@ -15,7 +15,7 @@ const workflow = read(".github/workflows/android.yml");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.70"') && gradle.includes("?: 570000"),
+ok(gradle.includes('?: "0.5.71"') && gradle.includes("?: 571000"),
   "version 0.5.6/548000");
 ok(workflow.includes("versionName"),
   "artifact 名动态读 versionName 与 APK 同名含版本");
@@ -45,7 +45,7 @@ ok(sync.includes("state.mode != MvMode.MV_LOADING"),
 
 // 纯净剧院控制层自动隐藏 + 点画面唤出
 ok(theatre.includes("CONTROLS_AUTO_HIDE_MS = 3_500L") &&
-  theatre.includes("controlsVisible = !controlsVisible") &&
+  theatre.includes("resetControlsAutoHide()") &&
   theatre.includes("AnimatedVisibility"),
   "剧院控制层3.5秒自动隐藏 点画面唤出 错误常显");
 ok(theatre.includes("update = { view ->") &&

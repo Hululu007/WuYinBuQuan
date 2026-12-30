@@ -30,7 +30,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -53,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -137,6 +137,33 @@ private fun formatPlayCount(count: Long): String = when {
     else -> "${count}次播放"
 }
 
+
+/** fix251 MV 分享（歌名行右上图标，下行去重复分享）。 */
+private fun shareMv(
+    context: android.content.Context,
+    state: PlayerUiState,
+    detail: MvDetailUiState,
+) {
+    val text = listOf(
+        detail.title.ifBlank { state.title },
+        detail.artistText,
+        detail.pluginName.takeIf { it.isNotBlank() }
+            ?.let { "来源：$it" },
+        detail.shareUrl?.takeIf { it.isNotBlank() }
+            ?.let { "播放链接：$it" },
+        "——来自五音不全",
+    ).filter { !it.isNullOrBlank() }.joinToString("\n")
+    val intent = android.content.Intent(
+        android.content.Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(android.content.Intent.EXTRA_TEXT, text)
+    }
+    runCatching {
+        context.startActivity(
+            android.content.Intent.createChooser(intent, "分享 MV"))
+    }
+}
+
 @Composable
 fun MvDetailScreen(
     state: PlayerUiState,
@@ -148,7 +175,8 @@ fun MvDetailScreen(
     onSeek: (Long) -> Unit,
     onEnterTheatre: () -> Unit,
     onSelectQuality: (String) -> Unit,
-    onCycleSpeed: () -> Unit,
+    customizeOpen: Boolean = false,
+    onToggleCustomize: () -> Unit = {},
     onDownloadMv: (local: Boolean) -> Unit,
     onToggleFavorite: () -> Unit,
     onPlayCandidate: (MvCandidateUi) -> Unit,
@@ -168,6 +196,9 @@ fun MvDetailScreen(
     /** fix249 MV 桌面歌词未匹配手动搜索/上传匹配。 */
     onOpenLyricSearch: () -> Unit = {},
     onUploadLyric: (String, String) -> Unit = { _, _ -> },
+    /** fix251 小修 总设置放动作行倍速原位置。 */
+    customizeOpen: Boolean = false,
+    onToggleCustomize: () -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     var authorPageOpen by remember { mutableStateOf(false) }
@@ -242,6 +273,8 @@ fun MvDetailScreen(
             sleepTimerRemainingMinutes = sleepTimerRemainingMinutes,
             sleepTimerSetMinutes = sleepTimerSetMinutes,
             onSleepTimer = onSleepTimer,
+            speed = detail.speed,
+            onCycleSpeed = onCycleSpeed,
         )
         if (detail.loading) {
             Text(
@@ -272,7 +305,15 @@ fun MvDetailScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                SourceStampCard(detail.pluginName)
+                // fix251 右上分享图标（印戳移来源行，
+                // 不与来源行重复）
+                val shareContext = LocalContext.current
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_share,
+                    description = "分享",
+                    onClick = { shareMv(shareContext, state, detail) },
+                    tint = tokens.onSurface,
+                )
             }
             if (detail.artistText.isNotBlank()) {
                 Text(
@@ -299,7 +340,8 @@ fun MvDetailScreen(
             MvDetailActionRow(
                 state = state, detail = detail,
                 onSelectQuality = onSelectQuality,
-                onCycleSpeed = onCycleSpeed,
+                customizeOpen = customizeOpen,
+                onToggleCustomize = onToggleCustomize,
                 onDownloadMv = onDownloadMv,
                 onToggleFavorite = onToggleFavorite,
                 onMvLyricOffsetAdjust = onMvLyricOffsetAdjust,
@@ -353,20 +395,32 @@ fun MvDetailScreen(
                     )
                 }
             }
-            val sourceLine = listOfNotNull(
-                detail.pluginName.takeIf { it.isNotBlank() }
-                    ?.let { "来源 $it" },
+            // fix251 来源名称换印戳显示 + 详细画质/格式
+            val sourceTail = listOfNotNull(
                 detail.currentQuality?.takeIf { it.isNotBlank() }
                     ?.let { detail.qualityLabelOf(it) },
                 detail.format?.takeIf { it.isNotBlank() },
             ).joinToString(" · ")
-            if (sourceLine.isNotBlank()) {
+            if (detail.pluginName.isNotBlank() ||
+                sourceTail.isNotBlank()) {
                 Spacer(Modifier.height(tokens.itemSpacing))
-                Text(
-                    sourceLine,
-                    fontSize = tokens.captionSize,
-                    color = tokens.onSurfaceMuted,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "来源 ",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    if (detail.pluginName.isNotBlank()) {
+                        SourceStampCard(detail.pluginName)
+                    }
+                    if (sourceTail.isNotBlank()) {
+                        Text(
+                            " · $sourceTail",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                }
             }
             // fix246 两段常驻：骨架占位/内容/失败或暂无明示，
             // 不留空白分段；无插件候选明示无推荐来源
@@ -455,11 +509,27 @@ private fun MvDetailVideoArea(
     sleepTimerRemainingMinutes: Int? = null,
     sleepTimerSetMinutes: Int? = null,
     onSleepTimer: (Int?) -> Unit = {},
+    /** fix251 小修 倍速移播放内容区（总设置占动作行原位）。 */
+    speed: Float = 1f,
+    onCycleSpeed: () -> Unit = {},
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
-    LaunchedEffect(controlsVisible, state.isPlaying) {
-        if (controlsVisible && state.isPlaying) {
-            kotlinx.coroutines.delay(CONTROLS_AUTO_HIDE_MS)
+    // fix251 小修 任意控制操作重置自动隐藏计时；睡眠菜单
+    // 打开期间暂停隐藏，提示 3 秒+淡出不被控制层提前收走。
+    var controlsInteractionSeq by remember { mutableStateOf(0) }
+    var sleepMenuOpen by remember { mutableStateOf(false) }
+    val resetControlsAutoHide: () -> Unit = {
+        controlsVisible = true
+        controlsInteractionSeq++
+    }
+    LaunchedEffect(
+        controlsVisible, state.isPlaying,
+        controlsInteractionSeq, sleepMenuOpen,
+    ) {
+        if (controlsVisible && state.isPlaying && !sleepMenuOpen) {
+            kotlinx.coroutines.delay(
+                CONTROLS_AUTO_HIDE_MS +
+                    if (controlsInteractionSeq > 0) 200L else 0L)
             controlsVisible = false
         }
     }
@@ -470,9 +540,30 @@ private fun MvDetailVideoArea(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-            ) { controlsVisible = !controlsVisible },
+            ) {
+                if (controlsVisible) controlsVisible = false
+                else resetControlsAutoHide()
+            },
     ) {
         MvVideoSurface(mvPlayer, Modifier.fillMaxSize())
+        // fix251 小修 播放层文字/图标统一白色，上下渐变
+        // 遮罩保亮画面对比；遮罩随控制层一起显隐。
+        AnimatedVisibility(
+            visible = controlsVisible || !state.isPlaying,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.55f),
+                        0.35f to Color.Transparent,
+                        0.65f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.65f),
+                    ),
+                ),
+            )
+        }
         // fix249 点画面控制层居中后退/前进 10 秒；
         // fix250 小修 睡眠定时/全屏同行两端（左/右），
         // ±10 秒居中，底行只留上下支/播放/进度条更长
@@ -491,13 +582,21 @@ private fun MvDetailVideoArea(
                     setMinutes = sleepTimerSetMinutes,
                     onSleepTimer = onSleepTimer,
                     tint = Color.White,
+                    onInteraction = resetControlsAutoHide,
+                    onMenuOpenChange = { sleepMenuOpen = it },
                 )
                 Spacer(Modifier.weight(1f))
-                MvSeek10Button(forward = false) {
+                MvSeek10Button(
+                    forward = false,
+                    onInteraction = resetControlsAutoHide,
+                ) {
                     onSeek((state.positionMs - 10_000L).coerceAtLeast(0L))
                 }
                 Spacer(Modifier.size(48.dp))
-                MvSeek10Button(forward = true) {
+                MvSeek10Button(
+                    forward = true,
+                    onInteraction = resetControlsAutoHide,
+                ) {
                     onSeek(
                         if (state.durationMs > 0)
                             (state.positionMs + 10_000L)
@@ -505,14 +604,19 @@ private fun MvDetailVideoArea(
                         else state.positionMs + 10_000L)
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(
+                MvSpeedButton(
+                    speed = speed,
+                    onCycleSpeed = onCycleSpeed,
+                    onInteraction = resetControlsAutoHide,
+                )
+                // fix251 全屏图标按钮+3秒提示
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_player_fullscreen,
+                    description = "全屏",
                     onClick = onEnterTheatre,
-                    contentPadding = PaddingValues(horizontal = 6.dp),
-                ) {
-                    Text("全屏", color = Color.White,
-                        fontSize =
-                            LocalMusicFusionTokens.current.bodySize)
-                }
+                    tint = Color.White,
+                    onInteraction = resetControlsAutoHide,
+                )
             }
         }
         AnimatedVisibility(
@@ -529,50 +633,39 @@ private fun MvDetailVideoArea(
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
+                // fix251 小修 底行控制全图标+3秒提示+重置隐藏
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_player_prev,
+                    description = "上一支",
                     onClick = onPlayPreviousMv,
                     enabled = queueIndex > 0,
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_player_prev),
-                        contentDescription = "上一支 MV",
-                        tint = Color.White.copy(
-                            alpha = if (queueIndex > 0) 1f
-                                else 0.35f),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(
+                    tint = Color.White,
+                    buttonSize = 36.dp,
+                    iconSize = 20.dp,
+                    onInteraction = resetControlsAutoHide,
+                )
+                ControlIconTipButton(
+                    iconRes = if (state.isPlaying)
+                        R.drawable.ic_player_pause
+                    else R.drawable.ic_player_play,
+                    description = if (state.isPlaying) "暂停" else "播放",
                     onClick = onTogglePlay,
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(
-                        painterResource(
-                            if (state.isPlaying) R.drawable.ic_player_pause
-                            else R.drawable.ic_player_play),
-                        contentDescription =
-                            if (state.isPlaying) "暂停" else "播放",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                IconButton(
+                    tint = Color.White,
+                    buttonSize = 36.dp,
+                    iconSize = 22.dp,
+                    onInteraction = resetControlsAutoHide,
+                )
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_player_next,
+                    description = "下一支",
                     onClick = onPlayNextMv,
                     enabled = queueIndex >= 0 &&
                         queueIndex < queueSize - 1,
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_player_next),
-                        contentDescription = "下一支 MV",
-                        tint = Color.White.copy(
-                            alpha = if (queueIndex >= 0 &&
-                                queueIndex < queueSize - 1) 1f
-                                else 0.35f),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                    tint = Color.White,
+                    buttonSize = 36.dp,
+                    iconSize = 20.dp,
+                    onInteraction = resetControlsAutoHide,
+                )
                 Text(
                     formatMs(state.positionMs),
                     color = Color.White,
@@ -583,14 +676,15 @@ private fun MvDetailVideoArea(
                         (state.positionMs.toFloat() / state.durationMs)
                             .coerceIn(0f, 1f) else 0f,
                     onValueChange = { fraction ->
+                        resetControlsAutoHide()
                         if (state.durationMs > 0)
                             onSeek((fraction * state.durationMs).toLong())
                     },
+                    onValueChangeFinished = resetControlsAutoHide,
                     modifier = Modifier.weight(1f),
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
-                        activeTrackColor =
-                            LocalMusicFusionTokens.current.primary,
+                        activeTrackColor = Color.White,
                         inactiveTrackColor =
                             Color.White.copy(alpha = 0.35f),
                     ),
@@ -605,68 +699,93 @@ private fun MvDetailVideoArea(
     }
 }
 
-/** fix249 MV ±10 秒按钮：方向箭头圈 + 10 字叠加。 */
+/**
+ * fix251 小修 MV 倍速移播放内容区：精简文字胶囊保留，
+ * 点按循环档位，上方 3 秒提示当前倍速；详情/全屏共用。
+ */
 @Composable
-internal fun MvSeek10Button(forward: Boolean, onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.size(52.dp)
-            .background(
-                Color.Black.copy(alpha = 0.35f),
-                RoundedCornerShape(50),
-            ),
+internal fun MvSpeedButton(
+    speed: Float,
+    onCycleSpeed: () -> Unit,
+    onInteraction: () -> Unit = {},
+) {
+    val label = "${speed}x".replace(".0x", "x")
+    ControlIconTipButton(
+        description = "倍速",
+        tipText = "倍速 $label",
+        onClick = onCycleSpeed,
+        tint = Color.White,
+        buttonSize = 44.dp,
+        onInteraction = onInteraction,
+        backgroundColor = Color.Black.copy(alpha = 0.35f),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painterResource(
-                    if (forward) R.drawable.ic_seek_forward_10
-                    else R.drawable.ic_seek_back_10),
-                contentDescription =
-                    if (forward) "前进10秒" else "后退10秒",
-                tint = Color.White,
-                modifier = Modifier.size(30.dp),
-            )
-            Text(
-                "10",
-                color = Color.White,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
+        Text(
+            label,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
     }
 }
 
-/** fix249 MV 睡眠定时按钮（详情/全屏共用，同听歌状态源）。 */
+/** fix249 MV ±10 秒按钮；fix251 小修 图标+3秒提示。 */
+@Composable
+internal fun MvSeek10Button(
+    forward: Boolean,
+    onInteraction: () -> Unit = {},
+    onClick: () -> Unit,
+) {
+    ControlIconTipButton(
+        iconRes = if (forward) R.drawable.ic_seek_forward_10
+            else R.drawable.ic_seek_back_10,
+        description = if (forward) "前进10秒" else "后退10秒",
+        onClick = onClick,
+        tint = Color.White,
+        buttonSize = 52.dp,
+        iconSize = 30.dp,
+        onInteraction = onInteraction,
+        backgroundColor = Color.Black.copy(alpha = 0.35f),
+        centerOverlayText = "10",
+    )
+}
+
+/** fix249 MV 睡眠定时按钮；fix251 小修 图标+3秒提示。 */
 @Composable
 internal fun MvSleepTimerButton(
     remainingMinutes: Int?,
     setMinutes: Int?,
     onSleepTimer: (Int?) -> Unit,
     tint: Color,
+    onInteraction: () -> Unit = {},
+    onMenuOpenChange: (Boolean) -> Unit = {},
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(
-            onClick = { open = true },
-            modifier = Modifier.size(36.dp),
+        ControlIconTipButton(
+            iconRes = R.drawable.ic_sleep_alarm,
+            description = "睡眠定时",
+            tipText = remainingMinutes?.let {
+                "睡眠定时 ${it}分"
+            } ?: "睡眠定时",
+            onClick = {
+                open = true
+                onMenuOpenChange(true)
+            },
+            tint = tint,
+            buttonSize = 44.dp,
+            iconSize = 20.dp,
+            onInteraction = onInteraction,
+            badgeText = remainingMinutes?.let { "${it}分" },
+        )
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = {
+                open = false
+                onMenuOpenChange(false)
+                onInteraction()
+            },
         ) {
-            Icon(
-                painterResource(R.drawable.ic_sleep_alarm),
-                contentDescription = "睡眠定时",
-                tint = if (remainingMinutes != null)
-                    LocalMusicFusionTokens.current.primary else tint,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        if (remainingMinutes != null) {
-            Text(
-                "${remainingMinutes}分",
-                color = tint,
-                fontSize = 10.sp,
-                modifier = Modifier.align(Alignment.BottomEnd),
-            )
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             listOf(15, 30, 45, 60, 90).forEach { minutes ->
                 DropdownMenuItem(
                     text = {
@@ -676,6 +795,8 @@ internal fun MvSleepTimerButton(
                     },
                     onClick = {
                         open = false
+                        onMenuOpenChange(false)
+                        onInteraction()
                         onSleepTimer(minutes)
                     },
                 )
@@ -688,6 +809,8 @@ internal fun MvSleepTimerButton(
                 },
                 onClick = {
                     open = false
+                    onMenuOpenChange(false)
+                    onInteraction()
                     onSleepTimer(null)
                 },
             )
@@ -696,7 +819,7 @@ internal fun MvSleepTimerButton(
 }
 
 /**
- * fix247 MV 详情动作区两行：上行画质/倍速/桌面歌词/歌词校准，
+ * fix247 MV 详情动作区两行：上行画质/总设置/桌面歌词/歌词校准，
  * 下行收藏爱心/下载/分享（图标，下载不再占文字位）。
  * 动作行按钮一次出齐，单画质/不可下载/不可收藏置灰不后补。
  */
@@ -705,7 +828,8 @@ private fun MvDetailActionRow(
     state: PlayerUiState,
     detail: MvDetailUiState,
     onSelectQuality: (String) -> Unit,
-    onCycleSpeed: () -> Unit,
+    customizeOpen: Boolean = false,
+    onToggleCustomize: () -> Unit = {},
     onDownloadMv: (local: Boolean) -> Unit,
     onToggleFavorite: () -> Unit,
     onMvLyricOffsetAdjust: (Long) -> Unit = {},
@@ -718,7 +842,7 @@ private fun MvDetailActionRow(
     var downloadMenuOpen by remember { mutableStateOf(false) }
     var calibrationOpen by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
-    // 上行：画质/倍速/桌面歌词/歌词校准
+    // 上行：画质/总设置（倍速原位置）/桌面歌词/歌词校准
     Row(
         modifier = Modifier.fillMaxWidth()
             .padding(top = tokens.itemSpacing),
@@ -732,14 +856,15 @@ private fun MvDetailActionRow(
                 enabled = detail.qualities.size > 1 &&
                     !detail.switchingQuality,
             ) {
+                // fix251 胶囊简化描述，下拉具体分辨率
                 Text(
                     if (detail.switchingQuality) "切换中"
-                    else "画质 ${
-                        (detail.currentQuality
-                            ?: detail.qualities.firstOrNull())
-                            ?.let { detail.qualityLabelOf(it) }
-                            ?: ""
-                    }".trim(),
+                    else (detail.currentQuality
+                        ?: detail.qualities.firstOrNull())
+                        ?.let {
+                            com.musicfusion.app.plugin
+                                .mvQualityShortLabel(it) + " ▾"
+                        } ?: "画质",
                     fontSize = tokens.bodySize,
                     color = if (detail.qualities.size > 1)
                         tokens.onSurface
@@ -766,47 +891,48 @@ private fun MvDetailActionRow(
                 }
             }
         }
-        TextButton(onClick = onCycleSpeed) {
-            Text(
-                "倍速 ${detail.speed}x".replace(".0x", "x"),
-                fontSize = tokens.bodySize, color = tokens.onSurface,
-            )
-        }
+        // fix251 小修 总设置放倍速原位置，倍速移播放内容区
+        ControlIconTipButton(
+            iconRes = R.drawable.ic_visualizer,
+            description = "播放界面功能开关",
+            onClick = onToggleCustomize,
+            tint = tokens.onSurface,
+        )
         // fix247 桌面歌词开关：同播放胶囊 LRC 图标口径
         // （开主色无删除线；关灰色加水平删除线），同状态源
-        IconButton(onClick = onToggleDesktopLyric) {
+        // fix251 小修 桌面歌词图标+3秒提示（开/关状态文案）
+        ControlIconTipButton(
+            description = "桌面歌词",
+            tipText = if (desktopLyricOn) "桌面歌词已关闭"
+                else "桌面歌词已开启",
+            onClick = onToggleDesktopLyric,
+            tint = tokens.onSurface,
+        ) {
             Box(contentAlignment = Alignment.Center) {
                 Text(
                     "LRC",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.5.sp,
-                    color = if (desktopLyricOn) tokens.primary
-                        else tokens.onSurfaceMuted,
+                    color = tokens.onSurface,
                 )
                 if (!desktopLyricOn) {
                     Box(
                         Modifier.width(30.dp)
                             .height(1.5.dp)
                             .align(Alignment.Center)
-                            .background(tokens.onSurfaceMuted),
+                            .background(tokens.onSurface),
                     )
                 }
             }
         }
-        // fix239 歌词校准入口
-        TextButton(
+        // fix239 歌词校准入口；fix251 图标+3秒提示
+        ControlIconTipButton(
+            iconRes = R.drawable.ic_lyric_adjust,
+            description = "歌词校准",
             onClick = { calibrationOpen = !calibrationOpen },
-            contentPadding = PaddingValues(horizontal = 8.dp),
-        ) {
-            Text(
-                "歌词校准",
-                fontSize = tokens.bodySize,
-                color = if (calibrationOpen) tokens.primary
-                    else tokens.onSurface,
-                maxLines = 1,
-            )
-        }
+            tint = tokens.onSurface,
+        )
     }
     // 下行图标：收藏爱心/下载/分享
     Row(
@@ -815,36 +941,25 @@ private fun MvDetailActionRow(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(
+        ControlIconTipButton(
+            iconRes = if (state.favorite)
+                R.drawable.ic_player_favorite_filled
+            else R.drawable.ic_player_favorite,
+            description = "收藏",
+            tipText = if (state.favorite) "已取消收藏" else "已收藏",
             onClick = onToggleFavorite,
             enabled = detail.canFavorite,
-        ) {
-            Icon(
-                painterResource(
-                    if (state.favorite)
-                        R.drawable.ic_player_favorite_filled
-                    else R.drawable.ic_player_favorite),
-                contentDescription = "收藏",
-                tint = if (state.favorite) tokens.primary
-                    else tokens.onSurface,
-                modifier = Modifier.size(24.dp),
-            )
-        }
+            tint = tokens.onSurface,
+        )
         // fix247 下载 MV 改下载图标，下拉选去向口径不变
         Box {
-            IconButton(
+            ControlIconTipButton(
+                iconRes = R.drawable.ic_player_download,
+                description = "下载 MV",
                 onClick = { downloadMenuOpen = true },
                 enabled = detail.canDownload,
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_player_download),
-                    contentDescription = "下载 MV",
-                    tint = if (detail.canDownload)
-                        tokens.onSurface
-                    else tokens.onSurfaceMuted,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+                tint = tokens.onSurface,
+            )
             DropdownMenu(
                 expanded = downloadMenuOpen,
                 onDismissRequest = { downloadMenuOpen = false },
@@ -864,37 +979,6 @@ private fun MvDetailActionRow(
                     },
                 )
             }
-        }
-        // fix192 分享按钮：系统分享面板发歌名/歌手/来源
-        val shareContext = androidx.compose.ui.platform
-            .LocalContext.current
-        IconButton(onClick = {
-            val text = listOf(
-                detail.title.ifBlank { state.title },
-                detail.artistText,
-                detail.pluginName.takeIf { it.isNotBlank() }
-                    ?.let { "来源：$it" },
-                detail.shareUrl?.takeIf { it.isNotBlank() }
-                    ?.let { "播放链接：$it" },
-                "——来自五音不全",
-            ).filter { !it.isNullOrBlank() }.joinToString("\n")
-            val intent = android.content.Intent(
-                android.content.Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(android.content.Intent.EXTRA_TEXT, text)
-            }
-            runCatching {
-                shareContext.startActivity(
-                    android.content.Intent.createChooser(
-                        intent, "分享 MV"))
-            }
-        }) {
-            Icon(
-                painterResource(R.drawable.ic_share),
-                contentDescription = "分享",
-                tint = tokens.onSurface,
-                modifier = Modifier.size(24.dp),
-            )
         }
     }
     if (calibrationOpen) {

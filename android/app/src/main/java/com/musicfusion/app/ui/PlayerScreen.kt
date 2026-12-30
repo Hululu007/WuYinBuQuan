@@ -363,6 +363,9 @@ fun PlayerScreen(
     val effective = playerStyle.resolve(themeStyle)
     // 两个播放界面：带封面的播放详情页 / 点歌词进入的全屏歌词页
     var lyricFullscreen by rememberSaveable { mutableStateOf(false) }
+    // fix251 小修 MV 详情/全屏右上总设置与听歌详情共用
+    // 同一播放界面功能开关面板（背景/跟随/特效/进度条）。
+    var mvCustomizeOpen by rememberSaveable { mutableStateOf(false) }
     MusicFusionTheme(
         style = effective, mode = themeMode, customAccent = customAccent,
         drawBackground = true,
@@ -371,6 +374,7 @@ fun PlayerScreen(
         val tokens = LocalMusicFusionTokens.current
         // fix94 MV影院纯净全屏优先；退出回 MV详情，进度声音不断
         if (state.mvState.mode == MvMode.MV_THEATRE && mvPlayer != null) {
+            Box(modifier = Modifier.fillMaxSize()) {
             MvTheatreScreen(
                 state = state, mvState = state.mvState, mvPlayer = mvPlayer,
                 onExitTheatre = onExitTheatre,
@@ -387,7 +391,21 @@ fun PlayerScreen(
                     sleepTimerRemainingMinutes,
                 sleepTimerSetMinutes = sleepTimerSetMinutes,
                 onSleepTimer = onSleepTimer,
+                onOpenCustomize = { mvCustomizeOpen = true },
+                onCycleSpeed = onCycleMvSpeed,
             )
+            if (mvCustomizeOpen) CustomizeOverlay(
+                tokens, state, appearance, visualizerEnabled,
+                visualizerParams, playerControlSettings,
+                onCoverStyleChange, onCoverFxChange,
+                onLyricEffectChange, onVisualizerEffectChange,
+                onPlayerControlSettingsChange,
+                dynamicBackgroundEnabled, onDynamicBackgroundChange,
+                coverFollowGlobal, coverFollowPlayer,
+                onCoverFollowGlobalChange, onCoverFollowPlayerChange,
+                onClose = { mvCustomizeOpen = false },
+            )
+            }
             return@MusicFusionTheme
         }
         // fix94 MV详情页：视频区固定 + 信息/推荐滚动
@@ -419,6 +437,10 @@ fun PlayerScreen(
                     onSleepTimer = onSleepTimer,
                     onOpenLyricSearch = onOpenLyricSearch,
                     onUploadLyric = onUploadLyric,
+                    customizeOpen = mvCustomizeOpen,
+                    onToggleCustomize = {
+                        mvCustomizeOpen = !mvCustomizeOpen
+                    },
                 )
                 // fix249 MV 未匹配手动歌词搜索弹层（MV 分支
                 // 提前 return，弹层须在此渲染）
@@ -430,6 +452,19 @@ fun PlayerScreen(
                         onClose = onCloseLyricSearch,
                     )
                 }
+                if (mvCustomizeOpen) CustomizeOverlay(
+                    tokens, state, appearance, visualizerEnabled,
+                    visualizerParams, playerControlSettings,
+                    onCoverStyleChange, onCoverFxChange,
+                    onLyricEffectChange, onVisualizerEffectChange,
+                    onPlayerControlSettingsChange,
+                    dynamicBackgroundEnabled,
+                    onDynamicBackgroundChange,
+                    coverFollowGlobal, coverFollowPlayer,
+                    onCoverFollowGlobalChange,
+                    onCoverFollowPlayerChange,
+                    onClose = { mvCustomizeOpen = false },
+                )
             }
             return@MusicFusionTheme
         }
@@ -1310,14 +1345,17 @@ private fun LyricOffsetPanel(
             "歌词后退 ${"%.1f".format(-offsetSec)} 秒（延后显示）"
         else -> "偏移 0.0 秒（与歌声同步）"
     }
+    // fix251 面板背景随主题 surface 与页面搭配（旧 dialogSurface
+    // 深底在浅/取色背景上突兀），宽度收窄给歌词让位
     Column(
-        modifier = Modifier.width(148.dp).fillMaxSize()
+        modifier = Modifier.width(132.dp).fillMaxSize()
             .padding(start = 8.dp)
             .verticalScroll(rememberScrollState())
-            .clip(RoundedCornerShape(12.dp))
-            .background(tokens.dialogSurface, RoundedCornerShape(12.dp))
-            .border(1.dp, tokens.outline, RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .clip(RoundedCornerShape(16.dp))
+            .background(tokens.surface, RoundedCornerShape(16.dp))
+            .border(1.dp, tokens.outline.copy(alpha = 0.5f),
+                RoundedCornerShape(16.dp))
+            .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1340,40 +1378,62 @@ private fun LyricOffsetPanel(
                 fontSize = tokens.captionSize, color = tokens.primary,
             )
         }
-        Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // fix251 步进一行三等分不错行（旧竖排三 chip 占位错行）
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            listOf(500L to "0.5秒", 1_000L to "1秒", 5_000L to "5秒")
+            listOf(500L to "0.5", 1_000L to "1", 5_000L to "5")
                 .forEach { (ms, label) ->
                     FilterChip(
                         selected = stepMs == ms,
                         onClick = { stepMs = ms },
                         enabled = hasLyric,
-                        label = { Text(label) },
+                        label = { Text("${label}秒", maxLines = 1) },
+                        modifier = Modifier.weight(1f),
                     )
                 }
         }
+        // fix251 方向/重置/保存全图标+点按上方3秒提示；
         // 竖排方向与歌词进度一致：后退（上）→ 前进（下）
-        OutlinedButton(
-            onClick = { onAdjust(-stepMs) }, enabled = hasLyric,
+        ControlIconTipButton(
+            iconRes = R.drawable.ic_lyric_up,
+            description = "歌词后退",
+            tipText = "歌词后退（延后显示）",
+            onClick = { onAdjust(-stepMs) },
+            enabled = hasLyric,
+            tint = tokens.onSurface,
+            buttonSize = 52.dp, iconSize = 28.dp,
+        )
+        ControlIconTipButton(
+            iconRes = R.drawable.ic_lyric_down,
+            description = "歌词前进",
+            tipText = "歌词前进（提前显示）",
+            onClick = { onAdjust(stepMs) },
+            enabled = hasLyric,
+            tint = tokens.onSurface,
+            buttonSize = 52.dp, iconSize = 28.dp,
+        )
+        Row(
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("歌词后退 ↑") }
-        OutlinedButton(
-            onClick = { onAdjust(stepMs) }, enabled = hasLyric,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("歌词前进 ↓") }
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onReset, enabled = hasLyric) {
-                Text("重置为 0")
-            }
-            Button(onClick = onSave, enabled = hasLyric && dirty) {
-                Text("保存生效")
-            }
+            ControlIconTipButton(
+                iconRes = R.drawable.ic_lyric_reset,
+                description = "重置为 0",
+                onClick = onReset,
+                enabled = hasLyric,
+                tint = tokens.onSurfaceMuted,
+            )
+            ControlIconTipButton(
+                iconRes = R.drawable.ic_lyric_save,
+                description = "保存生效",
+                tipText = if (dirty) "保存生效" else "已保存",
+                onClick = onSave,
+                enabled = hasLyric && dirty,
+                tint = tokens.primary,
+            )
         }
     }
 }
@@ -3438,7 +3498,7 @@ internal fun PlayerTopBar(
     onCollapse: () -> Unit,
     onPlayModeSelected: (PlayMode) -> Unit,
     onToggleCustomize: () -> Unit = {},
-    /** fix94 MV详情顶栏不显示界面自定义（听歌详情专属）。 */
+    /** fix251 MV详情顶栏同显播放界面功能开关总设置。 */
     showCustomize: Boolean = true,
     /** fix98 面板打开时图标显示选中色，再点一次退出。 */
     customizeOpen: Boolean = false,
@@ -3519,7 +3579,13 @@ internal fun PlayerTopBar(
         }
         // fix75 可视化按钮在顶部「K歌」标签最右侧，点开
         // 「可视化特效自定义」面板（藏封面/歌词特效/进度条）
-        if (showCustomize) IconButton(onClick = onToggleCustomize) {
+        if (showCustomize) ControlIconTipButton(
+            description = "播放界面功能开关",
+            onClick = onToggleCustomize,
+            tint = if (customizeOpen) tokens.primary else content,
+            buttonSize = 48.dp,
+            iconSize = 34.dp,
+        ) {
             // fix225 图标边缘加圆形唱片：黑胶圆环+纹路随图标
             // 同角度转动，一眼看出是唱片在转；图标本体不变
             Box(
@@ -3550,7 +3616,7 @@ internal fun PlayerTopBar(
                 }
                 Icon(
                     painterResource(R.drawable.ic_visualizer),
-                    contentDescription = "可视化特效自定义",
+                    contentDescription = "播放界面功能开关",
                     tint = if (customizeOpen) tokens.primary
                         else content,
                     modifier = Modifier.size(18.dp),
@@ -4099,8 +4165,8 @@ private fun BoxScope.ControlHintOverlay(
         "order", "play" -> 0f
         "download" -> 0.4f
         "queue" -> 0.8f
-        "prev" -> -0.66f
-        "next" -> 0.66f
+        "prev" -> -0.4f
+        "next" -> 0.4f
         else -> 0f
     }
     // 距控制区底边：播放行64dp；操作行在其上
@@ -4638,6 +4704,12 @@ private fun PlayerControls(
                     compact = true,
                 )
             }
+            // fix251 五等分格与上行五图标同列对齐，
+            // 上下首与播放拉开距离（旧紧贴播放易误触）
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
             IconButton(
                 onClick = {
                     showControlHint("prev", "上一首")
@@ -4652,6 +4724,11 @@ private fun PlayerControls(
                     modifier = Modifier.size(32.dp),
                 )
             }
+            }
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
             IconButton(
                 onClick = {
                     showControlHint("play", if (state.isPlaying) "暂停" else "播放")
@@ -4671,6 +4748,11 @@ private fun PlayerControls(
                     modifier = Modifier.size(40.dp),
                 )
             }
+            }
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
             IconButton(
                 onClick = {
                     showControlHint("next", "下一首")
@@ -4684,6 +4766,7 @@ private fun PlayerControls(
                     tint = content,
                     modifier = Modifier.size(32.dp),
                 )
+            }
             }
             Box(
                 modifier = Modifier.weight(1f),

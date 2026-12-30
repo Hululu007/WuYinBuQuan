@@ -223,8 +223,10 @@ fun KaraokeScreen(
     onUploadRecording: () -> Unit = {},
     onStartHostRoom: () -> Unit = {},
     onStopHostRoom: () -> Unit = {},
-    /** fix144 独立K歌全屏返回听歌（宿主决定落点）。 */
+    /** fix144 独立K歌全屏返回来源详情（宿主决定落点）。 */
     onBackToMusic: () -> Unit = {},
+    /** fix251 返回文案随来源：MV 进显返回 MV 详情。 */
+    backLabel: String = "返回听歌",
     /** fix144 false=底部点歌页，true=独立K歌全屏开唱控制。 */
     fullscreen: Boolean = false,
     onEnterFullscreen: () -> Unit = {},
@@ -249,7 +251,7 @@ fun KaraokeScreen(
             if (fullscreen) {
                 // fix144 独立全屏才有返回听歌；底部点歌页不放
                 TextButton(onClick = onBackToMusic) {
-                    Text("‹ 返回听歌", fontSize = tokens.bodySize)
+                    Text("‹ $backLabel", fontSize = tokens.bodySize)
                 }
             } else {
             // 六页统一页眉（fix37）：底部页只点歌

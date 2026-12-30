@@ -114,6 +114,12 @@ class KaraokeViewModel(
 
     /** AppContainer 装配注入（onEnded -> advance，onError -> message）。 */
     var karaokePlayer: KaraokePlayer? = null
+    /**
+     * fix251 小修 K歌会话优先级最高：伴奏真正起播/恢复前
+     * 通知宿主暂停保留的 MV、听歌与电台，防叠播。MV 详情/
+     * 队列只暂停保留，返回来源仍可手动继续。
+     */
+    var onAccompanimentPlaybackStarted: () -> Unit = {}
     var micCapture: MicCapture? = null
     var karaokeRecorder: KaraokeRecorder? = null
     /** 手机无线麦 host 本体（AppContainer 装配注入）。 */
@@ -598,6 +604,7 @@ class KaraokeViewModel(
                 _state.update { it.copy(isPlayingAccompaniment = false) }
             }
             accompanimentStartedForId != null -> {
+                onAccompanimentPlaybackStarted()
                 player.play()
                 _state.update { it.copy(isPlayingAccompaniment = true) }
             }
@@ -612,6 +619,18 @@ class KaraokeViewModel(
                     it.copy(message = "暂无已选伴奏候选，等待搜索完成或换一首")
                 }
             else -> startSelectedAccompaniment()
+        }
+    }
+
+    /**
+     * fix251 小修 听歌/MV 明确恢复播放时暂停伴奏，避免返回
+     * 保留的 MV 详情后点播放与 K歌叠播；队列与进度保留。
+     */
+    fun pauseAccompanimentForTakeover() {
+        val player = karaokePlayer ?: return
+        if (player.playWhenReady || _state.value.isPlayingAccompaniment) {
+            player.pause()
+            _state.update { it.copy(isPlayingAccompaniment = false) }
         }
     }
 
@@ -883,6 +902,9 @@ class KaraokeViewModel(
                 return@launch
             }
             resetScoring()
+            // fix251 小修 取链成功即将出声，先暂停保留 MV 等
+            // 其他会话；加载失败也只停在暂停态，不会叠播。
+            onAccompanimentPlaybackStarted()
             val loaded = runCatching {
                 player.load(
                     result = result,

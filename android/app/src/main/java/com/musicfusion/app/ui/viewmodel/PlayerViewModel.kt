@@ -1691,9 +1691,8 @@ class PlayerViewModel(
     fun prepareKaraokeFromMv(): MvKaraokeSeed? {
         // fix249 MV 详情/影院/背景任一形态切 K歌都带当前 MV
         // 曲目：旧口径只直播（mvDirect）走种子，听歌候选进的
-        // MV 详情落到上一首暂停曲；且只 pause 不退出，MV 播完
-        // 自动下一支与伴奏叠播。现捕获种子后停 MV 并退出
-        // MV 队列（exitMv stop+清队列），不再播下一支。
+        // MV 详情落到上一首暂停曲。现捕获种子后暂停 MV
+        // 保留详情/队列（fix251 返回来源），不自动下一支。
         if (_state.value.mvState.mode == MvMode.AUDIO) {
             return null
         }
@@ -1709,7 +1708,11 @@ class PlayerViewModel(
         if (seed.title.isBlank()) return null
         mvSwitchJob?.cancel()
         mvSwitchJob = null
-        exitMv(resumeSong = false)
+        // fix251 只暂停保留 MV 详情/队列/位置：K歌返回回来源
+        // MV 详情同位置（旧 exitMv 清详情只能回听歌，用户
+        // 纠正从哪跳回哪）。暂停态不会播完自动下一支，
+        // 不与伴奏叠播；返回后用户点播放继续。
+        mvPlayer?.pause()
         queue.pause()
         _state.update { it.copy(isPlaying = false) }
         return seed

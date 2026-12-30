@@ -5,11 +5,11 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.70"') && b.includes('?: 570000'), 'version 0.5.70');
-ok(s.includes('"0.5.70"') && s.includes('"fix250"'), 'server fix248');
+ok(b.includes('?: "0.5.71"') && b.includes('?: 571000'), 'version 0.5.71');
+ok(s.includes('"0.5.71"') && s.includes('"fix251"'), 'server fix248');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 38') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 28, 107)'),
+ok(mile.includes('TOTAL_DONE = 39') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 29, 107)'),
    'counts 38/175 28/107');
 
 const player = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
@@ -61,7 +61,7 @@ ok(vm.includes('退出 MV 恢复用户听歌倍速'), 'mv exit restores speed');
 // 阻断小修1 五钮等宽居中 + 胶囊去实际小字
 const fiveRow = player.slice(rowStart,
   player.indexOf('ControlHintOverlay(', rowStart));
-ok((fiveRow.match(/Modifier\.weight\(1f\)/g) || []).length === 2 &&
+ok((fiveRow.match(/Modifier\.weight\(1f\)/g) || []).length === 5 &&
    !fiveRow.includes('118.dp') && !fiveRow.includes('82.dp'),
    'five row equal weight boxes narrowed');
 ok((fiveRow.match(/Modifier\.size\(44\.dp\)/g) || []).length === 2,
@@ -84,14 +84,13 @@ ok(gapTest.includes('普通行endMs等于下一句开始也判间奏空档') &&
 // 追加 MV 详情两行：画质/倍速/桌面歌词/歌词校准；爱心/下载/分享
 const mv = r('android/app/src/main/java/com/musicfusion/app/ui/MvDetailScreen.kt');
 const mvRow = mv.slice(mv.indexOf('private fun MvDetailActionRow'));
-const mvOrder = ['"画质 ', '"倍速 ', 'IconButton(onClick = onToggleDesktopLyric)',
-  '"歌词校准"', 'ic_player_favorite', 'ic_player_download',
-  'ic_share'].map(s => mvRow.indexOf(s));
+const mvOrder = ['mvQualityShortLabel', 'ic_visualizer', 'description = "桌面歌词"',
+  'ic_lyric_adjust', 'ic_player_favorite', 'ic_player_download'].map(s => mvRow.indexOf(s));
 ok(mvOrder.every((v, i) => v >= 0 &&
   (i === 0 || v > mvOrder[i - 1])),
-  'mv action order quality speed lrc calibration fav download share');
+  'mv action order quality settings lrc calibration fav download share');
 ok(mvRow.includes('"LRC"') &&
-   mvRow.includes('contentDescription = "下载 MV"') &&
+   mvRow.includes('description = "下载 MV"') &&
    !mvRow.includes('Text(\n                        "下载 MV"') &&
    mvRow.includes('下载到本地（离线）') &&
    mvRow.includes('下载到 NAS 服务器'),
@@ -120,8 +119,8 @@ ok(chan.includes('onPlayCandidate(candidate, state.candidates)') &&
 const mvPlayer = r('android/app/src/main/java/com/musicfusion/app/player/MvPlayer.kt');
 ok(mvPlayer.includes('Player.STATE_ENDED) onEnded()'),
    'mv ended callback');
-const mvOrder2 = ['"上一支 MV"', '"暂停" else "播放"',
-  '"下一支 MV"'].map(s => mv.indexOf(s));
+const mvOrder2 = ['"上一支"', '"暂停" else "播放"',
+  '"下一支"'].map(s => mv.indexOf(s));
 ok(mvOrder2.every((v, i) => v >= 0 &&
   (i === 0 || v > mvOrder2[i - 1])),
   'prev next around play pause in progress row');

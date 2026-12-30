@@ -525,6 +525,9 @@ class AppContainer(context: Context) {
             // 歌曲/MV 开始播放：停电台直播与录制回放，电台睡眠
             // 定时剩余时长转移到歌曲侧（互斥，见 PlayerViewModel）
             onPlaybackStarted = {
+                // fix251 小修 听歌/MV 恢复接管时暂停 K歌伴奏，
+                // 与伴奏起播暂停 MV 互为防叠播闸门。
+                karaokeViewModel.pauseAccompanimentForTakeover()
                 // fix203 转移保留原设定分钟数+截止时刻，
                 // 设置页/歌词按钮同源显示不混显剩余
                 val radioTimer = radioPlayer.sleepTimer.value
@@ -566,6 +569,16 @@ class AppContainer(context: Context) {
                     else syncManager.putNasLyrics(recordingId, linesJson)
             },
         )
+        // fix251 小修 K歌伴奏起播优先级高于保留 MV：暂停
+        // MV/听歌（详情队列保留）并停电台，防三路叠播。
+        karaokeViewModel.onAccompanimentPlaybackStarted = {
+            playerViewModel.pause()
+            if (radioPlayer.playing.value != null ||
+                radioPlayer.playingRecordingId.value != null
+            ) {
+                radioPlayer.stop()
+            }
+        }
         // fix155 插件恢复与服务端配置并行：旧口径串行等下载回收/
         // 服务端/NAS 健康检查全完才恢复插件，开屏缓冲被无关
         // 初始化拉长；插件先行、发现页三段后台加载
