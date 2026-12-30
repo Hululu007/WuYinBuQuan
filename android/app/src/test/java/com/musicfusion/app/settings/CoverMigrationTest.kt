@@ -62,11 +62,11 @@ class CoverMigrationTest {
     @Test
     fun `fix248特效只增不减与排序`() {
         // 原六特效全保留+追加海浪翻滚共 7 个，不限 6 个；
-        // 音响振动优先在前，其余原相对序
+        // 音响振动优先在前，fix249 小修「无」放最后一项
         assertEquals(
             listOf(
-                "音响振动", "无", "光晕", "水波粼粼",
-                "频谱条", "粒子", "海浪翻滚",
+                "音响振动", "光晕", "水波粼粼",
+                "频谱条", "粒子", "海浪翻滚", "无",
             ),
             CoverFx.entries.map { it.label })
         for (name in listOf(

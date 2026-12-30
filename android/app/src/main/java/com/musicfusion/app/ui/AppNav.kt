@@ -115,10 +115,29 @@ enum class Tab(val label: String, val iconRes: Int) {
 @Composable
 fun AppNav(container: AppContainer) {
     val themeSettings by container.themeStore.state.collectAsState()
+    // fix249 封面取色上提顶层：全界面主题跟随当前曲封面，
+    // 播放页/可视化共用同一结果（缓存层去重）
+    val topPlayerState by container.playerViewModel.state.collectAsState()
+    var coverPalette by remember {
+        mutableStateOf<com.musicfusion.app.ui.theme.CoverPalette?>(null)
+    }
+    LaunchedEffect(topPlayerState.title, topPlayerState.artistText,
+        topPlayerState.coverSource) {
+        val palette = container.coverPaletteExtractor.extract(
+            key = topPlayerState.title + "|" +
+                topPlayerState.artistText + "|" +
+                topPlayerState.coverSource.model + "|" +
+                topPlayerState.coverSource.isLocalAudioFile + "|" +
+                topPlayerState.coverSource.headers.isNotEmpty(),
+            source = topPlayerState.coverSource,
+        )
+        if (isActive) coverPalette = palette
+    }
     MusicFusionTheme(
         style = themeSettings.themeStyle, mode = themeSettings.themeMode,
         customAccent = themeSettings.customAccent,
         drawBackground = true,
+        coverPalette = coverPalette,
     ) {
     val tokens = LocalMusicFusionTokens.current
         val view = LocalView.current
@@ -138,7 +157,7 @@ fun AppNav(container: AppContainer) {
         Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
             Box(modifier = Modifier.fillMaxSize()) {
                 // 主界面在开屏后同步组装/预加载封面，揭开即就绪
-                AppNavContent(container, themeSettings)
+                AppNavContent(container, themeSettings, coverPalette)
                 // fix155 开屏品牌动态页缓冲：插件恢复+发现页三段
                 // 后台加载，就绪（最短1s、最长10s兜底）才揭开，
                 // 不再灰屏后进发现页转圈卡顿、下拉迟出
@@ -178,7 +197,11 @@ private data class PendingMvDownload(
 )
 
 @Composable
-private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings) {
+private fun AppNavContent(
+    container: AppContainer,
+    themeSettings: ThemeSettings,
+    coverPalette: com.musicfusion.app.ui.theme.CoverPalette? = null,
+) {
     var current by rememberSaveable { mutableStateOf(Tab.DISCOVER) }
     var playerExpanded by rememberSaveable { mutableStateOf(false) }
     /** fix138 播放列表弹层开关。 */
@@ -1666,25 +1689,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         onDispose { desktopLyricOverlay.hide() }
     }
 
-    // 封面取色：曲目/封面来源变化时提取（缓存层去重），失败回落令牌渐变
-    var coverPalette by remember {
-        mutableStateOf<com.musicfusion.app.ui.theme.CoverPalette?>(null)
-    }
-    LaunchedEffect(playerState.title, playerState.artistText,
-        playerState.coverSource) {
-        val palette = container.coverPaletteExtractor.extract(
-            // key 含歌手+来源形态：同名歌不同封面、连上服务端后
-            // 同 URL 带上鉴权头，都不能命中旧缓存（token 本身不入 key）
-            key = playerState.title + "|" + playerState.artistText + "|" +
-                playerState.coverSource.model + "|" +
-                playerState.coverSource.isLocalAudioFile + "|" +
-                playerState.coverSource.headers.isNotEmpty(),
-            source = playerState.coverSource,
-        )
-        // 取色内部 runCatching 可能吞掉取消，旧曲结果迟到时
-        // 不能覆盖新曲调色（isActive 守卫）
-        if (isActive) coverPalette = palette
-    }
+    // fix249 封面取色已上提 AppNav 顶层（全界面跟随）
 
     if (showNasConnect) {
         var nasUrl by remember { mutableStateOf(serverConfig?.serverUrl ?: "") }
@@ -1944,8 +1949,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             ?: container.playerViewModel
                                 .prepareKaraokeFromCurrentDetail()
                         if (seed != null) {
-                            container.karaokeViewModel.enqueue(
-                                null, seed.title, seed.artists,
+                            // fix249 带当前 MV 曲目并切为当前演唱
+                            container.karaokeViewModel.enterFromMv(
+                                seed.title, seed.artists,
                                 seed.durationMs)
                         } else {
                             container.playerViewModel.currentTrack()
@@ -2046,10 +2052,21 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            "播放列表（${queueTracks.size} 首）",
-                            modifier = Modifier.weight(1f),
-                        )
+                        // fix249 标题只显「播放列表」，统计换
+                        // 下一行「正在播放第 X 首 / 共 N 首」，
+                        // 不再被右上图标挤成两行
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("播放列表")
+                            Text(
+                                if (queueTracks.isEmpty())
+                                    "共 0 首"
+                                else "正在播放第 " +
+                                    "${queueIndex + 1} 首 / " +
+                                    "共 ${queueTracks.size} 首",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
                         IconButton(onClick = {
                             container.playerViewModel.cyclePlayOrder()
                         }) {
@@ -2183,6 +2200,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             style = themeSettings.playerStyle.resolve(themeSettings.themeStyle),
             mode = themeSettings.themeMode,
             customAccent = themeSettings.customAccent,
+            coverPalette = coverPalette,
         ) {
             MvCandidatePage(
                 state = mvPickerState,

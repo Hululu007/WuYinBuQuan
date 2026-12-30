@@ -240,17 +240,22 @@ class CoilCoverPaletteExtractor(private val context: Context) : CoverPaletteExtr
                 val vibrant = palette.vibrantSwatch?.rgb
                     ?: palette.lightVibrantSwatch?.rgb
                     ?: palette.darkVibrantSwatch?.rgb
-                // 白底/黑底封面 dominant 是背景色，舞台渐变会变灰/纯黑
-                // 且与歌曲氛围无关；此时优先 vibrant 作主色
+                // fix249 色相聚类合成基色驱动全界面沉浸调色：
+                // 过滤低饱和/过暗、色相差≤20°聚类、圆周加权平均；
+                // 灰封面回落预设色相。无色块才回落 vibrant/dominant。
+                val base = synthesizeCoverBase(
+                    palette.swatches.map {
+                        CoverSwatchSample(it.rgb, it.population)
+                    })
                 val dom = palette.dominantSwatch?.rgb
-                val dominant = when {
-                    dom == null -> vibrant
+                val dominant = base ?: when {
+                    dom == null -> vibrant?.let { Color(it) }
                     vibrant != null && isNearMono(dom) && !isNearMono(vibrant) ->
-                        vibrant
-                    else -> dom
+                        Color(vibrant)
+                    else -> Color(dom)
                 } ?: return@runCatching null
-                val accent = vibrant ?: dominant
-                CoverPalette(Color(dominant), Color(accent))
+                val accent = vibrant?.let { Color(it) } ?: dominant
+                CoverPalette(dominant, accent)
             }.getOrNull()
         }
     }

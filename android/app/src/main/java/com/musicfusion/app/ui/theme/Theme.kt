@@ -2,6 +2,8 @@ package com.musicfusion.app.ui.theme
 
 import androidx.compose.ui.draw.drawBehind
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -15,6 +17,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -441,6 +444,8 @@ fun MusicFusionTheme(
     customAccent: Long? = null,
     /** 全屏页绘制主题背景（含原型双光晕）；弹层包裹时关闭避免占满屏。 */
     drawBackground: Boolean = false,
+    /** fix249 封面取色全局跟随：非空时全界面渐变/表面色同色相派生。 */
+    coverPalette: CoverPalette? = null,
     content: @Composable () -> Unit,
 ) {
     val dark = when (mode) {
@@ -449,10 +454,56 @@ fun MusicFusionTheme(
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     val baseTokens = tokensFor(style, dark)
-    val tokens = customAccent?.let { argb ->
+    val accentTokens = customAccent?.let { argb ->
         val accent = Color(argb)
         baseTokens.copy(primary = accent, lyricActive = accent)
     } ?: baseTokens
+    // fix249 封面取色全局跟随：单色相驱动三段渐变+光晕，
+    // surface/card/底栏同色相派生（半透明卡片保留原 alpha），
+    // 切歌 700ms 颜色交叉淡入不跳变；无取色回落原令牌。
+    val immersive = coverPalette?.let {
+        immersivePaletteFrom(it.dominant, dark)
+    }
+    val animSpec = tween<Color>(700)
+    val bgTop by animateColorAsState(
+        immersive?.top ?: accentTokens.background, animSpec,
+        label = "coverBgTop")
+    val bgMid by animateColorAsState(
+        immersive?.mid ?: accentTokens.background, animSpec,
+        label = "coverBgMid")
+    val bgBottom by animateColorAsState(
+        immersive?.bottom ?: accentTokens.background, animSpec,
+        label = "coverBgBottom")
+    val glow by animateColorAsState(
+        immersive?.glow?.copy(alpha = if (dark) 0.55f else 0.40f)
+            ?: accentTokens.backgroundGlowTop, animSpec,
+        label = "coverGlow")
+    val surfaceColor by animateColorAsState(
+        immersive?.surface?.let {
+            if (accentTokens.surface.alpha < 1f)
+                it.copy(alpha = accentTokens.surface.alpha) else it
+        } ?: accentTokens.surface, animSpec, label = "coverSurface")
+    val cardColor by animateColorAsState(
+        immersive?.card?.let {
+            if (accentTokens.card.alpha < 1f)
+                it.copy(alpha = accentTokens.card.alpha) else it
+        } ?: accentTokens.card, animSpec, label = "coverCard")
+    val navColor by animateColorAsState(
+        immersive?.navigationBar
+            ?: accentTokens.navigationBar ?: accentTokens.surface,
+        animSpec, label = "coverNav")
+    val tokens = if (immersive == null) accentTokens
+    else accentTokens.copy(
+        background = bgMid,
+        surface = surfaceColor,
+        card = cardColor,
+        backgroundGlowTop = glow,
+        backgroundGlowBottom = glow.copy(alpha = glow.alpha * 0.7f),
+        navigationBar = navColor,
+        stageGradientStart = bgTop,
+        stageGradientMid = bgMid,
+        stageGradientEnd = bgBottom,
+    )
     val colorScheme = if (tokens.isDark) {
         darkColorScheme(
             primary = tokens.primary,
@@ -566,7 +617,16 @@ fun MusicFusionTheme(
             if (drawBackground) {
                 Box(
                     modifier = Modifier.fillMaxSize()
-                        .background(tokens.background),
+                        .background(
+                            if (immersive != null) Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0f to bgTop, 0.45f to bgMid,
+                                    1f to bgBottom,
+                                ),
+                            ) else Brush.verticalGradient(
+                                listOf(tokens.background,
+                                    tokens.background)),
+                        ),
                 ) {
                     if (tokens.backgroundGlowTop != Color.Transparent ||
                         tokens.backgroundGlowBottom != Color.Transparent

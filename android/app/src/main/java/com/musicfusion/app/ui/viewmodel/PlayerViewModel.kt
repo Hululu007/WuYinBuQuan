@@ -350,8 +350,29 @@ class PlayerViewModel(
                 sources = emptyList(),
             )
             // fix210 落盘缓存先查（同 MV 重进秒显桌面歌词）
-            val cacheKey = "mv:" + normalizeLyricTitle(title) +
-                "|" + artistText.trim()
+            val cacheKey = mvLyricCacheKey(title, artistText)
+            // fix249 手动绑定优先：用户搜/上传匹配过的 MV 歌词
+            // 直接复用，不被自动匹配覆盖
+            runCatching { lyricCache.getManual(cacheKey) }
+                .getOrNull()?.let { manual ->
+                    val manualLines = runCatching {
+                        parseLyricJson(manual.linesJson)
+                    }.getOrNull()
+                    if (!manualLines.isNullOrEmpty() && mvDirect &&
+                        _state.value.title == title) {
+                        _state.update {
+                            it.copy(
+                                lyricLines =
+                                    withPseudoWords(manualLines),
+                                lyricStatus =
+                                    com.musicfusion.app.ui
+                                        .LyricStatus.LOADED,
+                                lyricSourceLabel = manual.sourceLabel,
+                            )
+                        }
+                        return@launch
+                    }
+                }
             runCatching { lyricCache.getByKey(cacheKey) }
                 .getOrNull()?.let { cached ->
                     val cachedLines = runCatching {
@@ -796,6 +817,30 @@ class PlayerViewModel(
         mutableMapOf<String, Pair<LoadedPlugin, PluginTrack>>()
     private var lyricSearchJob: Job? = null
     private var lyricPickerGeneration = 0
+    /** fix249 MV 手动歌词目标（歌名/歌手）；非空时搜索/上传
+     * 绑定当前 MV 而非听歌当前曲，桌面歌词随 MV 进度滚动。 */
+    private var lyricPickerMvTitle: String? = null
+    private var lyricPickerMvArtist: String = ""
+
+    private fun mvLyricCacheKey(title: String, artist: String): String =
+        "mv:" + normalizeLyricTitle(title) + "|" + artist.trim()
+
+    private fun lyricPickerTrack(): MergedTrackUi? =
+        lyricPickerMvTitle?.let { title ->
+            MergedTrackUi(
+                title = title,
+                artists = listOf(lyricPickerMvArtist)
+                    .filter { it.isNotBlank() },
+                sources = emptyList(),
+                durationMs = _state.value.durationMs
+                    .takeIf { it > 0 },
+            )
+        } ?: current
+
+    private fun lyricPickerTargetValid(track: MergedTrackUi): Boolean =
+        lyricPickerMvTitle?.let { title ->
+            mvDirect && _state.value.title == title
+        } ?: (current === track)
 
     private val _coverPicker = MutableStateFlow(
         com.musicfusion.app.ui.CoverPickerUiState())
@@ -1630,20 +1675,30 @@ class PlayerViewModel(
         val durationMs: Long?,
     )
     fun prepareKaraokeFromMv(): MvKaraokeSeed? {
-        if (!mvDirect || _state.value.mvState.mode == MvMode.AUDIO) {
+        // fix249 MV 详情/影院/背景任一形态切 K歌都带当前 MV
+        // 曲目：旧口径只直播（mvDirect）走种子，听歌候选进的
+        // MV 详情落到上一首暂停曲；且只 pause 不退出，MV 播完
+        // 自动下一支与伴奏叠播。现捕获种子后停 MV 并退出
+        // MV 队列（exitMv stop+清队列），不再播下一支。
+        if (_state.value.mvState.mode == MvMode.AUDIO) {
             return null
         }
-        mvPlayer?.pause()
-        queue.pause()
-        _state.update { it.copy(isPlaying = false) }
         val detail = _mvDetail.value
-        return MvKaraokeSeed(
+        val seed = MvKaraokeSeed(
             title = detail.title.ifBlank { _state.value.title },
             artists = detail.artistText
+                .ifBlank { _state.value.artistText }
                 .split("/", "、", "&", ",")
                 .map { it.trim() }.filter { it.isNotBlank() },
             durationMs = _state.value.durationMs.takeIf { it > 0 },
         )
+        if (seed.title.isBlank()) return null
+        mvSwitchJob?.cancel()
+        mvSwitchJob = null
+        exitMv(resumeSong = false)
+        queue.pause()
+        _state.update { it.copy(isPlaying = false) }
+        return seed
     }
 
     private fun normalizeSongName(value: String): String =
@@ -2762,7 +2817,16 @@ class PlayerViewModel(
     }
 
     fun openLyricSearch() {
-        val track = current ?: return
+        // fix249 MV 直播未匹配时手动搜索绑定当前 MV，
+        // 不绑上一首听歌当前曲
+        if (mvDirect && _state.value.title.isNotBlank()) {
+            lyricPickerMvTitle = _state.value.title
+            lyricPickerMvArtist = _state.value.artistText
+        } else {
+            lyricPickerMvTitle = null
+            lyricPickerMvArtist = ""
+        }
+        val track = lyricPickerTrack() ?: return
         val keyword = (track.title + " " +
             track.artists.joinToString(" ")).trim()
         _lyricPicker.value = LyricPickerUiState(
@@ -2774,12 +2838,14 @@ class PlayerViewModel(
         lyricPickerGeneration++
         lyricSearchJob?.cancel()
         lyricSearchJob = null
+        lyricPickerMvTitle = null
+        lyricPickerMvArtist = ""
         if (_lyricPicker.value.open) _lyricPicker.value = LyricPickerUiState()
     }
 
     /** 跨已启用且支持搜索+歌词的插件并行搜候选（单插件超时隔离）。 */
     fun searchLyrics(keyword: String) {
-        val track = current ?: return
+        val track = lyricPickerTrack() ?: return
         val generation = ++lyricPickerGeneration
         lyricSearchJob?.cancel()
         _lyricPicker.update {
@@ -2806,7 +2872,8 @@ class PlayerViewModel(
                     plugin to (page?.tracks ?: emptyList())
                 }
             }.awaitAll()
-            if (generation != lyricPickerGeneration || current !== track)
+            if (generation != lyricPickerGeneration ||
+                !lyricPickerTargetValid(track))
                 return@launch
             lyricCandidateIndex.clear()
             val candidates = mutableListOf<LyricCandidateUi>()
@@ -2841,7 +2908,7 @@ class PlayerViewModel(
 
     /** 点选候选：取词成功即绑定当前歌曲保存复用，失败留在弹层明示。 */
     fun pickLyricCandidate(candidate: LyricCandidateUi) {
-        val track = current ?: return
+        val track = lyricPickerTrack() ?: return
         val (plugin, hit) = lyricCandidateIndex[candidate.key] ?: return
         val generation = lyricPickerGeneration
         _lyricPicker.update { it.copy(applyingKey = candidate.key, error = null) }
@@ -2852,7 +2919,8 @@ class PlayerViewModel(
             val lines = json?.let {
                 runCatching { parseLyricJson(it) }.getOrNull()
             }
-            if (generation != lyricPickerGeneration || current !== track)
+            if (generation != lyricPickerGeneration ||
+                !lyricPickerTargetValid(track))
                 return@launch
             if (json.isNullOrBlank() || lines.isNullOrEmpty()) {
                 _lyricPicker.update {
@@ -2861,15 +2929,26 @@ class PlayerViewModel(
                 }
                 return@launch
             }
-            bindManualLyric(
-                track, json, "${candidate.pluginName}（手动搜索匹配）")
+            val label = "${candidate.pluginName}（手动搜索匹配）"
+            if (lyricPickerMvTitle != null) {
+                bindManualMvLyric(
+                    track.title, lyricPickerMvArtist, json, label)
+            } else {
+                bindManualLyric(track, json, label)
+            }
             closeLyricPicker()
         }
     }
 
     /** 本地上传歌词：解析 LRC（时间戳）/TXT（无戳按时长均分）后绑定。 */
     fun uploadLyric(fileName: String, text: String) {
-        val track = current ?: return
+        // fix249 MV 未匹配上传绑定当前 MV（无听歌当前曲也可用）
+        if (mvDirect && _state.value.title.isNotBlank() &&
+            _state.value.lyricLines.isEmpty()) {
+            lyricPickerMvTitle = _state.value.title
+            lyricPickerMvArtist = _state.value.artistText
+        }
+        val track = lyricPickerTrack() ?: return
         val json = parseLocalLyricText(text, track.durationMs)
         if (json == null) {
             _state.update {
@@ -2879,7 +2958,15 @@ class PlayerViewModel(
             return
         }
         viewModelScope.launch {
-            bindManualLyric(track, json, "本地文件（$fileName）")
+            if (lyricPickerMvTitle != null) {
+                bindManualMvLyric(
+                    track.title, lyricPickerMvArtist, json,
+                    "本地文件（$fileName）")
+                lyricPickerMvTitle = null
+                lyricPickerMvArtist = ""
+            } else {
+                bindManualLyric(track, json, "本地文件（$fileName）")
+            }
         }
     }
 
@@ -2903,6 +2990,34 @@ class PlayerViewModel(
             it.copy(lyricLines = withPseudoWords(lines),
                 lyricStatus = com.musicfusion.app.ui.LyricStatus.LOADED,
                 lyricSourceLabel = sourceLabel, playbackError = null)
+        }
+    }
+
+    /** fix249 手动歌词绑定当前 MV：按歌名+歌手持久化，
+     * 同 MV 重进优先复用；桌面歌词随 MV 进度滚动。 */
+    private suspend fun bindManualMvLyric(
+        title: String, artist: String,
+        linesJson: String, sourceLabel: String,
+    ) {
+        val lines = runCatching { parseLyricJson(linesJson) }
+            .getOrNull() ?: return
+        val cacheKey = mvLyricCacheKey(title, artist)
+        runCatching {
+            lyricCache.putManual(
+                cacheKey, ManualLyric(linesJson, sourceLabel))
+        }
+        runCatching { lyricCache.putByKey(cacheKey, linesJson) }
+        mvLyricJob?.cancel()
+        if (mvDirect && _state.value.title == title) {
+            _state.update {
+                it.copy(
+                    lyricLines = withPseudoWords(lines),
+                    lyricStatus =
+                        com.musicfusion.app.ui.LyricStatus.LOADED,
+                    lyricSourceLabel = sourceLabel,
+                    playbackError = null,
+                )
+            }
         }
     }
 

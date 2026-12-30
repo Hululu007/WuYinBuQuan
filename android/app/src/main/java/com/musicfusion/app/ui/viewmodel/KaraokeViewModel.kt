@@ -324,6 +324,49 @@ class KaraokeViewModel(
         }
     }
 
+    /**
+     * fix249 MV 切 K歌带当前 MV 曲目并切为当前演唱：
+     * 旧口径只 enqueue，K歌队列有上次暂停曲占 PLAYING 时
+     * 新曲排队尾，全屏歌名仍是旧曲。现同名已在唱只重搜
+     * 伴奏；否则入队后顶歌并切歌，新曲立即成为当前。
+     */
+    fun enterFromMv(
+        title: String, artists: List<String>, durationMs: Long?,
+    ) {
+        val keyword = listOf(title, artists.joinToString(" "))
+            .filter { it.isNotBlank() }.joinToString(" ")
+        _state.update { it.copy(songSearchKeyword = keyword) }
+        // fix249 小修 歌名+歌手定位：同名不同歌手是两首歌，
+        // 只按歌名会把当前/队中同名异歌手误认成目标曲，
+        // 切 K歌仍停在旧曲。归一化后歌名相等且歌手集合
+        // 相等才算同一首（目标歌手为空时退化为只比歌名）。
+        fun isTarget(itemTitle: String, itemArtists: List<String>):
+            Boolean {
+            if (normalizeText(itemTitle) != normalizeText(title)) {
+                return false
+            }
+            val targetArtists = normalizeArtists(artists)
+            return targetArtists.isEmpty() ||
+                normalizeArtists(itemArtists) == targetArtists
+        }
+        val current = currentKaraokeItem(queueState)
+        if (current != null &&
+            isTarget(current.title, current.artists)) {
+            searchAccompaniment(keyword)
+            return
+        }
+        enqueue(null, title, artists, durationMs)
+        val item = queueState.items.lastOrNull {
+            isTarget(it.title, it.artists) &&
+                (it.status == KaraokeQueueStatus.QUEUED ||
+                    it.status == KaraokeQueueStatus.PLAYING)
+        } ?: return
+        if (item.status == KaraokeQueueStatus.QUEUED) {
+            pinToTop(item.id)
+            skip()
+        }
+    }
+
     fun enqueue(track: MergedTrackUi, requestedBy: String? = null): Boolean {
         val recordingId = track.recordingId
             ?: track.sources.firstOrNull()?.locator

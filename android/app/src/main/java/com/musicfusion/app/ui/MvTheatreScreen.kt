@@ -35,7 +35,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import com.musicfusion.app.R
 import androidx.media3.ui.PlayerView
 import com.musicfusion.app.player.MvPlayer
 import com.musicfusion.app.player.MvState
@@ -128,12 +141,35 @@ fun MvTheatreScreen(
     onPreviousMv: () -> Unit = {},
     queueIndex: Int = -1,
     queueSize: Int = 0,
+    /** fix249 全屏信息分行：歌名/歌手/音源·画质。 */
+    detail: MvDetailUiState = MvDetailUiState(),
+    /** fix249 睡眠定时（与听歌同状态源）。 */
+    sleepTimerRemainingMinutes: Int? = null,
+    sleepTimerSetMinutes: Int? = null,
+    onSleepTimer: (Int?) -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     val playFocus = remember { FocusRequester() }
     // 纯净剧院控制层自动隐藏（fix93）：进剧院/点画面唤出，
     // 3.5 秒无操作淡出；有错误时常显不藏
     var controlsVisible by remember { mutableStateOf(true) }
+    // fix249 横屏切换不靠重力感应：程序设方向，电视同样可用；
+    // 退出全屏恢复未指定方向，不锁死全 App
+    val theatreContext = LocalContext.current
+    // fix249 小修 按窗口初始化：进全屏时已是横屏（系统旋转
+    // 按钮/电视宽屏）按钮须显「竖屏」，旧口径恒 false 首点
+    // 无变化；窗口方向变化（外部旋转）同步按钮状态。
+    val configuration = LocalConfiguration.current
+    val windowLandscape =
+        configuration.screenWidthDp > configuration.screenHeightDp
+    var landscape by remember { mutableStateOf(windowLandscape) }
+    LaunchedEffect(windowLandscape) { landscape = windowLandscape }
+    DisposableEffect(Unit) {
+        onDispose {
+            (theatreContext as? Activity)?.requestedOrientation =
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
     LaunchedEffect(controlsVisible, mvState.lastError) {
         if (controlsVisible && mvState.lastError == null) {
             kotlinx.coroutines.delay(CONTROLS_AUTO_HIDE_MS)
@@ -170,18 +206,50 @@ fun MvTheatreScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TheatreButton("退出全屏", onClick = onExitTheatre)
-                Text(
-                    listOf(state.title, state.artistText)
-                        .filter { it.isNotBlank() }.joinToString(" · ")
-                        .ifBlank { "MV" },
-                    fontSize = tokens.bodySize,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
+                // fix249 歌名/歌手/音源·画质分行显示
+                Column(
                     modifier = Modifier.weight(1f)
                         .padding(horizontal = tokens.chipSpacing),
-                )
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        detail.title.ifBlank { state.title }
+                            .ifBlank { "MV" },
+                        fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                    val artistLine = detail.artistText
+                        .ifBlank { state.artistText }
+                    if (artistLine.isNotBlank()) {
+                        Text(
+                            artistLine,
+                            fontSize = tokens.captionSize,
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    val sourceLine = listOfNotNull(
+                        detail.pluginName.takeIf { it.isNotBlank() },
+                        detail.currentQuality
+                            ?.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ")
+                    if (sourceLine.isNotBlank()) {
+                        Text(
+                            sourceLine,
+                            fontSize = tokens.captionSize,
+                            color = Color.White.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
                 TheatreButton("MV 详情", onClick = onExitTheatre)
             }
             Box(modifier = Modifier.weight(1f))
@@ -228,11 +296,38 @@ fun MvTheatreScreen(
                     color = Color.White, fontSize = tokens.captionSize,
                 )
             }
+            // fix249 居中后退/前进 10 秒
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MvSeek10Button(forward = false) {
+                    onSeek((state.positionMs - 10_000L)
+                        .coerceAtLeast(0L))
+                }
+                Spacer(Modifier.size(48.dp))
+                MvSeek10Button(forward = true) {
+                    onSeek(
+                        if (state.durationMs > 0)
+                            (state.positionMs + 10_000L)
+                                .coerceAtMost(state.durationMs)
+                        else state.positionMs + 10_000L)
+                }
+            }
+            Spacer(Modifier.height(tokens.itemSpacing))
             Row(
                 modifier = barModifier,
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // fix249 睡眠定时最左
+                MvSleepTimerButton(
+                    remainingMinutes = sleepTimerRemainingMinutes,
+                    setMinutes = sleepTimerSetMinutes,
+                    onSleepTimer = onSleepTimer,
+                    tint = Color.White,
+                )
                 TheatreButton("上一支", onClick = onPreviousMv,
                     enabled = queueIndex > 0)
                 TheatreButton(
@@ -244,6 +339,24 @@ fun MvTheatreScreen(
                 TheatreButton("下一支", onClick = onNextMv,
                     enabled = queueIndex >= 0 &&
                         queueIndex < queueSize - 1)
+                // fix249 横屏切换最右（不靠重力感应）
+                TheatreButton(
+                    if (landscape) "竖屏" else "横屏",
+                    onClick = {
+                        landscape = !landscape
+                        (theatreContext as? Activity)
+                            ?.requestedOrientation =
+                            // fix249 小修 确定方向：不用传感器
+                            // 横屏（无重力感应机型/电视不转、
+                            // 有感应可能翻到反向），直接锁定
+                            // 横屏/竖屏，退出恢复未指定
+                            if (landscape)
+                                ActivityInfo
+                                    .SCREEN_ORIENTATION_LANDSCAPE
+                            else ActivityInfo
+                                .SCREEN_ORIENTATION_PORTRAIT
+                    },
+                )
             }
         }
         }

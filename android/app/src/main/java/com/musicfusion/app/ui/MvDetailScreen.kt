@@ -36,6 +36,11 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -148,6 +154,13 @@ fun MvDetailScreen(
     /** fix247 MV 队列上一支/下一支（进度控制行播放键两侧）。 */
     onPlayPreviousMv: () -> Unit = {},
     onPlayNextMv: () -> Unit = {},
+    /** fix249 睡眠定时（控制行最左，与听歌同状态源）。 */
+    sleepTimerRemainingMinutes: Int? = null,
+    sleepTimerSetMinutes: Int? = null,
+    onSleepTimer: (Int?) -> Unit = {},
+    /** fix249 MV 桌面歌词未匹配手动搜索/上传匹配。 */
+    onOpenLyricSearch: () -> Unit = {},
+    onUploadLyric: (String, String) -> Unit = { _, _ -> },
 ) {
     val tokens = LocalMusicFusionTokens.current
     var authorPageOpen by remember { mutableStateOf(false) }
@@ -219,6 +232,9 @@ fun MvDetailScreen(
             queueSize = detail.queueSize,
             onPlayPreviousMv = onPlayPreviousMv,
             onPlayNextMv = onPlayNextMv,
+            sleepTimerRemainingMinutes = sleepTimerRemainingMinutes,
+            sleepTimerSetMinutes = sleepTimerSetMinutes,
+            onSleepTimer = onSleepTimer,
         )
         if (detail.loading) {
             Text(
@@ -284,6 +300,15 @@ fun MvDetailScreen(
                 desktopLyricOn = desktopLyricOn,
                 onToggleDesktopLyric = onToggleDesktopLyric,
             )
+            // fix249 MV 桌面歌词未匹配才显手动匹配入口，
+            // 匹配成功（有歌词行）整行不显示
+            if (state.lyricLines.isEmpty() &&
+                state.lyricStatus != LyricStatus.LOADING) {
+                MvManualLyricRow(
+                    onOpenLyricSearch = onOpenLyricSearch,
+                    onUploadLyric = onUploadLyric,
+                )
+            }
             detail.message?.let { message ->
                 Text(
                     message,
@@ -419,6 +444,9 @@ private fun MvDetailVideoArea(
     queueSize: Int = 0,
     onPlayPreviousMv: () -> Unit = {},
     onPlayNextMv: () -> Unit = {},
+    sleepTimerRemainingMinutes: Int? = null,
+    sleepTimerSetMinutes: Int? = null,
+    onSleepTimer: (Int?) -> Unit = {},
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     LaunchedEffect(controlsVisible, state.isPlaying) {
@@ -437,22 +465,52 @@ private fun MvDetailVideoArea(
             ) { controlsVisible = !controlsVisible },
     ) {
         MvVideoSurface(mvPlayer, Modifier.fillMaxSize())
+        // fix249 点画面控制层居中后退/前进 10 秒
+        AnimatedVisibility(
+            visible = controlsVisible || !state.isPlaying,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MvSeek10Button(forward = false) {
+                    onSeek((state.positionMs - 10_000L).coerceAtLeast(0L))
+                }
+                MvSeek10Button(forward = true) {
+                    onSeek(
+                        if (state.durationMs > 0)
+                            (state.positionMs + 10_000L)
+                                .coerceAtMost(state.durationMs)
+                        else state.positionMs + 10_000L)
+                }
+            }
+        }
         AnimatedVisibility(
             visible = controlsVisible || !state.isPlaying,
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
+            // fix249 控制行缩窄拉长进度条：睡眠定时最左、
+            // 上下支/播放紧凑图标（36dp 触控不挤）、
+            // 进度条占满剩余、全屏最右
             Row(
                 modifier = Modifier.fillMaxWidth()
                     .background(Color.Black.copy(alpha = 0.45f))
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // fix247 上一支/下一支放播放暂停前后（进度
-                // 控制行），队列到头置灰，不放爱心行
+                MvSleepTimerButton(
+                    remainingMinutes = sleepTimerRemainingMinutes,
+                    setMinutes = sleepTimerSetMinutes,
+                    onSleepTimer = onSleepTimer,
+                    tint = Color.White,
+                )
                 IconButton(
                     onClick = onPlayPreviousMv,
                     enabled = queueIndex > 0,
+                    modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
                         painterResource(R.drawable.ic_player_prev),
@@ -460,10 +518,13 @@ private fun MvDetailVideoArea(
                         tint = Color.White.copy(
                             alpha = if (queueIndex > 0) 1f
                                 else 0.35f),
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
-                IconButton(onClick = onTogglePlay) {
+                IconButton(
+                    onClick = onTogglePlay,
+                    modifier = Modifier.size(36.dp),
+                ) {
                     Icon(
                         painterResource(
                             if (state.isPlaying) R.drawable.ic_player_pause
@@ -471,13 +532,14 @@ private fun MvDetailVideoArea(
                         contentDescription =
                             if (state.isPlaying) "暂停" else "播放",
                         tint = Color.White,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
                 IconButton(
                     onClick = onPlayNextMv,
                     enabled = queueIndex >= 0 &&
                         queueIndex < queueSize - 1,
+                    modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
                         painterResource(R.drawable.ic_player_next),
@@ -486,7 +548,7 @@ private fun MvDetailVideoArea(
                             alpha = if (queueIndex >= 0 &&
                                 queueIndex < queueSize - 1) 1f
                                 else 0.35f),
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 Text(
@@ -503,7 +565,6 @@ private fun MvDetailVideoArea(
                             onSeek((fraction * state.durationMs).toLong())
                     },
                     modifier = Modifier.weight(1f),
-                    // fix187 未播放段半透明白，不用默认深色黑段
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
                         activeTrackColor =
@@ -517,12 +578,105 @@ private fun MvDetailVideoArea(
                     color = Color.White,
                     fontSize = LocalMusicFusionTokens.current.captionSize,
                 )
-                TextButton(onClick = onEnterTheatre) {
+                TextButton(
+                    onClick = onEnterTheatre,
+                    contentPadding = PaddingValues(horizontal = 6.dp),
+                ) {
                     Text("全屏", color = Color.White,
                         fontSize =
                             LocalMusicFusionTokens.current.bodySize)
                 }
             }
+        }
+    }
+}
+
+/** fix249 MV ±10 秒按钮：方向箭头圈 + 10 字叠加。 */
+@Composable
+internal fun MvSeek10Button(forward: Boolean, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(52.dp)
+            .background(
+                Color.Black.copy(alpha = 0.35f),
+                RoundedCornerShape(50),
+            ),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painterResource(
+                    if (forward) R.drawable.ic_seek_forward_10
+                    else R.drawable.ic_seek_back_10),
+                contentDescription =
+                    if (forward) "前进10秒" else "后退10秒",
+                tint = Color.White,
+                modifier = Modifier.size(30.dp),
+            )
+            Text(
+                "10",
+                color = Color.White,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+/** fix249 MV 睡眠定时按钮（详情/全屏共用，同听歌状态源）。 */
+@Composable
+internal fun MvSleepTimerButton(
+    remainingMinutes: Int?,
+    setMinutes: Int?,
+    onSleepTimer: (Int?) -> Unit,
+    tint: Color,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { open = true },
+            modifier = Modifier.size(36.dp),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_sleep_alarm),
+                contentDescription = "睡眠定时",
+                tint = if (remainingMinutes != null)
+                    LocalMusicFusionTokens.current.primary else tint,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        if (remainingMinutes != null) {
+            Text(
+                "${remainingMinutes}分",
+                color = tint,
+                fontSize = 10.sp,
+                modifier = Modifier.align(Alignment.BottomEnd),
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            listOf(15, 30, 45, 60, 90).forEach { minutes ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            (if (setMinutes == minutes) "✓ " else "") +
+                                "$minutes 分")
+                    },
+                    onClick = {
+                        open = false
+                        onSleepTimer(minutes)
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        (if (remainingMinutes == null) "✓ " else "") +
+                            "取消")
+                },
+                onClick = {
+                    open = false
+                    onSleepTimer(null)
+                },
+            )
         }
     }
 }
@@ -832,6 +986,68 @@ private fun MvLyricCalibrationPanel(
             }
         }
     }
+}
+
+/**
+ * fix249 MV 桌面歌词未匹配手动匹配行：搜索歌词跨插件候选
+ * 点选绑定当前 MV，或上传本地 .lrc/.txt（上限 1MB）绑定；
+ * 匹配成功后调用方整行隐藏。
+ */
+@Composable
+private fun MvManualLyricRow(
+    onOpenLyricSearch: () -> Unit,
+    onUploadLyric: (String, String) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val context = LocalContext.current
+    val uploadLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val name = runCatching {
+            context.contentResolver.query(
+                uri, arrayOf(OpenableColumns.DISPLAY_NAME),
+                null, null, null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull() ?: "本地歌词"
+        val text = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val bytes = input.readBytes()
+                if (bytes.size > 1024 * 1024) "" else
+                    String(bytes, Charsets.UTF_8)
+            } ?: ""
+        }.getOrDefault("")
+        onUploadLyric(name, text)
+    }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(tokens.card, RoundedCornerShape(12.dp))
+            .border(1.dp, tokens.outline, RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+    ) {
+        Text(
+            "桌面歌词未匹配？",
+            fontSize = tokens.captionSize,
+            color = tokens.onSurfaceMuted, maxLines = 1)
+        Text(
+            "搜索歌词",
+            fontSize = tokens.captionSize, color = tokens.primary,
+            maxLines = 1,
+            modifier = Modifier.clickable { onOpenLyricSearch() })
+        Text(
+            "上传本地歌词",
+            fontSize = tokens.captionSize, color = tokens.primary,
+            maxLines = 1,
+            modifier = Modifier.clickable {
+                uploadLauncher.launch(arrayOf("*/*"))
+            })
+    }
+    Spacer(Modifier.height(tokens.itemSpacing))
 }
 
 /** 作者更多 MV 横滑卡：封面 + 标题 + 时长，点卡本页切换。 */

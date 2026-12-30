@@ -8,7 +8,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.68"') && gradle.includes("?: 568000"), "version 0.5.6/548000");
+ok(gradle.includes('?: "0.5.69"') && gradle.includes("?: 569000"), "version 0.5.6/548000");
 ok(gradle.includes('archivesName.set("wuyinbuquan-v$appVersionName")'), "APK名带v wuyinbuquan-v0.5.6-debug.apk");
 const mine = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");
 ok(mine.includes("SettingsPage.BACKUP") && mine.includes("onClick = { settingsPage = SettingsPage.BACKUP }"), "备份点击进详情页");
@@ -17,7 +17,7 @@ ok(mine.includes('"我的音乐我做主",') && mine.includes('SettingsEntry("�
 ok(mine.includes("onHighlightNonceConsumed()"), "NAS nonce消费清零");
 const nav = read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 ok(nav.includes("wizardOpen = true\n                localBundleLauncher.launch"), "向导导入后回向导");
-ok(nav.includes("queueOpen = true") && nav.includes("播放列表（"), "播放列表弹层");
+ok(nav.includes("queueOpen = true") && nav.includes("正在播放第"), "播放列表弹层");
 ok(nav.includes("onBackToMusic"), "K歌返回听歌接线");
 ok(nav.includes("highlightNasNonce = 0"), "nonce清零防重复弹NAS");
 const adapters = read("android/app/src/main/java/com/musicfusion/app/plugin/Adapters.kt");

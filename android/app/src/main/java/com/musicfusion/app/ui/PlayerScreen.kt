@@ -360,6 +360,7 @@ fun PlayerScreen(
     MusicFusionTheme(
         style = effective, mode = themeMode, customAccent = customAccent,
         drawBackground = true,
+        coverPalette = coverPalette,
     ) {
         val tokens = LocalMusicFusionTokens.current
         // fix94 MV影院纯净全屏优先；退出回 MV详情，进度声音不断
@@ -375,6 +376,11 @@ fun PlayerScreen(
                 onPreviousMv = onPlayPreviousMv,
                 queueIndex = mvDetail.queueIndex,
                 queueSize = mvDetail.queueSize,
+                detail = mvDetail,
+                sleepTimerRemainingMinutes =
+                    sleepTimerRemainingMinutes,
+                sleepTimerSetMinutes = sleepTimerSetMinutes,
+                onSleepTimer = onSleepTimer,
             )
             return@MusicFusionTheme
         }
@@ -401,7 +407,23 @@ fun PlayerScreen(
                     onToggleDesktopLyric = onToggleDesktopLyric,
                     onPlayPreviousMv = onPlayPreviousMv,
                     onPlayNextMv = onPlayNextMv,
+                    sleepTimerRemainingMinutes =
+                        sleepTimerRemainingMinutes,
+                    sleepTimerSetMinutes = sleepTimerSetMinutes,
+                    onSleepTimer = onSleepTimer,
+                    onOpenLyricSearch = onOpenLyricSearch,
+                    onUploadLyric = onUploadLyric,
                 )
+                // fix249 MV 未匹配手动歌词搜索弹层（MV 分支
+                // 提前 return，弹层须在此渲染）
+                if (lyricPicker.open) {
+                    LyricSearchDialog(
+                        picker = lyricPicker, tokens = tokens,
+                        onSearch = onLyricSearch,
+                        onPick = onPickLyricCandidate,
+                        onClose = onCloseLyricSearch,
+                    )
+                }
             }
             return@MusicFusionTheme
         }
@@ -561,11 +583,13 @@ private fun ClassicPlayer(
     // Column 内隐式 receiver 冲突取不到 maxHeight，先捕获约束值
     val availableHeight = maxHeight
     val compact = maxHeight < 760.dp
+    // fix249 小修 封面缩小上移：各档收 16-24dp，歌词区
+    // weight 底边（音质/播放行位置）不变，顶部上移多显歌词
     val coverSize = when {
-        maxHeight < 520.dp -> 84.dp
-        maxHeight < 640.dp -> 132.dp
-        compact -> 168.dp
-        else -> 220.dp
+        maxHeight < 520.dp -> 76.dp
+        maxHeight < 640.dp -> 116.dp
+        compact -> 148.dp
+        else -> 196.dp
     }
     val vizHeight = when {
         maxHeight < 520.dp -> 0
@@ -593,7 +617,8 @@ private fun ClassicPlayer(
             maxOf(tokens.itemSpacing - 8.dp, 0.dp)))
         PlayerTitleBlock(state, tokens, muted = tokens.onSurfaceMuted,
             onSwitchSource = onSwitchSource)
-        Spacer(Modifier.height(tokens.itemSpacing))
+        // fix249 小修 标题-封面间距缩小，封面歌词整体上移
+        Spacer(Modifier.height(4.dp))
         // fix73 封面原位不动，只换呈现效果；可视化已移控制条上方
         // fix99 矮屏/横屏隐藏封面给歌词与控制行让高
         // fix246 纯歌词/全屏背景无封面本体，歌词区自动扩高
@@ -607,7 +632,7 @@ private fun ClassicPlayer(
                 coverPalette, onOpenCoverSearch, visualizerFrameSource)
         }
         // fix77 歌词顶部锚定：紧贴封面下方固定间距，不随行数漂移
-        Spacer(Modifier.height(tokens.sectionSpacing))
+        Spacer(Modifier.height(6.dp)) // fix249 小修 封面-歌词间距缩小
         // 点歌词进入独立全屏歌词页（与带封面详情页区分）
         // fix99 歌词区弹性占满剩余高度并内部裁切：长行换行只在
         // 区内增高，下方功能框/可视化/控制行固定底部不被挤出
@@ -726,11 +751,12 @@ private fun StagePlayer(
         // Column 内隐式 receiver 冲突取不到 maxHeight，先捕获约束值
         val availableHeight = maxHeight
         val compact = maxHeight < 760.dp
+        // fix249 小修 同经典：封面缩小，歌词区底边不变多显
         val coverSize = when {
-            maxHeight < 520.dp -> 76.dp
-            maxHeight < 640.dp -> 116.dp
-            compact -> 144.dp
-            else -> 180.dp
+            maxHeight < 520.dp -> 68.dp
+            maxHeight < 640.dp -> 102.dp
+            compact -> 128.dp
+            else -> 160.dp
         }
         val vizHeight = when {
             maxHeight < 520.dp -> 0
@@ -770,7 +796,8 @@ private fun StagePlayer(
                 muted = gradient?.muted ?: tokens.onSurfaceMuted,
                 onSwitchSource = onSwitchSource,
             )
-            Spacer(Modifier.height(tokens.itemSpacing))
+            // fix249 小修 同经典标题-封面间距缩小
+            Spacer(Modifier.height(4.dp))
             if (availableHeight >= 520.dp &&
                 appearance.coverStyle != CoverStyle.LYRICS_ONLY &&
                 appearance.coverStyle != CoverStyle.FULLSCREEN) Box(
@@ -782,7 +809,7 @@ private fun StagePlayer(
                     visualizerFrameSource)
             }
             // fix77 歌词顶部锚定：去掉封面与歌词间 weight，固定间距
-            Spacer(Modifier.height(tokens.sectionSpacing))
+            Spacer(Modifier.height(6.dp)) // fix249 小修 封面-歌词间距缩小
             // fix195 舞台同经典：歌词区最小预留96dp
             Box(
                 modifier = Modifier.fillMaxWidth().weight(1f)
@@ -1935,12 +1962,8 @@ private fun TurntableCover(
         modifier = Modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
-        // 唱机底座
-        Box(
-            Modifier.size(size)
-                .background(tokens.card, RoundedCornerShape(18.dp))
-                .border(1.dp, tokens.outline, RoundedCornerShape(18.dp)),
-        )
+        // fix249 小修 去方形外框：唱片机不再画底座方框，
+        // 只留唱片本体+长针（用户真机指出多一个方形外框）
         // 唱片（纹路同心圆+中心封面，随转角旋转；落位前滑入淡入）
         Box(
             modifier = Modifier.size(size * 0.86f)
@@ -3764,7 +3787,7 @@ private fun LyricBlock(
             (currentIndex + manualShift).coerceIn(
                 0, maxOf(0, lines.lastIndex))
         else currentIndex
-        // fix247 详情排上一句/当前/下六句：取消波形带预留后
+        // fix247 详情排上一句/当前/下八句（fix249 小修多显一两行）：取消波形带预留后
         // 下几句延伸到透明波形下方透出；全屏保持多行
         val prevStart = maxOf(
             0, displayIndex - if (expanded) 3 else 1)
@@ -3920,7 +3943,7 @@ private fun LyricBlock(
         }
         lines
             .drop(displayIndex + 1)
-            .take(if (expanded) 7 else 6)
+            .take(if (expanded) 7 else 8) // fix249 小修 详情多显一两行
             .forEachIndexed { offset, line ->
                 val isCurrent =
                     displayIndex + 1 + offset == currentIndex
