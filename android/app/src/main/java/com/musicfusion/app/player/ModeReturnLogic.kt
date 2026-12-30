@@ -37,9 +37,9 @@ object ModeReturnLogic {
                 // (Live)》MV 切听歌歌名无 Live，旧归一保留
                 // live 判不一致走重新搜索候选
                 Regex(
-                    "\\s*([(\\[【]\\s*)?(live(\\s*版)?|现场版|" +
+                    "\\s*([(（\\[【]\\s*)?(live(\\s*版)?|现场版|" +
                         "mv|official video|官方mv)" +
-                        "\\s*([)\\]】])?\\s*$",
+                        "\\s*([)）\\]】])?\\s*$",
                     RegexOption.IGNORE_CASE), ""))
         val retained = norm(retainedTitle)
         val current = norm(currentTitle)
