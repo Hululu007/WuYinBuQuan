@@ -64,3 +64,87 @@ fun mvQualityShortLabel(raw: String?): String {
         else -> label
     }
 }
+
+/**
+ * fix255 画质下拉全列（用户定版）：标准档全列出来，
+ * 插件实际提供的档可点选，当前档明亮定位标注，
+ * 不提供的档灰色不可选——不再单档灰色点了没反应。
+ * 插件实际档认不出标准高度时原样追加在列尾可点选，
+ * 不编造分辨率、不丢档。
+ */
+data class MvQualityOption(
+    /** 回传插件的原始档位值；不可用档为 null。 */
+    val raw: String?,
+    /** 显示文案（具体分辨率）。 */
+    val label: String,
+    val available: Boolean,
+    val current: Boolean,
+)
+
+/** 标准画质档（高→低），下拉全列口径。 */
+val MV_QUALITY_STANDARD_HEIGHTS =
+    listOf(2160, 1440, 1080, 720, 480, 360)
+
+private fun mvQualityHeight(raw: String?): Int? {
+    val detailed = mvQualityDisplayLabel(raw)
+    return Regex("""(\d{3,4})P""").find(detailed)
+        ?.groupValues?.get(1)?.toIntOrNull()
+}
+
+fun mvQualityOptions(
+    qualities: List<String>,
+    currentQuality: String?,
+    labelOf: (String) -> String = { mvQualityDisplayLabel(it) },
+): List<MvQualityOption> {
+    val byHeight = mutableMapOf<Int, String>()
+    val extras = mutableListOf<String>()
+    for (raw in qualities) {
+        val height = mvQualityHeight(raw)
+        if (height != null && height in MV_QUALITY_STANDARD_HEIGHTS) {
+            // 同高度多档保留首个（当前档优先占位）
+            if (raw == currentQuality || height !in byHeight) {
+                byHeight[height] = raw
+            }
+        } else if (raw !in extras) {
+            extras += raw
+        }
+    }
+    val options = MV_QUALITY_STANDARD_HEIGHTS.map { height ->
+        val raw = byHeight[height]
+        MvQualityOption(
+            raw = raw,
+            label = raw?.let(labelOf) ?: "${height}P",
+            available = raw != null,
+            current = raw != null && raw == currentQuality,
+        )
+    }.toMutableList()
+    // 当前档不在 qualities 列表时也明亮定位（实际播放档）
+    if (currentQuality != null &&
+        options.none { it.current } &&
+        currentQuality !in extras
+    ) {
+        val height = mvQualityHeight(currentQuality)
+        val idx = options.indexOfFirst {
+            mvQualityHeight(it.label) == height
+        }
+        if (height != null && idx >= 0) {
+            options[idx] = MvQualityOption(
+                raw = currentQuality,
+                label = labelOf(currentQuality),
+                available = true,
+                current = true,
+            )
+        } else {
+            extras += currentQuality
+        }
+    }
+    for (raw in extras) {
+        options += MvQualityOption(
+            raw = raw,
+            label = labelOf(raw),
+            available = true,
+            current = raw == currentQuality,
+        )
+    }
+    return options
+}

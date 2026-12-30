@@ -137,6 +137,12 @@ class DiscoverViewModel(
                                 .getOrNull()
                         } ?: return@withPermit null
                         val hit = page.tracks.firstOrNull { cand ->
+                            // fix255 伴奏版候选拒绝（只有伴奏
+                            // 无人声），继续找同插件下一候选
+                            !com.musicfusion.app.player
+                                .ArtistMatchLogic.isAccompanimentOnly(
+                                    track.title, track.album,
+                                    cand.title, cand.album) &&
                             normalize(cand.title) == normalize(track.title) &&
                                 // fix243 歌手严格校验：原曲每位
                                 // 歌手都须在候选内+时长差<=10s，
@@ -162,6 +168,7 @@ class DiscoverViewModel(
                             trackTitle = hit.title,
                             trackArtists = hit.artists,
                             trackCoverUrl = hit.coverUrl,
+                            trackAlbum = hit.album,
                         )
                     }
                 }

@@ -1,6 +1,8 @@
 package com.musicfusion.app.plugin
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** fix250 小修：MV 画质显示实际分辨率不用笼统高清。 */
@@ -43,5 +45,37 @@ class MvQualityLabelTest {
         assertEquals("流畅", mvQualityShortLabel("360P"))
         assertEquals("原画", mvQualityShortLabel("原画"))
         assertEquals("1080P", mvQualityDisplayLabel("超清"))
+    }
+
+    @Test
+    fun `画质下拉全列单档当前明亮其余灰色`() {
+        // fix255 只有 1080P 一档：标准档全列，当前可用
+        // 标注，其余不可用灰色
+        val options = mvQualityOptions(listOf("1080"), "1080")
+        assertEquals(6, options.size)
+        val current = options.single { it.current }
+        assertEquals("1080P", current.label)
+        assertTrue(current.available)
+        assertEquals(5, options.count { !it.available })
+        assertTrue(options.filter { !it.available }
+            .all { it.raw == null })
+    }
+
+    @Test
+    fun `画质全列多档可用未知档不丢`() {
+        val options = mvQualityOptions(
+            listOf("超清", "高清", "原画"), "高清")
+        assertEquals(7, options.size)
+        assertTrue(options.single { it.label == "1080P" }.available)
+        assertTrue(options.single { it.label == "720P" }.current)
+        assertFalse(options.single { it.label == "2160P" }.available)
+        assertTrue(options.single { it.label == "原画" }.available)
+    }
+
+    @Test
+    fun `当前档不在列表也明亮定位`() {
+        val options = mvQualityOptions(emptyList(), "720")
+        assertTrue(options.single { it.label == "720P" }.current)
+        assertTrue(options.single { it.label == "720P" }.available)
     }
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.74"')&&read("android/app/build.gradle.kts").includes("?: 574000"),"v0.5.17/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.75"')&&read("android/app/build.gradle.kts").includes("?: 575000"),"v0.5.17/548000");
 // 八个底部菜单页根容器顶部间距同构：top = tokens.screenPadding（K歌四边 padding 同值）
 const topPad="padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding)";
 const pages=[["发现","DiscoverScreen.kt"],["我的","LibraryScreen.kt"],["MV","MvChannelScreen.kt"],["演奏","PerformanceScreen.kt"],["写歌","WriteSongScreen.kt"],["电台","RadioScreen.kt"],["设置","MineScreen.kt"]];
@@ -15,7 +15,7 @@ for(const file of ["PerformanceScreen.kt","WriteSongScreen.kt"]){
   const src=read(`android/app/src/main/java/com/musicfusion/app/ui/${file}`);
   ok(!src.includes(".padding(horizontal = tokens.screenPadding)"),`${file} 无 horizontal-only 根间距`);
 }
-ok(read("server/src/version.ts").includes('"0.5.74"')&&read("server/src/version.ts").includes('"fix254"'),"期望服务器 v0.5.17");
+ok(read("server/src/version.ts").includes('"0.5.75"')&&read("server/src/version.ts").includes('"fix255"'),"期望服务器 v0.5.17");
 ok(read("docs/decisions.md").includes("fix196（v0.5.16"),"decisions 记录");
 console.log(`fix194-verify ${n} 项全过`);
 // 追加：下载弹窗保存位置入口+跳转+返回恢复
@@ -34,7 +34,7 @@ console.log(`fix194-verify 追加 ${n} 项累计全过`);
 // 追加2：MV 下载弹窗同构入口+全部入口统一
 ok(sheet.includes("fun MvDownloadSheet(")&&sheet.includes('"下载 MV"')&&sheet.includes("SaveLocationRow(downloadDirLabel)"),"MV下载弹窗含保存位置入口");
 ok((sheet.match(/SaveLocationRow\(downloadDirLabel\)/g)||[]).length===2,"歌曲/MV弹窗共用保存位置行");
-ok(nav.includes("pendingMvDownload = PendingMvDownload(")&&nav.includes("downloadReturnMv = pendingMv.copy(local = local)"),"MV弹窗跳转暂存已选去向");
+ok(nav.includes("pendingMvDownload = PendingMvDownload(")&&nav.includes("downloadReturnMv = pendingMv.copy("),"MV弹窗跳转暂存已选去向");
 ok((nav.match(/PendingMvDownload\(/g)||[]).length>=6,"MV全部入口先开弹窗（发现/MV详情/播放候选/频道候选）");
-ok(nav.includes("pendingMv.submit(local)")&&nav.includes("downloadReturnMv?.title"),"MV返回恢复弹窗确认提交+底栏标题");
+ok(nav.includes("pendingMv.submit(local, quality)")&&nav.includes("downloadReturnMv?.title"),"MV返回恢复弹窗确认提交+底栏标题");
 console.log(`fix194-verify 追加2 ${n} 项累计全过`);

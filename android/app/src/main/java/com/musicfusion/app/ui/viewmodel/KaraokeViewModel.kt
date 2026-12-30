@@ -210,6 +210,54 @@ class KaraokeViewModel(
      * fix148 清空底部K歌页歌曲搜索：关键词、结果、提示一并清，
      * 在途搜索取消且代次作废，迟到结果不得回填。
      */
+    /**
+     * fix255 底部 K歌页清空带入数据（用户定版）：此入口
+     * 只点歌，不带之前界面带进来的歌名/队列/候选/歌词，
+     * 与三入口返回不冲突；全屏详情内队列不受影响，
+     * 进底部页才清。伴奏/麦一并停，不留后台出声。
+     */
+    fun clearBroughtInState() {
+        clearSongSearch()
+        cancelAccompanimentSearch()
+        accompanimentResolveGeneration++
+        accompanimentResolving = false
+        accompanimentResolvingKey = null
+        accompanimentResolvingForId = null
+        accompanimentStartedForId = null
+        accompanimentSearchWarning = null
+        candidateIndex.clear()
+        contexts.clear()
+        queueItemOwners.clear()
+        queueState = KaraokeQueueState()
+        scoringPipeline = null
+        referenceLines = emptyList()
+        lyricLines = emptyList()
+        recentSungPoints.clear()
+        runCatching { karaokePlayer?.stop() }
+        if (_state.value.isMicOn &&
+            !_state.value.isRecording) {
+            runCatching { micCapture?.stop() }
+        }
+        _state.update {
+            it.copy(
+                title = "", artists = emptyList(),
+                currentLyric = "", nextLyric = "",
+                lyricProgress = 0f, pitchPoints = emptyList(),
+                lineScore = null, totalScore = null,
+                queue = emptyList(), message = null,
+                accompanimentCandidates = emptyList(),
+                selectedAccompanimentKey = null,
+                isSearchingAccompaniment = false,
+                isResolvingAccompaniment = false,
+                isPlayingAccompaniment = false,
+                isMicOn = if (it.isRecording) it.isMicOn
+                    else false,
+                micLabel = if (it.isRecording) it.micLabel
+                    else null,
+            )
+        }
+    }
+
     fun clearSongSearch() {
         songSearchGeneration++
         songSearchJob?.cancel()
@@ -627,11 +675,19 @@ class KaraokeViewModel(
      * 保留的 MV 详情后点播放与 K歌叠播；队列与进度保留。
      */
     fun pauseAccompanimentForTakeover() {
-        val player = karaokePlayer ?: return
-        if (player.playWhenReady || _state.value.isPlayingAccompaniment) {
-            player.pause()
-            _state.update { it.copy(isPlayingAccompaniment = false) }
+        // fix255 返回崩溃硬化：双轨无条件停（旧只在
+        // playWhenReady 时停，人声轨/缓冲态残留与歌曲
+        // 播放器抢会话），每步 runCatching 不崩进程；
+        // 麦开着一并关（录音中不强关，防丢录音）
+        runCatching { karaokePlayer?.pause() }
+        if (_state.value.isMicOn &&
+            !_state.value.isRecording) {
+            runCatching { micCapture?.stop() }
+            _state.update {
+                it.copy(isMicOn = false, micLabel = null)
+            }
         }
+        _state.update { it.copy(isPlayingAccompaniment = false) }
     }
 
     /** 伴奏轨致命错误：清开唱标记，暂停键下次点击重新取链。 */

@@ -24,6 +24,8 @@ data class SourceBadgeUi(
     val trackTitle: String? = null,
     val trackArtists: List<String> = emptyList(),
     val trackCoverUrl: String? = null,
+    /** fix255 补源实际专辑：伴奏版常靠专辑名区分。 */
+    val trackAlbum: String? = null,
 )
 
 data class MergedTrackUi(

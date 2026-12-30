@@ -418,13 +418,27 @@ fun MvDownloadSheet(
     nasAvailable: Boolean,
     nasNote: String,
     downloadDirLabel: String,
-    onOpenDownloadSettings: (local: Boolean) -> Unit,
+    /** fix255 候选支持画质与当前画质（默认高亮当前）。 */
+    qualities: List<String> = emptyList(),
+    currentQuality: String? = null,
+    onOpenDownloadSettings: (
+        local: Boolean, quality: String?,
+    ) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (local: Boolean) -> Unit,
+    onConfirm: (local: Boolean, quality: String?) -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
     var local by remember(title, initialLocal) {
         mutableStateOf(initialLocal)
+    }
+    val qualityOptions = com.musicfusion.app.plugin
+        .mvQualityOptions(qualities, currentQuality)
+    var selectedQuality by remember(
+        title, qualities, currentQuality) {
+        mutableStateOf(
+            qualityOptions.firstOrNull { it.current }?.raw
+                ?: qualityOptions.firstOrNull {
+                    it.available }?.raw)
     }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true)
@@ -457,7 +471,7 @@ fun MvDownloadSheet(
                 fontSize = 12.5.sp, color = tokens.onSurfaceMuted,
             )
             Spacer(Modifier.height(16.dp))
-            SectionLabel("下载去向", first = true)
+            SectionLabel("1 · 下载去向", first = true)
             DestOption(
                 title = "存本机",
                 note = "下载到本机保存位置，离线可看",
@@ -466,7 +480,7 @@ fun MvDownloadSheet(
                 onClick = { local = true },
             )
             SaveLocationRow(downloadDirLabel) {
-                onOpenDownloadSettings(local)
+                onOpenDownloadSettings(local, selectedQuality)
             }
             Spacer(Modifier.height(11.dp))
             DestOption(
@@ -476,9 +490,28 @@ fun MvDownloadSheet(
                 enabled = nasAvailable,
                 onClick = { local = false },
             )
+            SectionLabel("2 · 下载画质", first = false)
+            // fix255 画质胶囊平铺：支持高亮可点（默认
+            // 当前），不支持灰色不可选，同画质下拉口径
+            MvQualityCapsules(
+                options = qualityOptions,
+                selectedRaw = selectedQuality,
+                onSelect = { selectedQuality = it },
+            )
+            Spacer(Modifier.height(9.dp))
+            Text(
+                if (qualities.isEmpty())
+                    "该来源未声明可用画质，以插件实际" +
+                        "提供为准下载。"
+                else "灰色档是该来源不提供的画质；" +
+                    "已默认选中当前画质，可改选其他支持档。",
+                fontSize = 12.sp, color = tokens.onSurfaceMuted,
+                modifier = Modifier.padding(
+                    start = 2.dp, end = 2.dp),
+            )
             Spacer(Modifier.height(14.dp))
             Button(
-                onClick = { onConfirm(local) },
+                onClick = { onConfirm(local, selectedQuality) },
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 shape = RoundedCornerShape(99.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -487,11 +520,73 @@ fun MvDownloadSheet(
                 ),
             ) {
                 Text(
-                    if (local) "开始下载 MV → 存本机"
-                    else "开始下载 MV → 存 NAS",
+                    "开始下载 MV" +
+                        (selectedQuality?.let {
+                            " · " + com.musicfusion.app.plugin
+                                .mvQualityDisplayLabel(it)
+                        } ?: "") +
+                        if (local) " → 存本机" else " → 存 NAS",
                     fontSize = 15.sp, fontWeight = FontWeight.Bold,
                 )
             }
+        }
+    }
+}
+
+/**
+ * fix255 MV 下载画质胶囊平铺：标准档全列平铺，
+ * 支持档可点选、选中高亮（默认当前画质），不支持
+ * 档灰色不可选；同歌曲下载音质胶囊形制。
+ */
+@OptIn(androidx.compose.foundation.layout
+    .ExperimentalLayoutApi::class)
+@Composable
+private fun MvQualityCapsules(
+    options: List<com.musicfusion.app.plugin.MvQualityOption>,
+    selectedRaw: String?,
+    onSelect: (String) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    androidx.compose.foundation.layout.FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        options.forEach { option ->
+            val isSelected = option.raw != null &&
+                option.raw == selectedRaw
+            val shape = RoundedCornerShape(99.dp)
+            Text(
+                option.label +
+                    if (option.current) "（当前）" else "",
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                textAlign =
+                    androidx.compose.ui.text.style.TextAlign.Center,
+                fontWeight = if (isSelected) FontWeight.Bold
+                    else FontWeight.Medium,
+                color = when {
+                    !option.available -> tokens.onSurfaceMuted
+                    isSelected -> tokens.primary
+                    else -> tokens.onSurface
+                },
+                modifier = Modifier
+                    .alpha(if (option.available) 1f else 0.45f)
+                    .clip(shape)
+                    .background(
+                        if (isSelected)
+                            tokens.primary.copy(alpha = 0.09f)
+                        else tokens.card)
+                    .border(
+                        1.dp,
+                        if (isSelected) tokens.primary
+                        else tokens.outline,
+                        shape)
+                    .clickable(enabled = option.available) {
+                        option.raw?.let(onSelect)
+                    }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            )
         }
     }
 }

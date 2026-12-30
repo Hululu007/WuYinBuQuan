@@ -18,7 +18,7 @@ const engine = read("android/app/src/main/java/com/musicfusion/app/plugin/Plugin
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.74"') && gradle.includes("?: 574000"),
+ok(gradle.includes('?: "0.5.75"') && gradle.includes("?: 575000"),
   "version 0.5.6/548000");
 
 // 三种状态分清：详情/影院/动态背景开关
@@ -37,7 +37,7 @@ ok(detail.includes("aspectRatio(16f / 9f)") &&
   detail.includes("作者的更多 MV") && detail.includes("相关推荐") &&
   detail.includes("SourceStampCard"),
   "详情 16:9 固定视频区/控制层自动隐藏/更多MV/相关推荐/印戳");
-ok(detail.includes("detail.qualities.size > 1") &&
+ok(detail.includes("mvQualityOptions(") &&
   detail.includes("canDownload") && detail.includes("canFavorite") &&
   detail.includes("moreByArtist.isNotEmpty()") &&
   detail.includes("related.isNotEmpty()"),

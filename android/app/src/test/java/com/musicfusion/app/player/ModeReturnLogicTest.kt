@@ -67,4 +67,20 @@ class ModeReturnLogicTest {
         assertTrue(ArtistMatchLogic.titleMatches("平安夜", null))
         assertFalse(ArtistMatchLogic.titleMatches("平安夜", "圣诞快乐"))
     }
+
+    @Test
+    fun `伴奏版候选拒绝原曲带标记不误杀`() {
+        // fix255 换源酷狗只有伴奏：标题/专辑带标记拒绝
+        assertTrue(ArtistMatchLogic.isAccompanimentOnly(
+            "平安夜", null, "平安夜（伴奏）", null))
+        assertTrue(ArtistMatchLogic.isAccompanimentOnly(
+            "平安夜", "专辑", "平安夜", "伴奏专辑"))
+        assertTrue(ArtistMatchLogic.isAccompanimentOnly(
+            "平安夜", null, "平安夜 Instrumental", null))
+        assertFalse(ArtistMatchLogic.isAccompanimentOnly(
+            "平安夜", null, "平安夜", "圣诞专辑"))
+        // 用户就点伴奏版：原曲带标记不误杀
+        assertFalse(ArtistMatchLogic.isAccompanimentOnly(
+            "平安夜（伴奏）", null, "平安夜（伴奏）", null))
+    }
 }

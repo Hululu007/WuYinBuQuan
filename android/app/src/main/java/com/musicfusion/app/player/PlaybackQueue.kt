@@ -1597,6 +1597,7 @@ class PlaybackQueue(
         val originalTitle = track.title
         val originalArtists = track.artists
         val originalDurationMs = track.durationMs
+        val originalAlbum = track.album
         // 逐个来源尝试：取链成功才交给 ExoPlayer，失败直接下一来源
         while (sourceIndex <= track.sources.lastIndex) {
             if (gen != generation) return // 已有更新的点击，旧取链作废
@@ -1650,6 +1651,16 @@ class PlaybackQueue(
             if (resolved == null) {
                 lastError = attempt.exceptionOrNull()?.message
                     ?: "${badge.label} 取链失败"
+            }
+            if (resolved != null &&
+                ArtistMatchLogic.isAccompanimentOnly(
+                    originalTitle, originalAlbum,
+                    badge.trackTitle, badge.trackAlbum)) {
+                // fix255 伴奏错歌拒绝：换源播出只有伴奏
+                // 无人声，继续下一来源/补源不整首播错
+                lastError = "${badge.label} 是伴奏版（无人声），已拒绝"
+                sourceIndex++
+                continue
             }
             if (resolved != null &&
                 !ArtistMatchLogic.titleMatches(

@@ -4,11 +4,11 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.74"') && b.includes('?: 574000'), 'version 0.5.74');
-ok(s.includes('"0.5.74"') && s.includes('"fix254"'), 'server fix254');
+ok(b.includes('?: "0.5.75"') && b.includes('?: 575000'), 'version 0.5.75');
+ok(s.includes('"0.5.75"') && s.includes('"fix255"'), 'server fix254');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 42') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 32, 107)'),
+ok(mile.includes('TOTAL_DONE = 43') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 33, 107)'),
    'counts 42/175 32/107');
 // 1 模式返回三入口：保留 MV + K歌返回续播
 const vm = r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt');

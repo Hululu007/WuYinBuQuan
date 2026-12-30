@@ -4,11 +4,11 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.74"') && b.includes('?: 574000'), 'version 0.5.71');
-ok(s.includes('"0.5.74"') && s.includes('"fix254"'), 'server fix251');
+ok(b.includes('?: "0.5.75"') && b.includes('?: 575000'), 'version 0.5.71');
+ok(s.includes('"0.5.75"') && s.includes('"fix255"'), 'server fix251');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 42') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 32, 107)'),
+ok(mile.includes('TOTAL_DONE = 43') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 33, 107)'),
    'counts 41/175 31/107');
 // 1 图标+3秒提示共用组件
 const tip = r('android/app/src/main/java/com/musicfusion/app/ui/ControlIconTip.kt');
@@ -39,7 +39,7 @@ ok(mv.includes('来源名称换印戳显示') &&
    'mv source stamp row');
 ok(mv.includes('mvQualityShortLabel(it)') &&
    mv.includes('胶囊简化描述，下拉具体分辨率') &&
-   mv.includes('detail.qualityLabelOf(quality)'),
+   mv.includes('detail.qualityLabelOf(it)'),
    'mv quality capsule short dropdown detailed');
 ok(mv.includes('ic_player_fullscreen') &&
    mv.includes('ic_lyric_adjust'),

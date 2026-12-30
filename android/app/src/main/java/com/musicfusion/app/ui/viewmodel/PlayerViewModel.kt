@@ -7,6 +7,7 @@ import com.musicfusion.app.data.SourceBadgeUi
 import com.musicfusion.app.player.PlayOrder
 import com.musicfusion.app.player.PlaybackQueue
 import com.musicfusion.app.player.PlaybackService
+import com.musicfusion.app.player.PlaybackSessionMode
 import com.musicfusion.app.player.MvAudioMode
 import com.musicfusion.app.player.MvEvent
 import com.musicfusion.app.player.MvLyricCalibration
@@ -1849,6 +1850,26 @@ class PlayerViewModel(
      * 暂停，用户问为什么这样设计）。伴奏由调用方先停。
      */
     fun resumeAfterKaraoke(returnToMv: Boolean) {
+        // fix255 返回崩溃硬化：先把媒体会话切回歌曲/MV
+        // （不残留 K歌会话包装器抢播放），恢复全程兜底
+        // 明示不崩进程
+        runCatching {
+            PlaybackService.setSessionMode(
+                if (returnToMv)
+                    PlaybackSessionMode.MV
+                else PlaybackSessionMode.SONG)
+        }
+        runCatching { resumeAfterKaraokeInternal(returnToMv) }
+            .onFailure {
+                _state.update { state ->
+                    state.copy(
+                        isPlaying = false,
+                        playbackError = "返回播放失败，请再点播放重试")
+                }
+            }
+    }
+
+    private fun resumeAfterKaraokeInternal(returnToMv: Boolean) {
         val mvState = _state.value.mvState
         when (ModeReturnLogic.karaokeReturnTarget(
             returnToMv,

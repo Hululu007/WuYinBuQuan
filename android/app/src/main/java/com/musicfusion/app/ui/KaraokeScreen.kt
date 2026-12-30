@@ -230,6 +230,8 @@ fun KaraokeScreen(
     /** fix144 false=底部点歌页，true=独立K歌全屏开唱控制。 */
     fullscreen: Boolean = false,
     onEnterFullscreen: () -> Unit = {},
+    /** fix255 K歌详情三切换：听歌/MV/K歌（K歌选中）。 */
+    onSwitchPlayMode: (PlayMode) -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     val cardShape = RoundedCornerShape(tokens.cardRadius)
@@ -249,9 +251,52 @@ fun KaraokeScreen(
         verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
     ) {
             if (fullscreen) {
-                // fix144 独立全屏才有返回听歌；底部点歌页不放
-                TextButton(onClick = onBackToMusic) {
-                    Text("‹ $backLabel", fontSize = tokens.bodySize)
+                // fix255 K歌详情顶栏：返回 + 听歌|MV|K歌
+                // 三切换（旧只有返回听歌，不是三功能切换）
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onBackToMusic) {
+                        Text("‹ $backLabel",
+                            fontSize = tokens.bodySize)
+                    }
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement =
+                            Arrangement.Center,
+                        verticalAlignment =
+                            Alignment.CenterVertically,
+                    ) {
+                        PlayMode.entries.forEach { mode ->
+                            TextButton(
+                                onClick = {
+                                    if (mode !=
+                                        PlayMode.KARAOKE)
+                                        onSwitchPlayMode(mode)
+                                },
+                                modifier = Modifier.semantics {
+                                    selected = mode ==
+                                        PlayMode.KARAOKE
+                                },
+                            ) {
+                                Text(
+                                    mode.label,
+                                    fontSize = tokens.bodySize,
+                                    fontWeight = if (mode ==
+                                        PlayMode.KARAOKE)
+                                        FontWeight.Bold
+                                    else FontWeight.Normal,
+                                    color = if (mode ==
+                                        PlayMode.KARAOKE)
+                                        tokens.primary
+                                    else tokens.onSurfaceMuted,
+                                )
+                            }
+                        }
+                    }
+                    // 右端占位与返回等宽保切换居中
+                    Box(Modifier.width(88.dp))
                 }
             } else {
             // 六页统一页眉（fix37）：底部页只点歌
@@ -350,8 +395,9 @@ fun KaraokeScreen(
                 }
             }
             }
-            // 歌名 + 分数占位
-            Row(
+            // 歌名 + 分数占位；fix255 底部点歌页不显带入
+            // 歌名行（入口清空，只点歌），全屏详情才显
+            if (fullscreen) Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -385,10 +431,10 @@ fun KaraokeScreen(
                 )
             }
 
-            if (!fullscreen) {
+            if (!fullscreen &&
+                (state.queue.isNotEmpty() ||
+                    state.title.isNotBlank())) {
                 TextButton(
-                    enabled = state.queue.isNotEmpty() ||
-                        state.title.isNotBlank(),
                     onClick = onEnterFullscreen,
                 ) {
                     Text("进入K歌全屏开唱", fontSize = tokens.bodySize,

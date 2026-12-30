@@ -2678,29 +2678,40 @@ private fun MvPlaybackControlOverlay(
             Text("画质", fontSize = tokens.bodySize,
                 fontWeight = FontWeight.Medium,
                 color = tokens.onBackground)
-            if (detail.qualities.size > 1) {
-                FlowRow(
-                    horizontalArrangement =
-                        Arrangement.spacedBy(tokens.chipSpacing),
-                ) {
-                    detail.qualities.forEach { quality ->
-                        FilterChip(
-                            selected =
-                                quality == detail.currentQuality,
-                            onClick = { onSelectQuality(quality) },
-                            label = {
-                                Text(detail.qualityLabelOf(quality))
-                            },
-                        )
-                    }
+            // fix255 画质全列同下拉口径：当前明亮标注，
+            // 可用可点，不提供灰色不可选
+            FlowRow(
+                horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing),
+            ) {
+                com.musicfusion.app.plugin.mvQualityOptions(
+                    detail.qualities, detail.currentQuality,
+                ) { detail.qualityLabelOf(it) }
+                    .forEach { option ->
+                    FilterChip(
+                        selected = option.current,
+                        enabled = option.available &&
+                            !option.current,
+                        onClick = {
+                            option.raw?.let(onSelectQuality)
+                        },
+                        label = {
+                            Text(
+                                option.label +
+                                    if (option.current)
+                                        "（当前）" else "",
+                                color = when {
+                                    option.current ->
+                                        tokens.primary
+                                    option.available ->
+                                        tokens.onSurface
+                                    else ->
+                                        tokens.onSurfaceMuted
+                                },
+                            )
+                        },
+                    )
                 }
-            } else {
-                Text(
-                    detail.currentQuality?.let {
-                        detail.qualityLabelOf(it) + "（仅一档）"
-                    } ?: "暂无画质信息",
-                    fontSize = tokens.captionSize,
-                    color = tokens.onSurfaceMuted)
             }
             Text(
                 "桌面歌词校准（当前偏移 " +

@@ -825,7 +825,11 @@ fun LibraryScreen(
                                         track?.let { onPlayLocal(it) }
                                     },
                                     onDeleteMenu = {
-                                        if (task.status == "done" &&
+                                        // fix255 已删除更多下拉=
+                                        // 彻底删除，与行内一致
+                                        if (task.status == "deleted")
+                                            onPurgeDownload(task)
+                                        else if (task.status == "done" &&
                                             task.target !in
                                             setOf("nas", "mv"))
                                             pendingDeleteDownload = task
@@ -1253,6 +1257,7 @@ private fun PlaylistCard(
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun DownloadCard(
     task: DownloadTaskRow,
@@ -1339,7 +1344,11 @@ private fun DownloadCard(
                     )
                 }
             }
-            Row {
+            // fix255 动作行可换行：长文案不再把更多图标
+            // 挤出屏幕，已下载行更多始终可见
+            androidx.compose.foundation.layout.FlowRow(
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (task.status in setOf(
                         "pending", "downloading", "tagging") &&
                     task.target !in setOf("nas", "mv"))
@@ -1380,10 +1389,13 @@ private fun DownloadCard(
                     })
                 }
                             // fix254 更多菜单与行内同口径明示：
-                            // 本机已完成=删除文件，NAS=移除记录
+                            // 本机已完成=删除文件，NAS=移除记录；
+                            // fix255 已删除=彻底删除与行内一致
                             TrackMoreMenu(
                                 onDelete = onDeleteMenu,
                                 deleteLabel = when {
+                                    task.status == "deleted" ->
+                                        "彻底删除"
                                     task.target in
                                         setOf("nas", "mv") ->
                                         "移除记录（文件保留）"

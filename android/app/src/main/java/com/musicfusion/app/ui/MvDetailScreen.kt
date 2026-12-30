@@ -880,18 +880,20 @@ private fun MvDetailActionRow(
     var calibrationOpen by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
     // 上行：画质/倍速/睡眠/总设置（fix254 倍速总设置互换）
+    // fix255 两行同四等分格，按钮居中上下同列对齐
     Row(
         modifier = Modifier.fillMaxWidth()
             .padding(top = tokens.itemSpacing),
-        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // fix246 画质首帧即在，单画质/未取到时置灰
-        Box {
+        // fix246 画质首帧即在；fix255 胶囊始终可点开全列
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.Center,
+        ) {
             TextButton(
                 onClick = { qualityMenuOpen = true },
-                enabled = detail.qualities.size > 1 &&
-                    !detail.switchingQuality,
+                enabled = !detail.switchingQuality,
             ) {
                 // fix251 胶囊简化描述，下拉具体分辨率
                 Text(
@@ -903,60 +905,93 @@ private fun MvDetailActionRow(
                                 .mvQualityShortLabel(it) + " ▾"
                         } ?: "画质",
                     fontSize = tokens.bodySize,
-                    color = if (detail.qualities.size > 1)
-                        tokens.onSurface
-                    else tokens.onSurfaceMuted,
+                    color = tokens.onSurface,
                 )
             }
             DropdownMenu(
                 expanded = qualityMenuOpen,
                 onDismissRequest = { qualityMenuOpen = false },
             ) {
-                detail.qualities.forEach { quality ->
+                // fix255 画质全列：当前明亮标注，可用可点，
+                // 不提供灰色不可选（单档不再点了没反应）
+                com.musicfusion.app.plugin.mvQualityOptions(
+                    detail.qualities, detail.currentQuality,
+                ) { detail.qualityLabelOf(it) }
+                    .forEach { option ->
                     DropdownMenuItem(
                         text = {
                             Text(
-                                if (quality == detail.currentQuality)
-                                    "${detail.qualityLabelOf(quality)}（当前）"
-                                else detail.qualityLabelOf(quality))
+                                option.label +
+                                    if (option.current) "（当前）"
+                                    else "",
+                                color = when {
+                                    option.current -> tokens.primary
+                                    option.available ->
+                                        tokens.onSurface
+                                    else -> tokens.onSurfaceMuted
+                                },
+                                fontWeight = if (option.current)
+                                    FontWeight.Bold
+                                else FontWeight.Normal,
+                            )
                         },
+                        enabled = option.available &&
+                            !option.current,
                         onClick = {
                             qualityMenuOpen = false
-                            onSelectQuality(quality)
+                            option.raw?.let(onSelectQuality)
                         },
                     )
                 }
             }
         }
         // fix254 倍速与总设置互换：倍速放总设置原位置
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.Center,
+        ) {
         MvSpeedButton(
             speed = speed,
             onSelectSpeed = onSelectSpeed,
             tint = tokens.onSurface,
             backgroundColor = Color.Transparent,
         )
+        }
         // fix253 睡眠移设置行（画质/倍速/睡眠/总设置）
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.Center,
+        ) {
         MvSleepTimerButton(
             remainingMinutes = sleepTimerRemainingMinutes,
             setMinutes = sleepTimerSetMinutes,
             onSleepTimer = onSleepTimer,
             tint = tokens.onSurface,
         )
+        }
         // fix254 总设置放倍速原位置（行尾）
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.Center,
+        ) {
         ControlIconTipButton(
             iconRes = R.drawable.ic_visualizer,
             description = "MV播放控制",
             onClick = onToggleCustomize,
             tint = tokens.onSurface,
         )
+        }
     }
     // 下行图标：收藏爱心/桌面歌词/歌词校准/下载
     Row(
         modifier = Modifier.fillMaxWidth()
             .padding(bottom = tokens.itemSpacing),
-        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.Center,
+        ) {
         ControlIconTipButton(
             iconRes = if (state.favorite)
                 R.drawable.ic_player_favorite_filled
@@ -967,10 +1002,15 @@ private fun MvDetailActionRow(
             enabled = detail.canFavorite,
             tint = tokens.onSurface,
         )
+        }
         // fix253 桌面歌词/歌词校准移爱心后
         // fix247 桌面歌词开关：同播放胶囊 LRC 图标口径
         // （开主色无删除线；关灰色加水平删除线），同状态源
         // fix251 小修 桌面歌词图标+3秒提示（开/关状态文案）
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.Center,
+        ) {
         ControlIconTipButton(
             description = "桌面歌词",
             tipText = if (desktopLyricOn) "桌面歌词已关闭"
@@ -996,15 +1036,24 @@ private fun MvDetailActionRow(
                 }
             }
         }
+        }
         // fix239 歌词校准入口；fix251 图标+3秒提示
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.Center,
+        ) {
         ControlIconTipButton(
             iconRes = R.drawable.ic_lyric_adjust,
             description = "歌词校准",
             onClick = { calibrationOpen = !calibrationOpen },
             tint = tokens.onSurface,
         )
+        }
         // fix247 下载 MV 改下载图标，下拉选去向口径不变
-        Box {
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.Center,
+        ) {
             ControlIconTipButton(
                 iconRes = R.drawable.ic_player_download,
                 description = "下载 MV",

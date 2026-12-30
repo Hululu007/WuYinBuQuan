@@ -150,7 +150,9 @@ fun TvNavRail(
         modifier = modifier
             .fillMaxHeight()
             .width(132.dp)
-            .background(tokens.surface)
+            // fix255 TV 左栏与底部菜单/胶囊同底栏令牌，
+            // 全局跟随封面色相同步变色
+            .background(tokens.navigationBar ?: tokens.surface)
             .padding(horizontal = 14.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

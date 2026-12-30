@@ -59,6 +59,33 @@ object ArtistMatchLogic {
             MAX_DURATION_DIFF_MS
     }
 
+    /**
+     * fix255 伴奏错歌：换源候选是伴奏版（只有伴奏无
+     * 人声）时标题/歌手/时长都对得上，旧校验全放行。
+     * 候选标题或专辑带伴奏标记、原曲不带时判伴奏版
+     * 拒绝；原曲本身带标记（用户就点伴奏版）不误杀。
+     */
+    private val accompanimentMarkers = listOf(
+        "伴奏", "纯音乐", "消音", "去人声", "无人声",
+        "instrumental", "karaoke", "offvocal",
+        "backingtrack", "伴唱带",
+    )
+
+    fun isAccompanimentOnly(
+        originalTitle: String,
+        originalAlbum: String? = null,
+        candidateTitle: String? = null,
+        candidateAlbum: String? = null,
+    ): Boolean {
+        fun marked(vararg values: String?): Boolean {
+            val joined = normalize(values.filterNotNull()
+                .joinToString(" "))
+            return accompanimentMarkers.any { it in joined }
+        }
+        if (marked(originalTitle, originalAlbum)) return false
+        return marked(candidateTitle, candidateAlbum)
+    }
+
     /** fix254 补源候选标题须与原曲一致（候选无标题不误杀）。 */
     fun titleMatches(
         originalTitle: String,

@@ -1,13 +1,13 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.74"')&&g.includes("?: 574000"),"version 0.5.6/548000");
+const g=read("android/app/build.gradle.kts");ok(g.includes('?: "0.5.75"')&&g.includes("?: 575000"),"version 0.5.6/548000");
 ok(g.includes('archivesName.set("wuyinbuquan-v$appVersionName")'),"APK名带v wuyinbuquan-v0.5.6-debug.apk");
 const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/KaraokeViewModel.kt");
 ok(vm.includes("fun clearSongSearch()")&&vm.includes('songSearchKeyword = ""')&&vm.includes("songSearchResults = emptyList()")&&vm.includes("songSearchMessage = null")&&vm.includes("isSearchingSongs = false"),"清空搜索框结果提示与搜索中态");
 ok(vm.includes("songSearchGeneration++")&&vm.includes("songSearchJob?.cancel()"),"取消在途搜索且代次作废防迟到回填");
 const nav=read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
-ok((nav.match(/clearKaraokeSearchOnTabEnter = true/g)||[]).length===2,"返回听歌按钮与系统返回都标记待清空");
-ok(nav.includes("tab == Tab.KARAOKE && clearKaraokeSearchOnTabEnter")&&nav.includes("container.karaokeViewModel.clearSongSearch()")&&nav.includes("clearKaraokeSearchOnTabEnter = false"),"切K歌页只清一次");
+ok((nav.match(/clearKaraokeSearchOnTabEnter = true/g)||[]).length===4,"返回听歌按钮与系统返回都标记待清空");
+ok(nav.includes("tab == Tab.KARAOKE &&")&&nav.includes("container.karaokeViewModel.clearBroughtInState()")&&nav.includes("clearKaraokeSearchOnTabEnter = false"),"切K歌页只清一次");
 ok(nav.includes("onClick = { selectTab(tab) }")&&nav.includes("onSelect = selectTab"),"底部菜单与电视左栏共用切页口径");
 ok(read("docs/decisions.md").includes("fix148"),"decisions 记录 fix148");
 console.log(`fix148 verify ${n} checks passed`);

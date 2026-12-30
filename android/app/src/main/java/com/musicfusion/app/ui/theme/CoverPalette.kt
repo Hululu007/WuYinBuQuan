@@ -437,8 +437,11 @@ fun immersivePaletteFrom(base: Color, dark: Boolean): ImmersivePalette {
             hue, minOf(s, 0.38f), 0.12f, dark = true)
         card = hslColorForContrast(
             hue, minOf(s, 0.38f), 0.16f, dark = true)
+        // fix255 胶囊/底部菜单全局跟随变色：旧明度 8% 近黑
+        // 看不出色相；提到 15%+饱和上限 52%，色相明确，
+        // 仍经对比钳制保白字 ≥4.5:1
         navigationBar = hslColorForContrast(
-            hue, minOf(s, 0.34f), 0.08f, dark = true)
+            hue, minOf(s + 0.10f, 0.52f), 0.15f, dark = true)
     } else {
         val ls = s * 0.58f
         top = hslColorForContrast(hue, ls, 0.88f, dark = false)
@@ -450,8 +453,10 @@ fun immersivePaletteFrom(base: Color, dark: Boolean): ImmersivePalette {
             hue, ls * 0.5f, 0.97f, dark = false)
         card = hslColorForContrast(
             hue, ls * 0.6f, 0.94f, dark = false)
+        // fix255 浅色同理：明度 90%+饱和加倍，底栏/胶囊
+        // 色相可见，黑字对比钳制不变
         navigationBar = hslColorForContrast(
-            hue, ls * 0.5f, 0.95f, dark = false)
+            hue, minOf(ls * 1.1f, 0.42f), 0.90f, dark = false)
     }
     // fix250 前景互补高对比：primary/歌词已唱 ≥4.5:1，
     // secondary/特效与歌词未唱 ≥3:1，次要文字 ≥4.5:1；

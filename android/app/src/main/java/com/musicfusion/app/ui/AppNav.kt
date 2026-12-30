@@ -195,7 +195,10 @@ private data class PendingMvDownload(
     val title: String,
     val artistText: String,
     val local: Boolean,
-    val submit: (Boolean) -> Unit,
+    /** fix255 下载画质胶囊：支持档/当前档（默认高亮）。 */
+    val qualities: List<String> = emptyList(),
+    val currentQuality: String? = null,
+    val submit: (Boolean, String?) -> Unit,
 )
 
 @Composable
@@ -428,8 +431,13 @@ private fun AppNavContent(
     // fix148 底部菜单与电视左栏共用切页：开唱返回听歌后首次
     // 切K歌页（同页重按也算）清空搜索框和结果，只清一次。
     val selectTab: (Tab) -> Unit = { tab ->
-        if (tab == Tab.KARAOKE && clearKaraokeSearchOnTabEnter) {
-            container.karaokeViewModel.clearSongSearch()
+        // fix255 底部 K歌页入口清空带入数据（歌名/队列/
+        // 候选/搜索），只点歌不带旧曲；同页重按不清
+        // 正在点的歌，开唱返回后首次进页亦清
+        if (tab == Tab.KARAOKE &&
+            (current != Tab.KARAOKE ||
+                clearKaraokeSearchOnTabEnter)) {
+            container.karaokeViewModel.clearBroughtInState()
             clearKaraokeSearchOnTabEnter = false
         }
         if (tab != Tab.LIBRARY || current == Tab.LIBRARY)
@@ -923,11 +931,14 @@ private fun AppNavContent(
                 title = pendingMv.title,
                 artistText = pendingMv.artistText,
                 initialLocal = pendingMv.local,
+                qualities = pendingMv.qualities,
+                currentQuality = pendingMv.currentQuality,
                 nasAvailable = nasDownloadAvailable,
                 nasNote = nasDownloadNote,
                 downloadDirLabel = downloadDirSettings.displayLabel,
-                onOpenDownloadSettings = { local ->
-                    downloadReturnMv = pendingMv.copy(local = local)
+                onOpenDownloadSettings = { local, quality ->
+                    downloadReturnMv = pendingMv.copy(
+                        local = local, currentQuality = quality)
                     downloadReturnTab = current
                     downloadReturnPlayerExpanded = playerExpanded
                     pendingMvDownload = null
@@ -936,9 +947,9 @@ private fun AppNavContent(
                     highlightDownloadSettingsNonce++
                 },
                 onDismiss = { pendingMvDownload = null },
-                onConfirm = { local ->
+                onConfirm = { local, quality ->
                     pendingMvDownload = null
-                    pendingMv.submit(local)
+                    pendingMv.submit(local, quality)
                 },
             )
         }
@@ -1921,6 +1932,39 @@ private fun AppNavContent(
                     playerExpanded = true
                 else current = Tab.DISCOVER
             },
+            // fix255 K歌详情三切换：听歌回详情续播，
+            // MV 回 MV 详情续播/无保留进候选，K歌选中
+            onSwitchPlayMode = { mode ->
+                when (mode) {
+                    com.musicfusion.app.ui.PlayMode.MUSIC -> {
+                        clearKaraokeSearchOnTabEnter = true
+                        karaokeFullscreen = false
+                        container.karaokeViewModel
+                            .pauseAccompanimentForTakeover()
+                        container.playerViewModel
+                            .resumeAfterKaraoke(false)
+                        if (playerState.title.isNotBlank())
+                            playerExpanded = true
+                        else current = Tab.DISCOVER
+                    }
+                    com.musicfusion.app.ui.PlayMode.MV -> {
+                        clearKaraokeSearchOnTabEnter = true
+                        karaokeFullscreen = false
+                        container.karaokeViewModel
+                            .pauseAccompanimentForTakeover()
+                        playerExpanded = true
+                        if (karaokeReturnToMv) {
+                            container.playerViewModel
+                                .resumeAfterKaraoke(true)
+                        } else {
+                            container.playerViewModel
+                                .onMvModeSelected()
+                        }
+                    }
+                    com.musicfusion.app.ui.PlayMode.KARAOKE ->
+                        Unit
+                }
+            },
         )
         return
     }
@@ -2073,8 +2117,11 @@ private fun AppNavContent(
                     title = mvDetailState.title,
                     artistText = mvDetailState.artistText,
                     local = local,
-                ) { chosenLocal ->
-                    downloadMvDetail(container, chosenLocal) { message ->
+                    qualities = mvDetailState.qualities,
+                    currentQuality = mvDetailState.currentQuality,
+                ) { chosenLocal, quality ->
+                    downloadMvDetail(
+                        container, chosenLocal, quality) { message ->
                         discoverDownloadMessage = message
                     }
                 }
@@ -2311,9 +2358,13 @@ private fun AppNavContent(
                 onDownloadLocal = { candidate ->
                     pendingMvDownload = PendingMvDownload(
                         candidate.title, candidate.artistText, true,
-                    ) { local ->
+                        qualities = candidate.qualities,
+                        currentQuality =
+                            candidate.qualities.firstOrNull(),
+                    ) { local, quality ->
                         downloadPlayerMvCandidate(
                             container, candidate, local = local,
+                            quality = quality,
                         ) { message ->
                             mineMessage = message
                             container.playerViewModel
@@ -2324,9 +2375,13 @@ private fun AppNavContent(
                 onDownloadNas = { candidate ->
                     pendingMvDownload = PendingMvDownload(
                         candidate.title, candidate.artistText, false,
-                    ) { local ->
+                        qualities = candidate.qualities,
+                        currentQuality =
+                            candidate.qualities.firstOrNull(),
+                    ) { local, quality ->
                         downloadPlayerMvCandidate(
                             container, candidate, local = local,
+                            quality = quality,
                         ) { message ->
                             mineMessage = message
                             container.playerViewModel
@@ -2630,7 +2685,7 @@ private fun AppNavContent(
                             title = track.title,
                             artistText = track.artistText,
                             local = target == DownloadTarget.MV_LOCAL,
-                        ) { local ->
+                        ) { local, mvQuality ->
                         val mvTarget = if (local)
                             DownloadTarget.MV_LOCAL
                             else DownloadTarget.MV
@@ -2649,6 +2704,7 @@ private fun AppNavContent(
                                 .rememberDownloadTarget(mvTarget)
                             downloadTrack(
                                 container, track, mvTarget,
+                                mvQuality = mvQuality,
                                 onMessage = { message ->
                                     // 发现页内可见，同时保留「设置」页回显
                                     discoverDownloadMessage = message
@@ -3523,9 +3579,13 @@ private fun AppNavContent(
                     onDownloadLocal = { candidate ->
                         pendingMvDownload = PendingMvDownload(
                             candidate.title, candidate.artistText, true,
-                        ) { local ->
+                            qualities = candidate.qualities,
+                            currentQuality =
+                                candidate.qualities.firstOrNull(),
+                        ) { local, quality ->
                             downloadMvCandidate(
                                 container, candidate, local = local,
+                                quality = quality,
                             ) {
                                 container.mvChannelViewModel
                                     .showMessage(it)
@@ -3535,9 +3595,13 @@ private fun AppNavContent(
                     onDownloadNas = { candidate ->
                         pendingMvDownload = PendingMvDownload(
                             candidate.title, candidate.artistText, false,
-                        ) { local ->
+                            qualities = candidate.qualities,
+                            currentQuality =
+                                candidate.qualities.firstOrNull(),
+                        ) { local, quality ->
                             downloadMvCandidate(
                                 container, candidate, local = local,
+                                quality = quality,
                             ) {
                                 container.mvChannelViewModel
                                     .showMessage(it)
@@ -4754,6 +4818,8 @@ private fun downloadTrack(
     // fix88 选定下载音质（面板确认传入；MV 目标不选音质忽略）
     quality: QualityTier = QualityTier.STANDARD,
     force: Boolean = false,
+    /** fix255 MV 下载选定画质（MV 目标用，音频忽略）。 */
+    mvQuality: String? = null,
     // onMessage 必须为最后参数：播放页旧调用以尾随 lambda 传 onMessage，
     // fix213 把 force 加在末尾致尾随 lambda 绑到 Boolean 参数过多编译失败
     onFinished: () -> Unit = {},
@@ -4762,6 +4828,7 @@ private fun downloadTrack(
     if (target == DownloadTarget.MV || target == DownloadTarget.MV_LOCAL) {
         downloadTrackMv(container, track, onMessage,
             local = target == DownloadTarget.MV_LOCAL,
+            quality = mvQuality,
             onFinished = onFinished)
         return
     }
@@ -4955,6 +5022,7 @@ private fun downloadTrackMv(
     track: com.musicfusion.app.data.MergedTrackUi,
     onMessage: (String) -> Unit,
     local: Boolean = false,
+    quality: String? = null,
     onFinished: () -> Unit = {},
 ) {
     if (!local && !container.syncManager.isConnected) {
@@ -4991,6 +5059,7 @@ private fun downloadTrackMv(
                 recordingId = track.recordingId,
                 songDurationMs = track.durationMs,
                 onMessage = onMessage, local = local,
+                quality = quality,
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -5008,6 +5077,7 @@ private fun downloadMvCandidate(
     container: AppContainer,
     candidateUi: MvCandidateUi,
     local: Boolean = false,
+    quality: String? = null,
     onMessage: (String) -> Unit,
 ) {
     if (!local && !container.syncManager.isConnected) {
@@ -5028,6 +5098,7 @@ private fun downloadMvCandidate(
                 album = null, coverUrl = candidateUi.coverUrl,
                 recordingId = null, songDurationMs = null,
                 onMessage = onMessage, local = local,
+                quality = quality,
             )
         } finally {
             container.mvChannelViewModel.endDownload(candidateUi.key)
@@ -5042,6 +5113,7 @@ private fun downloadMvCandidate(
 private fun downloadMvDetail(
     container: AppContainer,
     local: Boolean,
+    quality: String? = null,
     onMessage: (String) -> Unit,
 ) {
     if (!local && !container.syncManager.isConnected) {
@@ -5064,6 +5136,7 @@ private fun downloadMvDetail(
             recordingId = track?.recordingId,
             songDurationMs = track?.durationMs,
             onMessage = onMessage, local = local,
+            quality = quality,
         )
     }
 }
@@ -5078,6 +5151,7 @@ private fun downloadPlayerMvCandidate(
     container: AppContainer,
     candidateUi: MvCandidateUi,
     local: Boolean = false,
+    quality: String? = null,
     onMessage: (String) -> Unit,
 ) {
     if (candidateUi.isNas && !local) {
@@ -5125,8 +5199,12 @@ private suspend fun submitMvDownload(
     songDurationMs: Long?,
     onMessage: (String) -> Unit,
     local: Boolean = false,
+    /** fix255 下载选定画质，取链按此档（null=插件默认）。 */
+    quality: String? = null,
 ) {
-    val resolved = runCatching { plugin.mvUrl(candidate) }.getOrNull()
+    val resolved = runCatching {
+        plugin.mvUrl(candidate, quality)
+    }.getOrNull()
         ?: run {
             onMessage("MV 取链失败：$title")
             return
