@@ -4,12 +4,12 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.71"') && b.includes('?: 571000'), 'version 0.5.71');
-ok(s.includes('"0.5.71"') && s.includes('"fix251"'), 'server fix251');
+ok(b.includes('?: "0.5.72"') && b.includes('?: 572000'), 'version 0.5.71');
+ok(s.includes('"0.5.72"') && s.includes('"fix252"'), 'server fix251');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 39') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 29, 107)'),
-   'counts 39/175 29/107');
+ok(mile.includes('TOTAL_DONE = 40') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 30, 107)'),
+   'counts 40/175 30/107');
 // 1 图标+3秒提示共用组件
 const tip = r('android/app/src/main/java/com/musicfusion/app/ui/ControlIconTip.kt');
 ok(tip.includes('fun ControlIconTipButton') &&
@@ -56,8 +56,8 @@ ok(ps.includes('ic_lyric_up') && ps.includes('ic_lyric_down') &&
    ps.includes('ic_lyric_reset') && ps.includes('ic_lyric_save'),
    'lyric panel icons');
 ok(ps.includes('步进一行三等分不错行') &&
-   ps.includes('background(tokens.surface'),
-   'lyric panel step row + surface bg');
+   ps.includes('tokens.card.compositeOver(tokens.background)'),
+   'lyric panel step row + contrast bg fix252');
 ok(!ps.includes('Text("歌词后退 ↑")') &&
    !ps.includes('Text("保存生效")'),
    'lyric panel no text buttons');
@@ -132,7 +132,7 @@ ok(mv.includes('播放层文字/图标统一白色') &&
    'mv overlay same color scrim contrast');
 ok(!theatre.includes('TextButton(') &&
    theatre.includes('总设置放倍速原位置对应位') &&
-   theatre.includes('description = "播放界面功能开关"'),
+   theatre.includes('description = "MV播放控制"'),
    'theatre all icon functions settings top right');
 ok(ps.includes('mvCustomizeOpen') &&
    ps.includes('onOpenCustomize = { mvCustomizeOpen = true }') &&

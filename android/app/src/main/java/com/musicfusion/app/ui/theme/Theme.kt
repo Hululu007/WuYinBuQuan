@@ -703,11 +703,48 @@ fun MusicFusionTheme(
     }
 }
 
-/** 主题设置快照：全局风格 + 播放页独立风格。 */
+/**
+ * fix252 全自动主题预设（排主题列表第一/第二）：
+ * 选中态由封面跟随两开关派生、不新增存储——全局+播放页都开
+ * = 全自动搭配；全局关+播放页开 = 仅播放页自动（其他页面
+ * 绑定原型推荐，基底卡同时选中双选中）；其余组合两项都不选。
+ * 点选任一自动预设都以原型推荐为基底（风格/模式），只差开关。
+ */
+enum class CoverThemePreset(
+    val label: String,
+    val description: String,
+    val followGlobal: Boolean,
+    val followPlayer: Boolean,
+) {
+    AUTO_ALL("全自动搭配", "全部页面随封面变色", true, true),
+    AUTO_PLAYER_ONLY(
+        "仅播放页自动", "播放页随封面 · 其他页原型推荐",
+        false, true,
+    ),
+    ;
+
+    /** 当前两开关下本预设是否选中（派生，不落盘）。 */
+    fun isSelected(followGlobal: Boolean, followPlayer: Boolean): Boolean =
+        this.followGlobal == followGlobal &&
+            this.followPlayer == followPlayer
+
+    companion object {
+        /** 自动预设基底：原型推荐（与仅播放页自动绑定口径一致）。 */
+        val BASE_STYLE = ThemeStyle.PROTOTYPE
+        val BASE_MODE = ThemeMode.DARK
+    }
+}
+
+/**
+ * 主题设置快照：全局风格 + 播放页独立风格。
+ * fix252 新装默认原型推荐深色 + 两跟随开 = 全自动搭配
+ * （向导默认选中与实际基底一致）；已存键 load 时优先，
+ * 不强改已存选择。
+ */
 data class ThemeSettings(
-    val themeStyle: ThemeStyle = ThemeStyle.CLASSIC,
+    val themeStyle: ThemeStyle = ThemeStyle.PROTOTYPE,
     val playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
-    val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val themeMode: ThemeMode = ThemeMode.DARK,
     /** 自定义主题强调色 ARGB，null = 未启用自定义。 */
     val customAccent: Long? = null,
     /** fix250 封面取色跟随全局页面（发现/我的/设置等），默认开。 */
@@ -718,8 +755,9 @@ data class ThemeSettings(
 
 /**
  * 主题持久化：app_settings 两键（theme.style / theme.player_style，
- * 存枚举 name）。启动异步恢复（恢复前先以默认经典渲染，避免阻塞
- * 首帧）；切换先乐观更新 StateFlow 再落盘，UI 即时换肤。
+ * 存枚举 name）。启动异步恢复（恢复前先以新装默认原型推荐
+ * 深色全自动渲染，避免阻塞首帧）；切换先乐观更新
+ * StateFlow 再落盘，UI 即时换肤。
  * 与 ServerConfigStore 同模式（同表不同键，互不干扰）。
  */
 class ThemeStore(
@@ -737,15 +775,17 @@ class ThemeStore(
     }
 
     suspend fun load() {
+        // fix252 无已存键（新装）默认原型推荐；有已存键原样恢复
         val themeStyle = dao.get(KEY_THEME_STYLE)
             ?.let { name -> ThemeStyle.entries.firstOrNull { it.name == name } }
-            ?: ThemeStyle.CLASSIC
+            ?: ThemeStyle.PROTOTYPE
         val playerStyle = dao.get(KEY_PLAYER_STYLE)
             ?.let { name -> PlayerStyle.entries.firstOrNull { it.name == name } }
             ?: PlayerStyle.FOLLOW_GLOBAL
+        // fix252 无已存键（新装）默认深色；有已存键原样恢复
         val themeMode = dao.get(KEY_THEME_MODE)
             ?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } }
-            ?: ThemeMode.LIGHT
+            ?: ThemeMode.DARK
         val customAccent = dao.get(KEY_CUSTOM_ACCENT)?.toLongOrNull()
         // fix250 两开关默认开：只有明确存了 "false" 才关，
         // 老用户无此键保持 fix249 全跟随观感

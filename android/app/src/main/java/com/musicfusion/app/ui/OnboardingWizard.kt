@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.musicfusion.app.settings.DeviceConnectionSettings
 import com.musicfusion.app.settings.DiscoverSourceSettings
 import com.musicfusion.app.settings.NavSettings
+import com.musicfusion.app.ui.theme.CoverThemePreset
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 import com.musicfusion.app.ui.theme.ThemeMode
 import com.musicfusion.app.ui.theme.ThemeStyle
@@ -209,6 +210,11 @@ fun OnboardingWizardDialog(
     onDeviceConnectionChange: (DeviceConnectionSettings) -> Unit,
     onThemeStyleChange: (ThemeStyle) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
+    /** fix252 全自动主题两开关（默认开=全自动搭配选中推荐）。 */
+    coverFollowGlobal: Boolean = true,
+    coverFollowPlayer: Boolean = true,
+    onCoverFollowGlobalChange: (Boolean) -> Unit = {},
+    onCoverFollowPlayerChange: (Boolean) -> Unit = {},
     /** 欢迎步：去现有 NAS 服务器设置登录还原（关向导并定位）。 */
     onGoNasSettings: () -> Unit,
     /** 来源步：指路设置插件与音源填订阅地址。 */
@@ -307,6 +313,12 @@ fun OnboardingWizardDialog(
                         themeMode = themeMode,
                         onThemeStyleChange = onThemeStyleChange,
                         onThemeModeChange = onThemeModeChange,
+                        coverFollowGlobal = coverFollowGlobal,
+                        coverFollowPlayer = coverFollowPlayer,
+                        onCoverFollowGlobalChange =
+                            onCoverFollowGlobalChange,
+                        onCoverFollowPlayerChange =
+                            onCoverFollowPlayerChange,
                     )
                     3 -> WizardDeviceStep(
                         settings = deviceConnection,
@@ -323,6 +335,8 @@ fun OnboardingWizardDialog(
                         themeStyle = themeStyle,
                         themeMode = themeMode,
                         pluginCount = pluginCount,
+                        coverFollowGlobal = coverFollowGlobal,
+                        coverFollowPlayer = coverFollowPlayer,
                     )
                 }
             }
@@ -615,9 +629,34 @@ private fun WizardThemeStep(
     themeMode: ThemeMode,
     onThemeStyleChange: (ThemeStyle) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
+    coverFollowGlobal: Boolean = true,
+    coverFollowPlayer: Boolean = true,
+    onCoverFollowGlobalChange: (Boolean) -> Unit = {},
+    onCoverFollowPlayerChange: (Boolean) -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
-    WizardBodyText("选主题，点选即时预览整页换肤。")
+    WizardBodyText("选主题，点选即时预览整页换肤。" +
+        "推荐全自动搭配：全部页面随歌曲封面变色。")
+    // fix252 全自动搭配第一、仅播放页自动第二（默认两开关开，
+    // 全自动搭配选中）；仅播放页自动时原型推荐同时选中
+    FlowRow(
+        horizontalArrangement =
+            Arrangement.spacedBy(tokens.chipSpacing),
+    ) {
+        CoverThemePreset.entries.forEach { preset ->
+            FilterChip(
+                selected = preset.isSelected(
+                    coverFollowGlobal, coverFollowPlayer),
+                onClick = {
+                    onThemeStyleChange(CoverThemePreset.BASE_STYLE)
+                    onThemeModeChange(CoverThemePreset.BASE_MODE)
+                    onCoverFollowGlobalChange(preset.followGlobal)
+                    onCoverFollowPlayerChange(preset.followPlayer)
+                },
+                label = { Text(preset.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
     // fix183 六款定版主题名点选预览（与设置预设一致）
     val presets = listOf(
         // fix243 主题顺序与设置同序
@@ -685,6 +724,8 @@ private fun WizardSummaryStep(
     themeStyle: ThemeStyle,
     themeMode: ThemeMode,
     pluginCount: Int,
+    coverFollowGlobal: Boolean = true,
+    coverFollowPlayer: Boolean = true,
 ) {
     val tokens = LocalMusicFusionTokens.current
     WizardBodyText("确认一下刚才的选择，之后都能在设置里改。")
@@ -707,7 +748,13 @@ private fun WizardSummaryStep(
                 !deviceConnection.carAutoPause
             ) append("（默认本机扬声器）")
         },
-        "外观主题" to "${themeStyle.label} · ${themeMode.label}",
+        "外观主题" to buildString {
+            val auto = CoverThemePreset.entries.firstOrNull {
+                it.isSelected(coverFollowGlobal, coverFollowPlayer)
+            }
+            if (auto != null) append(auto.label + " · ")
+            append("${themeStyle.label} · ${themeMode.label}")
+        },
     )
     rows.forEach { (label, value) ->
         Column(

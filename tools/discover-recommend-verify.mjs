@@ -141,9 +141,9 @@ check("继续听提示收进行内信息图标", discover.includes("infoText =")
   discover.includes("infoText: String? = null") &&
   discover.includes('tokens.captionSize * 0.75f') &&
   discover.includes("AlertDialog("));
-check("六页播放胶囊深色半透明底整行外侧透明（fix50）", player.includes("transparentBackground") &&
-  player.includes("color = Color(0xE61A2038),") &&
-  !player.includes("navigationBar ?: tokens.card") &&
+check("六页播放胶囊跟随封面反差整行外侧透明（fix252）", player.includes("transparentBackground") &&
+  player.includes("val capsuleBg = (tokens.navigationBar ?: tokens.surface)") &&
+  !player.includes("0xE61A2038") &&
   nav.includes("if (current != Tab.DISCOVER) miniPlayerBar(false)") &&
   nav.includes("miniPlayerBar(true)") &&
   discover.includes("miniPlayerVisible) 76.dp"));

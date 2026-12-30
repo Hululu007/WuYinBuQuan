@@ -1576,6 +1576,17 @@ private fun AppNavContent(
                 wizardChanged = true // fix241
                 container.themeStore.setThemeMode(mode)
             },
+            // fix252 向导全自动主题两开关同状态源
+            coverFollowGlobal = themeSettings.coverFollowGlobal,
+            coverFollowPlayer = themeSettings.coverFollowPlayer,
+            onCoverFollowGlobalChange = { enabled ->
+                wizardChanged = true
+                container.themeStore.setCoverFollowGlobal(enabled)
+            },
+            onCoverFollowPlayerChange = { enabled ->
+                wizardChanged = true
+                container.themeStore.setCoverFollowPlayer(enabled)
+            },
             onGoNasSettings = {
                 // fix233 去设置登录不关向导：挂起保留步数，
                 // 底栏「返回新手向导继续下一步」回同一步

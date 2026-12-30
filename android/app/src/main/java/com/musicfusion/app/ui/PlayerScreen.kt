@@ -54,6 +54,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.LocalContext
@@ -66,6 +67,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -363,8 +365,8 @@ fun PlayerScreen(
     val effective = playerStyle.resolve(themeStyle)
     // 两个播放界面：带封面的播放详情页 / 点歌词进入的全屏歌词页
     var lyricFullscreen by rememberSaveable { mutableStateOf(false) }
-    // fix251 小修 MV 详情/全屏右上总设置与听歌详情共用
-    // 同一播放界面功能开关面板（背景/跟随/特效/进度条）。
+    // fix252 MV 详情/全屏总设置打开 MV 播放控制开关面板
+    // （桌面歌词/睡眠/倍速/画质/校准/跟随），不用听歌面板。
     var mvCustomizeOpen by rememberSaveable { mutableStateOf(false) }
     MusicFusionTheme(
         style = effective, mode = themeMode, customAccent = customAccent,
@@ -394,15 +396,26 @@ fun PlayerScreen(
                 onOpenCustomize = { mvCustomizeOpen = true },
                 onCycleSpeed = onCycleMvSpeed,
             )
-            if (mvCustomizeOpen) CustomizeOverlay(
-                tokens, state, appearance, visualizerEnabled,
-                visualizerParams, playerControlSettings,
-                onCoverStyleChange, onCoverFxChange,
-                onLyricEffectChange, onVisualizerEffectChange,
-                onPlayerControlSettingsChange,
-                dynamicBackgroundEnabled, onDynamicBackgroundChange,
-                coverFollowGlobal, coverFollowPlayer,
-                onCoverFollowGlobalChange, onCoverFollowPlayerChange,
+            // fix252 MV 总设置改 MV 播放控制开关面板，
+            // 不用听歌可视化/封面样式面板
+            if (mvCustomizeOpen) MvPlaybackControlOverlay(
+                tokens = tokens, state = state, detail = mvDetail,
+                desktopLyricOn = desktopLyricOn,
+                onToggleDesktopLyric = onToggleDesktopLyric,
+                sleepTimerRemainingMinutes =
+                    sleepTimerRemainingMinutes,
+                sleepTimerSetMinutes = sleepTimerSetMinutes,
+                onSleepTimer = onSleepTimer,
+                onCycleSpeed = onCycleMvSpeed,
+                onSelectQuality = onSelectMvQuality,
+                onLyricOffsetAdjust = onMvLyricOffsetAdjust,
+                onLyricOffsetReset = onMvLyricOffsetReset,
+                coverFollowGlobal = coverFollowGlobal,
+                coverFollowPlayer = coverFollowPlayer,
+                onCoverFollowGlobalChange =
+                    onCoverFollowGlobalChange,
+                onCoverFollowPlayerChange =
+                    onCoverFollowPlayerChange,
                 onClose = { mvCustomizeOpen = false },
             )
             }
@@ -452,19 +465,28 @@ fun PlayerScreen(
                         onClose = onCloseLyricSearch,
                     )
                 }
-                if (mvCustomizeOpen) CustomizeOverlay(
-                    tokens, state, appearance, visualizerEnabled,
-                    visualizerParams, playerControlSettings,
-                    onCoverStyleChange, onCoverFxChange,
-                    onLyricEffectChange, onVisualizerEffectChange,
-                    onPlayerControlSettingsChange,
-                    dynamicBackgroundEnabled,
-                    onDynamicBackgroundChange,
-                    coverFollowGlobal, coverFollowPlayer,
+                // fix252 MV 总设置改 MV 播放控制开关面板，
+            // 不用听歌可视化/封面样式面板
+                if (mvCustomizeOpen) MvPlaybackControlOverlay(
+                tokens = tokens, state = state, detail = mvDetail,
+                desktopLyricOn = desktopLyricOn,
+                onToggleDesktopLyric = onToggleDesktopLyric,
+                sleepTimerRemainingMinutes =
+                    sleepTimerRemainingMinutes,
+                sleepTimerSetMinutes = sleepTimerSetMinutes,
+                onSleepTimer = onSleepTimer,
+                onCycleSpeed = onCycleMvSpeed,
+                onSelectQuality = onSelectMvQuality,
+                onLyricOffsetAdjust = onMvLyricOffsetAdjust,
+                onLyricOffsetReset = onMvLyricOffsetReset,
+                coverFollowGlobal = coverFollowGlobal,
+                coverFollowPlayer = coverFollowPlayer,
+                onCoverFollowGlobalChange =
                     onCoverFollowGlobalChange,
+                onCoverFollowPlayerChange =
                     onCoverFollowPlayerChange,
-                    onClose = { mvCustomizeOpen = false },
-                )
+                onClose = { mvCustomizeOpen = false },
+            )
             }
             return@MusicFusionTheme
         }
@@ -1345,14 +1367,17 @@ private fun LyricOffsetPanel(
             "歌词后退 ${"%.1f".format(-offsetSec)} 秒（延后显示）"
         else -> "偏移 0.0 秒（与歌声同步）"
     }
-    // fix251 面板背景随主题 surface 与页面搭配（旧 dialogSurface
-    // 深底在浅/取色背景上突兀），宽度收窄给歌词让位
+    // fix251 面板背景随主题与页面搭配，宽度收窄给歌词让位；
+    // fix252 底改 card 合成 background 不透明跟随取色
+    // （旧 surface 半透明透页底，步进 chip 对比被吃掉看不清）
     Column(
         modifier = Modifier.width(132.dp).fillMaxSize()
             .padding(start = 8.dp)
             .verticalScroll(rememberScrollState())
             .clip(RoundedCornerShape(16.dp))
-            .background(tokens.surface, RoundedCornerShape(16.dp))
+            .background(
+                tokens.card.compositeOver(tokens.background),
+                RoundedCornerShape(16.dp))
             .border(1.dp, tokens.outline.copy(alpha = 0.5f),
                 RoundedCornerShape(16.dp))
             .padding(horizontal = 10.dp, vertical = 12.dp),
@@ -1389,8 +1414,33 @@ private fun LyricOffsetPanel(
                         selected = stepMs == ms,
                         onClick = { stepMs = ms },
                         enabled = hasLyric,
-                        label = { Text("${label}秒", maxLines = 1) },
+                        label = {
+                            Text("${label}秒", maxLines = 1,
+                                fontWeight = FontWeight.SemiBold)
+                        },
                         modifier = Modifier.weight(1f),
+                        // fix252 步进显式高对比：选中 primary 底 +
+                        // background 字（primary 已对背景确保
+                        // ≥4.5:1，对称成立）；未选中 card 合成底
+                        // + onSurface 字，不走 Material 默认灰
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = tokens.card
+                                .compositeOver(tokens.background),
+                            labelColor = tokens.onSurface,
+                            selectedContainerColor = tokens.primary,
+                            selectedLabelColor = tokens.background,
+                            disabledContainerColor = tokens.card
+                                .compositeOver(tokens.background)
+                                .copy(alpha = 0.5f),
+                            disabledLabelColor =
+                                tokens.onSurfaceMuted,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = hasLyric,
+                            selected = stepMs == ms,
+                            borderColor = tokens.outline,
+                            selectedBorderColor = tokens.primary,
+                        ),
                     )
                 }
         }
@@ -2470,6 +2520,197 @@ private fun LyricSearchDialog(
  * 详情之上不顶动内容；点遮罩或关闭按钮退出，再点顶栏图标
  * 同样退出（图标打开时显示选中色）。
  */
+/**
+ * fix252 MV 播放控制开关面板：只收 MV 相关控制（桌面歌词、
+ * 睡眠定时、倍速、画质、歌词校准、封面跟随），不含听歌
+ * 可视化/封面样式/特效。详情与全屏共用同一面板与状态源。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MvPlaybackControlOverlay(
+    tokens: MusicFusionTokens,
+    state: PlayerUiState,
+    detail: MvDetailUiState,
+    desktopLyricOn: Boolean,
+    onToggleDesktopLyric: () -> Unit,
+    sleepTimerRemainingMinutes: Int?,
+    sleepTimerSetMinutes: Int?,
+    onSleepTimer: (Int?) -> Unit,
+    onCycleSpeed: () -> Unit,
+    onSelectQuality: (String) -> Unit,
+    onLyricOffsetAdjust: (Long) -> Unit,
+    onLyricOffsetReset: () -> Unit,
+    coverFollowGlobal: Boolean,
+    coverFollowPlayer: Boolean,
+    onCoverFollowGlobalChange: (Boolean) -> Unit,
+    onCoverFollowPlayerChange: (Boolean) -> Unit,
+    onClose: () -> Unit,
+) {
+    BackHandler { onClose() }
+    Box(
+        modifier = Modifier.fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable { onClose() },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .padding(tokens.screenPadding)
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    tokens.card.compositeOver(tokens.background),
+                    RoundedCornerShape(20.dp))
+                .clickable(
+                    interactionSource = remember {
+                        androidx.compose.foundation.interaction
+                            .MutableInteractionSource()
+                    },
+                    indication = null,
+                ) {}
+                .verticalScroll(rememberScrollState())
+                .padding(tokens.cardPadding),
+            verticalArrangement =
+                Arrangement.spacedBy(tokens.itemSpacing),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("MV 播放控制", fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.onBackground)
+                TextButton(onClick = onClose) { Text("关闭") }
+            }
+            MvControlSwitchRow(
+                tokens, "桌面歌词",
+                "悬浮歌词跟随 MV 播放进度",
+                desktopLyricOn) { onToggleDesktopLyric() }
+            MvControlSwitchRow(
+                tokens, "全局页面跟随封面",
+                "发现、我的、设置等页面随封面变色",
+                coverFollowGlobal, onCoverFollowGlobalChange)
+            MvControlSwitchRow(
+                tokens, "播放页跟随封面",
+                "只管播放详情页，与全局开关互不影响",
+                coverFollowPlayer, onCoverFollowPlayerChange)
+            Text("倍速", fontSize = tokens.bodySize,
+                fontWeight = FontWeight.Medium,
+                color = tokens.onBackground)
+            FilterChip(
+                selected = true,
+                onClick = onCycleSpeed,
+                label = {
+                    Text("当前 " +
+                        "${detail.speed}x".replace(".0x", "x") +
+                        " · 点按切换")
+                },
+            )
+            Text(
+                "睡眠定时" + (sleepTimerRemainingMinutes?.let {
+                    "（剩余约 $it 分钟）"
+                } ?: ""),
+                fontSize = tokens.bodySize,
+                fontWeight = FontWeight.Medium,
+                color = tokens.onBackground)
+            FlowRow(
+                horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing),
+            ) {
+                listOf(15, 30, 45, 60, 90).forEach { minutes ->
+                    FilterChip(
+                        selected = sleepTimerSetMinutes == minutes,
+                        onClick = { onSleepTimer(minutes) },
+                        label = { Text("$minutes 分钟") },
+                    )
+                }
+                FilterChip(
+                    selected = sleepTimerSetMinutes == null,
+                    onClick = { onSleepTimer(null) },
+                    label = { Text("取消") },
+                )
+            }
+            Text("画质", fontSize = tokens.bodySize,
+                fontWeight = FontWeight.Medium,
+                color = tokens.onBackground)
+            if (detail.qualities.size > 1) {
+                FlowRow(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(tokens.chipSpacing),
+                ) {
+                    detail.qualities.forEach { quality ->
+                        FilterChip(
+                            selected =
+                                quality == detail.currentQuality,
+                            onClick = { onSelectQuality(quality) },
+                            label = {
+                                Text(detail.qualityLabelOf(quality))
+                            },
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    detail.currentQuality?.let {
+                        detail.qualityLabelOf(it) + "（仅一档）"
+                    } ?: "暂无画质信息",
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted)
+            }
+            Text(
+                "桌面歌词校准（当前偏移 " +
+                    "${state.lyricOffsetMs / 1000.0} 秒）",
+                fontSize = tokens.bodySize,
+                fontWeight = FontWeight.Medium,
+                color = tokens.onBackground)
+            FlowRow(
+                horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing),
+            ) {
+                listOf(
+                    -5_000L to "延后5秒", -1_000L to "延后1秒",
+                    1_000L to "提前1秒", 5_000L to "提前5秒",
+                ).forEach { (delta, label) ->
+                    FilterChip(
+                        selected = false,
+                        onClick = { onLyricOffsetAdjust(delta) },
+                        label = { Text(label) },
+                    )
+                }
+                FilterChip(
+                    selected = state.lyricOffsetMs == 0L,
+                    onClick = onLyricOffsetReset,
+                    label = { Text("重置") },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MvControlSwitchRow(
+    tokens: MusicFusionTokens,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontSize = tokens.bodySize,
+                fontWeight = FontWeight.Medium,
+                color = tokens.onBackground)
+            Text(subtitle, fontSize = tokens.captionSize,
+                color = tokens.onSurfaceMuted)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
 @Composable
 private fun CustomizeOverlay(
     tokens: MusicFusionTokens,
@@ -4835,6 +5076,14 @@ fun MiniPlayerBar(
     val capsuleSubtitle = session?.subtitle ?: state.artistText
     val capsulePlaying = session?.isPlaying ?: state.isPlaying
     val tokens = LocalMusicFusionTokens.current
+    // fix252 胶囊跟随封面反差：底/字/图标全走主题令牌
+    // （沉浸时 navigationBar 同色相派生、primary 互补高对比），
+    // 旧写死深蓝底+绿图标在全局跟随下与背景脱节
+    val capsuleBg = (tokens.navigationBar ?: tokens.surface)
+        .compositeOver(tokens.background)
+    val capsuleInk = tokens.onBackground
+    val capsuleAccent = tokens.primary
+    val capsuleMuted = tokens.onSurfaceMuted
     // fix82 胶囊提示与全部播放界面统一：3 秒后 600ms 逐渐淡出，
     // 淡出期间保留最后一句不闪空
     var hint by remember { mutableStateOf<String?>(null) }
@@ -4858,9 +5107,8 @@ fun MiniPlayerBar(
                 horizontal = tokens.itemSpacing,
                 vertical = tokens.chipSpacing,
             )
-            // fix50：深色半透明底+亮字，下层歌名透出重叠仍可读
             .background(
-                color = Color(0xE61A2038),
+                color = capsuleBg.copy(alpha = 0.94f),
                 shape = RoundedCornerShape(tokens.miniPlayerRadius),
             )
             .padding(horizontal = tokens.cardPadding),
@@ -4875,7 +5123,7 @@ fun MiniPlayerBar(
                         ?.let { " · $it" } ?: ""),
                 fontSize = tokens.bodySize,
                 fontWeight = FontWeight.Medium,
-                color = Color(0xFFF2F5FF),
+                color = capsuleInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
@@ -4895,8 +5143,8 @@ fun MiniPlayerBar(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.5.sp,
-                    color = if (desktopLyricOn) Color(0xFF7EE0C3)
-                        else Color(0xFFB9C4DE),
+                    color = if (desktopLyricOn) capsuleAccent
+                        else capsuleMuted,
                 )
                 if (!desktopLyricOn) {
                     Box(
@@ -4904,7 +5152,7 @@ fun MiniPlayerBar(
                             .padding(horizontal = 1.dp)
                             .height(1.5.dp)
                             .align(Alignment.Center)
-                            .background(Color(0xFFB9C4DE)),
+                            .background(capsuleMuted),
                     )
                 }
             }
@@ -4919,7 +5167,7 @@ fun MiniPlayerBar(
                     else R.drawable.ic_player_play,
                 ),
                 contentDescription = if (capsulePlaying) "暂停" else "播放",
-                tint = Color(0xFF7EE0C3),
+                tint = capsuleAccent,
                 modifier = Modifier.size(28.dp),
             )
         }
@@ -4934,9 +5182,11 @@ fun MiniPlayerBar(
         Text(
             hint ?: lastHint,
             fontSize = tokens.captionSize,
-            color = Color(0xFFF2F5FF),
+            color = capsuleInk,
             modifier = Modifier
-                .background(Color(0xE61A2038), RoundedCornerShape(8.dp))
+                .background(
+                    capsuleBg.copy(alpha = 0.94f),
+                    RoundedCornerShape(8.dp))
                 .padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }

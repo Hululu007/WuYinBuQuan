@@ -82,6 +82,7 @@ import com.musicfusion.app.settings.PlayerAppearanceSettings
 import com.musicfusion.app.settings.ThemeAppearanceBinding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
+import com.musicfusion.app.ui.theme.CoverThemePreset
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 import com.musicfusion.app.sync.JellyfinConfig
 import com.musicfusion.app.sync.NasServerKind
@@ -1012,6 +1013,20 @@ fun MineScreen(
                         selectedStyle = state.themeStyle,
                         selectedMode = state.themeMode,
                         customAccent = state.customAccent,
+                        coverFollowGlobal = state.coverFollowGlobal,
+                        coverFollowPlayer = state.coverFollowPlayer,
+                        // fix252 点自动预设：原型推荐基底+开关组合
+                        onPickAuto = { preset ->
+                            onCustomAccentChange(null)
+                            onThemeStyleChange(
+                                CoverThemePreset.BASE_STYLE)
+                            onThemeModeChange(
+                                CoverThemePreset.BASE_MODE)
+                            onCoverFollowGlobalChange(
+                                preset.followGlobal)
+                            onCoverFollowPlayerChange(
+                                preset.followPlayer)
+                        },
                         onPick = { style, mode ->
                             onCustomAccentChange(null)
                             onThemeStyleChange(style)
@@ -3994,11 +4009,76 @@ private fun RecommendedThemes(
     selectedStyle: ThemeStyle,
     selectedMode: ThemeMode,
     customAccent: Long?,
+    coverFollowGlobal: Boolean = true,
+    coverFollowPlayer: Boolean = true,
+    onPickAuto: (CoverThemePreset) -> Unit = {},
     onPick: (ThemeStyle, ThemeMode) -> Unit,
     onPickCustom: () -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
     Column(verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
+        // fix252 全自动搭配第一、仅播放页自动第二（同排在最前）；
+        // 选中态由两开关派生：仅播放页自动时原型推荐卡同时选中
+        Row(horizontalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
+            CoverThemePreset.entries.forEach { preset ->
+                val preview = tokensFor(
+                    CoverThemePreset.BASE_STYLE, dark = true)
+                val selected = preset.isSelected(
+                    coverFollowGlobal, coverFollowPlayer)
+                Card(
+                    onClick = { onPickAuto(preset) },
+                    modifier = Modifier.weight(1f).height(84.dp).then(
+                        if (selected) Modifier.border(
+                            2.dp, tokens.primary,
+                            RoundedCornerShape(preview.cardRadius),
+                        ) else Modifier,
+                    ),
+                    shape = RoundedCornerShape(preview.cardRadius),
+                    colors = CardDefaults.cardColors(
+                        containerColor = preview.background,
+                        contentColor = preview.onBackground,
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            horizontalArrangement =
+                                Arrangement.spacedBy(tokens.chipSpacing),
+                        ) {
+                            // 多色点示意随封面自动搭配
+                            listOf(
+                                Color(0xFFE5484D), Color(0xFFF5A524),
+                                Color(0xFF2FD6A3), Color(0xFF3E6AE1),
+                            ).forEach { color ->
+                                androidx.compose.foundation.layout.Box(
+                                    modifier = Modifier.size(14.dp)
+                                        .background(color, CircleShape)
+                                        .border(
+                                            1.dp, preview.outline,
+                                            CircleShape,
+                                        ),
+                                )
+                            }
+                        }
+                        Column {
+                            Text(
+                                preset.label, fontSize = tokens.bodySize,
+                                fontWeight = FontWeight.SemiBold,
+                                color = preview.onBackground, maxLines = 1,
+                            )
+                            Text(
+                                preset.description,
+                                fontSize = tokens.captionSize,
+                                color = preview.onSurfaceMuted,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
         themePresets.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
                 pair.forEach { preset ->

@@ -893,7 +893,7 @@ private fun MvDetailActionRow(
         // fix251 小修 总设置放倍速原位置，倍速移播放内容区
         ControlIconTipButton(
             iconRes = R.drawable.ic_visualizer,
-            description = "播放界面功能开关",
+            description = "MV播放控制",
             onClick = onToggleCustomize,
             tint = tokens.onSurface,
         )

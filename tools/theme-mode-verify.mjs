@@ -42,7 +42,7 @@ check("全屏沉浸底部无白边", mainActivity.includes("enableEdgeToEdge()")
   nav.includes("tokens.navigationBar ?: tokens.surface"));
 check("模式持久化", theme.includes('"theme.mode"') &&
   theme.includes("fun setThemeMode") &&
-  theme.includes("val themeMode: ThemeMode = ThemeMode.LIGHT"));
+  theme.includes("val themeMode: ThemeMode = ThemeMode.DARK")); // fix252 新装默认深色
 check("设置页模式 chips", mine.includes("ThemeModeChips") &&
   mine.includes('"颜色"') && mine.includes("onThemeModeChange"));
 check("推荐主题预设一键搭配", mine.includes("RecommendedThemes") &&

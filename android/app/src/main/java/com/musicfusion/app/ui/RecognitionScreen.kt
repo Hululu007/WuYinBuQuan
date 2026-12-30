@@ -113,40 +113,32 @@ fun RecognitionScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { permissionTick++ }
+    // fix252 识曲历史（成功/失败）：本机 SharedPreferences
+    // 持久化编码串，上限 50 条新在前，重启保留
+    val historyPrefs = remember {
+        context.getSharedPreferences(
+            "recognition_history", android.content.Context.MODE_PRIVATE)
+    }
+    var history by remember {
+        mutableStateOf(
+            RecognitionHistoryLogic.decode(
+                historyPrefs.getString("entries", null)))
+    }
+    var engineConfirming by remember { mutableStateOf(false) }
+    fun recordHistory(entry: RecognitionHistoryEntry) {
+        history = RecognitionHistoryLogic.prepend(history, entry)
+        historyPrefs.edit().putString(
+            "entries", RecognitionHistoryLogic.encode(history)).apply()
+    }
     LaunchedEffect(round, permissionTick) {
         candidates = emptyList(); detail = ""; elapsed = 0
         if (client == null) {
             phase = RecognitionPhase.NOT_CONNECTED; return@LaunchedEffect
         }
-        phase = RecognitionPhase.CHECKING
-        // fix250 识曲服务状态缓存：已确认可用时 5 分钟内
-        // 重进/再识一首不重复查询；未配置/失败不缓存，
-        // 配置好后重试能立刻感知。服务端引擎状态本就
-        // 启动时解析一次缓存、AFP wasm 单例复用。
-        val cachedEngine = RecognitionEngineCache.get()
-        val engine = if (cachedEngine != null) cachedEngine else try {
-            client.recognitionEngine().also {
-                if (it.configured && it.available) {
-                    RecognitionEngineCache.put(it)
-                }
-            }
-        } catch (e: ServerException) {
-            phase = if (e.kind == ServerErrorKind.UNREACHABLE)
-                RecognitionPhase.NOT_CONNECTED else RecognitionPhase.FAILED
-            detail = e.message ?: "查询识曲服务失败"
-            return@LaunchedEffect
-        } catch (e: Exception) {
-            phase = RecognitionPhase.FAILED
-            detail = e.message ?: "查询识曲服务失败"
-            return@LaunchedEffect
-        }
-        if (!engine.configured || !engine.available) {
-            phase = RecognitionPhase.UNCONFIGURED
-            detail = engine.message + if (engine.providers.isEmpty())
-                "\n服务端还是旧版识曲（无多平台），请更新服务器" +
-                    "到最新版并配置 Shazam 实验通道。" else ""
-            return@LaunchedEffect
-        }
+        // fix252 预确认并行：权限是本地快查先行；引擎确认
+        // 不再挡录音——立即聆听录第一段，确认在后台并行跑，
+        // 段录好确认未回先排队、确认可用自动上传，确认失败/
+        // 未配置停录明示不上传。已缓存确认仍秒进。
         if (ContextCompat.checkSelfPermission(
                 context, Manifest.permission.RECORD_AUDIO,
             ) != PackageManager.PERMISSION_GRANTED
@@ -154,6 +146,16 @@ fun RecognitionScreen(
             phase = RecognitionPhase.NO_PERMISSION
             return@LaunchedEffect
         }
+        phase = RecognitionPhase.LISTENING
+        val cachedEngineAtStart = RecognitionEngineCache.get()
+        engineConfirming = cachedEngineAtStart == null
+        val engineBlocked =
+            java.util.concurrent.atomic.AtomicBoolean(false)
+        val engineBlockPhase =
+            java.util.concurrent.atomic.AtomicReference<
+                RecognitionPhase?>(null)
+        val engineBlockDetail =
+            java.util.concurrent.atomic.AtomicReference("")
         // fix244 抄采集侧：连续录音 5 秒一轮无空档，上传识别
         // 异步排队不阻塞下一轮录音；安静门顺延不上传；最多
         // 4 轮，任一轮命中即停。保留 provider 指定与兜底链。
@@ -169,6 +171,49 @@ fun RecognitionScreen(
         val hitFlag = java.util.concurrent.atomic.AtomicBoolean(false)
         val countLock = Any()
         coroutineScope {
+            // fix252 引擎确认与录音并行（fix250 缓存口径不变：
+            // 只缓存已确认可用，未配置/失败不缓存）
+            val engineJob = async {
+                val engine = cachedEngineAtStart ?: try {
+                    client.recognitionEngine().also {
+                        if (it.configured && it.available) {
+                            RecognitionEngineCache.put(it)
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: ServerException) {
+                    engineBlockPhase.set(
+                        if (e.kind == ServerErrorKind.UNREACHABLE)
+                            RecognitionPhase.NOT_CONNECTED
+                        else RecognitionPhase.FAILED)
+                    engineBlockDetail.set(
+                        e.message ?: "查询识曲服务失败")
+                    engineBlocked.set(true)
+                    engineConfirming = false
+                    return@async false
+                } catch (e: Exception) {
+                    engineBlockPhase.set(RecognitionPhase.FAILED)
+                    engineBlockDetail.set(
+                        e.message ?: "查询识曲服务失败")
+                    engineBlocked.set(true)
+                    engineConfirming = false
+                    return@async false
+                }
+                engineConfirming = false
+                if (!engine.configured || !engine.available) {
+                    engineBlockPhase.set(
+                        RecognitionPhase.UNCONFIGURED)
+                    engineBlockDetail.set(
+                        engine.message +
+                            if (engine.providers.isEmpty())
+                                "\n服务端还是旧版识曲（无多平台），" +
+                                    "请更新服务器到最新版并配置 " +
+                                    "Shazam 实验通道。" else "")
+                    engineBlocked.set(true)
+                    false
+                } else true
+            }
             val jobs = java.util.concurrent.CopyOnWriteArrayList<
                 kotlinx.coroutines.Deferred<Unit>>()
             // 一个 AudioRecord 连续读、按 5 秒切段；统计/封装/
@@ -178,7 +223,8 @@ fun RecognitionScreen(
                 recordPcmClip(
                     seconds = RecognitionLogic.ROUND_SECONDS,
                     shouldStop = {
-                        hitFlag.get() || synchronized(countLock) {
+                        hitFlag.get() || engineBlocked.get() ||
+                            synchronized(countLock) {
                             unconfigured ||
                                 totalRounds >=
                                     RecognitionLogic.MAX_TOTAL_ROUNDS ||
@@ -206,6 +252,9 @@ fun RecognitionScreen(
                                 "（20–30 厘米），已顺延到下一轮"
                             return@async
                         }
+                        // fix252 确认未回段先排队，确认可用
+                        // 自动上传；确认失败不上传
+                        if (!engineJob.await()) return@async
                         val claimed = synchronized(countLock) {
                             if (uploadedRounds < RecognitionLogic.MAX_ROUNDS) {
                                 uploadedRounds++
@@ -301,25 +350,60 @@ fun RecognitionScreen(
                 }
             }
         }
+        // fix252 确认失败/未配置优先明示，不记历史
+        // （非识别尝试），已录段不上传
+        if (engineBlocked.get()) {
+            phase = engineBlockPhase.get()
+                ?: RecognitionPhase.FAILED
+            detail = engineBlockDetail.get()
+            return@LaunchedEffect
+        }
         val hit = hitCandidates
         when {
             hit != null -> {
                 candidates = hit
                 detail = hitDetail
                 phase = RecognitionPhase.RESULT
+                // fix252 成功记历史（最佳候选）
+                hit.firstOrNull()?.let { best ->
+                    recordHistory(RecognitionHistoryEntry(
+                        success = true,
+                        title = best.title,
+                        artists = best.artists.joinToString(" / "),
+                        providerLabel = when (best.provider) {
+                            "netease" -> "网易云音乐"
+                            "shazam" -> "Shazam（实验）"
+                            "acoustid" -> "AcoustID"
+                            else -> best.provider ?: ""
+                        },
+                        confidencePercent =
+                            (best.confidence * 100).toInt(),
+                        atMs = System.currentTimeMillis(),
+                    ))
+                }
             }
             uploadedRounds == 0 && quietRounds > 0 -> {
                 detail = "周围太安静，没录到足够的声音。" +
                     "把手机靠近声源（20–30 厘米）再试"
                 phase = RecognitionPhase.FAILED
+                recordHistory(RecognitionHistoryEntry(
+                    success = false, title = "太安静未识别",
+                    atMs = System.currentTimeMillis()))
             }
             lastFailure.isBlank() -> {
                 candidates = emptyList()
                 phase = RecognitionPhase.RESULT
+                recordHistory(RecognitionHistoryEntry(
+                    success = false, title = "未识别到歌曲",
+                    atMs = System.currentTimeMillis()))
             }
             else -> {
                 detail = lastFailure
                 phase = RecognitionPhase.FAILED
+                recordHistory(RecognitionHistoryEntry(
+                    success = false,
+                    title = lastFailure.take(60),
+                    atMs = System.currentTimeMillis()))
             }
         }
     }
@@ -418,7 +502,7 @@ fun RecognitionScreen(
                             "（已上传 $uploadedShown/${RecognitionLogic.MAX_ROUNDS}" +
                             " · 安静顺延 $quietShown）", fontSize = 14.sp,
                             fontWeight = FontWeight.Bold, color = RecInk)
-                        Text(if (quietHint) "太安静，已顺延，靠近声源" else if (queued > 0) "上一轮识别中（排队 $queued），继续聆听" else "5 秒内没识别到会自动再听一轮",
+                        Text(if (engineConfirming) "正在确认识曲服务…这一段已在录，确认后自动上传" else if (quietHint) "太安静，已顺延，靠近声源" else if (queued > 0) "上一轮识别中（排队 $queued），继续聆听" else "5 秒内没识别到会自动再听一轮",
                             fontSize = 13.sp, color = RecMuted,
                             modifier = Modifier.padding(top = 4.dp))
                     }
@@ -527,6 +611,91 @@ fun RecognitionScreen(
                     detail.ifBlank { "请检查服务端连接后重试" },
                     "再识一首",
                 ) { round++ }
+            }
+            // fix252 识曲历史（成功/失败）：结果/失败页下方，
+            // 成功条点按去听歌播放，可清空
+            if ((phase == RecognitionPhase.RESULT ||
+                    phase == RecognitionPhase.FAILED) &&
+                history.isNotEmpty()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(top = 22.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("识曲历史", fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold, color = RecInk)
+                    Text("清空", fontSize = 13.sp, color = RecMuted,
+                        modifier = Modifier.clickable {
+                            history = emptyList()
+                            historyPrefs.edit()
+                                .remove("entries").apply()
+                        }.padding(6.dp))
+                }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    history.forEach { entry ->
+                        val timeText = remember(entry.atMs) {
+                            java.text.SimpleDateFormat(
+                                "MM-dd HH:mm",
+                                java.util.Locale.CHINA,
+                            ).format(java.util.Date(entry.atMs))
+                        }
+                        Column(
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0x0EFFFFFF))
+                                .border(
+                                    1.dp, Color(0x1FFFFFFF),
+                                    RoundedCornerShape(14.dp))
+                                .then(
+                                    if (entry.success) Modifier
+                                        .clickable {
+                                            onPlayCandidate(
+                                                RecognitionCandidateInfo(
+                                                    title = entry.title,
+                                                    artists = listOf(
+                                                        entry.artists),
+                                                    confidence =
+                                                        entry.confidencePercent
+                                                            .coerceAtLeast(0) /
+                                                            100.0,
+                                                ))
+                                        }
+                                    else Modifier,
+                                )
+                                .padding(
+                                    horizontal = 14.dp,
+                                    vertical = 10.dp),
+                        ) {
+                            Text(
+                                (if (entry.success) "✓ " else "✕ ") +
+                                    entry.title,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (entry.success) RecInk
+                                    else RecMuted,
+                                maxLines = 1,
+                            )
+                            Text(
+                                listOf(
+                                    entry.artists,
+                                    entry.providerLabel,
+                                    if (entry.success &&
+                                        entry.confidencePercent >= 0)
+                                        "匹配 ${entry.confidencePercent}%"
+                                    else "",
+                                    timeText,
+                                ).filter { it.isNotBlank() }
+                                    .joinToString(" · "),
+                                fontSize = 12.5.sp, color = RecMuted,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(26.dp))
         }

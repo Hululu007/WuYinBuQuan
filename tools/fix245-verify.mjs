@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.71"') && b.includes('?: 571000'), 'version 0.5.71');
-ok(s.includes('"0.5.71"') && s.includes('"fix251"'), 'server fix245');
+ok(b.includes('?: "0.5.72"') && b.includes('?: 572000'), 'version 0.5.71');
+ok(s.includes('"0.5.72"') && s.includes('"fix252"'), 'server fix245');
 
 // 1 常用优先去重
 const mine = r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');
@@ -48,7 +48,7 @@ const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgre
 ok(mile.includes('v0.2 发现页与播放外观') &&
    mile.includes('v0.3 NAS曲库与设备连接') &&
    mile.includes('v0.4 插件取链与下载音质'), 'roadmap wording');
-ok(mile.includes('TOTAL_DONE = 39'), 'total done 33');
+ok(mile.includes('TOTAL_DONE = 40'), 'total done 33');
 
 // 5 歌词窗口
 const player = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');

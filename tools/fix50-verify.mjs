@@ -9,7 +9,7 @@ const read = (p) => readFileSync(join(root, p), "utf8");
 let passed = 0;
 const check = (n, c) => { assert(c, n); passed++; console.log(`ok - ${n}`); };
 const player = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
-check("胶囊深色半透明底+亮字", player.includes("Color(0xE61A2038)") && player.includes("Color(0xFFF2F5FF)"));
+check("胶囊跟随封面反差令牌配色", player.includes("胶囊跟随封面反差") && player.includes("val capsuleInk = tokens.onBackground"));
 const engine = read("android/app/src/main/java/com/musicfusion/app/plugin/QuickJsPluginEngine.kt");
 check("头注释元数据解析", engine.includes("parseHeadMeta") && engine.includes('headMeta["version"]'));
 check("default解包+别名归一", engine.includes("p.default") && engine.includes('alias("search"') && engine.includes('alias("getLyric"'));

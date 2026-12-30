@@ -384,7 +384,7 @@ fun MvTheatreScreen(
                 // （底行第二位），倍速已移播放内容区
                 ControlIconTipButton(
                     iconRes = R.drawable.ic_visualizer,
-                    description = "播放界面功能开关",
+                    description = "MV播放控制",
                     onClick = onOpenCustomize,
                     tint = Color.White,
                     iconSize = 28.dp,
