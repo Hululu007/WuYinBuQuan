@@ -45,7 +45,7 @@ ok(mvD.includes('两行同四等分格') &&
    'mv actions four equal');
 // 5 下载更多回已下载
 const lib = r('android/app/src/main/java/com/musicfusion/app/ui/LibraryScreen.kt');
-ok(lib.includes('动作行可换行') && lib.includes('FlowRow(') &&
+ok(lib.includes('动作行可换行') && lib.includes('FlowRow') &&
    lib.includes('task.status == "deleted"') &&
    lib.includes('"彻底删除"'), 'download more visible deleted purge');
 // 6 画质下拉全列

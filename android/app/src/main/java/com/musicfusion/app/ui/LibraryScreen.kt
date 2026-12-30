@@ -1346,9 +1346,7 @@ private fun DownloadCard(
             }
             // fix255 动作行可换行：长文案不再把更多图标
             // 挤出屏幕，已下载行更多始终可见
-            androidx.compose.foundation.layout.FlowRow(
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            androidx.compose.foundation.layout.FlowRow {
                 if (task.status in setOf(
                         "pending", "downloading", "tagging") &&
                     task.target !in setOf("nas", "mv"))
