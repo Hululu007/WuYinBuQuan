@@ -243,11 +243,18 @@ data class RecognitionTaskInfo(
 )
 
 /** fix181 /health 自报服务器版本（旧服务端无此字段为空串）。 */
-/** fix245 服务器同步计数（-1 字段视为拉取失败不显示）。 */
+/**
+ * fix245 服务器同步计数（核心字段 -1 视为拉取失败）。
+ * fix246 扩展本地清单数/下载记录数/NAS 文件数：旧服务端
+ * 无此字段为 null，界面明示暂未获取不造假。
+ */
 data class ServerSyncCounts(
     val playlistCount: Int,
     val favoriteCount: Int,
     val nasTrackCount: Int,
+    val localListCount: Int? = null,
+    val downloadRecordCount: Int? = null,
+    val nasFileCount: Int? = null,
 )
 
 data class ServerHealthInfo(
@@ -305,7 +312,7 @@ class ServerClient(
         request("GET", "/api/cloud-backup", body = null,
             auth = true, readTimeoutMs = 30_000)
 
-    /** fix245 服务器同步计数（歌单/收藏/NAS曲库扫描数）。 */
+    /** fix245/246 服务器同步计数（歌单/收藏/本地清单/NAS曲库/下载记录）。 */
     suspend fun syncCounts(): ServerSyncCounts? = runCatching {
         val json = request(
             "GET", "/api/sync/counts", body = null, auth = true,
@@ -314,6 +321,16 @@ class ServerClient(
             playlistCount = json.optInt("playlistCount", -1),
             favoriteCount = json.optInt("favoriteCount", -1),
             nasTrackCount = json.optInt("nasTrackCount", -1),
+            localListCount = if (json.has("localListCount"))
+                json.optInt("localListCount", -1)
+                    .takeIf { it >= 0 } else null,
+            downloadRecordCount =
+                if (json.has("downloadRecordCount"))
+                    json.optInt("downloadRecordCount", -1)
+                        .takeIf { it >= 0 } else null,
+            nasFileCount = if (json.has("nasFileCount"))
+                json.optInt("nasFileCount", -1)
+                    .takeIf { it >= 0 } else null,
         ).takeIf {
             it.playlistCount >= 0 && it.favoriteCount >= 0 &&
                 it.nasTrackCount >= 0

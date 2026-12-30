@@ -1,6 +1,7 @@
 package com.musicfusion.app.sync
 
 import com.musicfusion.app.data.db.AppDatabase
+import com.musicfusion.app.data.db.AppSettingRow
 import com.musicfusion.app.data.db.DownloadTaskRow
 import com.musicfusion.app.data.db.FavoriteRow
 import com.musicfusion.app.data.db.PlayHistoryRow
@@ -46,6 +47,8 @@ sealed interface SyncResult {
         val skipped: Int,
         val pendingMatches: Int,
         val syncedAt: String,
+        /** fix246 同步后本机分项计数（结果文案分项报数）。 */
+        val breakdown: SyncBreakdown = SyncBreakdown(),
     ) : SyncResult
 
     /** 未配置或不可达：降级独立模式，本地功能不受影响。 */
@@ -53,6 +56,20 @@ sealed interface SyncResult {
     data class AuthFailed(val reason: String) : SyncResult
     data class Failed(val reason: String) : SyncResult
 }
+
+/** fix246 同步全部后分项计数：歌单/收藏/本地清单/NAS曲库/下载记录。 */
+data class SyncBreakdown(
+    val playlists: Int = 0,
+    val favorites: Int = 0,
+    val localList: Int = 0,
+    val nasLibrary: Int = 0,
+    val downloadRecords: Int = 0,
+)
+
+private const val KEY_DOWNLOAD_KNOWN =
+    "sync.download_records.known"
+private const val KEY_DOWNLOAD_TOMBSTONES =
+    "sync.download_records.tombstones"
 
 class SyncManager(
     private val database: AppDatabase,
@@ -201,15 +218,26 @@ class SyncManager(
             }
             _nasState.value = NasConnectionState.CONNECTED
             // 同步后刷 NAS 曲库镜像（下载入库曲目进 NAS 页，fix45）
+            // fix246 同步全部：NAS曲库清单只拉清单镜像，
+            // 绝不下载服务器歌曲文件到本机
             refreshNasLibrary()
+            // fix246 下载记录状态与服务器任务对齐（只记录）
+            refreshNasDownloads()
             // fix245 同步后拉服务器计数核对对比
             refreshServerCounts()
+            val breakdown = localBreakdown()
             _status.value = "上次同步 $syncedAt" +
+                " · 歌单 ${breakdown.playlists} 个" +
+                " · 收藏 ${breakdown.favorites} 首" +
+                " · 本地清单 ${breakdown.localList} 首" +
+                " · NAS曲库 ${breakdown.nasLibrary} 首" +
+                " · 下载记录 ${breakdown.downloadRecords} 条" +
                 if (merge.pendingMatches > 0)
                     " · ${merge.pendingMatches} 条待人工确认匹配" else ""
             SyncResult.Success(
                 pushed = pushed, pulled = merge.applied, skipped = merge.skipped,
                 pendingMatches = merge.pendingMatches, syncedAt = syncedAt,
+                breakdown = breakdown,
             )
         } catch (e: ServerException) {
             when (e.kind) {
@@ -577,12 +605,75 @@ class SyncManager(
     suspend fun putNasLyrics(recordingId: String, linesJson: String): Boolean =
         client()?.putLyrics(recordingId, linesJson) ?: false
 
+    /** fix246 同步后本机五页签分项计数（与 NAS 对比表同口径）。 */
+    private suspend fun localBreakdown(): SyncBreakdown {
+        val sources = database.sources().listAll()
+        return SyncBreakdown(
+            playlists = database.playlists().listAll().size,
+            favorites = database.favorites().listAll().size,
+            localList = sources
+                .filter { it.kind == "local_file" }
+                .map { it.recordingId }.distinct().size,
+            nasLibrary = sources
+                .filter { it.kind == "nas_file" }
+                .map { it.recordingId }.distinct().size,
+            downloadRecords =
+                database.downloadTasks().listAll().size,
+        )
+    }
+
     // ---------- collect：本地行 -> envelope ----------
+
+    // fix246 阻断小修：下载记录墓碑。known=上次同步后本机
+    // 应有的记录 id（自有+sync: 远端 id），本次缺失即用户
+    // 已清理/删除，记墓碑上报服务端删行且下行不再复活；
+    // sync: 行是他机记录镜像，绝不再上报（防 sync:sync: 增殖）
+    private suspend fun loadIdSet(key: String): MutableSet<String> {
+        val raw = database.settings().get(key) ?: return mutableSetOf()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { arr.optString(it) }
+                .filter { it.isNotBlank() }.toMutableSet()
+        }.getOrDefault(mutableSetOf())
+    }
+
+    private suspend fun saveIdSet(key: String, ids: Set<String>) {
+        // 墓碑封顶保留最近 500 条，防设置行无限膨胀
+        val capped = ids.toList().takeLast(500)
+        database.settings().put(
+            AppSettingRow(key, JSONArray(capped).toString()))
+    }
 
     private suspend fun collectPush(cursor: String?): JSONObject {
         val recordings = database.recordings().listAll()
-        val sources = database.sources().listAll()
+        val allSources = database.sources().listAll()
+        val sources = allSources
             .filter { it.kind != "local_file" } // 本机路径不上行
+        // fix246 本地清单同步：只上报清单标记（歌名在
+        // recordings 里），不传本机路径、不传文件；
+        // locator 用清单标记，拉取侧不据此建本地来源
+        val localListSources = allSources
+            .filter { it.kind == "local_file" }
+            .distinctBy { it.recordingId }
+        // fix246 下载记录同步：本机记录上报（NAS 镜像任务
+        // 服务器已有，不重复上报）；不报直链/文件路径，
+        // 服务端不据此建下载任务
+        val allDownloadRows = database.downloadTasks().listAll()
+        // 历史增殖残留 sync:sync: 行直接清掉，不上报不展示
+        allDownloadRows.filter { it.id.startsWith("sync:sync:") }
+            .forEach { database.downloadTasks().delete(it.id) }
+        val downloadRecords = allDownloadRows
+            .filter { !isNasMirror(it) && !it.id.startsWith("sync:") }
+        val presentRecordIds = downloadRecords.map { it.id }.toSet() +
+            allDownloadRows.filter {
+                it.id.startsWith("sync:") &&
+                    !it.id.startsWith("sync:sync:")
+            }.map { it.id.removePrefix("sync:") }.toSet()
+        val tombstones = loadIdSet(KEY_DOWNLOAD_TOMBSTONES)
+        val knownRecordIds = loadIdSet(KEY_DOWNLOAD_KNOWN)
+        tombstones += knownRecordIds - presentRecordIds
+        tombstones -= presentRecordIds
+        saveIdSet(KEY_DOWNLOAD_TOMBSTONES, tombstones)
         val playlists = database.playlists().listAll()
         val items = database.playlists().listAllItems().groupBy { it.playlistId }
         val favorites = database.favorites().listAll()
@@ -592,9 +683,58 @@ class SyncManager(
             .put("recordings", JSONArray(recordings.map {
                 envelope(recordingJson(it), it.updatedAt)
             }))
-            .put("sources", JSONArray(sources.map {
-                envelope(sourceJson(it), it.updatedAt)
-            }))
+            .put("sources", JSONArray(
+                sources.map {
+                    envelope(sourceJson(it), it.updatedAt)
+                } + localListSources.map { row ->
+                    envelope(
+                        JSONObject()
+                            .put("id", "local-list:${row.recordingId}")
+                            .put("recordingId", row.recordingId)
+                            .put("kind", "local_file")
+                            .put(
+                                "locator",
+                                "local-list:${row.recordingId}")
+                            .put("availability", "unknown")
+                            .put("createdAt", row.createdAt)
+                            .put("updatedAt", row.updatedAt),
+                        row.updatedAt,
+                    )
+                },
+            ))
+            .put("downloadRecords", JSONArray(
+                downloadRecords.map { row ->
+                    JSONObject()
+                        .put("id", row.id)
+                        .put("title", row.title)
+                        .put("artists", runCatching {
+                            JSONArray(row.artistsJson)
+                        }.getOrDefault(JSONArray()))
+                        .put("status", row.status)
+                        .put("target", row.target)
+                        .put("createdAt", row.createdAt)
+                        .put("updatedAt", row.updatedAt)
+                        .also { json ->
+                            row.album?.let { json.put("album", it) }
+                            row.coverUrl?.let {
+                                json.put("coverUrl", it)
+                            }
+                            row.recordingId?.let {
+                                json.put("recordingId", it)
+                            }
+                            row.requestedQuality?.let {
+                                json.put("requestedQuality", it)
+                            }
+                            row.actualQuality?.let {
+                                json.put("actualQuality", it)
+                            }
+                        }
+                },
+            ))
+            .put(
+                "downloadRecordTombstones",
+                JSONArray(tombstones.toList()),
+            )
             .put("playlists", JSONArray(playlists.map { row ->
                 val entity = JSONObject()
                     .put("id", row.id).put("name", row.name)
@@ -658,8 +798,10 @@ class SyncManager(
     }
 
     private fun countEnvelopes(push: JSONObject): Int =
-        listOf("recordings", "sources", "playlists", "favorites", "history")
-            .sumOf { push.optJSONArray(it)?.length() ?: 0 }
+        listOf(
+            "recordings", "sources", "playlists", "favorites",
+            "history", "downloadRecords",
+        ).sumOf { push.optJSONArray(it)?.length() ?: 0 }
 
     // ---------- merge：下行 envelope -> Room ----------
 
@@ -704,6 +846,11 @@ class SyncManager(
             if (id.isBlank()) { skipped++; return@forEachEnvelope }
             if (deleted) {
                 database.sources().deleteById(id); applied++
+                return@forEachEnvelope
+            }
+            // fix246 本地清单标记只作清单核对，不建本地来源
+            // （文件不在本机，建了会成幽灵本地歌曲）
+            if (entity.optString("kind") == "local_file") {
                 return@forEachEnvelope
             }
             val recordingId = entity.optString("recordingId")
@@ -816,6 +963,69 @@ class SyncManager(
             )
             applied++
         }
+        // fix246 下载记录下行：只作记录展示，绝不触发下载；
+        // 本机已有同 id 记录（自己上报回显）跳过，他机记录
+        // 以 sync: 前缀落行并明示文件未下载到本机
+        val recordsArr = response.optJSONArray("downloadRecords")
+        val recordTombstones = loadIdSet(KEY_DOWNLOAD_TOMBSTONES)
+        if (recordsArr != null) {
+            for (i in 0 until recordsArr.length()) {
+                val entity = recordsArr.optJSONObject(i) ?: continue
+                val remoteId = entity.optString("id")
+                val title = entity.optString("title")
+                if (remoteId.isBlank() || title.isBlank()) continue
+                // 墓碑/增殖残留不复活：已清理记录与 sync: 前缀
+                // 远端 id 一律跳过
+                if (remoteId in recordTombstones ||
+                    remoteId.startsWith("sync:")) continue
+                if (database.downloadTasks().byId(remoteId) != null) {
+                    continue
+                }
+                val syncId = "sync:$remoteId"
+                val existing = database.downloadTasks().byId(syncId)
+                val updatedAt = entity.optString("updatedAt")
+                if (existing != null &&
+                    !isNewer(updatedAt, existing.updatedAt)) continue
+                val remoteStatus = entity.optString("status", "done")
+                database.downloadTasks().upsert(
+                    DownloadTaskRow(
+                        id = syncId,
+                        status = if (remoteStatus == "done")
+                            "done" else "failed",
+                        target = entity.optString("target", "device"),
+                        title = title,
+                        artistsJson = entity.optJSONArray("artists")
+                            ?.toString() ?: "[]",
+                        album = entity.optStringOrNull("album"),
+                        coverUrl = entity.optStringOrNull("coverUrl"),
+                        url = "",
+                        progress = if (remoteStatus == "done")
+                            1f else 0f,
+                        recordingId =
+                            entity.optStringOrNull("recordingId"),
+                        error = "仅同步记录，文件未下载到本机",
+                        createdAt = entity.optString(
+                            "createdAt", updatedAt),
+                        updatedAt = updatedAt.ifBlank {
+                            Instant.now().toString()
+                        },
+                        requestedQuality =
+                            entity.optStringOrNull("requestedQuality"),
+                        actualQuality =
+                            entity.optStringOrNull("actualQuality"),
+                    ),
+                )
+                applied++
+            }
+        }
+        // 刷新已知记录快照：下次同步缺失即判清理生成墓碑
+        val rowsAfter = database.downloadTasks().listAll()
+        saveIdSet(
+            KEY_DOWNLOAD_KNOWN,
+            rowsAfter.filter { !isNasMirror(it) }
+                .map { it.id.removePrefix("sync:") }
+                .filter { !it.startsWith("sync:") }.toSet(),
+        )
         return MergeStats(
             applied = applied, skipped = skipped,
             pendingMatches = response.optInt("pendingMatches", 0),

@@ -75,7 +75,8 @@ import com.musicfusion.app.settings.ProgressThumbStyle
 import com.musicfusion.app.settings.APPEARANCE_COMBOS
 import com.musicfusion.app.settings.AppearanceCombo
 import com.musicfusion.app.settings.ProgressDynamic
-import com.musicfusion.app.settings.CoverEffect
+import com.musicfusion.app.settings.CoverFx
+import com.musicfusion.app.settings.CoverStyle
 import com.musicfusion.app.settings.LyricEffect
 import com.musicfusion.app.settings.PlayerAppearanceSettings
 import com.musicfusion.app.settings.ThemeAppearanceBinding
@@ -223,7 +224,8 @@ fun MineScreen(
     onDiscoverSourceSettingsChange: (DiscoverSourceSettings) -> Unit = {},
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
     onPlayerStyleChange: (PlayerStyle) -> Unit = {},
-    onCoverEffectChange: (CoverEffect) -> Unit = {},
+    onCoverStyleChange: (CoverStyle) -> Unit = {},
+    onCoverFxChange: (CoverFx) -> Unit = {},
     onLyricEffectChange: (LyricEffect) -> Unit = {},
     onAppearanceBindingChange: (ThemeStyle, ThemeAppearanceBinding) -> Unit =
         { _, _ -> },
@@ -1042,7 +1044,8 @@ fun MineScreen(
                         appearance = state.appearance,
                         visualizerSettings = state.visualizerSettings,
                         playerControlSettings = state.playerControlSettings,
-                        onCoverEffectChange = onCoverEffectChange,
+                        onCoverStyleChange = onCoverStyleChange,
+                        onCoverFxChange = onCoverFxChange,
                         onLyricEffectChange = onLyricEffectChange,
                         onPlayerControlSettingsChange =
                             onPlayerControlSettingsChange,
@@ -2660,7 +2663,7 @@ fun MineScreen(
                         state.serverVersionLabel?.let { Text(it) }
                         state.syncLabel?.let { Text(it) }
                         Row {
-                            TextButton(onClick = onSyncNow) { Text("立即同步") }
+                            TextButton(onClick = onSyncNow) { Text("立即同步全部") }
                             TextButton(onClick = onDisconnectServer) { Text("断开连接") }
                         }
                     } else {
@@ -4600,7 +4603,8 @@ private fun AppearanceEditor(
     appearance: PlayerAppearanceSettings,
     visualizerSettings: VisualizerSettings,
     playerControlSettings: PlayerControlSettings,
-    onCoverEffectChange: (CoverEffect) -> Unit,
+    onCoverStyleChange: (CoverStyle) -> Unit,
+    onCoverFxChange: (CoverFx) -> Unit,
     onLyricEffectChange: (LyricEffect) -> Unit,
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit,
     onVisualizerSettingsChange: (VisualizerSettings) -> Unit,
@@ -4608,16 +4612,30 @@ private fun AppearanceEditor(
     onApplyCombo: (AppearanceCombo) -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
+    // fix246 封面拆样式+特效（与播放详情面板同序同口径）
     Text(
-        "封面效果（播放详情页原位置，只换呈现）",
+        "封面样式（播放详情页原位置，只换呈现）",
         fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        CoverEffect.entries.forEach { effect ->
+        CoverStyle.entries.forEach { style ->
             FilterChip(
-                selected = appearance.coverEffect == effect,
-                onClick = { onCoverEffectChange(effect) },
-                label = { Text(effect.label, fontSize = tokens.bodySize) },
+                selected = appearance.coverStyle == style,
+                onClick = { onCoverStyleChange(style) },
+                label = { Text(style.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Text(
+        "封面特效",
+        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        CoverFx.entries.forEach { fx ->
+            FilterChip(
+                selected = appearance.coverFx == fx,
+                onClick = { onCoverFxChange(fx) },
+                label = { Text(fx.label, fontSize = tokens.bodySize) },
             )
         }
     }
@@ -4735,20 +4753,37 @@ private fun AppearanceEditor(
             )
         }
     }
-    Text("绑定封面", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+    Text("绑定封面样式", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
         FilterChip(
-            selected = binding.coverEffect == null,
-            onClick = { onBindingChange(bindTheme, binding.copy(coverEffect = null)) },
+            selected = binding.coverStyle == null,
+            onClick = { onBindingChange(bindTheme, binding.copy(coverStyle = null)) },
             label = { Text("不绑定", fontSize = tokens.bodySize) },
         )
-        CoverEffect.entries.forEach { effect ->
+        CoverStyle.entries.forEach { style ->
             FilterChip(
-                selected = binding.coverEffect == effect,
+                selected = binding.coverStyle == style,
                 onClick = {
-                    onBindingChange(bindTheme, binding.copy(coverEffect = effect))
+                    onBindingChange(bindTheme, binding.copy(coverStyle = style))
                 },
-                label = { Text(effect.label, fontSize = tokens.bodySize) },
+                label = { Text(style.label, fontSize = tokens.bodySize) },
+            )
+        }
+    }
+    Text("绑定封面特效", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+        FilterChip(
+            selected = binding.coverFx == null,
+            onClick = { onBindingChange(bindTheme, binding.copy(coverFx = null)) },
+            label = { Text("不绑定", fontSize = tokens.bodySize) },
+        )
+        CoverFx.entries.forEach { fx ->
+            FilterChip(
+                selected = binding.coverFx == fx,
+                onClick = {
+                    onBindingChange(bindTheme, binding.copy(coverFx = fx))
+                },
+                label = { Text(fx.label, fontSize = tokens.bodySize) },
             )
         }
     }

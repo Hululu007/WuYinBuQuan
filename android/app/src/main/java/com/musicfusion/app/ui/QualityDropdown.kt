@@ -44,6 +44,10 @@ fun QualityDropdown(
     modifier: Modifier = Modifier,
     actual: QualityTier? = null,
     enabled: Boolean = true,
+    /** fix246 控制区胶囊前缀（如「音质 」）；顶部不再用下拉。 */
+    prefix: String = "",
+    /** true 主文案显实际档；false 显选定档、实际不同小字注明。 */
+    actualFirst: Boolean = true,
 ) {
     val tokens = LocalMusicFusionTokens.current
     var expanded by remember { mutableStateOf(false) }
@@ -63,7 +67,9 @@ fun QualityDropdown(
             // fix243 动态显示实际成功音质（actual 非空时以
             // 实际档为胶囊主文案，选定档不同时小字注明）
             Text(
-                QualityLogic.label(actual ?: selected),
+                prefix + QualityLogic.label(
+                    if (actualFirst) actual ?: selected
+                    else selected),
                 fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 color = tokens.onSurface,
                 maxLines = 1, softWrap = false,
@@ -73,7 +79,9 @@ fun QualityDropdown(
                 maxLines = 1, softWrap = false,
             )
             if (actual != null && actual != selected) Text(
-                "（选定 ${QualityLogic.label(selected)}）",
+                if (actualFirst)
+                    "（选定 ${QualityLogic.label(selected)}）"
+                else "（实际 ${QualityLogic.label(actual)}）",
                 fontSize = 11.5.sp, color = tokens.onSurfaceMuted,
                 maxLines = 1, softWrap = false,
             )

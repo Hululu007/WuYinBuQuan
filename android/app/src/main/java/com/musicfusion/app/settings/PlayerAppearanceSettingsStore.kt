@@ -19,15 +19,45 @@ import kotlinx.coroutines.launch
  * fix74 纠正：定制只调进度条形状+动态，不换整个控制功能区
  * （fix73 整区换肤作废）。可视化本体复用 VisualizerSettings，
  * 进度条本体复用 PlayerControlSettings，本店只管封面与绑定。
+ * fix246 封面拆样式+特效两维：样式决定封面本体形态，
+ * 特效决定封面外围律动，两者独立选择、独立绑定。
  */
 
-/** 封面效果（原位呈现，name 即落盘值勿改名）。fix197 去掉三项设计有问题的旧封面特效；fix203 用户要求补回音响振动（SPEAKER 复用旧落盘名，存量已选自动恢复），其余两项旧特效仍不恢复；存量落盘值读不到枚举时 load 回退 ORIGINAL、主题绑定回退不绑定，不崩。 */
-enum class CoverEffect(val label: String) {
-    ORIGINAL("原图方形"),
-    VINYL("黑胶旋转"),
-    GLOW("光晕封面"),
+/** fix246 封面样式（name 即落盘值勿改名）。 */
+enum class CoverStyle(val label: String) {
+    CIRCLE("圆形"),
+    VINYL("黑胶"),
+    TURNTABLE("唱片机"),
+    SQUARE("方图"),
+    FULLSCREEN("全屏背景"),
+    LYRICS_ONLY("纯歌词"),
+}
+
+/** fix246 封面特效（name 即落盘值勿改名；SPEAKER 为旧音响振动保留）。 */
+enum class CoverFx(val label: String) {
+    NONE("无"),
+    GLOW("光晕"),
+    RIPPLE("水波"),
+    SPECTRUM("频谱条"),
+    PARTICLES("粒子"),
     SPEAKER("音响振动"),
-    HIDDEN("隐藏"),
+}
+
+/**
+ * fix246 旧封面效果落盘值迁移（纯函数）：旧选择升级不丢。
+ * ORIGINAL 原图方形→方图+无；VINYL 黑胶旋转→黑胶+无；
+ * GLOW 光晕封面→方图+光晕；SPEAKER 音响振动→圆形+音响振动
+ * （旧呈现即圆形封面+声波圈）；HIDDEN 隐藏→纯歌词+无。
+ * 未知/空值回落方图+无，不崩。
+ */
+fun migrateLegacyCoverEffect(
+    legacyName: String?,
+): Pair<CoverStyle, CoverFx> = when (legacyName) {
+    "VINYL" -> CoverStyle.VINYL to CoverFx.NONE
+    "GLOW" -> CoverStyle.SQUARE to CoverFx.GLOW
+    "SPEAKER" -> CoverStyle.CIRCLE to CoverFx.SPEAKER
+    "HIDDEN" -> CoverStyle.LYRICS_ONLY to CoverFx.NONE
+    else -> CoverStyle.SQUARE to CoverFx.NONE
 }
 
 /** 歌词展现特效（fix75 播放详情界面自定义，name 即落盘值）。 */
@@ -37,11 +67,12 @@ enum class LyricEffect(val label: String) {
 }
 
 /**
- * 某主题的绑定：三项各自可空，null = 不绑定（切到该主题时
+ * 某主题的绑定：各项各自可空，null = 不绑定（切到该主题时
  * 该项保持当前选择不变）。vizEnabled=false 表示绑定为关闭。
  */
 data class ThemeAppearanceBinding(
-    val coverEffect: CoverEffect? = null,
+    val coverStyle: CoverStyle? = null,
+    val coverFx: CoverFx? = null,
     val vizEffect: VisualizerEffect? = null,
     val vizEnabled: Boolean? = null,
     val progressStyle: ProgressStyle? = null,
@@ -50,7 +81,8 @@ data class ThemeAppearanceBinding(
 )
 
 data class PlayerAppearanceSettings(
-    val coverEffect: CoverEffect = CoverEffect.ORIGINAL,
+    val coverStyle: CoverStyle = CoverStyle.SQUARE,
+    val coverFx: CoverFx = CoverFx.NONE,
     val lyricEffect: LyricEffect = LyricEffect.SWEEP,
     val bindings: Map<ThemeStyle, ThemeAppearanceBinding> = emptyMap(),
 ) {
@@ -58,11 +90,12 @@ data class PlayerAppearanceSettings(
         bindings[style] ?: ThemeAppearanceBinding()
 }
 
-/** 一键组合：一套主题 + 封面 + 可视化 + 控制条同时切换。 */
+/** 一键组合：一套主题 + 封面样式/特效 + 可视化 + 控制条同时切换。 */
 data class AppearanceCombo(
     val label: String,
     val themeStyle: ThemeStyle,
-    val coverEffect: CoverEffect,
+    val coverStyle: CoverStyle,
+    val coverFx: CoverFx,
     val vizEffect: VisualizerEffect,
     val progressStyle: ProgressStyle,
     val progressDynamic: ProgressDynamic,
@@ -71,20 +104,24 @@ data class AppearanceCombo(
 
 val APPEARANCE_COMBOS: List<AppearanceCombo> = listOf(
     AppearanceCombo(
-        "原型频谱", ThemeStyle.PROTOTYPE, CoverEffect.ORIGINAL,
-        VisualizerEffect.BARS, ProgressStyle.SLIM, ProgressDynamic.FLOW,
+        "原型频谱", ThemeStyle.PROTOTYPE, CoverStyle.SQUARE,
+        CoverFx.NONE, VisualizerEffect.BARS, ProgressStyle.SLIM,
+        ProgressDynamic.FLOW,
     ),
     AppearanceCombo(
-        "黑胶经典", ThemeStyle.CLASSIC, CoverEffect.VINYL,
-        VisualizerEffect.WAVE, ProgressStyle.CAPSULE, ProgressDynamic.STATIC,
+        "黑胶经典", ThemeStyle.CLASSIC, CoverStyle.VINYL,
+        CoverFx.NONE, VisualizerEffect.WAVE, ProgressStyle.CAPSULE,
+        ProgressDynamic.STATIC,
     ),
     AppearanceCombo(
-        "清新光晕", ThemeStyle.ROUNDED, CoverEffect.GLOW,
-        VisualizerEffect.CIRCULAR, ProgressStyle.THICK, ProgressDynamic.BREATH,
+        "清新光晕", ThemeStyle.ROUNDED, CoverStyle.SQUARE,
+        CoverFx.GLOW, VisualizerEffect.CIRCULAR, ProgressStyle.THICK,
+        ProgressDynamic.BREATH,
     ),
     AppearanceCombo(
-        "舞台黑胶", ThemeStyle.STAGE, CoverEffect.VINYL,
-        VisualizerEffect.BARS, ProgressStyle.WAVE, ProgressDynamic.BEAT,
+        "舞台黑胶", ThemeStyle.STAGE, CoverStyle.VINYL,
+        CoverFx.NONE, VisualizerEffect.BARS, ProgressStyle.WAVE,
+        ProgressDynamic.BEAT,
     ),
 )
 
@@ -103,10 +140,23 @@ class PlayerAppearanceSettingsStore(
 
     suspend fun load() {
         val bindings = ThemeStyle.entries.associateWith { style ->
+            // fix246 绑定旧封面值迁移：新键缺失时读旧 cover 键
+            val legacyBinding = dao.get(bindingKey(style, "cover"))
+            // 新键任一已落盘（含空字符串=显式解绑）即以新键为准，
+            // 不再迁移旧值，防解绑后旧绑定复活
+            val newKeysWritten =
+                dao.get(bindingKey(style, "cover_style")) != null ||
+                    dao.get(bindingKey(style, "cover_fx")) != null
+            val migrated = if (newKeysWritten) null else legacyBinding
+                ?.takeIf { it.isNotBlank() }
+                ?.let { migrateLegacyCoverEffect(it) }
             ThemeAppearanceBinding(
-                coverEffect = CoverEffect.entries.firstOrNull {
-                    it.name == dao.get(bindingKey(style, "cover"))
-                },
+                coverStyle = CoverStyle.entries.firstOrNull {
+                    it.name == dao.get(bindingKey(style, "cover_style"))
+                } ?: migrated?.first,
+                coverFx = CoverFx.entries.firstOrNull {
+                    it.name == dao.get(bindingKey(style, "cover_fx"))
+                } ?: migrated?.second,
                 vizEffect = VisualizerEffect.entries.firstOrNull {
                     it.wire == dao.get(bindingKey(style, "viz"))
                 },
@@ -126,10 +176,16 @@ class PlayerAppearanceSettingsStore(
                 },
             )
         }.filterValues { it != ThemeAppearanceBinding() }
+        // fix246 当前选择迁移：新键缺失时按旧 KEY_COVER 值迁移，
+        // 旧选择（黑胶/光晕/音响振动/隐藏）升级不丢
+        val migratedCurrent = migrateLegacyCoverEffect(dao.get(KEY_COVER))
         val loaded = PlayerAppearanceSettings(
-            coverEffect = CoverEffect.entries.firstOrNull {
-                it.name == dao.get(KEY_COVER)
-            } ?: CoverEffect.ORIGINAL,
+            coverStyle = CoverStyle.entries.firstOrNull {
+                it.name == dao.get(KEY_COVER_STYLE)
+            } ?: migratedCurrent.first,
+            coverFx = CoverFx.entries.firstOrNull {
+                it.name == dao.get(KEY_COVER_FX)
+            } ?: migratedCurrent.second,
             lyricEffect = LyricEffect.entries.firstOrNull {
                 it.name == dao.get(KEY_LYRIC_EFFECT)
             } ?: LyricEffect.SWEEP,
@@ -138,10 +194,16 @@ class PlayerAppearanceSettingsStore(
         if (!userChanged) _state.value = loaded
     }
 
-    fun setCoverEffect(effect: CoverEffect) {
+    fun setCoverStyle(style: CoverStyle) {
         userChanged = true
-        _state.update { it.copy(coverEffect = effect) }
-        persist(KEY_COVER, effect.name)
+        _state.update { it.copy(coverStyle = style) }
+        persist(KEY_COVER_STYLE, style.name)
+    }
+
+    fun setCoverFx(fx: CoverFx) {
+        userChanged = true
+        _state.update { it.copy(coverFx = fx) }
+        persist(KEY_COVER_FX, fx.name)
     }
 
     fun setLyricEffect(effect: LyricEffect) {
@@ -156,7 +218,17 @@ class PlayerAppearanceSettingsStore(
         _state.update {
             it.copy(bindings = it.bindings + (style to binding))
         }
-        persist(bindingKey(style, "cover"), binding.coverEffect?.name ?: "")
+        // fix246 阻断小修：解绑/改绑必须清旧 cover 键，
+        // 否则新键为空时 load 按旧值迁移，解绑被复活
+        persist(bindingKey(style, "cover"), "")
+        persist(
+            bindingKey(style, "cover_style"),
+            binding.coverStyle?.name ?: "",
+        )
+        persist(
+            bindingKey(style, "cover_fx"),
+            binding.coverFx?.name ?: "",
+        )
         persist(bindingKey(style, "viz"), binding.vizEffect?.wire ?: "")
         persist(
             bindingKey(style, "viz_enabled"),
@@ -187,7 +259,8 @@ class PlayerAppearanceSettingsStore(
     /** 切主题时应用绑定（宿主在主题切换回调里调用）。 */
     fun applyBinding(style: ThemeStyle): BindingApply {
         val binding = _state.value.bindingFor(style)
-        binding.coverEffect?.let { setCoverEffect(it) }
+        binding.coverStyle?.let { setCoverStyle(it) }
+        binding.coverFx?.let { setCoverFx(it) }
         binding.lyricEffect?.let { setLyricEffect(it) }
         return BindingApply(
             binding.vizEnabled, binding.vizEffect,
@@ -200,7 +273,10 @@ class PlayerAppearanceSettingsStore(
     }
 
     companion object {
+        /** 旧封面效果键（fix246 前），只读迁移不再写入。 */
         const val KEY_COVER = "player.cover_effect"
+        const val KEY_COVER_STYLE = "player.cover_style"
+        const val KEY_COVER_FX = "player.cover_fx"
         const val KEY_LYRIC_EFFECT = "player.lyric_effect"
         fun bindingKey(style: ThemeStyle, part: String): String =
             "theme.binding.${style.name.lowercase()}.$part"

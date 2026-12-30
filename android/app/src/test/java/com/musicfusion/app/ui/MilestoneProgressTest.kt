@@ -8,14 +8,14 @@ class MilestoneProgressTest {
 
     @Test
     fun `总进度与v05内进度一位小数可区分`() {
-        // 进度表快照（fix245）：总 33/175≈18.9%，v0.5 内 23/107≈21.5%
-        assertEquals("18.9", MilestoneRoadmap.totalPercentText)
-        val v05 = MilestoneRoadmap.currentFor("0.5.65")
+        // 进度表快照（fix246）：总 34/175≈19.4%，v0.5 内 24/107≈22.4%
+        assertEquals("19.4", MilestoneRoadmap.totalPercentText)
+        val v05 = MilestoneRoadmap.currentFor("0.5.66")
         assertEquals("v0.5", v05.version)
-        assertEquals(23, v05.done)
+        assertEquals(24, v05.done)
         assertEquals(107, v05.total)
-        assertEquals("21.5", v05.percentText)
-        assertEquals(33, MilestoneRoadmap.TOTAL_DONE)
+        assertEquals("22.4", v05.percentText)
+        assertEquals(34, MilestoneRoadmap.TOTAL_DONE)
         assertEquals(175, MilestoneRoadmap.TOTAL_TASKS)
     }
 
@@ -35,7 +35,7 @@ class MilestoneProgressTest {
     @Test
     fun `路线图含小版本节点且当前段标注`() {
         val line = MilestoneRoadmap.roadmapLine(
-            MilestoneRoadmap.currentFor("0.5.65"))
+            MilestoneRoadmap.currentFor("0.5.66"))
         assertEquals(
             "v0.1 主骨架与界面原型 → v0.2 发现页与播放外观 → " +
                 "v0.3 NAS曲库与设备连接 → " +

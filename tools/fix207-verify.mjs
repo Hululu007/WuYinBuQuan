@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.65"') &&
-  read("android/app/build.gradle.kts").includes("?: 565000"), "version 0.5.29/548000");
-ok(read("server/src/version.ts").includes('"0.5.65"') &&
-  read("server/src/version.ts").includes('"fix245"'), "期望服务器 v0.5.29/fix208");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.66"') &&
+  read("android/app/build.gradle.kts").includes("?: 566000"), "version 0.5.29/548000");
+ok(read("server/src/version.ts").includes('"0.5.66"') &&
+  read("server/src/version.ts").includes('"fix246"'), "期望服务器 v0.5.29/fix208");
 const src = read("android/app/src/main/java/com/musicfusion/app/player/VisualizerAudioSource.kt");
 ok(src.includes("zeroFrameStreak") && src.includes("@Synchronized"), "零帧自愈+同步取帧");
 const host = read("android/app/src/main/java/com/musicfusion/app/ui/VisualizerHost.kt");
@@ -17,7 +17,7 @@ ok(queue.includes("delay(4_000)") && queue.includes("delay(6_000)"), "竞速错�
 const nav = read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 ok(nav.includes("take(20)") && nav.includes("trackKey ="), "详情预取20行+传曲标识");
 const player = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
-ok(player.includes("rms * 0.65f + pulse * 0.5f") && player.includes("speakerLevel * 0.18f"), "音响振动兜底脉冲可见");
+ok(player.includes("rms * 0.65f + pulse * 0.5f") && player.includes("level * 0.18f"), "音响振动兜底脉冲可见");
 console.log(`fix207-verify ${n} 项全过`);
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 ok(vm.includes("seed.plugin?.manifest?.name") && vm.includes("MV歌词匹配中") &&

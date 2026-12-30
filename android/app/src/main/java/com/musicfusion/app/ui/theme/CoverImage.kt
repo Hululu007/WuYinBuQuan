@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -108,6 +109,8 @@ fun CoverImage(
     corner: Dp = 12.dp,
     /** fix154 播放页大封面无图/加载失败时中央「+」点按搜索或上传。 */
     onPlaceholderClick: (() -> Unit)? = null,
+    /** fix246 全屏背景样式：铺满父级（size 参数忽略）。 */
+    fillParent: Boolean = false,
 ) {
     val tokens = LocalMusicFusionTokens.current
     var loadFailed by remember(source.model, source.headers, title) {
@@ -118,7 +121,8 @@ fun CoverImage(
     Box(
         // size 参数必须落到布局（此前未用，TvLayout 只传 size 时封面无尺寸）
         modifier = modifier
-            .size(size)
+            .then(if (fillParent) Modifier.fillMaxSize()
+                else Modifier.size(size))
             .clip(RoundedCornerShape(corner))
             .background(tokens.card),
         contentAlignment = Alignment.Center,

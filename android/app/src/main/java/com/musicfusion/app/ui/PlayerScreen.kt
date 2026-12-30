@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures
     .detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -116,8 +117,10 @@ import com.musicfusion.app.player.MvState
 import com.musicfusion.app.player.VisualizerFrameSource
 import com.musicfusion.app.player.VisualizerParams
 import com.musicfusion.app.settings.PlayerControlSettings
+import com.musicfusion.app.settings.QualityLogic
 import com.musicfusion.app.settings.ProgressDynamic
-import com.musicfusion.app.settings.CoverEffect
+import com.musicfusion.app.settings.CoverFx
+import com.musicfusion.app.settings.CoverStyle
 import com.musicfusion.app.settings.LyricEffect
 import com.musicfusion.app.player.VisualizerEffect
 import com.musicfusion.app.settings.PlayerAppearanceSettings
@@ -302,7 +305,8 @@ fun PlayerScreen(
     /** 可视化演示模式（合成数据、画面标注），默认关。 */
     visualizerDemoMode: Boolean = false,
     /** fix75 顶栏可视化按钮点开界面自定义面板（不再跳设置）。 */
-    onCoverEffectChange: (CoverEffect) -> Unit = {},
+    onCoverStyleChange: (CoverStyle) -> Unit = {},
+    onCoverFxChange: (CoverFx) -> Unit = {},
     onLyricEffectChange: (LyricEffect) -> Unit = {},
     onVisualizerEffectChange: (VisualizerEffect?) -> Unit = {},
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
@@ -416,7 +420,7 @@ fun PlayerScreen(
                     visualizerFrameSource, visualizerParams, visualizerDemoMode,
                     visualizerEnabled, visualizerHeightDp,
                     playerControlSettings, appearance,
-                    onCoverEffectChange, onLyricEffectChange,
+                    onCoverStyleChange, onCoverFxChange, onLyricEffectChange,
                     onVisualizerEffectChange, onPlayerControlSettingsChange,
                     onOpenLyrics = { lyricFullscreen = true },
                     onOpenLyricSearch = onOpenLyricSearch,
@@ -428,6 +432,7 @@ fun PlayerScreen(
                     onPlayQualityChange = onPlayQualityChange,
                     onCyclePlayOrder = onCyclePlayOrder,
             onAddToPlaylist = onAddToPlaylist,
+                    coverPalette = coverPalette,
                 )
                 ThemeStyle.STAGE -> StagePlayer(
                     state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
@@ -436,7 +441,7 @@ fun PlayerScreen(
                     visualizerFrameSource, visualizerParams, visualizerDemoMode,
                     visualizerEnabled, visualizerHeightDp,
                     playerControlSettings, appearance,
-                    onCoverEffectChange, onLyricEffectChange,
+                    onCoverStyleChange, onCoverFxChange, onLyricEffectChange,
                     onVisualizerEffectChange, onPlayerControlSettingsChange,
                     onOpenLyrics = { lyricFullscreen = true },
                     onOpenLyricSearch = onOpenLyricSearch,
@@ -499,7 +504,8 @@ private fun ClassicPlayer(
     visualizerHeightDp: Int = 72,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
     appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
-    onCoverEffectChange: (CoverEffect) -> Unit = {},
+    onCoverStyleChange: (CoverStyle) -> Unit = {},
+    onCoverFxChange: (CoverFx) -> Unit = {},
     onLyricEffectChange: (LyricEffect) -> Unit = {},
     onVisualizerEffectChange: (VisualizerEffect?) -> Unit = {},
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
@@ -516,6 +522,7 @@ private fun ClassicPlayer(
     /** fix152 添加到歌单（收藏与顺序之间）。 */
     onAddToPlaylist: () -> Unit = {},
     onOpenCoverSearch: () -> Unit = {},
+    coverPalette: CoverPalette? = null,
 ) {
     var customizeOpen by rememberSaveable { mutableStateOf(false) }
     // fix82 自适应屏高：封面/歌词窗/可视化按可用高度压缩，
@@ -535,6 +542,16 @@ private fun ClassicPlayer(
         compact -> minOf(visualizerHeightDp, 40)
         else -> visualizerHeightDp
     }
+    // fix246 全屏背景样式：封面铺满整页+暗色罩，歌词在其上
+    if (appearance.coverStyle == CoverStyle.FULLSCREEN) {
+        CoverImage(
+            state.coverSource, state.title, 1.dp,
+            modifier = Modifier.fillMaxSize(), corner = 0.dp,
+            fillParent = true,
+        )
+        Box(Modifier.fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f)))
+    }
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected,
             onToggleCustomize = { customizeOpen = !customizeOpen },
@@ -545,18 +562,19 @@ private fun ClassicPlayer(
         Spacer(Modifier.height(
             maxOf(tokens.itemSpacing - 8.dp, 0.dp)))
         PlayerTitleBlock(state, tokens, muted = tokens.onSurfaceMuted,
-            playQuality = playQuality,
-            onPlayQualityChange = onPlayQualityChange,
             onSwitchSource = onSwitchSource)
         Spacer(Modifier.height(tokens.itemSpacing))
         // fix73 封面原位不动，只换呈现效果；可视化已移控制条上方
         // fix99 矮屏/横屏隐藏封面给歌词与控制行让高
-        if (availableHeight >= 520.dp) Box(
+        // fix246 纯歌词/全屏背景无封面本体，歌词区自动扩高
+        if (availableHeight >= 520.dp &&
+            appearance.coverStyle != CoverStyle.LYRICS_ONLY &&
+            appearance.coverStyle != CoverStyle.FULLSCREEN) Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            CoverEffectView(state, tokens, coverSize, appearance.coverEffect,
-                onOpenCoverSearch, visualizerFrameSource)
+            CoverStyleView(state, tokens, coverSize, appearance,
+                coverPalette, onOpenCoverSearch, visualizerFrameSource)
         }
         // fix77 歌词顶部锚定：紧贴封面下方固定间距，不随行数漂移
         Spacer(Modifier.height(tokens.sectionSpacing))
@@ -595,13 +613,15 @@ private fun ClassicPlayer(
             controlSettings = playerControlSettings,
             onCyclePlayOrder = onCyclePlayOrder,
             onAddToPlaylist = onAddToPlaylist,
+            playQuality = playQuality,
+            onPlayQualityChange = onPlayQualityChange,
         )
     }
     // fix98 可视化面板改独立浮层（底部抽屉）：不顶动详情内容、
     // 不挤控制行；点遮罩/再点图标/关闭按钮退出
     if (customizeOpen) CustomizeOverlay(
         tokens, state, appearance, visualizerEnabled, visualizerParams,
-        playerControlSettings, onCoverEffectChange,
+        playerControlSettings, onCoverStyleChange, onCoverFxChange,
         onLyricEffectChange, onVisualizerEffectChange,
         onPlayerControlSettingsChange,
         dynamicBackgroundEnabled, onDynamicBackgroundChange,
@@ -636,7 +656,8 @@ private fun StagePlayer(
     visualizerHeightDp: Int = 72,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
     appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
-    onCoverEffectChange: (CoverEffect) -> Unit = {},
+    onCoverStyleChange: (CoverStyle) -> Unit = {},
+    onCoverFxChange: (CoverFx) -> Unit = {},
     onLyricEffectChange: (LyricEffect) -> Unit = {},
     onVisualizerEffectChange: (VisualizerEffect?) -> Unit = {},
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
@@ -693,6 +714,16 @@ private fun StagePlayer(
                 ),
             ),
         )
+        // fix246 全屏背景样式同经典：封面铺满+暗色罩
+        if (appearance.coverStyle == CoverStyle.FULLSCREEN) {
+            CoverImage(
+                state.coverSource, state.title, 1.dp,
+                modifier = Modifier.fillMaxSize(), corner = 0.dp,
+                fillParent = true,
+            )
+            Box(Modifier.fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.35f)))
+        }
         var customizeOpen by rememberSaveable { mutableStateOf(false) }
         Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
             PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected,
@@ -706,17 +737,18 @@ private fun StagePlayer(
                 state, tokens,
                 // 亮封面渐变上令牌 muted 对比度约 1.8:1，用取色派生色
                 muted = gradient?.muted ?: tokens.onSurfaceMuted,
-                playQuality = playQuality,
-                onPlayQualityChange = onPlayQualityChange,
                 onSwitchSource = onSwitchSource,
             )
             Spacer(Modifier.height(tokens.itemSpacing))
-            if (availableHeight >= 520.dp) Box(
+            if (availableHeight >= 520.dp &&
+                appearance.coverStyle != CoverStyle.LYRICS_ONLY &&
+                appearance.coverStyle != CoverStyle.FULLSCREEN) Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                CoverEffectView(state, tokens, coverSize, appearance.coverEffect,
-                onOpenCoverSearch, visualizerFrameSource)
+                CoverStyleView(state, tokens, coverSize, appearance,
+                    coverPalette, onOpenCoverSearch,
+                    visualizerFrameSource)
             }
             // fix77 歌词顶部锚定：去掉封面与歌词间 weight，固定间距
             Spacer(Modifier.height(tokens.sectionSpacing))
@@ -755,13 +787,15 @@ private fun StagePlayer(
                 controlSettings = playerControlSettings,
                 onCyclePlayOrder = onCyclePlayOrder,
             onAddToPlaylist = onAddToPlaylist,
+                playQuality = playQuality,
+                onPlayQualityChange = onPlayQualityChange,
                 )
         }
         // fix98 同经典布局：独立浮层，不与详情/歌词混排
         if (customizeOpen) CustomizeOverlay(
             tokens, state, appearance, visualizerEnabled,
             visualizerParams, playerControlSettings,
-            onCoverEffectChange, onLyricEffectChange,
+            onCoverStyleChange, onCoverFxChange, onLyricEffectChange,
             onVisualizerEffectChange, onPlayerControlSettingsChange,
             dynamicBackgroundEnabled, onDynamicBackgroundChange,
             onClose = { customizeOpen = false },
@@ -783,10 +817,6 @@ private fun PlayerTitleBlock(
     titleSize: androidx.compose.ui.unit.TextUnit =
         tokens.playerTitleSize,
     artistSize: androidx.compose.ui.unit.TextUnit = tokens.bodySize,
-    playQuality: com.musicfusion.app.plugin.QualityTier =
-        com.musicfusion.app.plugin.QualityTier.STANDARD,
-    onPlayQualityChange:
-        (com.musicfusion.app.plugin.QualityTier) -> Unit = {},
     onSwitchSource: () -> Unit = {},
     // fix167 歌词全屏把返回/歌词调整移到歌名行左右两端，
     // 与歌名垂直居中，不再挤占歌手/来源音质行的宽度；
@@ -883,9 +913,9 @@ private fun PlayerTitleBlock(
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth(),
     )
-    // fix128 来源行：具体平台名 + 音质下拉（在线可随时改档，
-    // 改档宿主落盘并同进度重取链）；本地/NAS 无音质档，
-    // 只显示来源名，不放假下拉
+    // fix246 来源行：具体平台名 + 实际音质纯文本（不可点，
+    // 无下拉箭头）；音质自定义选择移到下方控制区胶囊。
+    // 本地/NAS 无音质档，只显示来源名
     if (state.qualityAdjustable) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -908,12 +938,13 @@ private fun PlayerTitleBlock(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            QualityDropdown(
-                selected = playQuality,
-                available = state.availableQualities,
-                actual = state.actualQuality,
-                onSelect = onPlayQualityChange,
-            )
+            state.actualQuality?.let { actual ->
+                Text(
+                    QualityLogic.label(actual),
+                    fontSize = artistSize, color = muted,
+                    maxLines = 1, softWrap = false,
+                )
+            }
         }
     } else if (state.sourceLabel.isNotBlank()) Row(
         modifier = Modifier.fillMaxWidth(),
@@ -980,8 +1011,6 @@ private fun FullscreenLyricPlayer(
             state, tokens, muted = tokens.onSurfaceMuted,
             titleSize = tokens.playerTitleSize, // fix142 歌名字体放大
             artistSize = tokens.bodySize,
-            playQuality = playQuality,
-            onPlayQualityChange = onPlayQualityChange,
             onSwitchSource = onSwitchSource,
             titleLeading = {
                 IconButton(onClick = onBack,
@@ -1024,6 +1053,11 @@ private fun FullscreenLyricPlayer(
                 LyricBlock(state, tokens, centered = true,
                     expanded = true,
                     lyricEffect = appearance.lyricEffect,
+                    // fix246 从这句播：seek 到该句，暂停态起播
+                    onPlayFromLine = { targetMs ->
+                        onSeek(targetMs)
+                        if (!state.isPlaying) onTogglePlay()
+                    },
                     modifier = Modifier.fillMaxSize())
             }
             if (lyricSettingsOpen) LyricOffsetPanel(
@@ -1116,6 +1150,15 @@ private fun FullscreenLyricPlayer(
                     )
                 }
             }
+            // fix246 音质胶囊与睡眠定时同排（歌词全屏快捷行）
+            if (state.qualityAdjustable) QualityDropdown(
+                selected = playQuality,
+                available = state.availableQualities,
+                actual = state.actualQuality,
+                onSelect = onPlayQualityChange,
+                prefix = "音质 ",
+                actualFirst = false,
+            )
             IconButton(onClick = {
                 val target = state.positionMs + 10_000
                 onSeek(
@@ -1278,31 +1321,41 @@ private fun PlayerVisualizerOverlay(
 }
 
 /**
- * fix73 封面效果（原位呈现，与可视化独立）：原图方形 / 黑胶旋转 /
- * 光晕 / 隐藏（fix197 去掉三项旧特效）。
+ * fix246 封面样式+特效（原位呈现）：样式 圆形/黑胶/唱片机/
+ * 方图（全屏背景/纯歌词在宿主层处理，无封面本体）；特效
+ * 无/光晕/水波/频谱条/粒子/音响振动画在封面外围，复用
+ * VisualizerFrameSource 帧数据，无帧呼吸兜底不崩。
+ * 原黑胶旋转保留不变（黑圆+中心封面旋转）；长针只在唱片机款。
  */
 @Composable
-private fun CoverEffectView(
+private fun CoverStyleView(
     state: PlayerUiState,
     tokens: MusicFusionTokens,
     size: Dp,
-    effect: CoverEffect,
+    appearance: PlayerAppearanceSettings,
+    coverPalette: CoverPalette? = null,
     onOpenCoverSearch: () -> Unit = {},
     frameSource: VisualizerFrameSource? = null,
 ) {
-    if (effect == CoverEffect.HIDDEN) return
-    // fix203 音响振动电平：真实帧 PCM 的 RMS 驱动封面缩放+
-    // 声波圈扩散；无帧源/无权限时播放中用呼吸脉冲兜底，
-    // 暂停静止。不冒充真实频谱（只是封面律动）。
-    var speakerLevel by remember { mutableStateOf(0f) }
-    LaunchedEffect(effect, frameSource, state.isPlaying) {
-        if (effect != CoverEffect.SPEAKER || !state.isPlaying) {
-            speakerLevel = 0f
+    val style = appearance.coverStyle
+    val fx = appearance.coverFx
+    if (style == CoverStyle.LYRICS_ONLY ||
+        style == CoverStyle.FULLSCREEN) return
+    // 律动电平：真实帧 PCM RMS + 脉冲混合（fix203/212 口径），
+    // 特效/音响振动共用；暂停归零静止
+    var level by remember { mutableStateOf(0f) }
+    var magnitudes by remember { mutableStateOf<FloatArray?>(null) }
+    LaunchedEffect(fx, frameSource, state.isPlaying) {
+        if (fx == CoverFx.NONE || !state.isPlaying) {
+            level = 0f
+            magnitudes = null
             return@LaunchedEffect
         }
         var phase = 0.0
         while (true) {
-            val pcm = frameSource?.latestFrame()?.pcm
+            val frame = frameSource?.latestFrame()
+            magnitudes = frame?.magnitudes
+            val pcm = frame?.pcm
             phase += 0.22
             val pulse =
                 (0.45 + 0.45 * kotlin.math.sin(phase)).toFloat()
@@ -1314,16 +1367,13 @@ private fun CoverEffectView(
             } else {
                 0f
             }
-            // fix212 酷狗白日梦醒又不动：RMS 恒定偏高时 target
-            // 恒定、平滑收敛后静止。真实电平与脉冲混合，
-            // 保证始终可见律动，幅度加大保留。
             val target = (rms * 0.65f + pulse * 0.5f)
                 .coerceIn(0f, 1f)
-            speakerLevel += (target - speakerLevel) * 0.45f
+            level += (target - level) * 0.45f
             delay(50)
         }
     }
-    val transition = rememberInfiniteTransition(label = "coverEffect")
+    val transition = rememberInfiniteTransition(label = "coverStyle")
     val rotation by transition.animateFloat(
         initialValue = 0f, targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -1331,83 +1381,358 @@ private fun CoverEffectView(
         ),
         label = "coverRotation",
     )
+    val breath by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(1800, easing = LinearEasing), RepeatMode.Reverse,
+        ),
+        label = "coverBreath",
+    )
     val spin = if (state.isPlaying) rotation else 0f
+    // 光晕取封面主色/辅色，无取色用主题色
+    val glowColor = coverPalette?.accent ?: tokens.primary
+    val glowBase = coverPalette?.dominant ?: tokens.secondary
+    // 有特效时封面缩小给外围律动留空间；光晕加浓缩得更多
+    val bodyScale = when (fx) {
+        CoverFx.NONE -> 1f
+        CoverFx.GLOW -> 0.68f
+        else -> 0.78f
+    }
+    val bodySize = size * bodyScale
     Box(
         modifier = Modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
-        when (effect) {
-            CoverEffect.ORIGINAL -> CoverImage(
-                state.coverSource, state.title, size,
-                modifier = Modifier.size(size),
-                onPlaceholderClick = onOpenCoverSearch,
-            )
-            CoverEffect.GLOW -> {
+        // ---- 封面特效层（本体之下/外围）----
+        when (fx) {
+            CoverFx.NONE -> Unit
+            CoverFx.GLOW -> {
+                // fix246 光晕加浓：多层径向光晕+封面缩小，
+                // 主色突出，与方图明显区别
                 Box(
                     Modifier.size(size).background(
                         Brush.radialGradient(
                             listOf(
-                                tokens.primary.copy(alpha = 0.55f),
+                                glowColor.copy(alpha = 0.85f),
+                                glowBase.copy(alpha = 0.45f),
                                 Color.Transparent,
                             ),
                         ),
                         CircleShape,
                     ),
                 )
-                CoverImage(
-                    state.coverSource, state.title, size * 0.86f,
-                    modifier = Modifier.size(size * 0.86f), corner = 16.dp,
-                    onPlaceholderClick = onOpenCoverSearch,
+                Box(
+                    Modifier.size(size * 0.86f).background(
+                        Brush.radialGradient(
+                            listOf(
+                                glowColor.copy(
+                                    alpha = 0.55f + breath * 0.25f),
+                                Color.Transparent,
+                            ),
+                        ),
+                        CircleShape,
+                    ),
+                )
+                Box(
+                    Modifier.size(size * 0.76f)
+                        .border(
+                            2.dp,
+                            glowColor.copy(alpha = 0.65f),
+                            CircleShape,
+                        ),
                 )
             }
-            CoverEffect.VINYL -> {
+            CoverFx.RIPPLE, CoverFx.SPEAKER -> {
+                // 水波/音响振动：扩散波纹圈随节拍（电平驱动）
+                for (ring in 0..2) {
+                    val ringScale = 0.74f + level * 0.22f +
+                        ring * 0.09f
+                    Box(
+                        Modifier.size(size * ringScale)
+                            .border(
+                                (2.5f + level * 3f).dp,
+                                glowColor.copy(
+                                    alpha = ((0.6f - ring * 0.18f) *
+                                        (0.35f + level * 0.65f))
+                                        .coerceIn(0f, 1f)),
+                                CircleShape,
+                            ),
+                    )
+                }
+            }
+            CoverFx.SPECTRUM -> {
+                // 频谱条：封面外围环形频谱（真实帧 magnitudes，
+                // 无帧呼吸正弦兜底）
+                Canvas(Modifier.size(size)) {
+                    val bars = 48
+                    val mags = magnitudes
+                    val inner = this.size.minDimension * 0.40f
+                    val maxLen = this.size.minDimension * 0.10f
+                    for (i in 0 until bars) {
+                        val frac = if (mags != null &&
+                            mags.isNotEmpty()) {
+                            val idx = (i * mags.size / bars)
+                                .coerceIn(0, mags.lastIndex)
+                            mags[idx].coerceIn(0f, 1f)
+                        } else {
+                            (0.3f + 0.7f * kotlin.math.abs(
+                                kotlin.math.sin(
+                                    i * 0.7f + breath * 6.28f)))
+                                .toFloat()
+                        }
+                        val angle = i * 6.28318f / bars
+                        val len = maxLen * (0.15f + frac * 0.85f) *
+                            (if (state.isPlaying) 1f else 0.4f)
+                        val start = Offset(
+                            center.x + kotlin.math.cos(angle) * inner,
+                            center.y + kotlin.math.sin(angle) * inner,
+                        )
+                        val end = Offset(
+                            center.x + kotlin.math.cos(angle) *
+                                (inner + len),
+                            center.y + kotlin.math.sin(angle) *
+                                (inner + len),
+                        )
+                        drawLine(
+                            glowColor.copy(alpha = 0.85f),
+                            start, end, strokeWidth = 4f,
+                            cap = androidx.compose.ui.graphics
+                                .StrokeCap.Round,
+                        )
+                    }
+                }
+            }
+            CoverFx.PARTICLES -> {
+                // 粒子：封面周围漂浮粒子（确定性伪随机位置，
+                // 呼吸相位驱动漂移+明暗，无帧不崩）
+                Canvas(Modifier.size(size)) {
+                    val count = 36
+                    for (i in 0 until count) {
+                        val seed = (i * 2654435761L % 1000) / 1000f
+                        val seed2 = (i * 40503L % 1000) / 1000f
+                        val angle = seed * 6.28318f +
+                            breath * (0.4f + seed2 * 0.6f)
+                        val radius = this.size.minDimension *
+                            (0.40f + seed2 * 0.10f)
+                        val drift = kotlin.math.sin(
+                            breath * 6.28f + seed * 9f) *
+                            this.size.minDimension * 0.015f
+                        val pos = Offset(
+                            center.x + kotlin.math.cos(angle) *
+                                radius,
+                            center.y + kotlin.math.sin(angle) *
+                                radius + drift,
+                        )
+                        drawCircle(
+                            glowColor.copy(
+                                alpha = (0.25f + seed * 0.6f) *
+                                    (0.5f + level * 0.5f)),
+                            radius = 2f + seed2 * 4f,
+                            center = pos,
+                        )
+                    }
+                }
+            }
+        }
+        // ---- 封面本体 ----
+        when (style) {
+            CoverStyle.SQUARE -> CoverImage(
+                state.coverSource, state.title, bodySize,
+                modifier = Modifier.size(bodySize)
+                    .then(
+                        if (fx == CoverFx.SPEAKER)
+                            Modifier.graphicsLayer {
+                                val scale = 1f + level * 0.10f
+                                scaleX = scale; scaleY = scale
+                            }
+                        else Modifier),
+                corner = 16.dp,
+                onPlaceholderClick = onOpenCoverSearch,
+            )
+            CoverStyle.CIRCLE -> CoverImage(
+                state.coverSource, state.title, bodySize,
+                modifier = Modifier.size(bodySize)
+                    .graphicsLayer {
+                        if (fx == CoverFx.SPEAKER) {
+                            val scale = 1f + level * 0.18f
+                            scaleX = scale; scaleY = scale
+                        }
+                    }
+                    .clip(CircleShape),
+                corner = bodySize * 0.5f,
+                onPlaceholderClick = onOpenCoverSearch,
+            )
+            CoverStyle.VINYL -> {
+                // 原黑胶旋转保留不变：黑圆+中心封面旋转
                 Box(
-                    Modifier.size(size * 0.94f)
+                    Modifier.size(bodySize * 0.94f)
                         .graphicsLayer { rotationZ = spin }
                         .background(Color(0xFF101116), CircleShape)
                         .border(1.dp, tokens.outline, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     CoverImage(
-                        state.coverSource, state.title, size * 0.52f,
-                        modifier = Modifier.size(size * 0.52f)
+                        state.coverSource, state.title,
+                        bodySize * 0.52f,
+                        modifier = Modifier.size(bodySize * 0.52f)
                             .clip(CircleShape),
-                        corner = size * 0.26f,
+                        corner = bodySize * 0.26f,
                         onPlaceholderClick = onOpenCoverSearch,
                     )
                 }
             }
-            CoverEffect.SPEAKER -> {
-                // 声波圈：两圈随电平扩散淡出（音响振动）
-                for (ring in 0..1) {
-                    // fix210 用户真机：幅度再调大，声波圈扩散
-                    // 与封面缩放都明显跟节拍（原 0.16/0.10 太含蓄）
-                    val ringScale = 0.78f + speakerLevel * 0.24f +
-                        ring * 0.07f
-                    Box(
-                        Modifier.size(size * ringScale)
-                            .border(
-                                (2.5f + speakerLevel * 3.5f).dp,
-                                tokens.primary.copy(
-                                    alpha = (0.55f - ring * 0.22f) *
-                                        (0.35f + speakerLevel * 0.65f)),
-                                CircleShape,
-                            ),
-                    )
-                }
-                CoverImage(
-                    state.coverSource, state.title, size * 0.78f,
-                    modifier = Modifier.size(size * 0.78f)
-                        .graphicsLayer {
-                            val scale = 1f + speakerLevel * 0.18f
-                            scaleX = scale; scaleY = scale
-                        }
-                        .clip(CircleShape),
-                    corner = size * 0.39f,
-                    onPlaceholderClick = onOpenCoverSearch,
-                )
+            CoverStyle.TURNTABLE -> TurntableCover(
+                state = state, tokens = tokens, size = bodySize,
+                onOpenCoverSearch = onOpenCoverSearch,
+            )
+            CoverStyle.FULLSCREEN, CoverStyle.LYRICS_ONLY -> Unit
+        }
+    }
+}
+
+/**
+ * fix246 唱片机款：放好唱片（滑入/淡入落位）→长针从停靠位
+ * 摆下并落到唱片上→唱片开始转动；暂停长针抬起、停转
+ * （角度冻结）；切歌（标题+歌手变化）重演落针。
+ * 唱片带同心圆纹路区别于原黑胶纯黑圆；长针只此款出现。
+ */
+@Composable
+private fun TurntableCover(
+    state: PlayerUiState,
+    tokens: MusicFusionTokens,
+    size: Dp,
+    onOpenCoverSearch: () -> Unit,
+) {
+    val trackKey = state.title + "|" + state.artistText
+    // 落针进度 0..1：0-0.45 唱片落位，0.45-0.85 长针摆下，
+    // 0.85-1 针落到唱片；切歌重置重演
+    var dropProgress by remember(trackKey) { mutableStateOf(0f) }
+    LaunchedEffect(trackKey) {
+        dropProgress = 0f
+        val startFrame = withFrameMillis { it }
+        while (dropProgress < 1f) {
+            withFrameMillis { frame ->
+                dropProgress =
+                    ((frame - startFrame) / 1400f).coerceIn(0f, 1f)
             }
-            CoverEffect.HIDDEN -> Unit
+        }
+    }
+    val landed = dropProgress >= 1f
+    // 唱片转角：落针后且播放中才累积，暂停冻结不回零
+    var recordAngle by remember(trackKey) { mutableStateOf(0f) }
+    LaunchedEffect(trackKey, landed, state.isPlaying) {
+        if (!landed || !state.isPlaying) return@LaunchedEffect
+        var lastFrame = -1L
+        while (true) {
+            withFrameMillis { frame ->
+                if (lastFrame > 0) {
+                    // 9 秒一圈与黑胶同速
+                    recordAngle = (recordAngle +
+                        (frame - lastFrame) * 360f / 9000f) % 360f
+                }
+                lastFrame = frame
+            }
+        }
+    }
+    val recordIn = (dropProgress / 0.45f).coerceIn(0f, 1f)
+    val armSwing = ((dropProgress - 0.45f) / 0.40f)
+        .coerceIn(0f, 1f)
+    val needleDrop = ((dropProgress - 0.85f) / 0.15f)
+        .coerceIn(0f, 1f)
+    // 暂停抬针：落针完成后暂停时长针回摆一小段+抬起
+    val armLift = if (landed && !state.isPlaying) 1f else 0f
+    Box(
+        modifier = Modifier.size(size),
+        contentAlignment = Alignment.Center,
+    ) {
+        // 唱机底座
+        Box(
+            Modifier.size(size)
+                .background(tokens.card, RoundedCornerShape(18.dp))
+                .border(1.dp, tokens.outline, RoundedCornerShape(18.dp)),
+        )
+        // 唱片（纹路同心圆+中心封面，随转角旋转；落位前滑入淡入）
+        Box(
+            modifier = Modifier.size(size * 0.86f)
+                .graphicsLayer {
+                    translationX = (1f - recordIn) *
+                        size.value * 0.35f
+                    alpha = recordIn
+                    rotationZ = recordAngle
+                }
+                .background(Color(0xFF14151B), CircleShape)
+                .border(1.dp, tokens.outline, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(size * 0.86f)) {
+                // 同心圆纹路：多圈细纹区别于黑胶纯黑圆
+                var r = this.size.minDimension * 0.20f
+                while (r < this.size.minDimension * 0.49f) {
+                    drawCircle(
+                        Color.White.copy(alpha = 0.10f),
+                        radius = r, center = center,
+                        style = Stroke(width = 1.2f),
+                    )
+                    r += this.size.minDimension * 0.035f
+                }
+            }
+            CoverImage(
+                state.coverSource, state.title, size * 0.40f,
+                modifier = Modifier.size(size * 0.40f)
+                    .clip(CircleShape),
+                corner = size * 0.20f,
+                onPlaceholderClick = onOpenCoverSearch,
+            )
+            // 中心孔
+            Box(
+                Modifier.size(size * 0.045f)
+                    .background(tokens.card, CircleShape)
+                    .border(1.dp, tokens.outline, CircleShape),
+            )
+        }
+        // 长针（只唱片机款）：右上支点，停靠位→摆下→落针；
+        // 暂停抬起回摆
+        Canvas(Modifier.size(size)) {
+            val pivot = Offset(
+                this.size.width * 0.86f, this.size.height * 0.14f)
+            // 停靠角（针尖在唱片外右上）→播放角（针尖落唱片纹路区）
+            val parkedAngle = -0.35f
+            val playingAngle = 0.62f
+            val liftBack = armLift * 0.22f
+            val angle = parkedAngle +
+                (playingAngle - parkedAngle) * armSwing - liftBack
+            val armLen = this.size.minDimension * 0.62f
+            // 落针前针尖略抬（缩短投影+淡），落下后实落
+            val lift = (1f - needleDrop) * 0.06f + armLift * 0.05f
+            val tip = Offset(
+                pivot.x - kotlin.math.cos(angle) * armLen *
+                    (1f - lift),
+                pivot.y + kotlin.math.sin(angle) * armLen *
+                    (1f - lift),
+            )
+            // 针影（抬起时偏移显高）
+            drawLine(
+                Color.Black.copy(alpha = 0.25f),
+                pivot + Offset(3f, 4f + lift * 60f),
+                tip + Offset(3f, 4f + lift * 60f),
+                strokeWidth = 5f,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+            drawLine(
+                tokens.onSurface.copy(alpha = 0.92f),
+                pivot, tip, strokeWidth = 5f,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+            // 唱头
+            drawCircle(
+                tokens.primary, radius = 7f, center = tip)
+            drawCircle(
+                Color.White, radius = 2.5f, center = tip)
+            // 支点座
+            drawCircle(
+                tokens.onSurfaceMuted, radius = 11f, center = pivot)
+            drawCircle(
+                tokens.card, radius = 5f, center = pivot)
         }
     }
 }
@@ -1747,7 +2072,8 @@ private fun CustomizeOverlay(
     visualizerEnabled: Boolean,
     visualizerParams: VisualizerParams,
     controlSettings: PlayerControlSettings,
-    onCoverEffectChange: (CoverEffect) -> Unit,
+    onCoverStyleChange: (CoverStyle) -> Unit,
+    onCoverFxChange: (CoverFx) -> Unit,
     onLyricEffectChange: (LyricEffect) -> Unit,
     onVisualizerEffectChange: (VisualizerEffect?) -> Unit,
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit,
@@ -1776,8 +2102,8 @@ private fun CustomizeOverlay(
         ) {
             CustomizePanel(
                 tokens, state, appearance, visualizerEnabled,
-                visualizerParams, controlSettings, onCoverEffectChange,
-                onLyricEffectChange, onVisualizerEffectChange,
+                visualizerParams, controlSettings, onCoverStyleChange,
+                onCoverFxChange, onLyricEffectChange, onVisualizerEffectChange,
                 onPlayerControlSettingsChange,
                 dynamicBackgroundEnabled, onDynamicBackgroundChange,
                 onClose,
@@ -1795,7 +2121,8 @@ private fun CustomizePanel(
     visualizerEnabled: Boolean,
     visualizerParams: VisualizerParams,
     controlSettings: PlayerControlSettings,
-    onCoverEffectChange: (CoverEffect) -> Unit,
+    onCoverStyleChange: (CoverStyle) -> Unit,
+    onCoverFxChange: (CoverFx) -> Unit,
     onLyricEffectChange: (LyricEffect) -> Unit,
     onVisualizerEffectChange: (VisualizerEffect?) -> Unit,
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit,
@@ -1873,18 +2200,32 @@ private fun CustomizePanel(
                         enabled = dynamicAvailable,
                     )
                 }
-                // 播放封面（原位置不动，只换呈现）
+                // fix246 面板按页面自上而下：背景/封面样式/
+                // 封面特效/歌词展现特效/音频可视化/进度条
                 CustomizeCategoryHeader(
-                    tokens, "播放封面", appearance.coverEffect.label,
+                    tokens, "封面样式", appearance.coverStyle.label,
                 )
                 FlowRow(horizontalArrangement =
                     Arrangement.spacedBy(tokens.chipSpacing)) {
-                    CoverEffect.entries.forEach { effect ->
+                    CoverStyle.entries.forEach { style ->
                         CustomizeOptionCard(
-                            tokens, effect.label,
-                            selected = appearance.coverEffect == effect,
-                            onClick = { onCoverEffectChange(effect) },
-                        ) { CoverEffectPreview(tokens, effect) }
+                            tokens, style.label,
+                            selected = appearance.coverStyle == style,
+                            onClick = { onCoverStyleChange(style) },
+                        ) { CoverStylePreview(tokens, style) }
+                    }
+                }
+                CustomizeCategoryHeader(
+                    tokens, "封面特效", appearance.coverFx.label,
+                )
+                FlowRow(horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing)) {
+                    CoverFx.entries.forEach { fx ->
+                        CustomizeOptionCard(
+                            tokens, fx.label,
+                            selected = appearance.coverFx == fx,
+                            onClick = { onCoverFxChange(fx) },
+                        ) { CoverFxPreview(tokens, fx) }
                     }
                 }
                 // 歌词展现特效
@@ -2023,10 +2364,11 @@ private fun CustomizePanel(
             ) {
                 OutlinedButton(
                     onClick = {
-                        // 恢复本面板全部默认：动态背景关/原图方形/逐字扫光/
-                        // 可视化开频谱柱/简洁细线/静止/圆点（与各 store 默认一致）
+                        // 恢复本面板全部默认：动态背景关/方图+无特效/
+                        // 逐字扫光/可视化开频谱柱/简洁细线/静止/圆点
                         if (dynamicOn) onDynamicBackgroundChange(false)
-                        onCoverEffectChange(CoverEffect.ORIGINAL)
+                        onCoverStyleChange(CoverStyle.SQUARE)
+                        onCoverFxChange(CoverFx.NONE)
                         onLyricEffectChange(LyricEffect.SWEEP)
                         onVisualizerEffectChange(VisualizerEffect.BARS)
                         onPlayerControlSettingsChange(
@@ -2120,63 +2462,184 @@ private fun CustomizeOptionCard(
     }
 }
 
-/** fix197 封面效果小预览（Compose 形状画，不用 emoji）。 */
+/** fix246 封面样式小预览（Compose 形状画，不用 emoji）。 */
 @Composable
-private fun CoverEffectPreview(tokens: MusicFusionTokens, effect: CoverEffect) {
+private fun CoverStylePreview(tokens: MusicFusionTokens, style: CoverStyle) {
     Canvas(Modifier.size(44.dp)) {
         val w = size.width; val h = size.height
-        when (effect) {
-            CoverEffect.ORIGINAL -> drawRoundRect(
+        when (style) {
+            CoverStyle.CIRCLE -> drawCircle(
                 brush = Brush.linearGradient(
                     listOf(tokens.primary, tokens.secondary)),
-                topLeft = Offset(w * 0.14f, h * 0.14f),
-                size = androidx.compose.ui.geometry.Size(w * 0.72f, h * 0.72f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f),
+                radius = w * 0.40f, center = center,
             )
-            CoverEffect.VINYL -> {
+            CoverStyle.VINYL -> {
                 drawCircle(Color(0xFF101116), w * 0.42f, center)
                 drawCircle(tokens.outline, w * 0.42f, center,
                     style = Stroke(width = 2f))
                 drawCircle(tokens.primary, w * 0.15f, center)
                 drawCircle(Color.White, w * 0.045f, center)
             }
-            CoverEffect.GLOW -> {
+            CoverStyle.TURNTABLE -> {
+                // 底座+纹路唱片+长针（预览同本体口径）
+                drawRoundRect(
+                    color = tokens.card,
+                    topLeft = Offset(w * 0.04f, h * 0.04f),
+                    size = androidx.compose.ui.geometry.Size(
+                        w * 0.92f, h * 0.92f),
+                    cornerRadius = androidx.compose.ui.geometry
+                        .CornerRadius(10f, 10f),
+                )
+                drawCircle(Color(0xFF14151B), w * 0.36f, center)
+                for (r in listOf(0.30f, 0.24f, 0.18f)) {
+                    drawCircle(
+                        Color.White.copy(alpha = 0.25f), w * r,
+                        center, style = Stroke(width = 1.5f))
+                }
+                drawCircle(tokens.primary, w * 0.13f, center)
+                val pivot = Offset(w * 0.86f, h * 0.14f)
+                val tip = Offset(w * 0.58f, h * 0.42f)
+                drawLine(tokens.onSurface, pivot, tip,
+                    strokeWidth = 3.5f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawCircle(tokens.primary, 4f, tip)
+                drawCircle(tokens.onSurfaceMuted, 6f, pivot)
+            }
+            CoverStyle.SQUARE -> drawRoundRect(
+                brush = Brush.linearGradient(
+                    listOf(tokens.primary, tokens.secondary)),
+                topLeft = Offset(w * 0.14f, h * 0.14f),
+                size = androidx.compose.ui.geometry.Size(
+                    w * 0.72f, h * 0.72f),
+                cornerRadius = androidx.compose.ui.geometry
+                    .CornerRadius(10f, 10f),
+            )
+            CoverStyle.FULLSCREEN -> {
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        listOf(tokens.primary, tokens.secondary)),
+                    topLeft = Offset(w * 0.02f, h * 0.02f),
+                    size = androidx.compose.ui.geometry.Size(
+                        w * 0.96f, h * 0.96f),
+                    cornerRadius = androidx.compose.ui.geometry
+                        .CornerRadius(8f, 8f),
+                )
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.45f),
+                    topLeft = Offset(w * 0.02f, h * 0.02f),
+                    size = androidx.compose.ui.geometry.Size(
+                        w * 0.96f, h * 0.96f),
+                    cornerRadius = androidx.compose.ui.geometry
+                        .CornerRadius(8f, 8f),
+                )
+                drawLine(Color.White, Offset(w * 0.25f, h * 0.45f),
+                    Offset(w * 0.75f, h * 0.45f), strokeWidth = 4f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(Color.White.copy(alpha = 0.6f),
+                    Offset(w * 0.32f, h * 0.62f),
+                    Offset(w * 0.68f, h * 0.62f), strokeWidth = 4f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            CoverStyle.LYRICS_ONLY -> {
+                for ((y, frac) in listOf(
+                    0.28f to 0.55f, 0.5f to 0.8f, 0.72f to 0.55f)) {
+                    drawLine(
+                        if (y == 0.5f) tokens.primary
+                        else tokens.onSurfaceMuted.copy(alpha = 0.6f),
+                        Offset(w * (0.5f - frac / 2), h * y),
+                        Offset(w * (0.5f + frac / 2), h * y),
+                        strokeWidth = if (y == 0.5f) 6f else 4f,
+                        cap = androidx.compose.ui.graphics
+                            .StrokeCap.Round)
+                }
+            }
+        }
+    }
+}
+
+/** fix246 封面特效小预览。 */
+@Composable
+private fun CoverFxPreview(tokens: MusicFusionTokens, fx: CoverFx) {
+    Canvas(Modifier.size(44.dp)) {
+        val w = size.width; val h = size.height
+        fun body() {
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    listOf(tokens.primary, tokens.secondary)),
+                topLeft = Offset(w * 0.26f, h * 0.26f),
+                size = androidx.compose.ui.geometry.Size(
+                    w * 0.48f, h * 0.48f),
+                cornerRadius = androidx.compose.ui.geometry
+                    .CornerRadius(8f, 8f),
+            )
+        }
+        when (fx) {
+            CoverFx.NONE -> {
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        listOf(tokens.primary, tokens.secondary)),
+                    topLeft = Offset(w * 0.14f, h * 0.14f),
+                    size = androidx.compose.ui.geometry.Size(
+                        w * 0.72f, h * 0.72f),
+                    cornerRadius = androidx.compose.ui.geometry
+                        .CornerRadius(10f, 10f),
+                )
+            }
+            CoverFx.GLOW -> {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        listOf(tokens.primary.copy(alpha = 0.65f),
+                        listOf(tokens.primary.copy(alpha = 0.9f),
+                            tokens.secondary.copy(alpha = 0.45f),
                             Color.Transparent)),
                     radius = w * 0.5f, center = center,
                 )
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        listOf(tokens.primary, tokens.secondary)),
-                    topLeft = Offset(w * 0.24f, h * 0.24f),
-                    size = androidx.compose.ui.geometry.Size(w * 0.52f, h * 0.52f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f),
-                )
+                body()
             }
-            CoverEffect.SPEAKER -> {
-                drawCircle(tokens.primary.copy(alpha = 0.35f),
-                    w * 0.46f, center, style = Stroke(width = 2.5f))
-                drawCircle(tokens.primary.copy(alpha = 0.65f),
-                    w * 0.37f, center, style = Stroke(width = 2.5f))
-                drawCircle(
-                    brush = Brush.linearGradient(
-                        listOf(tokens.primary, tokens.secondary)),
-                    radius = w * 0.28f, center = center,
-                )
+            CoverFx.RIPPLE, CoverFx.SPEAKER -> {
+                for (r in listOf(0.46f, 0.38f)) {
+                    drawCircle(
+                        tokens.primary.copy(
+                            alpha = if (r > 0.4f) 0.35f else 0.65f),
+                        w * r, center, style = Stroke(width = 2.5f))
+                }
+                body()
             }
-            CoverEffect.HIDDEN -> {
-                drawRoundRect(
-                    color = tokens.onSurfaceMuted,
-                    topLeft = Offset(w * 0.16f, h * 0.16f),
-                    size = androidx.compose.ui.geometry.Size(w * 0.68f, h * 0.68f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f),
-                    style = Stroke(width = 2.5f),
-                )
-                drawLine(tokens.onSurfaceMuted,
-                    Offset(w * 0.16f, h * 0.84f),
-                    Offset(w * 0.84f, h * 0.16f), strokeWidth = 2.5f)
+            CoverFx.SPECTRUM -> {
+                for (i in 0 until 24) {
+                    val angle = i * 6.28318f / 24f
+                    val len = w * (0.05f + 0.07f *
+                        kotlin.math.abs(kotlin.math.sin(i * 1.3f)))
+                    val inner = w * 0.34f
+                    drawLine(
+                        tokens.primary,
+                        Offset(center.x + kotlin.math.cos(angle) *
+                            inner,
+                            center.y + kotlin.math.sin(angle) *
+                                inner),
+                        Offset(center.x + kotlin.math.cos(angle) *
+                            (inner + len),
+                            center.y + kotlin.math.sin(angle) *
+                                (inner + len)),
+                        strokeWidth = 3f,
+                        cap = androidx.compose.ui.graphics
+                            .StrokeCap.Round)
+                }
+                body()
+            }
+            CoverFx.PARTICLES -> {
+                for (i in 0 until 14) {
+                    val seed = (i * 2654435761L % 1000) / 1000f
+                    val angle = seed * 6.28318f
+                    val radius = w * (0.38f + seed * 0.10f)
+                    drawCircle(
+                        tokens.primary.copy(alpha = 0.4f + seed * 0.5f),
+                        radius = 2f + seed * 3f,
+                        center = Offset(
+                            center.x + kotlin.math.cos(angle) * radius,
+                            center.y + kotlin.math.sin(angle) * radius),
+                    )
+                }
+                body()
             }
         }
     }
@@ -2621,6 +3084,25 @@ internal fun lyricWordSweepFraction(word: LyricWordUi, posMs: Long): Float =
             (word.endMs - word.startMs).toFloat()
     }
 
+/** fix246 从这句播 seek 目标：句首时间扣除歌词同步偏移。 */
+internal fun lyricSeekTargetMs(
+    lineStartMs: Long, lyricOffsetMs: Long,
+): Long = (lineStartMs - lyricOffsetMs).coerceAtLeast(0)
+
+/**
+ * fix246 歌词全屏回跟随倒计时（纯函数）：拖动/按住中暂停并
+ * 重新计满；松手后按无操作时长递减，归零即回跟随当前句。
+ */
+internal fun lyricCountdownRemainingMs(
+    idleMs: Long, totalMs: Long, dragging: Boolean,
+): Long = if (dragging) totalMs
+    else (totalMs - idleMs).coerceIn(0, totalMs)
+
+internal fun lyricCountdownFraction(
+    remainingMs: Long, totalMs: Long,
+): Float = if (totalMs <= 0) 0f
+    else (remainingMs.toFloat() / totalMs).coerceIn(0f, 1f)
+
 /**
  * 歌词块：上一行弱化、当前行逐字高亮（已唱 lyricActive 加粗、
  * 未唱 lyricInactive）、译文小字、后续两行弱化。
@@ -2641,6 +3123,8 @@ private fun LyricBlock(
     expanded: Boolean = false,
     /** fix75 歌词展现特效（详情界面自定义选择）。 */
     lyricEffect: LyricEffect = LyricEffect.SWEEP,
+    /** fix246 全屏从这句播：回调 seek 目标 ms（宿主起播）。 */
+    onPlayFromLine: ((Long) -> Unit)? = null,
     /** fix99 父级给定的固定分区（weight 弹性高度），内部裁切。 */
     modifier: Modifier = Modifier,
 ) {
@@ -2671,14 +3155,46 @@ private fun LyricBlock(
     // fix243 歌词全屏上下滑动：拖动偏移显示窗口中心行，
     // 停手 5 秒自动回跟随当前行；切歌清零。详情页不启用
     // （点歌词进全屏手势不冲突）。
+    // fix246 按住/续滑倒计时暂停并重新计满，松手无操作
+    // 满 5 秒回跟随；倒计时细条显剩余比例。
     var manualShift by remember { mutableStateOf(0) }
     var dragAccum by remember { mutableStateOf(0f) }
-    var lastDragAt by remember { mutableStateOf(0L) }
-    LaunchedEffect(state.title) { manualShift = 0 }
-    LaunchedEffect(lastDragAt) {
-        if (lastDragAt > 0 && manualShift != 0) {
-            delay(LYRIC_MANUAL_FOLLOW_MS)
-            manualShift = 0
+    var dragging by remember { mutableStateOf(false) }
+    // fix246 阻断小修：按住静止（未过拖动阈值）也要暂停
+    // 倒计时，detectVerticalDragGestures 静止按压不触发，
+    // 另用 Initial 通道观察按压状态（不消费事件）
+    var holding by remember { mutableStateOf(false) }
+    var lastInteractAt by remember { mutableStateOf(0L) }
+    var countdownRemainingMs by remember {
+        mutableLongStateOf(LYRIC_MANUAL_FOLLOW_MS)
+    }
+    LaunchedEffect(state.title) {
+        manualShift = 0
+        dragging = false
+        holding = false
+    }
+    LaunchedEffect(manualShift != 0, dragging, holding) {
+        if (manualShift == 0) {
+            countdownRemainingMs = LYRIC_MANUAL_FOLLOW_MS
+            return@LaunchedEffect
+        }
+        while (manualShift != 0) {
+            val now = System.currentTimeMillis()
+            if (dragging || holding) {
+                // 按住不放（含静止按压）：暂停倒计时重新计满
+                lastInteractAt = now
+            }
+            val remaining = lyricCountdownRemainingMs(
+                idleMs = now - lastInteractAt,
+                totalMs = LYRIC_MANUAL_FOLLOW_MS,
+                dragging = dragging || holding,
+            )
+            countdownRemainingMs = remaining
+            if (remaining <= 0) {
+                manualShift = 0
+                break
+            }
+            delay(50)
         }
     }
     val align = if (centered) TextAlign.Center else TextAlign.Start
@@ -2701,13 +3217,43 @@ private fun LyricBlock(
     val nextSize = if (expanded)
         (tokens.lyricNextSize.value + 3).sp else tokens.lyricNextSize
     val lineModifier = Modifier.fillMaxWidth()
+    Box(modifier = modifier.fillMaxWidth().clipToBounds()) {
     Column(
         // fix99 固定分区内顶部起排+裁切：内容再多也只占父级
         // weight 高度，绝不撑高整页挤出底部控制行
-        modifier = modifier.fillMaxWidth().clipToBounds()
+        modifier = Modifier.fillMaxSize().clipToBounds()
             .then(if (expanded) Modifier.pointerInput(Unit) {
-                detectVerticalDragGestures { change, dragAmount ->
+                // 按压观察：Initial 通道只看不消费，拖动手势照常
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(
+                            PointerEventPass.Initial)
+                        holding = event.changes.any { it.pressed }
+                        if (holding) {
+                            lastInteractAt =
+                                System.currentTimeMillis()
+                        }
+                    }
+                }
+            } else Modifier)
+            .then(if (expanded) Modifier.pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        dragging = true
+                        lastInteractAt = System.currentTimeMillis()
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        lastInteractAt = System.currentTimeMillis()
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        lastInteractAt = System.currentTimeMillis()
+                    },
+                ) { change, dragAmount ->
                     change.consume()
+                    dragging = true
+                    lastInteractAt = System.currentTimeMillis()
                     dragAccum += dragAmount
                     // 每拖约 48px 移一行：上滑看下文、下滑回上文
                     val step = (dragAccum / 48f).toInt()
@@ -2715,7 +3261,6 @@ private fun LyricBlock(
                         manualShift = (manualShift - step)
                             .coerceIn(-200, 200)
                         dragAccum -= step * 48f
-                        lastDragAt = System.currentTimeMillis()
                     }
                 }
             } else Modifier),
@@ -2752,25 +3297,46 @@ private fun LyricBlock(
         else currentIndex
         // fix245 详情只排上一句/当前/下两句，保证当前+
         // 下一句落在波形带上方完整显示；全屏保持多行
+        val prevStart = maxOf(
+            0, displayIndex - if (expanded) 3 else 1)
         state.lyricLines
-            .subList(
-                maxOf(0, displayIndex - if (expanded) 3 else 1),
-                maxOf(0, displayIndex),
-            )
-            .forEach { line ->
+            .subList(prevStart, maxOf(0, displayIndex))
+            .forEachIndexed { offset, line ->
+                // fix246 当前句始终高亮：滑开后落在前后行
+                // 也不被中心句冒充
+                val isCurrent = prevStart + offset == currentIndex
                 Text(
                     line.text,
                     fontSize = nextSize,
-                    color = inactiveColor,
+                    fontWeight = if (isCurrent) FontWeight.Bold
+                        else FontWeight.Normal,
+                    color = if (isCurrent) activeColor
+                        else inactiveColor,
                     textAlign = align,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = lineModifier,
                 )
             }
-        // 手动滑动时中心行按普通行显示，当前行仍高亮扫光
+        // 手动滑动时中心行只描边不冒充当前句，当前行仍高亮
         val current = state.lyricLines.getOrNull(displayIndex)
+        val manualCenter = expanded && manualShift != 0 &&
+            displayIndex != currentIndex && current != null
         if (current != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .then(
+                        if (manualCenter) Modifier
+                            .border(
+                                1.5.dp, tokens.primary,
+                                RoundedCornerShape(12.dp))
+                            .padding(horizontal = 8.dp,
+                                vertical = 4.dp)
+                        else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+            Box(modifier = Modifier.weight(1f)) {
+            Column {
             if (current.words.isEmpty() ||
                 lyricEffect == LyricEffect.PLAIN ||
                 lyricEffect == LyricEffect.LINE ||
@@ -2839,21 +3405,72 @@ private fun LyricBlock(
                     modifier = lineModifier,
                 )
             }
+            }
+            }
+            // fix246 中心句右侧「▶ 从这句播」：seek 到该句
+            // 并播放（暂停态宿主起播），随后恢复跟随
+            if (manualCenter && onPlayFromLine != null) {
+                TextButton(onClick = {
+                    onPlayFromLine(
+                        lyricSeekTargetMs(
+                            current.startMs, state.lyricOffsetMs))
+                    manualShift = 0
+                }) {
+                    Text(
+                        "▶ 从这句播",
+                        fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.primary,
+                        maxLines = 1,
+                    )
+                }
+            }
+            }
         }
         state.lyricLines
             .drop(displayIndex + 1)
             .take(if (expanded) 7 else 2)
-            .forEach { line ->
+            .forEachIndexed { offset, line ->
+                val isCurrent =
+                    displayIndex + 1 + offset == currentIndex
                 Text(
                     line.text,
                     fontSize = nextSize,
-                    color = inactiveColor,
+                    fontWeight = if (isCurrent) FontWeight.Bold
+                        else FontWeight.Normal,
+                    color = if (isCurrent) activeColor
+                        else inactiveColor,
                     textAlign = align,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = lineModifier,
                 )
             }
+    }
+    // fix246 底部 5 秒倒计时细条：手动滑动期间显示剩余比例，
+    // 按住/续滑重新计满，归零自动回跟随当前句
+    if (expanded && manualShift != 0) {
+        Box(
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 6.dp)
+                .height(3.dp)
+                .background(
+                    tokens.onSurfaceMuted.copy(alpha = 0.30f),
+                    RoundedCornerShape(50),
+                ),
+        ) {
+            Box(
+                modifier = Modifier.fillMaxWidth(
+                        lyricCountdownFraction(
+                            countdownRemainingMs,
+                            LYRIC_MANUAL_FOLLOW_MS))
+                    .height(3.dp)
+                    .background(
+                        tokens.primary, RoundedCornerShape(50)),
+            )
+        }
+    }
     }
 }
 
@@ -2947,6 +3564,11 @@ private fun PlayerControls(
     onCyclePlayOrder: () -> Unit = {},
     /** fix152 添加到歌单（收藏与顺序之间）。 */
     onAddToPlaylist: () -> Unit = {},
+    /** fix246 音质自定义选择胶囊（控制区，管整个队列）。 */
+    playQuality: com.musicfusion.app.plugin.QualityTier =
+        com.musicfusion.app.plugin.QualityTier.STANDARD,
+    onPlayQualityChange:
+        (com.musicfusion.app.plugin.QualityTier) -> Unit = {},
 ) {
     val content = tokens.onBackground.copy(alpha = tokens.controlAlpha)
     val accentColor = accent ?: tokens.primary
@@ -3217,6 +3839,23 @@ private fun PlayerControls(
         // 图标形态+强调色辨当前模式）。原 fix82 纯图标行（原型位置：播放行
         // 上方一行，不再文字行挤在最下面溢出屏外）；点按短暂
         // 文字提示3秒（与播放控制提示统一），已收藏实心+强调色
+        // fix246 音质自定义选择移控制区：胶囊样式与睡眠定时/
+        // 倍速同排口径，在线来源才显示；选定档为主文案，
+        // 实际档不同小字注明（顶部只显实际音质不可点）
+        if (showActions && state.qualityAdjustable) Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            QualityDropdown(
+                selected = playQuality,
+                available = state.availableQualities,
+                actual = state.actualQuality,
+                onSelect = onPlayQualityChange,
+                prefix = "音质 ",
+                actualFirst = false,
+            )
+        }
         if (showActions) Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,

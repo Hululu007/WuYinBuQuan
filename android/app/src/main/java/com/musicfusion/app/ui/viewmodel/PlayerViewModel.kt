@@ -754,7 +754,6 @@ class PlayerViewModel(
     /** 更多/相关候选 key -> (插件, 原始候选)，点卡本页切换取链。 */
     private val detailCandidateIndex =
         mutableMapOf<String, Pair<LoadedPlugin, MvCandidate>>()
-    private var mvDetailJob: Job? = null
     /** fix189 MV直播（发现/频道/相关推荐直达）无当前歌曲上下文：
      * current 是上一首或 null，切听歌/K歌不得按旧歌处理。 */
     private var mvDirect = false
@@ -1058,6 +1057,11 @@ class PlayerViewModel(
         plugin: LoadedPlugin, candidate: MvCandidate,
     ): MvCandidateUi {
         val key = "${plugin.manifest.id}:${candidate.platformMvId}"
+        // fix246 预加载候选索引不随详情切换清空（点卡取链靠它），
+        // 只在过大时整体清防无界增长
+        if (detailCandidateIndex.size > 400) {
+            detailCandidateIndex.clear()
+        }
         detailCandidateIndex[key] = plugin to candidate
         return MvCandidateUi(
             key = key,
@@ -1077,10 +1081,162 @@ class PlayerViewModel(
         )
     }
 
+    /** fix246 MV 两段（作者更多/同歌名相关）加载结果，失败与暂无分开。 */
+    private data class MvSectionsResult(
+        val moreByArtist: List<MvCandidateUi>,
+        val related: List<MvCandidateUi>,
+        val moreError: String?,
+        val relatedError: String?,
+    )
+
+    private val mvSectionsCache = mutableMapOf<String, MvSectionsResult>()
+    private val mvSectionsJobs = mutableMapOf<String, Job>()
+    /** fix246 当前详情两段键，预加载完成只回填同键详情。 */
+    private var detailSectionsKey: String? = null
+
+    private fun mvSectionsKey(
+        plugin: LoadedPlugin, candidate: MvCandidate,
+    ): String = plugin.manifest.id + ":" + candidate.platformMvId
+
     /**
-     * fix94 落 MV详情：写入种子信息并异步拉「作者的更多MV」
-     * （同插件 mvSearch 歌手词）与「相关推荐」（getRelatedMv），
-     * 取不到整段隐藏。无插件候选（NAS/本地）不拉，两段隐藏。
+     * fix246 作者更多/同歌名相关与 MV 取链并行预加载：
+     * 点选候选时先发起两段再取链，进详情消费缓存不重发；
+     * 去掉 fix217 的 1.5 秒延后（用户要求并行，不等取链）。
+     */
+    private fun preloadMvSections(
+        title: String, artistText: String,
+        plugin: LoadedPlugin, candidate: MvCandidate,
+    ) {
+        val key = mvSectionsKey(plugin, candidate)
+        if (mvSectionsCache.containsKey(key)) return
+        if (mvSectionsJobs[key]?.isActive == true) return
+        val artist = candidate.artists.firstOrNull()
+            ?: artistText.substringBefore(" / ").trim()
+        mvSectionsJobs[key] = viewModelScope.launch {
+            val relatedDeferred = async {
+                withTimeoutOrNull(MV_SEARCH_TIMEOUT_MS) {
+                    runCatching { plugin.relatedMvs(candidate) }
+                        .getOrNull()
+                }
+            }
+            val moreDeferred = async {
+                if (artist.isBlank()) emptyList()
+                else withTimeoutOrNull(MV_SEARCH_TIMEOUT_MS) {
+                    runCatching {
+                        plugin.mvSearch(
+                            PluginTrack(
+                                platformSongId = "", title = title,
+                                artists = candidate.artists,
+                            ),
+                            "$artist MV",
+                        )
+                    }.getOrNull()
+                }
+            }
+            val relatedRaw = relatedDeferred.await()
+            var relatedFailed = relatedRaw == null
+            var related = relatedRaw.orEmpty()
+                .filter { it.platformMvId != candidate.platformMvId }
+                .take(12).map { mvCandidateUiOf(plugin, it) }
+            // fix192 同歌名相关推荐兜底：插件无 getRelatedMv
+            // 时跨 MV 插件按歌名搜 MV（标题含歌名核心词才入选）
+            if (related.isEmpty()) {
+                val core = title.substringBefore("(")
+                    .substringBefore("（").trim()
+                if (core.isNotBlank()) {
+                    val synthetic = PluginTrack(
+                        platformSongId = "", title = title,
+                        artists = candidate.artists,
+                    )
+                    val outcomes = pluginManager.mvPlugins()
+                        .map { p ->
+                            async {
+                                p to withTimeoutOrNull(
+                                    MV_SEARCH_TIMEOUT_MS) {
+                                    runCatching {
+                                        p.mvSearch(
+                                            synthetic, "$core MV")
+                                    }.getOrNull()
+                                }
+                            }
+                        }
+                        .map { it.await() }
+                    if (outcomes.isNotEmpty() &&
+                        outcomes.all { it.second == null }) {
+                        relatedFailed = true
+                    } else if (outcomes.any {
+                            it.second != null }) {
+                        relatedFailed = false
+                    }
+                    related = outcomes
+                        .flatMap { (p, list) ->
+                            list.orEmpty().filter {
+                                it.platformMvId !=
+                                    candidate.platformMvId &&
+                                    it.title.contains(core)
+                            }.map { mvCandidateUiOf(p, it) }
+                        }
+                        .distinctBy { it.key }.take(12)
+                }
+            }
+            val moreRaw = moreDeferred.await()
+            val relatedKeys = related.map { it.key }.toSet()
+            val more = moreRaw.orEmpty()
+                .filter { it.platformMvId != candidate.platformMvId }
+                .map { mvCandidateUiOf(plugin, it) }
+                .filter { it.key !in relatedKeys }
+                .distinctBy { it.key }.take(12)
+            val result = MvSectionsResult(
+                moreByArtist = more,
+                related = related,
+                moreError = if (moreRaw == null)
+                    "作者的更多 MV 加载失败（插件超时或出错），" +
+                        "可退出重进 MV 再试" else null,
+                relatedError = if (related.isEmpty() &&
+                    relatedFailed)
+                    "同歌名相关推荐加载失败（插件超时或出错），" +
+                        "可退出重进 MV 再试" else null,
+            )
+            // fix246 阻断小修：任一段失败不入缓存，
+            // 退出重进可重试，不把失败结果钉死
+            if (result.moreError == null &&
+                result.relatedError == null) {
+                mvSectionsCache[key] = result
+            }
+            // 详情已切到这支 MV 才回填，旧结果不串页
+            if (detailSectionsKey == key) {
+                _mvDetail.update {
+                    it.copy(
+                        related = result.related,
+                        moreByArtist = result.moreByArtist,
+                        moreError = result.moreError,
+                        relatedError = result.relatedError,
+                        loadingSections = false,
+                    )
+                }
+            }
+        }
+    }
+
+    /** fix246 预加载已完成时把缓存回填当前详情（竞态兜底）。 */
+    private fun applyCachedMvSections(key: String) {
+        val result = mvSectionsCache[key] ?: return
+        if (detailSectionsKey != key) return
+        _mvDetail.update {
+            it.copy(
+                related = result.related,
+                moreByArtist = result.moreByArtist,
+                moreError = result.moreError,
+                relatedError = result.relatedError,
+                loadingSections = false,
+            )
+        }
+    }
+
+    /**
+     * fix94 落 MV详情：写入种子信息，两段推荐与取链并行
+     * （fix246 预加载/缓存，骨架占位、失败明示不留空白段）。
+     * 无插件候选（NAS/本地）不拉，界面明示无推荐来源。
      */
     private fun setMvDetail(
         title: String, artistText: String, seed: MvDetailSeed,
@@ -1091,7 +1247,14 @@ class PlayerViewModel(
         mvPlayer?.updateSessionMetadata(
             title, artistText, seed.coverUrl ?: seed.candidate?.coverUrl)
         PlaybackService.refreshSessionPlayer()
-        detailCandidateIndex.clear()
+        // fix246 两段键与缓存：预加载完成直接带入首帧，
+        // 未完成 loadingSections=true 界面骨架占位
+        val plugin = seed.plugin
+        val candidate = seed.candidate
+        val sectionsKey = if (plugin != null && candidate != null)
+            mvSectionsKey(plugin, candidate) else null
+        detailSectionsKey = sectionsKey
+        val cachedSections = sectionsKey?.let { mvSectionsCache[it] }
         _mvDetail.value = MvDetailUiState(
             title = title,
             artistText = artistText,
@@ -1109,7 +1272,13 @@ class PlayerViewModel(
             coverUrl = seed.coverUrl ?: seed.candidate?.coverUrl,
             canDownload = seed.plugin != null && seed.candidate != null,
             canFavorite = current != null,
-            loadingSections = seed.plugin != null && seed.candidate != null,
+            moreByArtist = cachedSections?.moreByArtist ?: emptyList(),
+            related = cachedSections?.related ?: emptyList(),
+            moreError = cachedSections?.moreError,
+            relatedError = cachedSections?.relatedError,
+            sectionsApplicable = sectionsKey != null,
+            loadingSections = sectionsKey != null &&
+                cachedSections == null,
         )
         // fix239 进 MV 加载该支已保存歌词校准偏移并生效；
         // 每支 MV 各自一份，未校准为 0 不动已匹配的 MV
@@ -1122,87 +1291,12 @@ class PlayerViewModel(
                 artistText = artistText,
             ),
         )
-        mvDetailJob?.cancel()
-        val plugin = seed.plugin ?: return
-        val candidate = seed.candidate ?: return
-        val artist = candidate.artists.firstOrNull()
-            ?: artistText.substringBefore(" / ").trim()
-        mvDetailJob = viewModelScope.launch {
-            // fix217 相关/作者更多延后让 MV 取链起播先行，
-            // 同插件 eval 不与 mvUrl 抢锁致少年等取链无秒播
-            kotlinx.coroutines.delay(1_500)
-            val relatedDeferred = async {
-                withTimeoutOrNull(MV_SEARCH_TIMEOUT_MS) {
-                    runCatching { plugin.relatedMvs(candidate) }
-                        .getOrDefault(emptyList())
-                } ?: emptyList()
-            }
-            val moreDeferred = async {
-                if (artist.isBlank()) emptyList()
-                else withTimeoutOrNull(MV_SEARCH_TIMEOUT_MS) {
-                    runCatching {
-                        plugin.mvSearch(
-                            PluginTrack(
-                                platformSongId = "", title = title,
-                                artists = candidate.artists,
-                            ),
-                            "$artist MV",
-                        )
-                    }.getOrDefault(emptyList())
-                } ?: emptyList()
-            }
-            var related = relatedDeferred.await()
-                .filter { it.platformMvId != candidate.platformMvId }
-                .take(12).map { mvCandidateUiOf(plugin, it) }
-            // fix192 同歌名相关推荐兜底：插件无 getRelatedMv
-            // 时跨 MV 插件按歌名搜 MV，列其余人演唱/制作的
-            // 同歌 MV（标题含歌名核心词才入选，不冒充）
-            if (related.isEmpty()) {
-                val core = title.substringBefore("(")
-                    .substringBefore("（").trim()
-                if (core.isNotBlank()) {
-                    val synthetic = PluginTrack(
-                        platformSongId = "", title = title,
-                        artists = candidate.artists,
-                    )
-                    related = pluginManager.mvPlugins()
-                        .map { p ->
-                            async {
-                                withTimeoutOrNull(
-                                    MV_SEARCH_TIMEOUT_MS) {
-                                    runCatching {
-                                        p.mvSearch(
-                                            synthetic, "$core MV")
-                                    }.getOrDefault(emptyList())
-                                } ?: emptyList()
-                            }.let { p to it }
-                        }
-                        .map { (p, d) -> p to d.await() }
-                        .flatMap { (p, list) ->
-                            list.filter {
-                                it.platformMvId !=
-                                    candidate.platformMvId &&
-                                    it.title.contains(core)
-                            }.map { mvCandidateUiOf(p, it) }
-                        }
-                        .distinctBy { it.key }.take(12)
-                }
-            }
-            val relatedKeys = related.map { it.key }.toSet()
-            val more = moreDeferred.await()
-                .filter { it.platformMvId != candidate.platformMvId }
-                .map { mvCandidateUiOf(plugin, it) }
-                .filter { it.key !in relatedKeys }
-                .distinctBy { it.key }.take(12)
-            // 详情已切换到别的 MV 时旧结果丢弃
-            if (detailCandidate?.platformMvId != candidate.platformMvId)
-                return@launch
-            _mvDetail.update {
-                it.copy(
-                    related = related, moreByArtist = more,
-                    loadingSections = false,
-                )
-            }
+        if (plugin != null && candidate != null &&
+            sectionsKey != null) {
+            // fix246 与取链并行发起（不等取链完成），
+            // 已预加载则复用在途任务/缓存不重发
+            preloadMvSections(title, artistText, plugin, candidate)
+            applyCachedMvSections(sectionsKey)
         }
     }
 
@@ -1227,6 +1321,10 @@ class PlayerViewModel(
                 return
             }
         _mvDetail.update { it.copy(message = "正在取链：${candidateUi.title}") }
+        // fix246 两段与取链并行：先发起预加载再取链
+        preloadMvSections(
+            candidate.title.ifBlank { candidateUi.title },
+            candidateUi.artistText, plugin, candidate)
         viewModelScope.launch {
             val result = withTimeoutOrNull(MV_SEARCH_TIMEOUT_MS) {
                 runCatching { plugin.mvUrl(candidate) }.getOrNull()
@@ -1547,6 +1645,10 @@ class PlayerViewModel(
         }
         val generation = mvPickerGeneration
         _mvPicker.update { it.copy(resolvingKey = candidateUi.key, error = null) }
+        // fix246 两段与取链并行预加载，进详情不重发
+        preloadMvSections(
+            candidateUi.title, candidateUi.artistText,
+            plugin, candidate)
         mvResolveJob = viewModelScope.launch {
             val result = withTimeoutOrNull(MV_SEARCH_TIMEOUT_MS) {
                 try {
@@ -1744,7 +1846,7 @@ class PlayerViewModel(
         if (mvDirect) _state.update { it.copy(isPlaying = false) }
         mvDirect = false
         queue.setSpeed(1f)
-        mvDetailJob?.cancel()
+        detailSectionsKey = null
         detailPlugin = null
         detailCandidate = null
         _mvDetail.value = MvDetailUiState()
@@ -1864,7 +1966,7 @@ class PlayerViewModel(
         if (_state.value.mvState.mode == MvMode.AUDIO &&
             _mvDetail.value == MvDetailUiState()) return
         mvPlayer?.stop()
-        mvDetailJob?.cancel()
+        detailSectionsKey = null
         detailPlugin = null
         detailCandidate = null
         // fix239 点新歌清 MV 校准键，新歌偏移由切歌链路加载

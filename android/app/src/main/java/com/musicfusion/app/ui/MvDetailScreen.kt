@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
@@ -94,7 +95,12 @@ data class MvDetailUiState(
     val canFavorite: Boolean = false,
     val moreByArtist: List<MvCandidateUi> = emptyList(),
     val related: List<MvCandidateUi> = emptyList(),
-    /** 相关/更多加载中（区块先不显示，取到才出现）。 */
+    /** fix246 两段加载失败明示（与暂无分开，不留空白分段）。 */
+    val moreError: String? = null,
+    val relatedError: String? = null,
+    /** fix246 有插件候选才拉两段；NAS/本地明示无推荐来源。 */
+    val sectionsApplicable: Boolean = false,
+    /** fix246 相关/更多加载中（骨架占位预留高度不跳版）。 */
     val loadingSections: Boolean = false,
     /** 画质切换取链中。 */
     val switchingQuality: Boolean = false,
@@ -315,7 +321,17 @@ fun MvDetailScreen(
                     color = tokens.onSurfaceMuted,
                 )
             }
-            if (detail.moreByArtist.isNotEmpty()) {
+            // fix246 两段常驻：骨架占位/内容/失败或暂无明示，
+            // 不留空白分段；无插件候选明示无推荐来源
+            if (!detail.sectionsApplicable) {
+                Spacer(Modifier.height(tokens.sectionSpacing))
+                Text(
+                    "作者的更多 MV / 同歌名相关推荐：当前 MV " +
+                        "来自 NAS/本地，无插件推荐来源",
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+            } else {
                 Spacer(Modifier.height(tokens.sectionSpacing))
                 Text(
                     "作者的更多 MV",
@@ -324,16 +340,28 @@ fun MvDetailScreen(
                     color = tokens.onBackground,
                 )
                 Spacer(Modifier.height(tokens.itemSpacing))
-                LazyRow(
-                    horizontalArrangement =
-                        Arrangement.spacedBy(tokens.chipSpacing),
-                ) {
-                    items(detail.moreByArtist, key = { it.key }) { candidate ->
-                        MvMoreCard(candidate) { onPlayCandidate(candidate) }
+                when {
+                    detail.moreByArtist.isNotEmpty() -> LazyRow(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(tokens.chipSpacing),
+                    ) {
+                        items(detail.moreByArtist,
+                            key = { it.key }) { candidate ->
+                            MvMoreCard(candidate) {
+                                onPlayCandidate(candidate)
+                            }
+                        }
                     }
+                    detail.loadingSections ->
+                        MvMoreSkeleton()
+                    else -> Text(
+                        detail.moreError
+                            ?: "暂未取到该作者的更多 MV",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
                 }
-            }
-            if (detail.related.isNotEmpty()) {
                 Spacer(Modifier.height(tokens.sectionSpacing))
                 Text(
                     "同歌名相关推荐",
@@ -342,8 +370,22 @@ fun MvDetailScreen(
                     color = tokens.onBackground,
                 )
                 Spacer(Modifier.height(tokens.itemSpacing))
-                detail.related.forEach { candidate ->
-                    MvRelatedRow(candidate) { onPlayCandidate(candidate) }
+                when {
+                    detail.related.isNotEmpty() ->
+                        detail.related.forEach { candidate ->
+                            MvRelatedRow(candidate) {
+                                onPlayCandidate(candidate)
+                            }
+                        }
+                    detail.loadingSections ->
+                        MvRelatedSkeleton()
+                    else -> Text(
+                        detail.relatedError
+                            ?: "暂未取到同歌名相关推荐",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
                 }
             }
             Spacer(Modifier.height(tokens.sectionSpacing))
@@ -462,16 +504,22 @@ private fun MvDetailActionRow(
             .padding(vertical = tokens.itemSpacing),
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        if (detail.qualities.size > 1) {
+        // fix246 动作行按钮一次出齐：画质首帧即在，
+        // 单画质/未取到时置灰，不后补出现致跳版
+        run {
             Box(modifier = Modifier.align(Alignment.CenterVertically)) {
                 TextButton(
                     onClick = { qualityMenuOpen = true },
-                    enabled = !detail.switchingQuality,
+                    enabled = detail.qualities.size > 1 &&
+                        !detail.switchingQuality,
                 ) {
                     Text(
                         if (detail.switchingQuality) "切换中"
-                        else "画质 ${detail.currentQuality ?: ""}".trim(),
-                        fontSize = tokens.bodySize, color = tokens.onSurface,
+                        else "画质 ${detail.currentQuality ?: detail.qualities.firstOrNull() ?: ""}".trim(),
+                        fontSize = tokens.bodySize,
+                        color = if (detail.qualities.size > 1)
+                            tokens.onSurface
+                        else tokens.onSurfaceMuted,
                     )
                 }
                 DropdownMenu(
@@ -503,12 +551,18 @@ private fun MvDetailActionRow(
                 fontSize = tokens.bodySize, color = tokens.onSurface,
             )
         }
-        if (detail.canDownload) {
+        run {
             Box(modifier = Modifier.align(Alignment.CenterVertically)) {
-                TextButton(onClick = { downloadMenuOpen = true }) {
+                TextButton(
+                    onClick = { downloadMenuOpen = true },
+                    enabled = detail.canDownload,
+                ) {
                     Text(
                         "下载 MV",
-                        fontSize = tokens.bodySize, color = tokens.onSurface,
+                        fontSize = tokens.bodySize,
+                        color = if (detail.canDownload)
+                            tokens.onSurface
+                        else tokens.onSurfaceMuted,
                     )
                 }
                 DropdownMenu(
@@ -579,9 +633,10 @@ private fun MvDetailActionRow(
                 modifier = Modifier.size(24.dp),
             )
         }
-        if (detail.canFavorite) {
+        run {
             IconButton(
                 onClick = onToggleFavorite,
+                enabled = detail.canFavorite,
                 modifier = Modifier.align(Alignment.CenterVertically),
             ) {
                 Icon(
@@ -787,4 +842,78 @@ private fun MvRelatedRow(candidate: MvCandidateUi, onClick: () -> Unit) {
         }
         SourceStampCard(candidate.pluginName)
     }
+}
+
+/** fix246 作者更多 MV 骨架：占位卡预留横滑区高度，加载完不跳版。 */
+@Composable
+private fun MvMoreSkeleton() {
+    val tokens = LocalMusicFusionTokens.current
+    Row(
+        horizontalArrangement =
+            Arrangement.spacedBy(tokens.chipSpacing),
+    ) {
+        repeat(3) {
+            Column(modifier = Modifier.width(148.dp)) {
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(tokens.cardRadius))
+                        .background(
+                            tokens.onSurfaceMuted.copy(alpha = 0.18f)),
+                )
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    Modifier.fillMaxWidth(0.8f).height(14.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            tokens.onSurfaceMuted.copy(alpha = 0.18f)),
+                )
+            }
+        }
+    }
+    Text(
+        "正在加载作者的更多 MV…",
+        fontSize = tokens.captionSize,
+        color = tokens.onSurfaceMuted,
+    )
+}
+
+/** fix246 同歌名相关推荐骨架：占位行预留高度。 */
+@Composable
+private fun MvRelatedSkeleton() {
+    val tokens = LocalMusicFusionTokens.current
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        repeat(3) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.width(96.dp).aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(tokens.cardRadius))
+                        .background(
+                            tokens.onSurfaceMuted.copy(alpha = 0.18f)),
+                )
+                Spacer(Modifier.width(tokens.chipSpacing))
+                Column(modifier = Modifier.weight(1f)) {
+                    Box(
+                        Modifier.fillMaxWidth(0.7f).height(14.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(tokens.onSurfaceMuted
+                                .copy(alpha = 0.18f)),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        Modifier.fillMaxWidth(0.45f).height(12.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(tokens.onSurfaceMuted
+                                .copy(alpha = 0.14f)),
+                    )
+                }
+            }
+        }
+    }
+    Text(
+        "正在加载同歌名相关推荐…",
+        fontSize = tokens.captionSize,
+        color = tokens.onSurfaceMuted,
+    )
 }

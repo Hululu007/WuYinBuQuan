@@ -2458,9 +2458,21 @@ function sourceEntity(row: Row): JsonRecord {
   return entity;
 }
 
+// fix246 客户端下载记录表：只存记录（歌名/状态/目标），
+// 不存直链、不据此建下载任务，绝不因同步记录下载文件。
+function ensureClientDownloadRecords(): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS client_download_records (
+    user_id TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL,
+    artists_json TEXT NOT NULL DEFAULT '[]', album TEXT, cover_url TEXT,
+    status TEXT NOT NULL DEFAULT 'done', target TEXT NOT NULL DEFAULT 'device',
+    recording_id TEXT, requested_quality TEXT, actual_quality TEXT,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, id))`);
+}
+
 function applySyncPush(body: JsonRecord, userId: string): { pendingMatches: number } {
   const arrays: Record<string, unknown[]> = {};
-  for (const key of ["recordings", "sources", "playlists", "favorites", "history"]) {
+  for (const key of ["recordings", "sources", "playlists", "favorites", "history", "downloadRecords"]) {
     const value = body[key];
     if (value === undefined) arrays[key] = [];
     else if (Array.isArray(value)) arrays[key] = value;
@@ -2931,6 +2943,62 @@ function applySyncPush(body: JsonRecord, userId: string): { pendingMatches: numb
       }
     }
 
+    // ---- fix246 下载记录（只记录不下载：不上报直链，
+    // 服务端不据此建 download_tasks）----
+    ensureClientDownloadRecords();
+    // fix246 阻断小修：清理墓碑删行 + 历史 sync: 增殖行清掉，
+    // 已清理下载记录不再下行复活
+    const tombstones = Array.isArray(body.downloadRecordTombstones)
+      ? body.downloadRecordTombstones : [];
+    for (const rawId of tombstones) {
+      const tombId = strOrNull(rawId);
+      if (!tombId) continue;
+      db.prepare(
+        "DELETE FROM client_download_records WHERE user_id = ? AND id = ?",
+      ).run(userId, tombId);
+    }
+    db.prepare(
+      "DELETE FROM client_download_records WHERE user_id = ? AND id LIKE 'sync:%'",
+    ).run(userId);
+    for (const raw of arrays.downloadRecords) {
+      if (!isRecord(raw)) { pendingMatches++; continue; }
+      const recordId = strOrNull(raw.id);
+      const title = strOrNull(raw.title);
+      if (!recordId || !title) { pendingMatches++; continue; }
+      // 他机镜像行绝不再入库，防 sync:sync: 增殖
+      if (recordId.startsWith("sync:")) continue;
+      const updatedAt = isoOr(raw.updatedAt, nowIso());
+      const existing = db
+        .prepare("SELECT updated_at FROM client_download_records WHERE user_id = ? AND id = ?")
+        .get(userId, recordId) as Row | undefined;
+      if (existing && String(existing.updated_at) >= updatedAt) continue;
+      db.prepare(
+        `INSERT INTO client_download_records
+           (user_id, id, title, artists_json, album, cover_url, status,
+            target, recording_id, requested_quality, actual_quality,
+            created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, id) DO UPDATE SET
+           title = excluded.title, artists_json = excluded.artists_json,
+           album = excluded.album, cover_url = excluded.cover_url,
+           status = excluded.status, target = excluded.target,
+           recording_id = excluded.recording_id,
+           requested_quality = excluded.requested_quality,
+           actual_quality = excluded.actual_quality,
+           updated_at = excluded.updated_at`,
+      ).run(
+        userId, recordId, title,
+        JSON.stringify(strArray(raw.artists)),
+        strOrNull(raw.album), strOrNull(raw.coverUrl),
+        strOrNull(raw.status) ?? "done",
+        strOrNull(raw.target) ?? "device",
+        strOrNull(raw.recordingId),
+        strOrNull(raw.requestedQuality),
+        strOrNull(raw.actualQuality),
+        isoOr(raw.createdAt, updatedAt), updatedAt,
+      );
+    }
+
     db.exec("COMMIT");
   } catch (err) {
     db.exec("ROLLBACK");
@@ -2939,7 +3007,7 @@ function applySyncPush(body: JsonRecord, userId: string): { pendingMatches: numb
   return { pendingMatches };
 }
 
-function syncPull(cursor: number, pendingMatches: number): JsonRecord {
+function syncPull(cursor: number, pendingMatches: number, userId?: string): JsonRecord {
   const recordings = (
     db.prepare("SELECT * FROM recordings WHERE sync_seq > ? ORDER BY sync_seq").all(cursor) as Row[]
   ).map((row) => envelopeOf(row, recordingEntity(row)));
@@ -2984,12 +3052,35 @@ function syncPull(cursor: number, pendingMatches: number): JsonRecord {
     if (row.duration_ms != null) entity.durationMs = Number(row.duration_ms);
     return envelopeOf(row, entity);
   });
+  // fix246 下载记录下行（只记录，客户端不据此下载文件）
+  ensureClientDownloadRecords();
+  const downloadRecords = (
+    userId
+      ? db.prepare(
+          "SELECT * FROM client_download_records WHERE user_id = ? ORDER BY created_at, id",
+        ).all(userId) as Row[]
+      : []
+  ).map((row) => ({
+    id: String(row.id),
+    title: String(row.title),
+    artists: strArray(JSON.parse(String(row.artists_json ?? "[]")) as unknown),
+    album: row.album == null ? undefined : String(row.album),
+    coverUrl: row.cover_url == null ? undefined : String(row.cover_url),
+    status: String(row.status),
+    target: String(row.target),
+    recordingId: row.recording_id == null ? undefined : String(row.recording_id),
+    requestedQuality: row.requested_quality == null ? undefined : String(row.requested_quality),
+    actualQuality: row.actual_quality == null ? undefined : String(row.actual_quality),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  }));
   return {
     recordings,
     sources,
     playlists,
     favorites,
     history,
+    downloadRecords,
     cursor: String(syncSeqCounter),
     pendingMatches,
   };
@@ -6016,9 +6107,11 @@ const server = createServer((req, res) => {
       // fix245 NAS 统计对比：服务器歌单/收藏已同步数 +
       // NAS 曲库扫描数，客户端与本机一一对比核对
       if (path === "/api/sync/counts" && method === "GET") {
-        if (!requireAuth(req, res)) return;
-        const cnt = (sql: string): number => {
-          const row = db.prepare(sql).get() as Row;
+        const countsUserId = requireAuth(req, res);
+        if (!countsUserId) return;
+        ensureClientDownloadRecords();
+        const cnt = (sql: string, ...args: unknown[]): number => {
+          const row = db.prepare(sql).get(...(args as never[])) as Row;
           return Number(row.n ?? 0);
         };
         sendJson(res, 200, {
@@ -6028,14 +6121,28 @@ const server = createServer((req, res) => {
           favoriteCount: cnt(
             "SELECT COUNT(*) AS n FROM favorites WHERE deleted = 0"),
           nasTrackCount: trackCount(),
+          // fix246 本地清单数（只清单标记，不含本机路径/文件）
+          localListCount: cnt(
+            "SELECT COUNT(DISTINCT recording_id) AS n FROM sources " +
+            "WHERE kind = 'local_file' AND deleted = 0"),
+          // fix246 NAS 文件数（nas_file 来源曲目，区别全部曲目）
+          nasFileCount: cnt(
+            "SELECT COUNT(DISTINCT recording_id) AS n FROM sources " +
+            "WHERE kind = 'nas_file' AND deleted = 0"),
+          // fix246 下载记录数：客户端上报记录 + 服务器任务
+          downloadRecordCount:
+            cnt("SELECT COUNT(*) AS n FROM client_download_records " +
+              "WHERE user_id = ?", countsUserId) +
+            cnt("SELECT COUNT(*) AS n FROM download_tasks"),
         });
         return;
       }
 
       if (path === "/api/sync/pull" && method === "GET") {
-        if (!requireAuth(req, res)) return;
+        const pullUserId = requireAuth(req, res);
+        if (!pullUserId) return;
         const cursor = parseCursor(url.searchParams.get("cursor"));
-        sendJson(res, 200, { ok: true, ...syncPull(cursor, 0) });
+        sendJson(res, 200, { ok: true, ...syncPull(cursor, 0, pullUserId) });
         return;
       }
 
@@ -6047,7 +6154,7 @@ const server = createServer((req, res) => {
         const cursor = parseCursor(body.cursor);
         const { pendingMatches } = applySyncPush(body, userId);
         // push 后按客户端游标 pull：含他人变更，也回显本次 push（客户端幂等合并）
-        sendJson(res, 200, { ok: true, ...syncPull(cursor, pendingMatches) });
+        sendJson(res, 200, { ok: true, ...syncPull(cursor, pendingMatches, userId) });
         return;
       }
 

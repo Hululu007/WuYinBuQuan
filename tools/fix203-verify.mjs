@@ -7,11 +7,11 @@ const r = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.65"') &&
-  read("android/app/build.gradle.kts").includes("?: 565000"),
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.66"') &&
+  read("android/app/build.gradle.kts").includes("?: 566000"),
   "version 0.5.29/548000");
-ok(read("server/src/version.ts").includes('"0.5.65"') &&
-  read("server/src/version.ts").includes('"fix245"'),
+ok(read("server/src/version.ts").includes('"0.5.66"') &&
+  read("server/src/version.ts").includes('"fix246"'),
   "期望服务器 v0.5.29/fix203");
 const viz = read("android/app/src/main/java/com/musicfusion/app/player/VisualizerAudioSource.kt");
 ok(viz.includes("fun pcmToMagnitudes") && viz.includes("pcmToMagnitudes(pcm)"),
@@ -31,7 +31,7 @@ ok(q.includes("切歌即补抽随机计划") && q.includes("暂停时切到随�
   "随机计划切歌补抽+暂停切随机也预取");
 const store = read("android/app/src/main/java/com/musicfusion/app/settings/PlayerAppearanceSettingsStore.kt");
 const ps = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
-ok(store.includes('SPEAKER("音响振动")') && ps.includes("CoverEffect.SPEAKER"),
+ok(store.includes('SPEAKER("音响振动")') && ps.includes("CoverFx.SPEAKER"),
   "封面音响振动补回枚举+渲染+预览");
 ok(!store.includes("GRAMOPHONE") && !ps.includes("打碟"),
   "老式留声机/打碟仍不恢复");

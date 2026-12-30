@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.65"')&&read("android/app/build.gradle.kts").includes("?: 565000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.66"')&&read("android/app/build.gradle.kts").includes("?: 566000"),"version 0.5.6/548000");
 const act=read("android/app/src/main/java/com/musicfusion/app/ui/TrackCardActions.kt");
 for(const t of ["添加到播放列表","添加到歌单","下载"])ok(act.includes(`contentDescription = "${t}"`),"图标直达 "+t);
 ok(act.includes('"取消收藏" else "添加到收藏"'),"图标直达 添加到收藏（fix170实心空心）");

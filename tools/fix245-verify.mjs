@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.65"') && b.includes('?: 565000'), 'version 0.5.65');
-ok(s.includes('"0.5.65"') && s.includes('"fix245"'), 'server fix245');
+ok(b.includes('?: "0.5.66"') && b.includes('?: 566000'), 'version 0.5.66');
+ok(s.includes('"0.5.66"') && s.includes('"fix246"'), 'server fix245');
 
 // 1 常用优先去重
 const mine = r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');
@@ -30,8 +30,9 @@ ok(idx.includes('/api/sync/counts') &&
    idx.includes('favoriteCount') &&
    idx.includes('nasTrackCount'), 'server counts endpoint');
 const lib = r('android/app/src/main/java/com/musicfusion/app/ui/LibraryScreen.kt');
-ok(lib.includes('本机') && lib.includes('服务器') &&
-   lib.includes('暂未获取'), 'nas compare ui honest');
+const nasLogic = r('android/app/src/main/java/com/musicfusion/app/sync/NasCompareLogic.kt');
+ok(lib.includes('NasCompareTable') && lib.includes('服务器') &&
+   nasLogic.includes('暂未获取'), 'nas compare ui honest');
 
 // 3 音质管队列
 const queue = r('android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt');
@@ -47,7 +48,7 @@ const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgre
 ok(mile.includes('v0.2 发现页与播放外观') &&
    mile.includes('v0.3 NAS曲库与设备连接') &&
    mile.includes('v0.4 插件取链与下载音质'), 'roadmap wording');
-ok(mile.includes('TOTAL_DONE = 33'), 'total done 33');
+ok(mile.includes('TOTAL_DONE = 34'), 'total done 33');
 
 // 5 歌词窗口
 const player = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');

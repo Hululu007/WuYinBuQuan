@@ -15,7 +15,7 @@ ok(!player.includes("Arrangement.SpaceBetween,\n        ) {\n            Text(\n
 ok(icon.includes("strokeLineCap=\"round\"")&&icon.includes("M3.6,9.5v5"),"prototype rounded bars icon");
 ok(player.includes("「K歌」标签最右侧"),"button rightmost after karaoke");
 ok(player.includes("CustomizePanel")&&player.includes("可视化特效自定义"),"customize panel");
-for(const t of ["音频可视化（播放控制条正上方）","播放封面（原位置不动，只换呈现）","歌词展现特效","进度条样式（形状）","进度条样式（动态）","进度条样式（滑块）"])
+for(const t of ["音频可视化（播放控制条正上方）","封面样式","歌词展现特效","进度条样式（形状）","进度条样式（动态）","进度条样式（滑块）"])
   ok(player.includes(t),"panel section "+t);
 ok(!player.includes("onOpenVisualizer"),"no jump-to-settings visualizer");
 ok(nav.includes("onVisualizerEffectChange")&&nav.includes("setLyricEffect"),"nav panel wiring");
@@ -30,7 +30,7 @@ ok(mine.includes("绑定歌词特效")&&mine.includes("onLyricEffectChange"),"se
 ok(player.includes("歌词全屏只留歌词+歌词设置+播放快捷"),"fullscreen scope");
 ok(player.includes("ic_seek_back_10")&&player.includes("ic_seek_forward_10")&&player.includes("ic_sleep_alarm"),"fullscreen shortcuts icons fix157");
 const fs=player.slice(player.indexOf("private fun FullscreenLyricPlayer"),player.indexOf("private fun PlayerVisualizerOverlay"));
-ok(!fs.includes("PlayerVisualizerOverlay(")&&!fs.includes("CoverEffectView")&&!fs.includes("CustomizePanel"),"fullscreen no cover/viz/panel");
+ok(!fs.includes("PlayerVisualizerOverlay(")&&!fs.includes("CoverStyleView")&&!fs.includes("CustomizePanel"),"fullscreen no cover/viz/panel");
 ok(fs.includes("showActions = false"),"fullscreen no action row");
 ok(/0\.\d+\.\d+/.test(gradle),"version 0.x");
 console.log(`fix75 verify ${n} checks ok`);

@@ -11,7 +11,7 @@ for(const e of ["GRAMOPHONE","老式留声机","打碟"]) ok(!store.includes(e)&
 ok(!store.includes("ControlBarStyle"),"fix74 whole-area skin removed");
 ok(store.includes("APPEARANCE_COMBOS")&&store.includes("原型频谱")&&store.includes("黑胶经典")&&store.includes("清新光晕")&&store.includes("舞台黑胶"),"combos");
 ok(store.includes("theme.binding.")&&store.includes("applyBinding"),"binding persist+apply");
-ok(player.includes("CoverEffectView(state, tokens, coverSize")&&player.includes("220.dp"),"cover original position classic"); // fix82 自适应尺寸
+ok(player.includes("CoverStyleView(state, tokens, coverSize")&&player.includes("220.dp"),"cover original position classic"); // fix82 自适应尺寸
 ok(player.includes("180.dp"),"cover original position stage"); // fix82 自适应尺寸
 ok((player.match(/PlayerVisualizerOverlay\(/g)||[]).length>=3,"viz strip detail+stage"); // fix75 全屏收起
 ok(player.indexOf("PlayerVisualizerOverlay(")<player.indexOf("PlayerControls(\n            state"),"viz above controls");

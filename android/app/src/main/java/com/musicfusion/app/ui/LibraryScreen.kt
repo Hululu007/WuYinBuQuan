@@ -30,6 +30,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -662,7 +665,7 @@ fun LibraryScreen(
                                                     R.drawable
                                                         .ic_library_sync),
                                             contentDescription =
-                                                "立即同步",
+                                                "立即同步全部",
                                             tint = tokens.primary,
                                             modifier = Modifier.size(24.dp),
                                         )
@@ -1018,34 +1021,29 @@ private fun NasHintCard(
                 fontSize = tokens.bodySize, color = tokens.onSurfaceMuted,
             )
             if (state.nasState == NasConnectionState.CONNECTED) {
-                // fix245 本机/服务器一一对比（服务器数拉不到
-                // 明示暂未获取，不拿本机数冒充）
-                val server = state.serverCounts
-                Text(
-                    "歌单：本机 ${state.playlists.size} 个 · " +
-                        "服务器 " + (server?.let {
-                            "${it.playlistCount} 个" } ?: "暂未获取"),
-                    fontSize = tokens.captionSize,
-                    color = tokens.onSurfaceMuted,
-                )
-                Text(
-                    "收藏：本机 ${state.favorites.size} 首 · " +
-                        "服务器 " + (server?.let {
-                            "${it.favoriteCount} 首" } ?: "暂未获取"),
-                    fontSize = tokens.captionSize,
-                    color = tokens.onSurfaceMuted,
-                )
-                Text(
-                    "NAS 曲库：本机镜像 ${state.nasTracks.size} 首 · " +
-                        "服务器扫描 " + (server?.let {
-                            "${it.nasTrackCount} 首" } ?: "暂未获取") +
-                        " · 本地歌曲 ${state.localTracks.size} 首",
-                    fontSize = tokens.captionSize,
-                    color = tokens.onSurfaceMuted,
-                )
+                // fix246 NAS 对比表格：列=歌单/收藏/本地/
+                // NAS曲库/下载任务，行=本机/服务器端/
+                // 是否一致/原因；不一致原因明示（纯逻辑
+                // NasCompareLogic，服务器数拉不到不造假）
+                val columns = com.musicfusion.app.sync
+                    .NasCompareLogic.columns(
+                        playlistLocal = state.playlists.size,
+                        favoriteLocal = state.favorites.size,
+                        localFileLocal = state.localTracks.size,
+                        nasMirrorLocal = state.nasTracks.size,
+                        downloadLocal = state.downloads.size,
+                        server = state.serverCounts,
+                    )
+                NasCompareTable(columns)
                 Text(
                     state.lastSyncAt?.let { "上次同步 $it" }
                         ?: "尚未同步",
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+                Text(
+                    "同步只同步清单与记录，绝不下载服务器" +
+                        "歌曲文件到本机",
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
                 )
@@ -1057,8 +1055,76 @@ private fun NasHintCard(
                     }
                 } else {
                     TextButton(onClick = onSyncNow) {
-                        Text("立即同步歌单收藏")
+                        Text("立即同步全部")
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * fix246 NAS 对比表格：首列行名，之后五列页签；窄屏横滑，
+ * 原因列宽固定换行，不挤压数字列。
+ */
+@Composable
+private fun NasCompareTable(
+    columns: List<com.musicfusion.app.sync.NasCompareColumn>,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val rowLabels = listOf("本机", "服务器端", "是否一致", "原因")
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "", fontSize = tokens.captionSize,
+                modifier = Modifier.width(64.dp),
+            )
+            columns.forEach { column ->
+                Text(
+                    column.label,
+                    fontSize = tokens.captionSize,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.onSurface,
+                    modifier = Modifier.width(120.dp),
+                )
+            }
+        }
+        rowLabels.forEachIndexed { rowIndex, rowLabel ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    rowLabel,
+                    fontSize = tokens.captionSize,
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.onSurfaceMuted,
+                    modifier = Modifier.width(64.dp),
+                )
+                columns.forEach { column ->
+                    val cell = when (rowIndex) {
+                        0 -> column.localText
+                        1 -> column.serverText
+                        2 -> column.consistentText
+                        else -> column.reason
+                    }
+                    Text(
+                        cell,
+                        fontSize = tokens.captionSize,
+                        fontWeight = if (rowIndex == 2)
+                            FontWeight.Bold else FontWeight.Normal,
+                        color = when {
+                            rowIndex == 2 &&
+                                column.consistentText == "一致" ->
+                                tokens.primary
+                            rowIndex == 2 &&
+                                column.consistentText == "不一致" ->
+                                androidx.compose.ui.graphics.Color(0xFFD64545)
+                            else -> tokens.onSurface
+                        },
+                        modifier = Modifier.width(120.dp),
+                    )
                 }
             }
         }

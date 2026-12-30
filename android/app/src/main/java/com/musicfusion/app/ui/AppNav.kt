@@ -1971,8 +1971,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 container.playerViewModel::setDynamicBackground,
             visualizerFrameSource = visualizerFrameSource,
             // fix75 可视化按钮点开界面自定义面板，与设置同一套保存
-            onCoverEffectChange =
-                container.playerAppearanceSettingsStore::setCoverEffect,
+            onCoverStyleChange =
+                container.playerAppearanceSettingsStore::setCoverStyle,
+            onCoverFxChange =
+                container.playerAppearanceSettingsStore::setCoverFx,
             onLyricEffectChange =
                 container.playerAppearanceSettingsStore::setLyricEffect,
             onVisualizerEffectChange = { effect ->
@@ -3013,7 +3015,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             },
                             onSyncNow = {
                                 scope.launch {
-                                    libraryMessage = "正在同步歌单收藏…"
+                                    libraryMessage = "正在同步全部（歌单/收藏/本地清单/NAS曲库/下载记录）…"
                                     libraryMessage = syncResultMessage(
                                         container.syncManager.syncNow())
                                 }
@@ -4198,8 +4200,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                 .setEnabled(next.enabled)
                         },
                         onPlayerStyleChange = container.themeStore::setPlayerStyle,
-                        onCoverEffectChange =
-                            container.playerAppearanceSettingsStore::setCoverEffect,
+                        onCoverStyleChange =
+                            container.playerAppearanceSettingsStore::setCoverStyle,
+                        onCoverFxChange =
+                            container.playerAppearanceSettingsStore::setCoverFx,
                         onLyricEffectChange =
                             container.playerAppearanceSettingsStore::setLyricEffect,
                         onAppearanceBindingChange = { style, binding ->
@@ -4210,7 +4214,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             // 一键组合成套切换（不改各主题绑定本身）
                             container.themeStore.setThemeStyle(combo.themeStyle)
                             container.playerAppearanceSettingsStore
-                                .setCoverEffect(combo.coverEffect)
+                                .setCoverStyle(combo.coverStyle)
+                            container.playerAppearanceSettingsStore
+                                .setCoverFx(combo.coverFx)
                             container.playerAppearanceSettingsStore
                                 .setLyricEffect(combo.lyricEffect)
                             container.playerControlSettingsStore.set(
@@ -4956,10 +4962,17 @@ private fun playMvCandidate(
 
 private fun syncResultMessage(result: SyncResult): String = when (result) {
     is SyncResult.Success ->
-        "同步完成：上行 ${result.pushed} 条，下行合并 ${result.pulled} 条" +
+        // fix246 同步结果分项报数（只清单与记录，不下载文件）
+        "同步全部完成：歌单 ${result.breakdown.playlists} 个" +
+            " · 收藏 ${result.breakdown.favorites} 首" +
+            " · 本地清单 ${result.breakdown.localList} 首" +
+            " · NAS曲库 ${result.breakdown.nasLibrary} 首" +
+            " · 下载记录 ${result.breakdown.downloadRecords} 条" +
+            "（上行 ${result.pushed} 条，下行合并 ${result.pulled} 条" +
             (if (result.skipped > 0) "，跳过未知引用 ${result.skipped} 条" else "") +
             (if (result.pendingMatches > 0)
-                "，${result.pendingMatches} 条待人工确认匹配" else "")
+                "，${result.pendingMatches} 条待人工确认匹配" else "") +
+            "）"
     is SyncResult.Offline -> "NAS服务器已断开（本地功能不受影响）"
     is SyncResult.AuthFailed -> "认证失败：${result.reason}"
     is SyncResult.Failed -> "同步失败：${result.reason}"
