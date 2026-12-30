@@ -8,14 +8,14 @@ class MilestoneProgressTest {
 
     @Test
     fun `总进度与v05内进度一位小数可区分`() {
-        // 进度表快照（fix253）：总 45/175≈25.7%，v0.5 内 35/107≈32.7%
-        assertEquals("25.7", MilestoneRoadmap.totalPercentText)
+        // 进度表快照（fix258）：总 46/175≈26.3%，v0.5 内 36/107≈33.6%
+        assertEquals("26.3", MilestoneRoadmap.totalPercentText)
         val v05 = MilestoneRoadmap.currentFor("0.5.66")
         assertEquals("v0.5", v05.version)
-        assertEquals(35, v05.done)
+        assertEquals(36, v05.done)
         assertEquals(107, v05.total)
-        assertEquals("32.7", v05.percentText)
-        assertEquals(45, MilestoneRoadmap.TOTAL_DONE)
+        assertEquals("33.6", v05.percentText)
+        assertEquals(46, MilestoneRoadmap.TOTAL_DONE)
         assertEquals(175, MilestoneRoadmap.TOTAL_TASKS)
     }
 
