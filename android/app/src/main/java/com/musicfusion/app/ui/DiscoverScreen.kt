@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
@@ -524,7 +525,7 @@ private fun SearchPage(
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
                 .padding(top = tokens.itemSpacing)
-                .androidx.compose.ui.focus.focusRequester(
+                .focusRequester(
                     focusRequester),
             keyboardOptions =
                 androidx.compose.foundation.text.KeyboardOptions(

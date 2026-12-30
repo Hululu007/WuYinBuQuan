@@ -78,6 +78,7 @@ import com.musicfusion.app.settings.CoverStyle
 import com.musicfusion.app.settings.LyricEffect
 import com.musicfusion.app.settings.PlayerAppearanceSettings
 import com.musicfusion.app.settings.ThemeAppearanceBinding
+import com.musicfusion.app.settings.withMigratedBinding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import com.musicfusion.app.ui.theme.CoverThemePreset
