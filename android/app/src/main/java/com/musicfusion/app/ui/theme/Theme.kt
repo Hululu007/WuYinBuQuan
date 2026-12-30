@@ -475,7 +475,8 @@ fun MusicFusionTheme(
         immersive?.bottom ?: accentTokens.background, animSpec,
         label = "coverBgBottom")
     val glow by animateColorAsState(
-        immersive?.glow?.copy(alpha = if (dark) 0.55f else 0.40f)
+        immersive?.glow?.copy(alpha = if (dark)
+                COVER_GLOW_ALPHA_DARK else COVER_GLOW_ALPHA_LIGHT)
             ?: accentTokens.backgroundGlowTop, animSpec,
         label = "coverGlow")
     val surfaceColor by animateColorAsState(
@@ -492,6 +493,32 @@ fun MusicFusionTheme(
         immersive?.navigationBar
             ?: accentTokens.navigationBar ?: accentTokens.surface,
         animSpec, label = "coverNav")
+    // fix250 前景互补高对比随背景一同 700ms 交叉淡入；
+    // 自定义强调色保留色相、对比度不足时自动调明度
+    val primaryColor by animateColorAsState(
+        immersive?.let {
+            if (customAccent != null) ensureContrastAgainst(
+                accentTokens.primary, it.textBackgrounds,
+                dark, 4.5f)
+            else it.primary
+        } ?: accentTokens.primary, animSpec, label = "coverPrimary")
+    val secondaryColor by animateColorAsState(
+        immersive?.secondary ?: accentTokens.secondary,
+        animSpec, label = "coverSecondary")
+    val lyricActiveColor by animateColorAsState(
+        immersive?.let {
+            if (customAccent != null) ensureContrastAgainst(
+                accentTokens.lyricActive, it.textBackgrounds,
+                dark, 4.5f)
+            else it.lyricActive
+        } ?: accentTokens.lyricActive, animSpec,
+        label = "coverLyricActive")
+    val lyricInactiveColor by animateColorAsState(
+        immersive?.lyricInactive ?: accentTokens.lyricInactive,
+        animSpec, label = "coverLyricInactive")
+    val mutedColor by animateColorAsState(
+        immersive?.muted ?: accentTokens.onSurfaceMuted,
+        animSpec, label = "coverMuted")
     val tokens = if (immersive == null) accentTokens
     else accentTokens.copy(
         background = bgMid,
@@ -503,6 +530,12 @@ fun MusicFusionTheme(
         stageGradientStart = bgTop,
         stageGradientMid = bgMid,
         stageGradientEnd = bgBottom,
+        primary = primaryColor,
+        secondary = secondaryColor,
+        lyricActive = lyricActiveColor,
+        lyricInactive = lyricInactiveColor,
+        onSurfaceMuted = mutedColor,
+        navigationUnselected = mutedColor,
     )
     val colorScheme = if (tokens.isDark) {
         darkColorScheme(
@@ -677,6 +710,10 @@ data class ThemeSettings(
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     /** 自定义主题强调色 ARGB，null = 未启用自定义。 */
     val customAccent: Long? = null,
+    /** fix250 封面取色跟随全局页面（发现/我的/设置等），默认开。 */
+    val coverFollowGlobal: Boolean = true,
+    /** fix250 封面取色跟随播放详情局部页面，默认开，与全局独立。 */
+    val coverFollowPlayer: Boolean = true,
 )
 
 /**
@@ -710,8 +747,15 @@ class ThemeStore(
             ?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } }
             ?: ThemeMode.LIGHT
         val customAccent = dao.get(KEY_CUSTOM_ACCENT)?.toLongOrNull()
-        if (!userChanged) _state.value =
-            ThemeSettings(themeStyle, playerStyle, themeMode, customAccent)
+        // fix250 两开关默认开：只有明确存了 "false" 才关，
+        // 老用户无此键保持 fix249 全跟随观感
+        val coverFollowGlobal =
+            dao.get(KEY_COVER_FOLLOW_GLOBAL) != "false"
+        val coverFollowPlayer =
+            dao.get(KEY_COVER_FOLLOW_PLAYER) != "false"
+        if (!userChanged) _state.value = ThemeSettings(
+            themeStyle, playerStyle, themeMode, customAccent,
+            coverFollowGlobal, coverFollowPlayer)
     }
 
     fun setThemeStyle(style: ThemeStyle) {
@@ -743,10 +787,38 @@ class ThemeStore(
         scope.launch { runCatching { dao.put(AppSettingRow(KEY_PLAYER_STYLE, style.name)) } }
     }
 
+    /** fix250 全局页面封面跟随开关（与播放页局部独立）。 */
+    fun setCoverFollowGlobal(enabled: Boolean) {
+        userChanged = true
+        _state.update { it.copy(coverFollowGlobal = enabled) }
+        scope.launch {
+            runCatching {
+                dao.put(AppSettingRow(
+                    KEY_COVER_FOLLOW_GLOBAL, enabled.toString()))
+            }
+        }
+    }
+
+    /** fix250 播放详情局部封面跟随开关（与全局独立）。 */
+    fun setCoverFollowPlayer(enabled: Boolean) {
+        userChanged = true
+        _state.update { it.copy(coverFollowPlayer = enabled) }
+        scope.launch {
+            runCatching {
+                dao.put(AppSettingRow(
+                    KEY_COVER_FOLLOW_PLAYER, enabled.toString()))
+            }
+        }
+    }
+
     companion object {
         const val KEY_THEME_STYLE = "theme.style"
         const val KEY_PLAYER_STYLE = "theme.player_style"
         const val KEY_THEME_MODE = "theme.mode"
         const val KEY_CUSTOM_ACCENT = "theme.custom_accent"
+        const val KEY_COVER_FOLLOW_GLOBAL =
+            "theme.cover_follow_global"
+        const val KEY_COVER_FOLLOW_PLAYER =
+            "theme.cover_follow_player"
     }
 }

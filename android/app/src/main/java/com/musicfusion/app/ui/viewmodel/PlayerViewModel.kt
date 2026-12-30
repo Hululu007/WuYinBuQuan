@@ -82,6 +82,7 @@ data class MvDetailSeed(
     val publishDate: String? = null,
     val description: String? = null,
     val qualities: List<String> = emptyList(),
+    val qualityLabels: Map<String, String> = emptyMap(),
     val currentQuality: String? = null,
     val format: String? = null,
     val coverUrl: String? = null,
@@ -1175,7 +1176,12 @@ class PlayerViewModel(
         mvSectionsJobs[key] = viewModelScope.launch {
             val relatedDeferred = async {
                 withTimeoutOrNull(MV_SEARCH_TIMEOUT_MS) {
-                    runCatching { plugin.relatedMvs(candidate) }
+                    runCatching {
+                        plugin.relatedMvs(
+                            candidate,
+                            com.musicfusion.app.plugin
+                                .EvalPriority.MV_SECTIONS)
+                    }
                         .getOrNull()
                 }
             }
@@ -1189,6 +1195,8 @@ class PlayerViewModel(
                                 artists = candidate.artists,
                             ),
                             "$artist MV",
+                            com.musicfusion.app.plugin
+                                .EvalPriority.MV_SECTIONS,
                         )
                     }.getOrNull()
                 }
@@ -1215,7 +1223,10 @@ class PlayerViewModel(
                                     MV_SEARCH_TIMEOUT_MS) {
                                     runCatching {
                                         p.mvSearch(
-                                            synthetic, "$core MV")
+                                            synthetic, "$core MV",
+                                            com.musicfusion.app
+                                                .plugin.EvalPriority
+                                                .MV_SECTIONS)
                                     }.getOrNull()
                                 }
                             }
@@ -1326,6 +1337,9 @@ class PlayerViewModel(
             description = seed.description ?: seed.candidate?.description,
             qualities = seed.qualities.ifEmpty {
                 seed.candidate?.qualities ?: emptyList()
+            },
+            qualityLabels = seed.qualityLabels.ifEmpty {
+                seed.candidate?.qualityLabels ?: emptyMap()
             },
             currentQuality = seed.currentQuality,
             format = seed.format ?: seed.candidate?.format,

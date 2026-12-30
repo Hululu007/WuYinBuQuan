@@ -38,6 +38,11 @@ object EvalPriority {
     const val DETAIL = 9
     const val USER = 8
     const val LYRIC = 5
+    /** fix250 小修 MV 两段预加载：同歌词级（≤5 可被取链
+     *  抢占）。旧口径 USER=8 且先于 mvUrl 发起，同插件
+     *  串行锁被相关/作者更多占住，取链排队等两段跑完
+     *  （各最长 15s）正是 MV 取链慢主因之一。 */
+    const val MV_SECTIONS = 5
     const val BACKGROUND = -5
 }
 
@@ -267,6 +272,31 @@ internal fun parseMvCandidate(o: JSONObject, platform: String): MvCandidate? {
                     } ?: arr.optString(i).ifBlank { null }
                 }.distinct()
         },
+        qualityLabels = run {
+            val arr = o.optJSONArray("qualities")
+                ?: o.optJSONArray("qualityList")
+                ?: o.optJSONArray("resolutions")
+            if (arr == null) emptyMap() else (0 until arr.length())
+                .mapNotNull { i ->
+                    val q = arr.optJSONObject(i)
+                        ?: return@mapNotNull null
+                    val raw = q.optStringOrNull("label")
+                        ?: q.optStringOrNull("quality")
+                        ?: q.optStringOrNull("name")
+                        ?: return@mapNotNull null
+                    val w = listOf("width", "videoWidth", "w")
+                        .firstNotNullOfOrNull { k ->
+                            q.optInt(k).takeIf { it > 0 }
+                        }
+                    val h = listOf("height", "videoHeight", "h")
+                        .firstNotNullOfOrNull { k ->
+                            q.optInt(k).takeIf { it > 0 }
+                        }
+                    val res = q.optStringOrNull("resolution")
+                    raw to mvQualityDisplayLabel(
+                        res ?: raw, w, h)
+                }.toMap()
+        },
         rawJson = withPlatform(o, platform).toString(),
     )
 }
@@ -314,6 +344,13 @@ class MusicFreeAdapter(
     override val manifest: PluginManifest,
     private val runtime: JsRuntime,
 ) : LoadedPlugin {
+
+    // fix250 小修 MV 取链结果短缓存：队列上下支来回/重进
+    // 详情/画质切回同档不再重跑插件多清晰度取链（直链
+    // 时效未知，只缓存 5 分钟且只缓存成功）
+    private val mvUrlCache =
+        java.util.concurrent.ConcurrentHashMap<
+            String, Pair<Long, MvUrlResult>>()
 
     override suspend fun search(keyword: String, page: Int): SearchPage {
         if (PluginCapability.SEARCH !in manifest.capabilities)
@@ -417,7 +454,10 @@ class MusicFreeAdapter(
      * （protocol 二期口径，非 MusicFree 上游标准方法；插件未实现返回空/null，
      * 宿主回落纯听歌。主流插件实测时按其实际 MV 方法名补别名。）
      */
-    override suspend fun mvSearch(track: PluginTrack, keyword: String?): List<MvCandidate> {
+    override suspend fun mvSearch(
+        track: PluginTrack, keyword: String?,
+        priority: Int,
+    ): List<MvCandidate> {
         // 不以能力声明为门：真机上主流插件多未实现 MV 扩展、能力探测
         // 为空，但歌曲对象可能自带 mvId，或 search 支持 video/mv 类型，
         // 逐级尝试（扩展方法 -> search video/mv -> mvId 合成候选）。
@@ -475,7 +515,7 @@ class MusicFreeAdapter(
             }
             return [];
             """.trimIndent(),
-            timeoutMs = 15_000, priority = EvalPriority.USER,
+            timeoutMs = 15_000, priority = priority,
         )
         val arr = org.json.JSONArray(json)
         return (0 until arr.length()).mapNotNull { i ->
@@ -486,6 +526,14 @@ class MusicFreeAdapter(
     }
 
     override suspend fun mvUrl(candidate: MvCandidate, quality: String?): MvUrlResult? {
+        val cacheKey = candidate.platformMvId + "|" +
+            (quality ?: "720p")
+        mvUrlCache[cacheKey]?.let { (at, cached) ->
+            if (System.currentTimeMillis() - at < 5 * 60_000L) {
+                return cached
+            }
+            mvUrlCache.remove(cacheKey)
+        }
         val q = JSONObject.quote(quality ?: "720p")
         val json = runtime.evalJson(
             """
@@ -557,7 +605,7 @@ class MusicFreeAdapter(
         if (json == "null") return null
         val o = JSONObject(json)
         val url = o.optStringOrNull("url") ?: return null
-        return MvUrlResult(
+        val result = MvUrlResult(
             url = url,
             headers = withCdnHeaders(
                 url, parseHeaders(o.optJSONObject("headers"))),
@@ -569,6 +617,9 @@ class MusicFreeAdapter(
             alignConfidence = if (o.has("alignConfidence"))
                 o.optDouble("alignConfidence") else candidate.alignConfidence,
         )
+        mvUrlCache[cacheKey] =
+            System.currentTimeMillis() to result
+        return result
     }
 
     /**
@@ -578,6 +629,7 @@ class MusicFreeAdapter(
      */
     override suspend fun relatedMvs(
         candidate: MvCandidate,
+        priority: Int,
     ): List<MvCandidate> {
         val json = runCatching {
             runtime.evalJson(
@@ -590,7 +642,7 @@ class MusicFreeAdapter(
                 const r = await fn.call(p, cand);
                 return Array.isArray(r) ? r : (r && r.data) || [];
                 """.trimIndent(),
-                timeoutMs = 15_000, priority = EvalPriority.USER,
+                timeoutMs = 15_000, priority = priority,
             )
         }.getOrNull() ?: return emptyList()
         if (json == "null") return emptyList()

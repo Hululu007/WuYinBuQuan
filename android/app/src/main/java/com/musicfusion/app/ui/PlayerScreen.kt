@@ -108,6 +108,7 @@ import com.musicfusion.app.ui.theme.CoverImage
 import com.musicfusion.app.ui.theme.CoverSource
 import androidx.compose.foundation.layout.size
 import com.musicfusion.app.ui.theme.PlayerStyle
+import com.musicfusion.app.ui.theme.STAGE_GLOW_ALPHA
 import com.musicfusion.app.ui.theme.stageGradientFrom
 import com.musicfusion.app.ui.theme.ThemeMode
 import com.musicfusion.app.ui.theme.ThemeStyle
@@ -284,6 +285,11 @@ fun PlayerScreen(
     appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
     playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
     coverPalette: CoverPalette? = null,
+    /** fix250 封面跟随全局/局部开关（面板与设置同状态源）。 */
+    coverFollowGlobal: Boolean = true,
+    coverFollowPlayer: Boolean = true,
+    onCoverFollowGlobalChange: (Boolean) -> Unit = {},
+    onCoverFollowPlayerChange: (Boolean) -> Unit = {},
     /** 模式切换回调：MV 宿主驱动 MvState 状态机，K歌点入队列切 tab。 */
     onPlayModeSelected: (PlayMode) -> Unit = {},
     /** 二期 MV 视频播放器（剧院/动态背景共用），null 时 MV 入口不可用。 */
@@ -481,6 +487,12 @@ fun PlayerScreen(
                     onCyclePlayOrder = onCyclePlayOrder,
             onAddToPlaylist = onAddToPlaylist,
                     coverPalette = coverPalette,
+                    coverFollowGlobal = coverFollowGlobal,
+                    coverFollowPlayer = coverFollowPlayer,
+                    onCoverFollowGlobalChange =
+                        onCoverFollowGlobalChange,
+                    onCoverFollowPlayerChange =
+                        onCoverFollowPlayerChange,
                 )
                 ThemeStyle.STAGE -> StagePlayer(
                     state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
@@ -503,6 +515,12 @@ fun PlayerScreen(
                     onPlaybackSpeedChange = onPlaybackSpeedChange,
                     onCyclePlayOrder = onCyclePlayOrder,
             onAddToPlaylist = onAddToPlaylist,
+                    coverFollowGlobal = coverFollowGlobal,
+                    coverFollowPlayer = coverFollowPlayer,
+                    onCoverFollowGlobalChange =
+                        onCoverFollowGlobalChange,
+                    onCoverFollowPlayerChange =
+                        onCoverFollowPlayerChange,
                 )
             }
             }
@@ -575,6 +593,10 @@ private fun ClassicPlayer(
     onAddToPlaylist: () -> Unit = {},
     onOpenCoverSearch: () -> Unit = {},
     coverPalette: CoverPalette? = null,
+    coverFollowGlobal: Boolean = true,
+    coverFollowPlayer: Boolean = true,
+    onCoverFollowGlobalChange: (Boolean) -> Unit = {},
+    onCoverFollowPlayerChange: (Boolean) -> Unit = {},
 ) {
     var customizeOpen by rememberSaveable { mutableStateOf(false) }
     // fix82 自适应屏高：封面/歌词窗/可视化按可用高度压缩，
@@ -679,6 +701,10 @@ private fun ClassicPlayer(
         onLyricEffectChange, onVisualizerEffectChange,
         onPlayerControlSettingsChange,
         dynamicBackgroundEnabled, onDynamicBackgroundChange,
+        coverFollowGlobal = coverFollowGlobal,
+        coverFollowPlayer = coverFollowPlayer,
+        onCoverFollowGlobalChange = onCoverFollowGlobalChange,
+        onCoverFollowPlayerChange = onCoverFollowPlayerChange,
         onClose = { customizeOpen = false },
     )
     }
@@ -730,6 +756,10 @@ private fun StagePlayer(
     /** fix152 添加到歌单（收藏与顺序之间）。 */
     onAddToPlaylist: () -> Unit = {},
     onOpenCoverSearch: () -> Unit = {},
+    coverFollowGlobal: Boolean = true,
+    coverFollowPlayer: Boolean = true,
+    onCoverFollowGlobalChange: (Boolean) -> Unit = {},
+    onCoverFollowPlayerChange: (Boolean) -> Unit = {},
 ) {
     val gradient = coverPalette?.let { stageGradientFrom(it) }
     // 切歌取色到达后渐变平滑过渡（原直接换色跳变；取色未到时保留
@@ -767,7 +797,8 @@ private fun StagePlayer(
         Box(
             modifier = Modifier.fillMaxSize().background(
                 Brush.radialGradient(
-                    listOf(glow.copy(alpha = 0.28f), Color.Transparent),
+                    listOf(glow.copy(alpha = STAGE_GLOW_ALPHA),
+                        Color.Transparent),
                 ),
             ),
         )
@@ -1448,9 +1479,11 @@ private fun CoverStyleView(
         label = "coverBreath",
     )
     val spin = if (state.isPlaying) rotation else 0f
-    // 光晕取封面主色/辅色，无取色用主题色
-    val glowColor = coverPalette?.accent ?: tokens.primary
-    val glowBase = coverPalette?.dominant ?: tokens.secondary
+    // fix250 特效色互补 ensured：不再裸用 accent/dominant，
+    // 与背景同族时反差小（红封面绿特效真机反馈）
+    val fxGradient = coverPalette?.let { stageGradientFrom(it) }
+    val glowColor = fxGradient?.glow ?: tokens.primary
+    val glowBase = fxGradient?.lyricActive ?: tokens.secondary
     // 有特效时封面缩小给外围律动留空间；光晕加浓缩得更多
     val bodyScale = when (fx) {
         CoverFx.NONE -> 1f
@@ -2392,6 +2425,10 @@ private fun CustomizeOverlay(
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit,
     dynamicBackgroundEnabled: Boolean,
     onDynamicBackgroundChange: (Boolean) -> Unit,
+    coverFollowGlobal: Boolean = true,
+    coverFollowPlayer: Boolean = true,
+    onCoverFollowGlobalChange: (Boolean) -> Unit = {},
+    onCoverFollowPlayerChange: (Boolean) -> Unit = {},
     onClose: () -> Unit,
 ) {
     BackHandler { onClose() }
@@ -2419,6 +2456,8 @@ private fun CustomizeOverlay(
                 onCoverFxChange, onLyricEffectChange, onVisualizerEffectChange,
                 onPlayerControlSettingsChange,
                 dynamicBackgroundEnabled, onDynamicBackgroundChange,
+                coverFollowGlobal, coverFollowPlayer,
+                onCoverFollowGlobalChange, onCoverFollowPlayerChange,
                 onClose,
             )
         }
@@ -2441,6 +2480,10 @@ private fun CustomizePanel(
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit,
     dynamicBackgroundEnabled: Boolean = false,
     onDynamicBackgroundChange: (Boolean) -> Unit = {},
+    coverFollowGlobal: Boolean = true,
+    coverFollowPlayer: Boolean = true,
+    onCoverFollowGlobalChange: (Boolean) -> Unit = {},
+    onCoverFollowPlayerChange: (Boolean) -> Unit = {},
     onClose: () -> Unit = {},
 ) {
     // fix197 参考 MusicFree 修改版「播放样式」：分类标题+右侧当前值，
@@ -2511,6 +2554,50 @@ private fun CustomizePanel(
                         checked = dynamicOn,
                         onCheckedChange = onDynamicBackgroundChange,
                         enabled = dynamicAvailable,
+                    )
+                }
+                // fix250 封面跟随两开关（背景分类内，与设置
+                // 主题卡同状态源）：全局管其他页面，局部只管
+                // 本播放页，独立控制互不影响
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("全局页面跟随封面",
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurface)
+                        Text(
+                            "发现、我的、设置等页面随封面变色",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    Switch(
+                        checked = coverFollowGlobal,
+                        onCheckedChange = onCoverFollowGlobalChange,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("播放页跟随封面",
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurface)
+                        Text(
+                            "本页背景、歌词与特效随封面配色，" +
+                                "自动高对比",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    Switch(
+                        checked = coverFollowPlayer,
+                        onCheckedChange = onCoverFollowPlayerChange,
                     )
                 }
                 // fix246 面板按页面自上而下：背景/封面样式/

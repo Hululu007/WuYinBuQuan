@@ -1,6 +1,7 @@
 package com.musicfusion.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import kotlin.math.pow
 
@@ -81,22 +82,40 @@ fun Color.lightenTo(minLuminance: Float): Color {
  * lyricActive 提亮到可读区间。纯函数，可单测（CI 步补 JVM 测试）。
  */
 fun stageGradientFrom(palette: CoverPalette): StageGradient {
-    // 起始段亮度上限 0.10（原 0.18 时白字对比度仅 4.57:1，
-    // 再叠 0.28 光晕即跌破 4.5；0.10 时白字约 7:1，标题/顶栏安全）
-    val start = palette.dominant.darkenTo(0.10f)
+    // fix250 背景色相跟封面但明度压暗（起始段亮度上限 0.08，
+    // 原 0.10 红封面整屏发亮、绿歌词/特效反差被吃掉）
+    val start = palette.dominant.darkenTo(0.08f)
     val mid = lerp(start, Color.Black, 0.45f)
     val end = lerp(start, Color.Black, 0.82f)
-    val lyric = palette.accent
-        .lightenTo(0.40f)
-        .let { if (it.luminance() > 0.85f) it.darkenTo(0.85f) else it }
-    // 未唱色：已唱色与中段底色各半——保留封面色相、明显弱于已唱，
-    // 对中段底色对比度约 3:1 以上（大字弱化行可读下限）
-    val inactive = lerp(mid, lyric, 0.55f).lightenTo(0.20f)
-    // 次要文字：起始段向白混合 78%，亮度保底 0.38
-    // （Node mock 8 组封面色验证：对起始段对比度均 >=4.5:1）
-    val muted = lerp(start, Color.White, 0.78f).lightenTo(0.38f)
+    // fix250 前景互补高对比：歌词已唱色从互补/分裂互补候选
+    // 按与渐变最差对比度自动选并调明度到 ≥4.5:1，不再裸用
+    // accent 提亮（accent 与背景同族时反差小正是真机问题）
+    // 光晕/特效色互补 ensured ≥3:1，可视化与封面特效共用；
+    // 先定特效色，才能把光晕合成背景纳入前景对比度确保
+    val effect = complementaryAccent(
+        palette.dominant, listOf(start, mid), dark = true,
+        minContrast = 3.0f)
+    // fix250 小修 光晕合成背景纳入对比度确保：舞台径向光晕
+    // alpha 0.28 叠在渐变上（PlayerScreen 同口径），歌词实际
+    // 压的是合成色，只对 start/mid ensured 会高估反差
+    val backgrounds = listOf(
+        start, mid,
+        effect.copy(alpha = STAGE_GLOW_ALPHA).compositeOver(start),
+        effect.copy(alpha = STAGE_GLOW_ALPHA).compositeOver(mid),
+    )
+    val lyric = complementaryAccent(
+        palette.dominant, backgrounds, dark = true,
+        minContrast = 4.5f)
+    // 未唱色弱化但保底 ≥3:1（大字弱化行可读下限）
+    val inactive = ensureContrastAgainst(
+        lerp(mid, lyric, 0.55f), backgrounds, dark = true,
+        minContrast = 3.0f)
+    // 次要文字保底 ≥4.5:1（歌手/来源行小字）
+    val muted = ensureContrastAgainst(
+        lerp(start, Color.White, 0.78f), backgrounds,
+        dark = true, minContrast = 4.5f)
     return StageGradient(
-        start, mid, end, palette.accent, lyric, inactive, muted)
+        start, mid, end, effect, lyric, inactive, muted)
 }
 
 /** 内存缓存包装：同 recordingId 只取色一次，超上限淘汰最旧。 */
@@ -247,7 +266,24 @@ data class ImmersivePalette(
     val surface: Color,
     val card: Color,
     val navigationBar: Color,
+    // fix250 前景互补高对比派生（文字/歌词/特效不再沿用令牌色，
+    // 令牌绿压红背景正是反差小根因）
+    val primary: Color,
+    val secondary: Color,
+    val lyricActive: Color,
+    val lyricInactive: Color,
+    val muted: Color,
+    /** fix250 小修 前景实际所压背景：渐变段 + 光晕合成色，
+     *  自定义强调色 ensured 亦须对全集检测（Theme 消费）。 */
+    val textBackgrounds: List<Color>,
 )
+
+/** 全局光晕 alpha（Theme 绘制与合成对比度共用同一口径）。 */
+const val COVER_GLOW_ALPHA_DARK = 0.35f
+const val COVER_GLOW_ALPHA_LIGHT = 0.28f
+
+/** 舞台径向光晕 alpha（PlayerScreen 绘制与合成对比度共用）。 */
+const val STAGE_GLOW_ALPHA = 0.28f
 
 /** WCAG 对比度（相对亮度比），供沉浸调色钳制与单测共用。 */
 fun contrastRatio(a: Color, b: Color): Float {
@@ -285,46 +321,153 @@ fun hslColorForContrast(
 }
 
 /**
+ * fix250 自动检测对比度不足并调整：保留色相/饱和，只沿明度
+ * 二分（深底提亮、浅底压暗）到与全部背景色对比度 ≥
+ * [minContrast]。已达标原样返回（自定义强调色只在不够时动）。
+ */
+fun ensureContrastAgainst(
+    color: Color, backgrounds: List<Color>, dark: Boolean,
+    minContrast: Float,
+): Color {
+    if (backgrounds.isEmpty()) return color
+    fun worst(c: Color) = backgrounds.minOf { contrastRatio(c, it) }
+    if (worst(color) >= minContrast) return color
+    val rgb = (color.red * 255).toInt() shl 16 or
+        ((color.green * 255).toInt() shl 8) or (color.blue * 255).toInt()
+    val (hue, sat, value) = rgbToHsv(rgb)
+    // HSV value 近似 HSL 明度起点；饱和钳制防荧光刺眼
+    val s = sat.coerceIn(0.25f, 0.75f)
+    var lo = if (dark) value * 0.6f else 0f
+    var hi = if (dark) 1f else value * 0.6f + 0.2f
+    repeat(24) {
+        val midL = (lo + hi) / 2f
+        val candidate = hslColor(hue, s, midL)
+        if (worst(candidate) >= minContrast) {
+            if (dark) hi = midL else lo = midL
+        } else {
+            if (dark) lo = midL else hi = midL
+        }
+    }
+    return hslColor(hue, s, if (dark) hi else lo)
+}
+
+/**
+ * fix250 互补高对比前景色：候选色相为互补 +180 与分裂互补
+ * +150/+210（纯互补在某些色相过跳时分裂互补更稳），各自
+ * ensured 到 [minContrast] 后按与背景最差对比度最高者胜出；
+ * 背景色相本身不入候选，避免同族色反差小。
+ */
+fun complementaryAccent(
+    base: Color, backgrounds: List<Color>, dark: Boolean,
+    minContrast: Float,
+): Color {
+    val rgb = (base.red * 255).toInt() shl 16 or
+        ((base.green * 255).toInt() shl 8) or (base.blue * 255).toInt()
+    val (hue, sat, _) = rgbToHsv(rgb)
+    val s = sat.coerceIn(0.45f, 0.75f)
+    val startLightness = if (dark) 0.68f else 0.32f
+    val candidates = listOf(180f, 150f, 210f).map { offset ->
+        ensureContrastAgainst(
+            hslColor(hue + offset, s, startLightness),
+            backgrounds, dark, minContrast)
+    }
+    return candidates.maxByOrNull { candidate ->
+        backgrounds.minOfOrNull { contrastRatio(candidate, it) }
+            ?: 0f
+    } ?: candidates.first()
+}
+
+/**
  * 基色 → 沉浸调色（只留色相，饱和钳制；深色明度
  * top/mid/bottom/glow=30/16/7/52%，浅色 86/92/96/72%
  * 且饱和按比例缩放；承载文字的背景/表面/卡片/底栏再经
- * [hslColorForContrast] 钳到文字对比度 ≥4.5:1，光晕不承载
- * 文字不钳制保留氛围）。
+ * [hslColorForContrast] 钳到文字对比度 ≥4.5:1；光晕本身
+ * 不承载文字，但合成到渐变上是文字实际背景，fix250 小修
+ * 一并纳入前景对比度确保并钳制光晕明度（黄封面光晕合成
+ * 后白字仅约 3.8:1，只调前景到近白也补不回 4.5:1）。
  */
 fun immersivePaletteFrom(base: Color, dark: Boolean): ImmersivePalette {
     val rgb = (base.red * 255).toInt() shl 16 or
         ((base.green * 255).toInt() shl 8) or (base.blue * 255).toInt()
     val (hue, sat, _) = rgbToHsv(rgb)
-    val s = sat.coerceIn(0.26f, 0.72f)
-    return if (dark) {
-        ImmersivePalette(
-            top = hslColorForContrast(hue, s, 0.30f, dark = true),
-            mid = hslColorForContrast(
-                hue, minOf(s, 0.50f), 0.16f, dark = true),
-            bottom = hslColorForContrast(
-                hue, minOf(s, 0.40f), 0.07f, dark = true),
-            glow = hslColor(hue, minOf(s + 0.10f, 0.80f), 0.52f),
-            surface = hslColorForContrast(
-                hue, minOf(s, 0.45f), 0.14f, dark = true),
-            card = hslColorForContrast(
-                hue, minOf(s, 0.45f), 0.18f, dark = true),
-            navigationBar = hslColorForContrast(
-                hue, minOf(s, 0.40f), 0.09f, dark = true),
-        )
+    // fix250 背景饱和降一档、明度压暗：色相跟封面，整屏不再
+    // 高饱和发亮吃掉前景反差（红封面真机反馈）
+    val s = (sat.coerceIn(0.26f, 0.72f) * 0.78f).coerceIn(0.20f, 0.56f)
+    val top: Color
+    val mid: Color
+    val bottom: Color
+    val glow: Color
+    val surface: Color
+    val card: Color
+    val navigationBar: Color
+    if (dark) {
+        top = hslColorForContrast(hue, s, 0.26f, dark = true)
+        mid = hslColorForContrast(
+            hue, minOf(s, 0.42f), 0.14f, dark = true)
+        bottom = hslColorForContrast(
+            hue, minOf(s, 0.34f), 0.06f, dark = true)
+        // 光晕明度钳制：合成到 top 后与白字 ≥4.5:1 为止
+        // 逐档压暗（色相/饱和不变），氛围保留、反差补回
+        var glowLightness = 0.46f
+        while (glowLightness > 0.18f &&
+            contrastRatio(
+                hslColor(hue, minOf(s + 0.08f, 0.64f), glowLightness)
+                    .copy(alpha = COVER_GLOW_ALPHA_DARK)
+                    .compositeOver(top),
+                Color.White,
+            ) < 4.5f
+        ) glowLightness -= 0.02f
+        glow = hslColor(
+            hue, minOf(s + 0.08f, 0.64f), glowLightness)
+        surface = hslColorForContrast(
+            hue, minOf(s, 0.38f), 0.12f, dark = true)
+        card = hslColorForContrast(
+            hue, minOf(s, 0.38f), 0.16f, dark = true)
+        navigationBar = hslColorForContrast(
+            hue, minOf(s, 0.34f), 0.08f, dark = true)
     } else {
         val ls = s * 0.58f
-        ImmersivePalette(
-            top = hslColorForContrast(hue, ls, 0.86f, dark = false),
-            mid = hslColorForContrast(hue, ls, 0.92f, dark = false),
-            bottom = hslColorForContrast(
-                hue, ls * 0.6f, 0.96f, dark = false),
-            glow = hslColor(hue, minOf(ls + 0.10f, 0.80f), 0.72f),
-            surface = hslColorForContrast(
-                hue, ls * 0.5f, 0.97f, dark = false),
-            card = hslColorForContrast(
-                hue, ls * 0.6f, 0.94f, dark = false),
-            navigationBar = hslColorForContrast(
-                hue, ls * 0.5f, 0.95f, dark = false),
-        )
+        top = hslColorForContrast(hue, ls, 0.88f, dark = false)
+        mid = hslColorForContrast(hue, ls, 0.93f, dark = false)
+        bottom = hslColorForContrast(
+            hue, ls * 0.6f, 0.96f, dark = false)
+        glow = hslColor(hue, minOf(ls + 0.08f, 0.64f), 0.72f)
+        surface = hslColorForContrast(
+            hue, ls * 0.5f, 0.97f, dark = false)
+        card = hslColorForContrast(
+            hue, ls * 0.6f, 0.94f, dark = false)
+        navigationBar = hslColorForContrast(
+            hue, ls * 0.5f, 0.95f, dark = false)
     }
+    // fix250 前景互补高对比：primary/歌词已唱 ≥4.5:1，
+    // secondary/特效与歌词未唱 ≥3:1，次要文字 ≥4.5:1；
+    // 全部对最差背景检测，不足自动调明度。fix250 小修
+    // 背景集含光晕合成色：右上光晕 alpha 全量叠 top/mid、
+    // 左下光晕 0.7 倍叠 bottom（Theme 绘制同口径），文字
+    // 实际压的是合成色，只测渐变段会高估反差
+    val glowAlpha =
+        if (dark) COVER_GLOW_ALPHA_DARK else COVER_GLOW_ALPHA_LIGHT
+    val backgrounds = listOf(
+        top, mid, bottom,
+        glow.copy(alpha = glowAlpha).compositeOver(top),
+        glow.copy(alpha = glowAlpha).compositeOver(mid),
+        glow.copy(alpha = glowAlpha * 0.7f).compositeOver(bottom),
+    )
+    val primary = complementaryAccent(base, backgrounds, dark, 4.5f)
+    val secondary = ensureContrastAgainst(
+        hslColor(hue + 150f, 0.55f, if (dark) 0.68f else 0.32f),
+        backgrounds, dark, 3.0f)
+    val lyricInactive = ensureContrastAgainst(
+        lerp(mid, primary, 0.55f), backgrounds, dark, 3.0f)
+    val muted = ensureContrastAgainst(
+        lerp(top, if (dark) Color.White else Color.Black, 0.72f),
+        backgrounds, dark, 4.5f)
+    return ImmersivePalette(
+        top = top, mid = mid, bottom = bottom, glow = glow,
+        surface = surface, card = card,
+        navigationBar = navigationBar,
+        primary = primary, secondary = secondary,
+        lyricActive = primary, lyricInactive = lyricInactive,
+        muted = muted, textBackgrounds = backgrounds,
+    )
 }

@@ -237,7 +237,8 @@ fun MvTheatreScreen(
                     val sourceLine = listOfNotNull(
                         detail.pluginName.takeIf { it.isNotBlank() },
                         detail.currentQuality
-                            ?.takeIf { it.isNotBlank() },
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { detail.qualityLabelOf(it) },
                     ).joinToString(" · ")
                     if (sourceLine.isNotBlank()) {
                         Text(
@@ -296,12 +297,19 @@ fun MvTheatreScreen(
                     color = Color.White, fontSize = tokens.captionSize,
                 )
             }
-            // fix249 居中后退/前进 10 秒
+            // fix249 居中后退/前进 10 秒；fix250 小修
+            // 睡眠定时/横竖屏同行两端（左/右），±10 居中
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                MvSleepTimerButton(
+                    remainingMinutes = sleepTimerRemainingMinutes,
+                    setMinutes = sleepTimerSetMinutes,
+                    onSleepTimer = onSleepTimer,
+                    tint = Color.White,
+                )
+                Spacer(Modifier.weight(1f))
                 MvSeek10Button(forward = false) {
                     onSeek((state.positionMs - 10_000L)
                         .coerceAtLeast(0L))
@@ -314,32 +322,8 @@ fun MvTheatreScreen(
                                 .coerceAtMost(state.durationMs)
                         else state.positionMs + 10_000L)
                 }
-            }
-            Spacer(Modifier.height(tokens.itemSpacing))
-            Row(
-                modifier = barModifier,
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // fix249 睡眠定时最左
-                MvSleepTimerButton(
-                    remainingMinutes = sleepTimerRemainingMinutes,
-                    setMinutes = sleepTimerSetMinutes,
-                    onSleepTimer = onSleepTimer,
-                    tint = Color.White,
-                )
-                TheatreButton("上一支", onClick = onPreviousMv,
-                    enabled = queueIndex > 0)
-                TheatreButton(
-                    if (state.isPlaying) "暂停" else "播放",
-                    onClick = onTogglePlay,
-                    modifier = Modifier.focusRequester(playFocus),
-                    emphasized = true,
-                )
-                TheatreButton("下一支", onClick = onNextMv,
-                    enabled = queueIndex >= 0 &&
-                        queueIndex < queueSize - 1)
-                // fix249 横屏切换最右（不靠重力感应）
+                Spacer(Modifier.weight(1f))
+                // 横屏切换最右（不靠重力感应）
                 TheatreButton(
                     if (landscape) "竖屏" else "横屏",
                     onClick = {
@@ -357,6 +341,24 @@ fun MvTheatreScreen(
                                 .SCREEN_ORIENTATION_PORTRAIT
                     },
                 )
+            }
+            Spacer(Modifier.height(tokens.itemSpacing))
+            Row(
+                modifier = barModifier,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TheatreButton("上一支", onClick = onPreviousMv,
+                    enabled = queueIndex > 0)
+                TheatreButton(
+                    if (state.isPlaying) "暂停" else "播放",
+                    onClick = onTogglePlay,
+                    modifier = Modifier.focusRequester(playFocus),
+                    emphasized = true,
+                )
+                TheatreButton("下一支", onClick = onNextMv,
+                    enabled = queueIndex >= 0 &&
+                        queueIndex < queueSize - 1)
             }
         }
         }

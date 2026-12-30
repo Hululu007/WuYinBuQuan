@@ -93,6 +93,8 @@ private val RecBg = Color(0xFF0B0F16)
 fun RecognitionScreen(
     client: ServerClient?, onBack: () -> Unit,
     provider: String = "auto", experimental: Boolean = true,
+    /** fix250 识别结果跳转听歌播放详情（宿主搜同名同歌手点播）。 */
+    onPlayCandidate: (RecognitionCandidateInfo) -> Unit = {},
 ) {
     var phase by remember { mutableStateOf(RecognitionPhase.CHECKING) }
     var elapsed by remember { mutableIntStateOf(0) }
@@ -117,8 +119,17 @@ fun RecognitionScreen(
             phase = RecognitionPhase.NOT_CONNECTED; return@LaunchedEffect
         }
         phase = RecognitionPhase.CHECKING
-        val engine = try {
-            client.recognitionEngine()
+        // fix250 识曲服务状态缓存：已确认可用时 5 分钟内
+        // 重进/再识一首不重复查询；未配置/失败不缓存，
+        // 配置好后重试能立刻感知。服务端引擎状态本就
+        // 启动时解析一次缓存、AFP wasm 单例复用。
+        val cachedEngine = RecognitionEngineCache.get()
+        val engine = if (cachedEngine != null) cachedEngine else try {
+            client.recognitionEngine().also {
+                if (it.configured && it.available) {
+                    RecognitionEngineCache.put(it)
+                }
+            }
         } catch (e: ServerException) {
             phase = if (e.kind == ServerErrorKind.UNREACHABLE)
                 RecognitionPhase.NOT_CONNECTED else RecognitionPhase.FAILED
@@ -467,7 +478,10 @@ fun RecognitionScreen(
                                 lineHeight = 20.sp)
                         }
                         candidates.forEach { c ->
-                            Column {
+                            Column(
+                                verticalArrangement =
+                                    Arrangement.spacedBy(8.dp),
+                            ) {
                                 Text(c.title, fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold, color = RecInk)
                                 Text(
@@ -484,6 +498,25 @@ fun RecognitionScreen(
                                         } ?: ""),
                                     fontSize = 13.sp, color = RecMuted,
                                 )
+                                // fix250 跳转听歌播放详情：
+                                // 宿主按歌名+歌手搜索点播并展开
+                                Box(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(RecAccent)
+                                        .clickable {
+                                            onPlayCandidate(c)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        "去听歌播放",
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF06231A),
+                                    )
+                                }
                             }
                         }
                         RecRetry { round++ }
@@ -816,5 +849,34 @@ private fun RecStep(
             fontWeight = if (done) FontWeight.ExtraBold
                 else FontWeight.Bold,
         )
+    }
+}
+
+/**
+ * fix250 识曲引擎状态会话缓存（5 分钟）：只缓存已确认
+ * configured+available 的结果；未配置/查询失败不缓存，
+ * 服务端配好后点重试立刻重新查询。进程重启自然失效。
+ */
+private object RecognitionEngineCache {
+    private var cached:
+        com.musicfusion.app.sync.RecognitionEngineInfo? = null
+    private var cachedAtMs: Long = 0L
+    private const val TTL_MS = 5 * 60 * 1000L
+
+    fun get(): com.musicfusion.app.sync.RecognitionEngineInfo? {
+        val value = cached ?: return null
+        return if (System.currentTimeMillis() - cachedAtMs < TTL_MS) {
+            value
+        } else {
+            cached = null
+            null
+        }
+    }
+
+    fun put(
+        value: com.musicfusion.app.sync.RecognitionEngineInfo,
+    ) {
+        cached = value
+        cachedAtMs = System.currentTimeMillis()
     }
 }

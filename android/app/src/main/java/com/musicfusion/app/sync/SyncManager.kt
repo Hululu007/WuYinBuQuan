@@ -106,13 +106,44 @@ class SyncManager(
             .syncCounts()?.let { _serverCounts.value = it }
     }
 
+    // fix250 小修 自动重连：健康检查失败后台退避重试，
+    // 服务器闲置唤醒/升级重启后自恢复绿灯，不等手动同步
+    private val nasRetryScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var nasRetryJob: Job? = null
+
+    private fun scheduleNasReconnect() {
+        if (nasRetryJob?.isActive == true) return
+        nasRetryJob = nasRetryScope.launch {
+            for (attempt in 0 until NAS_RECONNECT_MAX_ATTEMPTS) {
+                delay(nasReconnectDelaySeconds(attempt) * 1000)
+                val config = configStore.current ?: return@launch
+                if (_nasState.value ==
+                    NasConnectionState.CONNECTED) return@launch
+                // 重试放宽读超时：闲置唤醒首包常超 5 秒
+                val info = ServerClient(
+                    config.serverUrl, config.token,
+                ).healthInfo(readTimeoutMs = 10_000)
+                if (info != null) {
+                    _nasState.value = NasConnectionState.CONNECTED
+                    _serverVersionLabel.value =
+                        serverVersionLabel(info)
+                    refreshServerCounts()
+                    return@launch
+                }
+            }
+        }
+    }
+
     /**
      * 启动恢复配置后健康检查定三态：无配置=未配置；
-     * 有配置且 /health 通=已连接，不通=已断开。
+     * 有配置且 /health 通=已连接，不通=已断开并后台
+     * 退避自动重连（fix250 小修，升级后顶部误报断开）。
      */
     suspend fun refreshNasState() {
         val config = configStore.current
         if (config == null) {
+            nasRetryJob?.cancel()
             _nasState.value = NasConnectionState.UNCONFIGURED
             _serverVersionLabel.value = null
             return
@@ -124,7 +155,12 @@ class SyncManager(
             NasConnectionState.DISCONNECTED
         }
         _serverVersionLabel.value = info?.let { serverVersionLabel(it) }
-        if (info != null) refreshServerCounts()
+        if (info != null) {
+            nasRetryJob?.cancel()
+            refreshServerCounts()
+        } else {
+            scheduleNasReconnect()
+        }
     }
 
     /** 期望服务器版本与本版同号；低于/无字段明示还没更新先别测。 */
@@ -193,6 +229,7 @@ class SyncManager(
 
     /** 断开：清配置（含 token），本地数据与插件保留，回到未配置态。 */
     suspend fun disconnect() {
+        nasRetryJob?.cancel()
         configStore.clear()
         _status.value = null
         _nasState.value = NasConnectionState.UNCONFIGURED

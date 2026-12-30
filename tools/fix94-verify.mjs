@@ -18,7 +18,7 @@ const engine = read("android/app/src/main/java/com/musicfusion/app/plugin/Plugin
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.69"') && gradle.includes("?: 569000"),
+ok(gradle.includes('?: "0.5.70"') && gradle.includes("?: 570000"),
   "version 0.5.6/548000");
 
 // 三种状态分清：详情/影院/动态背景开关
@@ -48,7 +48,7 @@ ok(detail.includes("playCount") && detail.includes("publishDate") &&
 
 // 数据来源
 ok(engine.includes("relatedMvs") && adapters.includes("getRelatedMv") &&
-  vm.includes("plugin.relatedMvs(candidate)") &&
+  vm.includes("plugin.relatedMvs(") &&
   vm.includes('"$artist MV"'),
   "相关推荐 getRelatedMv，作者更多 mvSearch 歌手词");
 ok(vm.includes("fun playMvDetailCandidate") &&

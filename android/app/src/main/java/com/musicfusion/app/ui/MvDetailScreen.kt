@@ -89,6 +89,8 @@ data class MvDetailUiState(
     val publishDate: String? = null,
     val description: String? = null,
     val qualities: List<String> = emptyList(),
+    /** fix250 小修 档位 -> 实际分辨率显示标注。 */
+    val qualityLabels: Map<String, String> = emptyMap(),
     val currentQuality: String? = null,
     val format: String? = null,
     val coverUrl: String? = null,
@@ -118,6 +120,11 @@ data class MvDetailUiState(
     val queueIndex: Int = -1,
     val queueSize: Int = 0,
 )
+
+/** fix250 小修 画质显示实际分辨率（1080P 等），不用笼统高清。 */
+internal fun MvDetailUiState.qualityLabelOf(raw: String): String =
+    qualityLabels[raw]
+        ?: com.musicfusion.app.plugin.mvQualityDisplayLabel(raw)
 
 private fun formatMs(ms: Long): String {
     val totalSec = (ms.coerceAtLeast(0)) / 1000
@@ -154,7 +161,7 @@ fun MvDetailScreen(
     /** fix247 MV 队列上一支/下一支（进度控制行播放键两侧）。 */
     onPlayPreviousMv: () -> Unit = {},
     onPlayNextMv: () -> Unit = {},
-    /** fix249 睡眠定时（控制行最左，与听歌同状态源）。 */
+    /** fix249 睡眠定时（±10 秒同行左端，与听歌同状态源）。 */
     sleepTimerRemainingMinutes: Int? = null,
     sleepTimerSetMinutes: Int? = null,
     onSleepTimer: (Int?) -> Unit = {},
@@ -349,7 +356,8 @@ fun MvDetailScreen(
             val sourceLine = listOfNotNull(
                 detail.pluginName.takeIf { it.isNotBlank() }
                     ?.let { "来源 $it" },
-                detail.currentQuality?.takeIf { it.isNotBlank() },
+                detail.currentQuality?.takeIf { it.isNotBlank() }
+                    ?.let { detail.qualityLabelOf(it) },
                 detail.format?.takeIf { it.isNotBlank() },
             ).joinToString(" · ")
             if (sourceLine.isNotBlank()) {
@@ -465,40 +473,17 @@ private fun MvDetailVideoArea(
             ) { controlsVisible = !controlsVisible },
     ) {
         MvVideoSurface(mvPlayer, Modifier.fillMaxSize())
-        // fix249 点画面控制层居中后退/前进 10 秒
+        // fix249 点画面控制层居中后退/前进 10 秒；
+        // fix250 小修 睡眠定时/全屏同行两端（左/右），
+        // ±10 秒居中，底行只留上下支/播放/进度条更长
         AnimatedVisibility(
             visible = controlsVisible || !state.isPlaying,
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center),
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MvSeek10Button(forward = false) {
-                    onSeek((state.positionMs - 10_000L).coerceAtLeast(0L))
-                }
-                MvSeek10Button(forward = true) {
-                    onSeek(
-                        if (state.durationMs > 0)
-                            (state.positionMs + 10_000L)
-                                .coerceAtMost(state.durationMs)
-                        else state.positionMs + 10_000L)
-                }
-            }
-        }
-        AnimatedVisibility(
-            visible = controlsVisible || !state.isPlaying,
-            enter = fadeIn(), exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            // fix249 控制行缩窄拉长进度条：睡眠定时最左、
-            // 上下支/播放紧凑图标（36dp 触控不挤）、
-            // 进度条占满剩余、全屏最右
-            Row(
                 modifier = Modifier.fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MvSleepTimerButton(
@@ -507,6 +492,43 @@ private fun MvDetailVideoArea(
                     onSleepTimer = onSleepTimer,
                     tint = Color.White,
                 )
+                Spacer(Modifier.weight(1f))
+                MvSeek10Button(forward = false) {
+                    onSeek((state.positionMs - 10_000L).coerceAtLeast(0L))
+                }
+                Spacer(Modifier.size(48.dp))
+                MvSeek10Button(forward = true) {
+                    onSeek(
+                        if (state.durationMs > 0)
+                            (state.positionMs + 10_000L)
+                                .coerceAtMost(state.durationMs)
+                        else state.positionMs + 10_000L)
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = onEnterTheatre,
+                    contentPadding = PaddingValues(horizontal = 6.dp),
+                ) {
+                    Text("全屏", color = Color.White,
+                        fontSize =
+                            LocalMusicFusionTokens.current.bodySize)
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = controlsVisible || !state.isPlaying,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            // fix249 控制行缩窄拉长进度条：上下支/播放
+            // 紧凑图标（36dp 触控不挤）、进度条占满剩余；
+            // 睡眠/全屏已移 ±10 秒同行两端（fix250 小修）
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 IconButton(
                     onClick = onPlayPreviousMv,
                     enabled = queueIndex > 0,
@@ -578,14 +600,6 @@ private fun MvDetailVideoArea(
                     color = Color.White,
                     fontSize = LocalMusicFusionTokens.current.captionSize,
                 )
-                TextButton(
-                    onClick = onEnterTheatre,
-                    contentPadding = PaddingValues(horizontal = 6.dp),
-                ) {
-                    Text("全屏", color = Color.White,
-                        fontSize =
-                            LocalMusicFusionTokens.current.bodySize)
-                }
             }
         }
     }
@@ -720,7 +734,12 @@ private fun MvDetailActionRow(
             ) {
                 Text(
                     if (detail.switchingQuality) "切换中"
-                    else "画质 ${detail.currentQuality ?: detail.qualities.firstOrNull() ?: ""}".trim(),
+                    else "画质 ${
+                        (detail.currentQuality
+                            ?: detail.qualities.firstOrNull())
+                            ?.let { detail.qualityLabelOf(it) }
+                            ?: ""
+                    }".trim(),
                     fontSize = tokens.bodySize,
                     color = if (detail.qualities.size > 1)
                         tokens.onSurface
@@ -736,7 +755,8 @@ private fun MvDetailActionRow(
                         text = {
                             Text(
                                 if (quality == detail.currentQuality)
-                                    "$quality（当前）" else quality)
+                                    "${detail.qualityLabelOf(quality)}（当前）"
+                                else detail.qualityLabelOf(quality))
                         },
                         onClick = {
                             qualityMenuOpen = false

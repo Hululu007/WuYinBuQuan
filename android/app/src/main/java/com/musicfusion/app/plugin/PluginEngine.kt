@@ -122,6 +122,9 @@ data class MvCandidate(
     val durationMs: Long? = null,
     val coverUrl: String? = null,
     val qualities: List<String> = emptyList(),
+    /** fix250 小修 档位原始值 -> 实际分辨率显示标注
+     *  （候选带宽高时详细标注，原始值回传插件不变）。 */
+    val qualityLabels: Map<String, String> = emptyMap(),
     val hasAudioTrack: Boolean? = null,
     val offsetMs: Long? = null,
     val alignConfidence: Double? = null,
@@ -309,8 +312,10 @@ interface LoadedPlugin {
     suspend fun lyricJson(track: PluginTrack): String?
 
     /** 二期 MV：搜候选；未声明 mv 能力默认空（LX 无此通道）。 */
-    suspend fun mvSearch(track: PluginTrack, keyword: String? = null): List<MvCandidate> =
-        emptyList()
+    suspend fun mvSearch(
+        track: PluginTrack, keyword: String? = null,
+        priority: Int = EvalPriority.USER,
+    ): List<MvCandidate> = emptyList()
 
     /** 二期 MV：候选取链；未实现返回 null，宿主回落纯听歌。 */
     suspend fun mvUrl(candidate: MvCandidate, quality: String? = null): MvUrlResult? = null
@@ -319,7 +324,10 @@ interface LoadedPlugin {
      * fix94 MV详情相关推荐：插件 getRelatedMv 等别名，候选原始对象入参。
      * 未实现返回空，宿主整段隐藏不留空壳（不拿推荐列表冒充相关）。
      */
-    suspend fun relatedMvs(candidate: MvCandidate): List<MvCandidate> = emptyList()
+    suspend fun relatedMvs(
+        candidate: MvCandidate,
+        priority: Int = EvalPriority.USER,
+    ): List<MvCandidate> = emptyList()
 
     /**
      * 三期 K 歌：搜伴奏候选（与 protocol accompaniment(track, keyword?) 同构）；

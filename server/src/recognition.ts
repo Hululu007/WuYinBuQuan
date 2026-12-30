@@ -58,7 +58,11 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { createNeteaseRecognitionEngine } from "./recognition-netease.ts";
+import {
+  createNeteaseRecognitionEngine,
+  warmupNeteaseAfp,
+} from "./recognition-netease.ts";
+export { warmupNeteaseAfp };
 
 export const RECOGNITION_SOURCES = ["mic", "radio", "file"] as const;
 export type RecognitionSource = (typeof RECOGNITION_SOURCES)[number];

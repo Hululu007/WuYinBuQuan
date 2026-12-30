@@ -4,12 +4,12 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.69"') && b.includes('?: 569000'), 'version 0.5.69');
-ok(s.includes('"0.5.69"') && s.includes('"fix249"'), 'server fix249');
+ok(b.includes('?: "0.5.70"') && b.includes('?: 570000'), 'version 0.5.70');
+ok(s.includes('"0.5.70"') && s.includes('"fix250"'), 'server fix249');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 37') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 27, 107)'),
-   'counts 37/175 27/107');
+ok(mile.includes('TOTAL_DONE = 38') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 28, 107)'),
+   'counts 38/175 28/107');
 // 1 队列标题第二行
 const nav = r('android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt');
 ok(nav.includes('正在播放第') && nav.includes('共 ${queueTracks.size} 首'),
@@ -29,14 +29,14 @@ ok(theme.includes('coverPalette: CoverPalette?') &&
    theme.includes('animateColorAsState') && theme.includes('tween<Color>(700)'),
    'theme global follow crossfade 700ms');
 ok(theme.includes('Brush.verticalGradient'), 'theme gradient background');
-ok(nav.includes('coverPalette = coverPalette'), 'appnav hoisted palette');
+ok(nav.includes('coverPalette = if (themeSettings.coverFollowGlobal)') && nav.includes('coverPalette = if (themeSettings.coverFollowPlayer)'), 'appnav hoisted palette gated fix250');
 // 3 MV 控制层
 const mv = r('android/app/src/main/java/com/musicfusion/app/ui/MvDetailScreen.kt');
 ok(mv.includes('MvSeek10Button') && mv.includes('MvSleepTimerButton'),
    'mv seek10 sleep buttons');
 ok(mv.includes('控制行缩窄拉长进度条'), 'mv compact control row');
-ok(mv.includes('睡眠定时最左') || mv.includes('睡眠定时（控制行最左'),
-   'mv sleep leftmost');
+ok(mv.includes('睡眠定时/全屏同行两端'),
+   'mv sleep fullscreen row ends fix250');
 const th = r('android/app/src/main/java/com/musicfusion/app/ui/MvTheatreScreen.kt');
 ok(th.includes('SCREEN_ORIENTATION_LANDSCAPE') &&
    !th.includes('SCREEN_ORIENTATION_SENSOR_LANDSCAPE') &&

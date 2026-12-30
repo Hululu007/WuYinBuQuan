@@ -273,10 +273,12 @@ class ServerClient(
     suspend fun health(): Boolean = healthInfo() != null
 
     /** fix181 服务器版本门禁：读 /health 自报版本，旧版无字段返回空串。 */
-    suspend fun healthInfo(): ServerHealthInfo? = runCatching {
+    suspend fun healthInfo(
+        readTimeoutMs: Int = 5_000,
+    ): ServerHealthInfo? = runCatching {
         val json = request(
             "GET", "/health", body = null, auth = false,
-            readTimeoutMs = 5_000,
+            readTimeoutMs = readTimeoutMs,
         )
         ServerHealthInfo(
             version = json.optString("version"),

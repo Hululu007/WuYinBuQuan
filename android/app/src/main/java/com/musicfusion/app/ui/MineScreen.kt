@@ -126,6 +126,9 @@ data class MineUiState(
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     /** 自定义主题强调色 ARGB，null = 未启用。 */
     val customAccent: Long? = null,
+    /** fix250 封面跟随全局/播放页局部开关（独立，默认开）。 */
+    val coverFollowGlobal: Boolean = true,
+    val coverFollowPlayer: Boolean = true,
     /** 播放可视化自定制设置。 */
     val visualizerSettings: VisualizerSettings = VisualizerSettings(),
     /** fix172 识曲服务设置。 */
@@ -220,6 +223,8 @@ fun MineScreen(
     onThemeStyleChange: (ThemeStyle) -> Unit = {},
     onThemeModeChange: (ThemeMode) -> Unit = {},
     onCustomAccentChange: (Long?) -> Unit = {},
+    onCoverFollowGlobalChange: (Boolean) -> Unit = {},
+    onCoverFollowPlayerChange: (Boolean) -> Unit = {},
     onVisualizerSettingsChange: (VisualizerSettings) -> Unit = {},
     onDiscoverSourceSettingsChange: (DiscoverSourceSettings) -> Unit = {},
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
@@ -488,7 +493,7 @@ fun MineScreen(
             "发现页 MV预览 搜索来源 在线音乐 本地音乐 NAS曲库 拖放排序",
             SettingsPage.UI_NAV, sectionBase + 1),
         SettingsEntry("主题", "设置 › 界面与导航 › 主题与播放控制",
-            "主题 风格 颜色 白天 黑夜 强调色 预设 封面效果 黑胶 光晕 进度条 形状 动态 波浪 流光 绑定 一键组合",
+            "主题 风格 颜色 白天 黑夜 强调色 封面跟随 全局 播放页 预设 封面效果 黑胶 光晕 进度条 形状 动态 波浪 流光 绑定 一键组合",
             SettingsPage.UI_NAV, sectionBase + 2),
         SettingsEntry("播放可视化", "设置 › 界面与导航 › 主题与播放控制",
             "可视化 音频可视化 特效 开启 频谱柱 镜像柱 波形 镜像波形 声波圈 旧版", SettingsPage.UI_NAV, sectionBase + 3),
@@ -1042,6 +1047,67 @@ fun MineScreen(
                         color = tokens.onSurfaceMuted,
                     )
                     PlayerStyleChips(state.playerStyle, onPlayerStyleChange)
+                    // fix250 封面取色跟随两开关独立控制：
+                    // 全局管发现/我的/设置等页面，局部只管
+                    // 播放详情页；播放详情面板同状态源同步
+                    Text(
+                        "封面颜色跟随（切歌随封面变色，文字与" +
+                            "特效自动配高对比色）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement =
+                            Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "全局页面跟随封面",
+                                fontSize = tokens.bodySize,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                "发现、我的、设置等页面背景随" +
+                                    "当前歌曲封面变色",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                        Switch(
+                            checked = state.coverFollowGlobal,
+                            onCheckedChange =
+                                onCoverFollowGlobalChange,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement =
+                            Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "播放页跟随封面",
+                                fontSize = tokens.bodySize,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                "只管播放详情页背景、歌词与特效" +
+                                    "配色，与全局开关互不影响",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                        Switch(
+                            checked = state.coverFollowPlayer,
+                            onCheckedChange =
+                                onCoverFollowPlayerChange,
+                        )
+                    }
                     // fix73 三拆分 + fix74 进度条形状/动态分别绑定
                     AppearanceEditor(
                         appearance = state.appearance,

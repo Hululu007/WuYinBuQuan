@@ -190,6 +190,7 @@ import {
   recoverRecognitionTasks,
   resolveRecognitionEngine,
   scheduleRecognitionTask,
+  warmupNeteaseAfp,
 } from "./recognition.ts";
 import type { RecognitionContext } from "./recognition.ts";
 
@@ -361,6 +362,9 @@ const recognitionCtx: RecognitionContext = {
   engines: recognitionEngine.engines,
   engineStatus: recognitionEngine.status,
 };
+// fix250 识曲加载优化：启动预热 AFP wasm（单例缓存复用），
+// 引擎状态启动解析一次缓存于 engineStatus，首轮不等待加载
+warmupNeteaseAfp();
 {
   const recovered = recoverRecognitionTasks(recognitionCtx);
   if (recovered > 0) {

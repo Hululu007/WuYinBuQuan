@@ -137,7 +137,9 @@ fun AppNav(container: AppContainer) {
         style = themeSettings.themeStyle, mode = themeSettings.themeMode,
         customAccent = themeSettings.customAccent,
         drawBackground = true,
-        coverPalette = coverPalette,
+        // fix250 全局开关只管全局页面，播放页局部另行判定
+        coverPalette = if (themeSettings.coverFollowGlobal)
+            coverPalette else null,
     ) {
     val tokens = LocalMusicFusionTokens.current
         val view = LocalView.current
@@ -315,6 +317,12 @@ private fun AppNavContent(
     }
     var showNasConnect by rememberSaveable { mutableStateOf(false) }
     var recognitionOpen by rememberSaveable { mutableStateOf(false) }
+    // fix250 识曲结果跳转听歌：待点播候选（歌名|歌手），
+    // 搜索完成后严格同名+歌手重合才点播展开播放详情，
+    // 搜不到留在发现页结果明示，不播错歌手
+    var pendingRecognitionPlay by remember {
+        mutableStateOf<Pair<String, List<String>>?>(null)
+    }
     var karaokeFullscreen by rememberSaveable { mutableStateOf(false) }
     // fix148 K歌开唱返回听歌后，下次切底部K歌页清空搜歌内容
     var clearKaraokeSearchOnTabEnter by rememberSaveable {
@@ -457,6 +465,35 @@ private fun AppNavContent(
     /** 发现页下载反馈（提交中/成功/失败），DiscoverScreen 内展示。 */
     var discoverDownloadMessage by rememberSaveable {
         mutableStateOf<String?>(null)
+    }
+    LaunchedEffect(discoverState.searching, discoverState.results,
+        pendingRecognitionPlay) {
+        val pending = pendingRecognitionPlay ?: return@LaunchedEffect
+        if (discoverState.searching || !discoverState.hasSearched) {
+            return@LaunchedEffect
+        }
+        fun norm(s: String) = s.lowercase()
+            .filter { it.isLetterOrDigit() }
+        val index = discoverState.results.indexOfFirst { track ->
+            norm(track.title) == norm(pending.first) &&
+                (pending.second.isEmpty() || pending.second.any {
+                    artist ->
+                    track.artists.any {
+                        norm(it).contains(norm(artist)) ||
+                            norm(artist).contains(norm(it))
+                    }
+                })
+        }
+        pendingRecognitionPlay = null
+        if (index >= 0) {
+            container.playerViewModel.playQueue(
+                discoverState.results, index)
+            playerExpanded = true
+        } else {
+            discoverDownloadMessage =
+                "识曲「${pending.first}」暂未搜到同名同歌手版本，" +
+                    "已留在搜索结果，可手动挑选"
+        }
     }
     // fix90 提示状态到时清除（与 TransientNotice 3s+600ms
     // 淡出同口径）：切页回来不残留、不重播旧报错；
@@ -1749,6 +1786,18 @@ private fun AppNavContent(
             onBack = { recognitionOpen = false },
             provider = recognitionSettings.provider,
             experimental = recognitionSettings.experimentalEnabled,
+            // fix250 去听歌播放：关识曲→发现页按歌名+歌手
+            // 搜索→严格匹配点播展开播放详情（上方 effect）
+            onPlayCandidate = { candidate ->
+                recognitionOpen = false
+                current = Tab.DISCOVER
+                pendingRecognitionPlay =
+                    candidate.title to candidate.artists
+                container.discoverViewModel.onKeywordChange(
+                    (candidate.title + " " +
+                        candidate.artists.joinToString(" ")).trim())
+                container.discoverViewModel.onSearch()
+            },
         )
         return
     }
@@ -1770,7 +1819,8 @@ private fun AppNavContent(
                 container.visualizerSettingsStore.setHeightDp(next.heightDp)
                 container.visualizerSettingsStore.setEnabled(next.enabled)
             },
-            coverPalette = coverPalette,
+            coverPalette = if (themeSettings.coverFollowPlayer)
+                coverPalette else null,
             title = playerState.title.ifBlank { null },
         )
         return
@@ -1930,7 +1980,16 @@ private fun AppNavContent(
             playerControlSettings = playerControlSettings,
             appearance = appearance,
             playerStyle = themeSettings.playerStyle,
-            coverPalette = coverPalette,
+            // fix250 局部开关关则播放页回令牌底、特效不用取色，
+            // 全局页面不受影响；两开关状态传面板与设置同步
+            coverPalette = if (themeSettings.coverFollowPlayer)
+                coverPalette else null,
+            coverFollowGlobal = themeSettings.coverFollowGlobal,
+            coverFollowPlayer = themeSettings.coverFollowPlayer,
+            onCoverFollowGlobalChange =
+                container.themeStore::setCoverFollowGlobal,
+            onCoverFollowPlayerChange =
+                container.themeStore::setCoverFollowPlayer,
             onPlayModeSelected = { mode ->
                 when (mode) {
                     com.musicfusion.app.ui.PlayMode.MV ->
@@ -2200,7 +2259,8 @@ private fun AppNavContent(
             style = themeSettings.playerStyle.resolve(themeSettings.themeStyle),
             mode = themeSettings.themeMode,
             customAccent = themeSettings.customAccent,
-            coverPalette = coverPalette,
+            coverPalette = if (themeSettings.coverFollowPlayer)
+                coverPalette else null,
         ) {
             MvCandidatePage(
                 state = mvPickerState,
@@ -3805,6 +3865,10 @@ private fun AppNavContent(
                             themeStyle = themeSettings.themeStyle,
                             themeMode = themeSettings.themeMode,
                             customAccent = themeSettings.customAccent,
+                            coverFollowGlobal =
+                                themeSettings.coverFollowGlobal,
+                            coverFollowPlayer =
+                                themeSettings.coverFollowPlayer,
                             visualizerSettings = visualizerSettings,
                             discoverSourceSettings = discoverSourceSettings,
                             playerControlSettings = playerControlSettings,
@@ -4417,6 +4481,10 @@ private fun AppNavContent(
                         onThemeModeChange = container.themeStore::setThemeMode,
                         onCustomAccentChange =
                             container.themeStore::setCustomAccent,
+                        onCoverFollowGlobalChange =
+                            container.themeStore::setCoverFollowGlobal,
+                        onCoverFollowPlayerChange =
+                            container.themeStore::setCoverFollowPlayer,
                         onDiscoverSourceSettingsChange =
                             container.discoverSourceSettingsStore::set,
                         onPlayerControlSettingsChange =

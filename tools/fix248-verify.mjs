@@ -4,12 +4,12 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.69"') && b.includes('?: 569000'), 'version 0.5.69');
-ok(s.includes('"0.5.69"') && s.includes('"fix249"'), 'server fix248');
+ok(b.includes('?: "0.5.70"') && b.includes('?: 570000'), 'version 0.5.70');
+ok(s.includes('"0.5.70"') && s.includes('"fix250"'), 'server fix248');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 37') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 27, 107)'),
-   'counts 37/175 27/107');
+ok(mile.includes('TOTAL_DONE = 38') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 28, 107)'),
+   'counts 38/175 28/107');
 // 1 识曲新口径
 const net = r('server/src/recognition-netease.ts');
 ok(net.includes('boxDownsample16kTo8k') && net.includes('takeLast3Seconds8k'),

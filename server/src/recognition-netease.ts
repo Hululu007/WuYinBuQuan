@@ -164,6 +164,20 @@ function loadAfpModule(): Promise<AfpModule> {
 }
 
 /**
+ * fix250 启动预热：提前加载 AFP wasm 单例，首轮识曲不再
+ * 等模块初始化；失败只记日志不阻断启动，真正识曲时
+ * loadAfpModule 会重试（失败已清 promise 缓存）。
+ */
+export function warmupNeteaseAfp(): void {
+  loadAfpModule().then(
+    () => console.log("recognition netease afp warmup ready"),
+    (err) => console.log(
+      "recognition netease afp warmup failed:",
+      err instanceof Error ? err.message : String(err)),
+  );
+}
+
+/**
  * fix248 盒式平均降采样 16k→8k：相邻两样本取平均，
  * 不做抗混叠滤波/高通/增益。奇数尾样本丢弃（半个
  * 8k 样本，无实际影响）。

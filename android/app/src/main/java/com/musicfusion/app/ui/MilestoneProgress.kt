@@ -50,8 +50,8 @@ data class MilestoneProgress(
 }
 
 object MilestoneRoadmap {
-    // 进度表快照 2026-12-30（fix249 同步）：全部 175 项，已完成 37 项。
-    const val TOTAL_DONE = 37
+    // 进度表快照 2026-12-30（fix250 同步）：全部 175 项，已完成 38 项。
+    const val TOTAL_DONE = 38
     const val TOTAL_TASKS = 175
 
     /** 总进度一位小数百分比文本（不含 %），如 "16.6"。 */
@@ -59,7 +59,7 @@ object MilestoneRoadmap {
         get() = MilestoneProgress.percentTextOf(TOTAL_DONE, TOTAL_TASKS)
 
     val milestones = listOf(
-        MilestoneProgress("v0.5", "模块化+发现听歌", 27, 107),
+        MilestoneProgress("v0.5", "模块化+发现听歌", 28, 107),
         MilestoneProgress("v0.6", "MV", 2, 14),
         MilestoneProgress("v0.7", "K歌", 0, 16),
         MilestoneProgress("v0.8", "演奏", 0, 6),

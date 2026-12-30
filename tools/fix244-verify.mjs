@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.69"') && b.includes('?: 569000'), 'version 0.5.69');
-ok(s.includes('"0.5.69"') && s.includes('"fix249"'), 'server fix244');
+ok(b.includes('?: "0.5.70"') && b.includes('?: 570000'), 'version 0.5.70');
+ok(s.includes('"0.5.70"') && s.includes('"fix250"'), 'server fix244');
 
 const logic = r('android/app/src/main/java/com/musicfusion/app/ui/RecognitionLogic.kt');
 ok(logic.includes('SAMPLE_RATE = 16_000') &&
@@ -48,8 +48,8 @@ ok(rec.includes('clientRmsDb=') && rec.includes('round='),
 ok(rec.includes('createChainRecognitionEngine'), 'fallback chain kept');
 
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mp.includes('TOTAL_DONE = 37') &&
-   mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 27, 107)'),
+ok(mp.includes('TOTAL_DONE = 38') &&
+   mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 28, 107)'),
    'counts 32/22');
 ok((32 * 100 / 175).toFixed(1) === '18.3' &&
    (22 * 100 / 107).toFixed(1) === '20.6', '18.3 and 20.6');

@@ -171,7 +171,8 @@ fun VisualizerView(
     // 颜色：封面取色优先（舞台渐变已做可读性调整），否则双主题令牌
     val coverGradient = coverPalette?.let { stageGradientFrom(it) }
     val barStart = coverGradient?.lyricActive ?: tokens.primary
-    val barEnd = coverPalette?.accent ?: tokens.secondary
+    // fix250 可视化末端色互补 ensured，不裸用 accent
+    val barEnd = coverGradient?.glow ?: tokens.secondary
     val peakColor = tokens.onBackground.copy(alpha = 0.75f)
     val baselineColor = tokens.outline
 
