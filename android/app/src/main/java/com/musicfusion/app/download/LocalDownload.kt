@@ -545,9 +545,45 @@ class LocalDownloader(
      * 更新、且不在跑的此类行标 failed（错误明示中断），曲库页
      * 即可重试/移除。返回回收条数。AppContainer init 调用。
      */
+    /** fix254 本机成品文件是否还在（手动删文件对账用）。 */
+    private suspend fun publishedExists(locator: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (locator.startsWith("content://")) {
+                runCatching {
+                    context.contentResolver
+                        .openInputStream(Uri.parse(locator))
+                        ?.use { true } ?: false
+                }.getOrDefault(false)
+            } else {
+                val f = File(locator)
+                f.isFile && f.length() > 0
+            }
+        }
+
     suspend fun reconcileStaleTasks(): Int {
         var count = 0
         for (task in dao.listAll()) {
+            // fix254 本机已完成但文件被手动删除：标已删除
+            // （明示可重新下载/彻底删除），不再假显已完成；
+            // NAS 目标文件在服务器不在此列
+            if (task.status == "done" &&
+                task.target !in setOf("nas", "mv")) {
+                val path = task.localPath
+                if (path.isNullOrBlank() || !publishedExists(path)) {
+                    dao.update(task.copy(
+                        status = "deleted", progress = 0f,
+                        error = "文件已不在本机（可能被手动删除）",
+                        updatedAt = Instant.now().toString(),
+                    ))
+                    path?.let {
+                        sourceDao?.markLocalFileUnavailable(
+                            locator = it,
+                            now = Instant.now().toString())
+                    }
+                    count++
+                    continue
+                }
+            }
             // NAS 镜像行（fix43）服务端在跑，不按本机僵尸回收
             if (task.target !in setOf("nas", "mv") &&
                 task.status in ACTIVE_STATUSES &&

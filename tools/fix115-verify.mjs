@@ -11,22 +11,22 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.73"') && gradle.includes("?: 573000"),
+ok(gradle.includes('?: "0.5.74"') && gradle.includes("?: 574000"),
   "version 0.5.6/548000");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
-ok(vm.includes("private fun resetMvForNewTrack()") &&
+ok(vm.includes("private fun resetMvForNewTrack(newTitle: String? = null)") &&
    vm.includes("_mvDetail.value = MvDetailUiState()") &&
    vm.includes("applyMvEvent(MvEvent.TrackChanged)"),
   "共用重置清mvDetail并回听歌模式");
 const pq = vm.slice(vm.indexOf("fun playQueue("));
-ok(pq.indexOf("resetMvForNewTrack()") > -1 &&
-   pq.indexOf("resetMvForNewTrack()") < pq.indexOf("queue.setQueue"),
+ok(pq.indexOf("resetMvForNewTrack(track.title)") > -1 &&
+   pq.indexOf("resetMvForNewTrack(track.title)") < pq.indexOf("queue.setQueue"),
   "playQueue点击即重置，先于入队取链");
 const otl = vm.slice(vm.indexOf("fun onTrackLoading("));
-ok(otl.indexOf("resetMvForNewTrack()") <
+ok(otl.indexOf("resetMvForNewTrack(track.title)") <
    otl.indexOf("if (current === track && _state.value.isLoading) {"),
   "onTrackLoading重置在乐观早退之前");
-ok(vm.slice(vm.indexOf("fun onTrackChanged(")).includes("resetMvForNewTrack()"),
+ok(vm.slice(vm.indexOf("fun onTrackChanged(")).includes("resetMvForNewTrack(track.title)"),
   "onTrackChanged同口径清mvDetail");
 const nav = read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 ok(nav.includes("else -> playerExpanded = true"),

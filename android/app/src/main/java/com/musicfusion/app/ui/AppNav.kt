@@ -1845,8 +1845,12 @@ private fun AppNavContent(
         BackHandler {
             clearKaraokeSearchOnTabEnter = true
             karaokeFullscreen = false
-            // fix251 MV 来源回 MV 详情（暂停保留同位置），
-            // 其余回听歌详情
+            // fix254 返回来源继续播放：先停伴奏防叠播，
+            // MV 来源恢复 MV 续播，其余恢复歌曲续播
+            container.karaokeViewModel
+                .pauseAccompanimentForTakeover()
+            container.playerViewModel
+                .resumeAfterKaraoke(karaokeReturnToMv)
             if (karaokeReturnToMv ||
                 playerState.title.isNotBlank()) playerExpanded = true
             else current = Tab.DISCOVER
@@ -1907,6 +1911,11 @@ private fun AppNavContent(
             onBackToMusic = {
                 clearKaraokeSearchOnTabEnter = true
                 karaokeFullscreen = false
+                // fix254 同 BackHandler：返回来源继续播放
+                container.karaokeViewModel
+                    .pauseAccompanimentForTakeover()
+                container.playerViewModel
+                    .resumeAfterKaraoke(karaokeReturnToMv)
                 if (karaokeReturnToMv ||
                     playerState.title.isNotBlank())
                     playerExpanded = true
@@ -2058,7 +2067,7 @@ private fun AppNavContent(
             onEnterTheatre = container.playerViewModel::toggleTheatre,
             onExitTheatre = container.playerViewModel::toggleTheatre,
             onSelectMvQuality = container.playerViewModel::selectMvQuality,
-            onCycleMvSpeed = container.playerViewModel::cycleMvSpeed,
+            onSelectMvSpeed = container.playerViewModel::setMvSpeed,
             onDownloadMv = { local ->
                 pendingMvDownload = PendingMvDownload(
                     title = mvDetailState.title,

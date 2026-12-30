@@ -4,11 +4,11 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.73"') && b.includes('?: 573000'), 'version 0.5.71');
-ok(s.includes('"0.5.73"') && s.includes('"fix253"'), 'server fix251');
+ok(b.includes('?: "0.5.74"') && b.includes('?: 574000'), 'version 0.5.71');
+ok(s.includes('"0.5.74"') && s.includes('"fix254"'), 'server fix251');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 41') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 31, 107)'),
+ok(mile.includes('TOTAL_DONE = 42') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 32, 107)'),
    'counts 41/175 31/107');
 // 1 图标+3秒提示共用组件
 const tip = r('android/app/src/main/java/com/musicfusion/app/ui/ControlIconTip.kt');
@@ -131,12 +131,12 @@ ok(mv.includes('播放层文字/图标统一白色') &&
    theatre.includes('Brush.verticalGradient'),
    'mv overlay same color scrim contrast');
 ok(!theatre.includes('TextButton(') &&
-   theatre.includes('总设置移右上角') &&
+   theatre.includes('倍速与总设置互换：倍速放右上角') &&
    theatre.includes('description = "MV播放控制"'),
    'theatre all icon functions settings top right');
 ok(ps.includes('mvCustomizeOpen') &&
    ps.includes('onOpenCustomize = { mvCustomizeOpen = true }') &&
-   mv.includes('showCustomize = false') && mv.includes('总设置放倍速原位置，倍速移播放内容区') && mv.includes('internal fun MvSpeedButton') && theatre.includes('MvSpeedButton('),
+   mv.includes('showCustomize = false') && mv.includes('倍速与总设置互换：倍速放总设置原位置') && mv.includes('internal fun MvSpeedButton') && theatre.includes('MvSpeedButton('),
    'mv detail theatre customize overlay wiring');
 
 console.log(`fix251-verify ${n} ok`);

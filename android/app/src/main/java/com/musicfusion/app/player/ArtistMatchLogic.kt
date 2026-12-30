@@ -43,4 +43,29 @@ object ArtistMatchLogic {
         if (!original.all { it in candidate }) return false
         return durationOk != false
     }
+
+    /**
+     * fix254 错歌校验：主源插件返回错链时元数据正确、
+     * 歌手校验查不到，实际媒体时长与原曲差过大即判
+     * 错歌/错版本拒绝换源。时长未知不误杀。
+     */
+    fun isWrongTrackDuration(
+        originalDurationMs: Long?,
+        mediaDurationMs: Long,
+    ): Boolean {
+        val original = originalDurationMs ?: return false
+        if (original <= 0 || mediaDurationMs <= 0) return false
+        return kotlin.math.abs(original - mediaDurationMs) >
+            MAX_DURATION_DIFF_MS
+    }
+
+    /** fix254 补源候选标题须与原曲一致（候选无标题不误杀）。 */
+    fun titleMatches(
+        originalTitle: String,
+        candidateTitle: String?,
+    ): Boolean {
+        val candidate = normalize(candidateTitle ?: "")
+        if (candidate.isEmpty()) return true
+        return candidate == normalize(originalTitle)
+    }
 }

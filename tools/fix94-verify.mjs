@@ -18,7 +18,7 @@ const engine = read("android/app/src/main/java/com/musicfusion/app/plugin/Plugin
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.73"') && gradle.includes("?: 573000"),
+ok(gradle.includes('?: "0.5.74"') && gradle.includes("?: 574000"),
   "version 0.5.6/548000");
 
 // 三种状态分清：详情/影院/动态背景开关
@@ -52,7 +52,7 @@ ok(engine.includes("relatedMvs") && adapters.includes("getRelatedMv") &&
   vm.includes('"$artist MV"'),
   "相关推荐 getRelatedMv，作者更多 mvSearch 歌手词");
 ok(vm.includes("fun playMvDetailCandidate") &&
-  vm.includes("fun selectMvQuality") && vm.includes("fun cycleMvSpeed"),
+  vm.includes("fun selectMvQuality") && vm.includes("fun setMvSpeed"),
   "点卡本页切换/画质切换/倍速");
 
 // 入口落详情 + 进度同步 + 声音只有一个
@@ -60,7 +60,7 @@ ok(vm.includes("setMvDetail(") && appNav.includes("MvDetailSeed") &&
   vm.includes("fun onMusicModeSelected") &&
   vm.includes("fun setDynamicBackground"),
   "发现/频道/NAS/本地入口带种子落详情，听歌页签按动态背景开关");
-ok(vm.includes("songToMvPositionMs(") && vm.includes("queue.setSpeed(next)") &&
+ok(vm.includes("songToMvPositionMs(") && vm.includes("queue.setSpeed(rate)") &&
   vm.includes("hasSongAudio = current != null"),
   "seek 音画同位置，倍速同速，fix93 接管判定不回归");
 

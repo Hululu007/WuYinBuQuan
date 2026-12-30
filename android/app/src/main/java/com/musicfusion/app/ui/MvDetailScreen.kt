@@ -175,7 +175,7 @@ fun MvDetailScreen(
     onSeek: (Long) -> Unit,
     onEnterTheatre: () -> Unit,
     onSelectQuality: (String) -> Unit,
-    onCycleSpeed: () -> Unit = {},
+    onSelectSpeed: (Float) -> Unit = {},
     onDownloadMv: (local: Boolean) -> Unit,
     onToggleFavorite: () -> Unit,
     onPlayCandidate: (MvCandidateUi) -> Unit,
@@ -347,7 +347,7 @@ fun MvDetailScreen(
                 sleepTimerSetMinutes = sleepTimerSetMinutes,
                 onSleepTimer = onSleepTimer,
                 speed = detail.speed,
-                onCycleSpeed = onCycleSpeed,
+                onSelectSpeed = onSelectSpeed,
             )
             // fix249 MV 桌面歌词未匹配才显手动匹配入口，
             // 匹配成功（有歌词行）整行不显示
@@ -571,8 +571,8 @@ private fun MvDetailVideoArea(
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // fix253 睡眠/倍速移总设置行，内容区只留
-                // ±10 秒居中+全屏右端，左端等宽占位保居中
+                // fix254 内容区只留 ±10 秒居中，两端等宽占位保居中
+                // 全屏图标在内容区右上角
                 Spacer(Modifier.size(44.dp))
                 Spacer(Modifier.weight(1f))
                 MvSeek10Button(
@@ -593,15 +593,23 @@ private fun MvDetailVideoArea(
                         else state.positionMs + 10_000L)
                 }
                 Spacer(Modifier.weight(1f))
-                // fix251 全屏图标按钮+3秒提示
-                ControlIconTipButton(
-                    iconRes = R.drawable.ic_player_fullscreen,
-                    description = "全屏",
-                    onClick = onEnterTheatre,
-                    tint = Color.White,
-                    onInteraction = resetControlsAutoHide,
-                )
+                Spacer(Modifier.size(44.dp))
             }
+        }
+        // fix254 全屏图标移播放内容区右上角
+        AnimatedVisibility(
+            visible = controlsVisible || !state.isPlaying,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopEnd)
+                .padding(4.dp),
+        ) {
+            ControlIconTipButton(
+                iconRes = R.drawable.ic_player_fullscreen,
+                description = "全屏",
+                onClick = onEnterTheatre,
+                tint = Color.White,
+                onInteraction = resetControlsAutoHide,
+            )
         }
         AnimatedVisibility(
             visible = controlsVisible || !state.isPlaying,
@@ -684,35 +692,70 @@ private fun MvDetailVideoArea(
 }
 
 /**
- * fix251 小修 MV 倍速移播放内容区：精简文字胶囊保留，
- * 点按循环档位，上方 3 秒提示当前倍速；详情/全屏共用。
+ * fix254 小修 MV 倍速下拉直选（用户追加做成下拉选项，
+ * 旧点按循环连点多次）：精简文字胶囊「1x ▾」，下拉
+ * 档位同听歌，当前档标注；详情/全屏共用。
  */
 @Composable
 internal fun MvSpeedButton(
     speed: Float,
-    onCycleSpeed: () -> Unit,
+    onSelectSpeed: (Float) -> Unit,
     onInteraction: () -> Unit = {},
     // fix253 详情总设置行用主题色，全屏内容区白字黑底
     tint: Color = Color.White,
     backgroundColor: Color = Color.Black.copy(alpha = 0.35f),
+    /** 全屏菜单打开期间暂停控制层自动隐藏。 */
+    onMenuOpenChange: (Boolean) -> Unit = {},
 ) {
-    val label = "${speed}x".replace(".0x", "x")
-    ControlIconTipButton(
-        description = "倍速",
-        tipText = "倍速 $label",
-        onClick = onCycleSpeed,
-        tint = tint,
-        buttonSize = 44.dp,
-        onInteraction = onInteraction,
-        backgroundColor = backgroundColor,
-    ) {
-        Text(
-            label,
-            color = tint,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-        )
+    val label = playbackSpeedLabel(speed)
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        ControlIconTipButton(
+            description = "倍速",
+            tipText = "倍速 $label",
+            onClick = {
+                menuOpen = true
+                onMenuOpenChange(true)
+            },
+            tint = tint,
+            buttonSize = 52.dp,
+            onInteraction = onInteraction,
+            backgroundColor = backgroundColor,
+        ) {
+            Text(
+                "$label ▾",
+                color = tint,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = {
+                menuOpen = false
+                onMenuOpenChange(false)
+            },
+        ) {
+            PLAYBACK_SPEEDS.forEach { option ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            playbackSpeedLabel(option) +
+                                if (option == speed) "（当前）"
+                                else "",
+                        )
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onMenuOpenChange(false)
+                        if (option != speed)
+                            onSelectSpeed(option)
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -806,7 +849,8 @@ internal fun MvSleepTimerButton(
 }
 
 /**
- * fix253 MV 详情动作区两行：上行画质/总设置/睡眠/倍速，
+ * fix254 MV 详情动作区两行：上行画质/倍速/睡眠/总设置
+ * （倍速与总设置互换，用户追加），
  * 下行收藏爱心/桌面歌词/歌词校准/下载。
  * 动作行按钮一次出齐，单画质/不可下载/不可收藏置灰不后补。
  */
@@ -828,14 +872,14 @@ private fun MvDetailActionRow(
     sleepTimerSetMinutes: Int? = null,
     onSleepTimer: (Int?) -> Unit = {},
     speed: Float = 1f,
-    onCycleSpeed: () -> Unit = {},
+    onSelectSpeed: (Float) -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     var qualityMenuOpen by remember { mutableStateOf(false) }
     var downloadMenuOpen by remember { mutableStateOf(false) }
     var calibrationOpen by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
-    // 上行：画质/总设置/睡眠/倍速（fix253）
+    // 上行：画质/倍速/睡眠/总设置（fix254 倍速总设置互换）
     Row(
         modifier = Modifier.fillMaxWidth()
             .padding(top = tokens.itemSpacing),
@@ -884,25 +928,26 @@ private fun MvDetailActionRow(
                 }
             }
         }
-        // fix251 小修 总设置放倍速原位置，倍速移播放内容区
-        ControlIconTipButton(
-            iconRes = R.drawable.ic_visualizer,
-            description = "MV播放控制",
-            onClick = onToggleCustomize,
+        // fix254 倍速与总设置互换：倍速放总设置原位置
+        MvSpeedButton(
+            speed = speed,
+            onSelectSpeed = onSelectSpeed,
             tint = tokens.onSurface,
+            backgroundColor = Color.Transparent,
         )
-        // fix253 睡眠/倍速移总设置行（画质/总设置/睡眠/倍速）
+        // fix253 睡眠移设置行（画质/倍速/睡眠/总设置）
         MvSleepTimerButton(
             remainingMinutes = sleepTimerRemainingMinutes,
             setMinutes = sleepTimerSetMinutes,
             onSleepTimer = onSleepTimer,
             tint = tokens.onSurface,
         )
-        MvSpeedButton(
-            speed = speed,
-            onCycleSpeed = onCycleSpeed,
+        // fix254 总设置放倍速原位置（行尾）
+        ControlIconTipButton(
+            iconRes = R.drawable.ic_visualizer,
+            description = "MV播放控制",
+            onClick = onToggleCustomize,
             tint = tokens.onSurface,
-            backgroundColor = Color.Transparent,
         )
     }
     // 下行图标：收藏爱心/桌面歌词/歌词校准/下载

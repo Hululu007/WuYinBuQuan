@@ -748,6 +748,15 @@ fun LibraryScreen(
                                     pendingClearCompleted = true
                                 }) { Text("清理已完成") }
                             }
+                            // fix254 移除/删除区别明示
+                            Text(
+                                "移除记录：只移记录、文件保留，" +
+                                    "进已删除类可恢复；删除文件：" +
+                                    "删本机文件，记录进已删除类" +
+                                    "可重新下载",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                            )
                         }
                         if (visibleDownloads.isEmpty()) {
                             item {
@@ -1362,14 +1371,26 @@ private fun DownloadCard(
                 TextButton(onClick = onRemove) {
                     Text(when {
                         // 服务端无取消/删除接口：NAS 只移除本地记录
-                        task.target in setOf("nas", "mv") -> "移除记录"
+                        task.target in setOf("nas", "mv") ->
+                            "移除记录（文件保留）"
                         task.status in setOf(
                             "pending", "downloading", "tagging") -> "取消下载"
                         task.status == "done" -> "删除文件"
-                        else -> "移除"
+                        else -> "移除记录"
                     })
                 }
-                            TrackMoreMenu(onDelete = onDeleteMenu)
+                            // fix254 更多菜单与行内同口径明示：
+                            // 本机已完成=删除文件，NAS=移除记录
+                            TrackMoreMenu(
+                                onDelete = onDeleteMenu,
+                                deleteLabel = when {
+                                    task.target in
+                                        setOf("nas", "mv") ->
+                                        "移除记录（文件保留）"
+                                    task.status == "done" ->
+                                        "删除文件"
+                                    else -> "移除记录"
+                                })
             }
         }
     }
@@ -1519,7 +1540,9 @@ private fun downloadStatusText(task: DownloadTaskRow): String = when (task.statu
         else -> "已下载到本机"
     }
     "failed" -> "失败：${task.error ?: "未知错误"}"
-    "deleted" -> "已删除任务（记录保留，可彻底删除）"
+    "deleted" -> task.error?.takeIf { it.isNotBlank() }
+        ?.let { "已删除：$it（可重新下载或彻底删除）" }
+        ?: "已删除任务（记录保留，可重新下载或彻底删除）"
     else -> task.status
 }
 

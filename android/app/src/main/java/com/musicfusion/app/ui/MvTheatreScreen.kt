@@ -107,10 +107,10 @@ fun MvTheatreScreen(
     queueSize: Int = 0,
     /** fix249 全屏信息分行：歌名/歌手/音源·画质。 */
     detail: MvDetailUiState = MvDetailUiState(),
-    /** fix253 总设置放右上角；睡眠只在总设置面板内。 */
+    /** fix254 倍速右上角/总设置左端互换；睡眠只在总设置面板内。 */
     onOpenCustomize: () -> Unit = {},
-    /** fix251 小修 倍速移播放内容区。 */
-    onCycleSpeed: () -> Unit = {},
+    /** fix254 小修 倍速下拉直选。 */
+    onSelectSpeed: (Float) -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     val playFocus = remember { FocusRequester() }
@@ -120,6 +120,8 @@ fun MvTheatreScreen(
     // fix251 小修 任意控制操作重置自动隐藏计时；睡眠菜单
     // 打开期间暂停隐藏，3 秒提示不被控制层提前收走。
     var controlsInteractionSeq by remember { mutableStateOf(0) }
+    // fix254 小修 倍速下拉打开期间不自动隐藏控制层
+    var speedMenuOpen by remember { mutableStateOf(false) }
     val resetControlsAutoHide: () -> Unit = {
         controlsVisible = true
         controlsInteractionSeq++
@@ -143,9 +145,10 @@ fun MvTheatreScreen(
     }
     LaunchedEffect(
         controlsVisible, mvState.lastError,
-        controlsInteractionSeq,
+        controlsInteractionSeq, speedMenuOpen,
     ) {
-        if (controlsVisible && mvState.lastError == null) {
+        if (controlsVisible && mvState.lastError == null &&
+            !speedMenuOpen) {
             kotlinx.coroutines.delay(
                 CONTROLS_AUTO_HIDE_MS +
                     if (controlsInteractionSeq > 0) 200L else 0L)
@@ -250,13 +253,15 @@ fun MvTheatreScreen(
                         )
                     }
                 }
-                // fix253 总设置移右上角（底行不再放）
-                ControlIconTipButton(
-                    iconRes = R.drawable.ic_visualizer,
-                    description = "MV播放控制",
-                    onClick = onOpenCustomize,
-                    tint = Color.White,
+                // fix254 倍速与总设置互换：倍速放右上角
+                MvSpeedButton(
+                    speed = detail.speed,
+                    onSelectSpeed = onSelectSpeed,
                     onInteraction = resetControlsAutoHide,
+                    onMenuOpenChange = { open ->
+                        speedMenuOpen = open
+                        if (!open) resetControlsAutoHide()
+                    },
                 )
             }
             Box(modifier = Modifier.weight(1f))
@@ -268,52 +273,20 @@ fun MvTheatreScreen(
                     modifier = barModifier.padding(tokens.chipSpacing),
                 )
             }
-            Row(
-                modifier = barModifier,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "%d:%02d".format(
-                        state.positionMs / 60_000,
-                        state.positionMs % 60_000 / 1000),
-                    color = Color.White, fontSize = tokens.captionSize,
-                )
-                androidx.compose.material3.Slider(
-                    value = if (state.durationMs > 0)
-                        (state.positionMs.toFloat() / state.durationMs)
-                            .coerceIn(0f, 1f) else 0f,
-                    onValueChange = { fraction ->
-                        resetControlsAutoHide()
-                        if (state.durationMs > 0)
-                            onSeek((fraction * state.durationMs).toLong())
-                    },
-                    onValueChangeFinished = resetControlsAutoHide,
-                    modifier = Modifier.weight(1f),
-                    // fix187 未播放段半透明白，不用默认深色黑段
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color.White,
-                        inactiveTrackColor =
-                            Color.White.copy(alpha = 0.35f),
-                    ),
-                )
-                Text(
-                    "%d:%02d".format(
-                        state.durationMs / 60_000,
-                        state.durationMs % 60_000 / 1000),
-                    color = Color.White, fontSize = tokens.captionSize,
-                )
-            }
-            // fix253 倍速左端/横竖屏右端，±10 秒居中
+            // fix254 进度行与倍速行（±10/总设置/横竖屏）互换：
+            // 倍速行在上、进度行在下
+            // fix254 总设置左端/横竖屏右端，±10 秒居中
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // fix253 睡眠去掉（总设置面板内仍有），
-                // 倍速移原睡眠位置（左端）
-                MvSpeedButton(
-                    speed = detail.speed,
-                    onCycleSpeed = onCycleSpeed,
+                // fix254 总设置放倍速原位置（左端），
+                // 睡眠仍只在总设置面板内
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_visualizer,
+                    description = "MV播放控制",
+                    onClick = onOpenCustomize,
+                    tint = Color.White,
                     onInteraction = resetControlsAutoHide,
                 )
                 Spacer(Modifier.weight(1f))
@@ -359,6 +332,42 @@ fun MvTheatreScreen(
                     onInteraction = resetControlsAutoHide,
                 )
             }
+            Row(
+                modifier = barModifier,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "%d:%02d".format(
+                        state.positionMs / 60_000,
+                        state.positionMs % 60_000 / 1000),
+                    color = Color.White, fontSize = tokens.captionSize,
+                )
+                androidx.compose.material3.Slider(
+                    value = if (state.durationMs > 0)
+                        (state.positionMs.toFloat() / state.durationMs)
+                            .coerceIn(0f, 1f) else 0f,
+                    onValueChange = { fraction ->
+                        resetControlsAutoHide()
+                        if (state.durationMs > 0)
+                            onSeek((fraction * state.durationMs).toLong())
+                    },
+                    onValueChangeFinished = resetControlsAutoHide,
+                    modifier = Modifier.weight(1f),
+                    // fix187 未播放段半透明白，不用默认深色黑段
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color.White,
+                        inactiveTrackColor =
+                            Color.White.copy(alpha = 0.35f),
+                    ),
+                )
+                Text(
+                    "%d:%02d".format(
+                        state.durationMs / 60_000,
+                        state.durationMs % 60_000 / 1000),
+                    color = Color.White, fontSize = tokens.captionSize,
+                )
+            }
             Spacer(Modifier.height(tokens.itemSpacing))
             Row(
                 modifier = barModifier,
@@ -375,7 +384,7 @@ fun MvTheatreScreen(
                     iconSize = 28.dp,
                     onInteraction = resetControlsAutoHide,
                 )
-                // fix253 总设置已移右上角，底行只留上下支/播放
+                // fix254 总设置在±10行左端，底行只留上下支/播放
                 ControlIconTipButton(
                     iconRes = if (state.isPlaying)
                         R.drawable.ic_player_pause

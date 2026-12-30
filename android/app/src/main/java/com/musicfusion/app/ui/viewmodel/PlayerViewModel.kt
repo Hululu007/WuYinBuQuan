@@ -11,6 +11,7 @@ import com.musicfusion.app.player.MvAudioMode
 import com.musicfusion.app.player.MvEvent
 import com.musicfusion.app.player.MvLyricCalibration
 import com.musicfusion.app.player.MvMode
+import com.musicfusion.app.player.ModeReturnLogic
 import com.musicfusion.app.player.MvPlayer
 import com.musicfusion.app.player.decideAudioTakeover
 import com.musicfusion.app.player.estimateOffsetMs
@@ -571,7 +572,8 @@ class PlayerViewModel(
         closeLyricPicker()
         closeCoverPicker()
         // 切歌 MV 失效回纯听歌（同歌同队列，MV 随歌走）
-        resetMvForNewTrack()
+        // fix254 同歌名保留 MV 待命不清除（切听歌接播）
+        resetMvForNewTrack(track.title)
         // fix189 MV直播切听歌同进度接播：起播后 seek 到 MV 位置
         if (pendingSeekTitle == track.title && pendingSeekMs > 0) {
             queue.seekTo(pendingSeekMs)
@@ -784,6 +786,13 @@ class PlayerViewModel(
     /** fix189 MV直播（发现/频道/相关推荐直达）无当前歌曲上下文：
      * current 是上一首或 null，切听歌/K歌不得按旧歌处理。 */
     private var mvDirect = false
+    /** fix254 保留 MV：切听歌/K歌时暂停待命不销毁详情/
+     * 队列/位置，再切 MV 直接回详情继续播不重新搜索；
+     * 切新歌歌名不一致即清（resetMvForNewTrack）。 */
+    private var retainedMvState: com.musicfusion.app.player.MvState? = null
+    private var retainedMvDirect = false
+    private var retainedMvTitle: String? = null
+    private var retainedMvLyricKey: String? = null
     /**
      * fix247 MV 队列：发现 MV推荐/MV 页搜索/推荐（榜单同口径）
      * 点入时以该列表序入队，上一支/下一支/播完自动下一支
@@ -807,6 +816,11 @@ class PlayerViewModel(
     private val nasMvIndex = mutableMapOf<String, SourceBadgeUi>()
     private var mvSearchJob: Job? = null
     private var mvResolveJob: Job? = null
+    /** fix254 小修 相关卡/画质取链 Job：保留 MV 切听歌/K歌
+     * 时须取消，旧匿名 launch 取链完成会 load+play 与
+     * 听歌/伴奏叠播。 */
+    private var mvDetailResolveJob: Job? = null
+    private var mvQualityJob: Job? = null
     /** 搜索/取链代次：重搜、关弹层、切歌后旧结果丢弃。 */
     private var mvPickerGeneration = 0
 
@@ -1473,9 +1487,18 @@ class PlayerViewModel(
         mvQueueJob?.cancel()
         mvQueueJob = viewModelScope.launch {
             val result = withTimeoutOrNull(MV_SEARCH_TIMEOUT_MS) {
-                runCatching { plugin.mvUrl(candidate) }.getOrNull()
+                // fix254 小修 取消须透传，runCatching 吞取消
+                // 会继续 playMvDirect 与听歌/K歌叠播
+                try {
+                    plugin.mvUrl(candidate)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
             }
-            if (generation != mvQueueGeneration) return@launch
+            if (!isActive || generation != mvQueueGeneration)
+                return@launch
             if (result == null) {
                 val next = mvQueueTargetIndex(
                     mvQueue.size, index, 1)
@@ -1546,10 +1569,19 @@ class PlayerViewModel(
         preloadMvSections(
             candidate.title.ifBlank { candidateUi.title },
             candidateUi.artistText, plugin, candidate)
-        viewModelScope.launch {
+        mvDetailResolveJob?.cancel()
+        mvDetailResolveJob = viewModelScope.launch {
             val result = withTimeoutOrNull(MV_SEARCH_TIMEOUT_MS) {
-                runCatching { plugin.mvUrl(candidate) }.getOrNull()
+                try {
+                    plugin.mvUrl(candidate)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
             }
+            // fix254 小修 已切听歌保留/K歌取消后旧结果不播
+            if (!isActive) return@launch
             if (result == null) {
                 _mvDetail.update {
                     it.copy(message = "这个 MV 没取到播放地址：可能是插件不支持 MV 取链，或上游失效/需登录，换一个试试")
@@ -1607,10 +1639,18 @@ class PlayerViewModel(
         val (plugin, candidate) = mvDetailCandidate() ?: return
         if (quality == _mvDetail.value.currentQuality) return
         _mvDetail.update { it.copy(switchingQuality = true, message = null) }
-        viewModelScope.launch {
+        mvQualityJob?.cancel()
+        mvQualityJob = viewModelScope.launch {
             val result = withTimeoutOrNull(MV_SEARCH_TIMEOUT_MS) {
-                runCatching { plugin.mvUrl(candidate, quality) }.getOrNull()
+                try {
+                    plugin.mvUrl(candidate, quality)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
             }
+            if (!isActive) return@launch
             if (result == null) {
                 _mvDetail.update {
                     it.copy(
@@ -1646,15 +1686,17 @@ class PlayerViewModel(
         _state.update { it.copy(playbackSpeed = rate) }
     }
 
-    /** fix94 倍速循环：歌曲与视频同速，退出 MV 复位 1x。 */
-    fun cycleMvSpeed() {
-        val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
-        val currentSpeed = _mvDetail.value.speed
-        val next = speeds[(speeds.indexOf(currentSpeed) + 1)
-            .mod(speeds.size)]
-        mvPlayer?.setSpeed(next)
-        queue.setSpeed(next)
-        _mvDetail.update { it.copy(speed = next) }
+    /**
+     * fix254 小修 MV 倍速下拉直选（用户追加做成下拉选项，
+     * 旧点按循环要连点多次）：档位同听歌 0.5–2x，
+     * 歌曲与视频同速，退出 MV 复位听歌倍速。
+     */
+    fun setMvSpeed(rate: Float) {
+        if (rate !in listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f))
+            return
+        mvPlayer?.setSpeed(rate)
+        queue.setSpeed(rate)
+        _mvDetail.update { it.copy(speed = rate) }
     }
 
     /** fix94 MV详情全屏进影院 / 影院退出回详情（进度声音不断）。 */
@@ -1675,10 +1717,167 @@ class PlayerViewModel(
             mode == MvMode.AUDIO || mode == MvMode.MV_BACKGROUND -> Unit
             // fix189 MV直播无当前曲：动态背景会拿上一首歌配 MV 画面，
             // exitMv 会恢复上一首，均不对称；改搜同歌同进度接播
+            // fix254 接播后 MV 保留待命，再切 MV 回详情续播
             mvDirect -> switchMvDirectToMusic()
             _dynamicBackground.value && current != null ->
                 toggleMvBackground()
-            else -> exitMv()
+            // fix254 切听歌保留 MV 详情待命（旧 exitMv 销毁，
+            // 再切 MV 只能重新搜索候选），歌曲续播
+            else -> switchToMusicRetainingMv()
+        }
+    }
+
+    /**
+     * fix254 小修 保留 MV 前取消全部在途 MV 取链防叠播：
+     * 队列切支/相关卡/画质/候选搜索取链完成都会 load+
+     * play，不取消会在切听歌/K歌后突然出声叠播。队列
+     * 代次一并递增，runCatching 吞取消后旧结果也丢弃。
+     */
+    private fun cancelMvResolveJobs() {
+        val wasResolving = mvQueueJob?.isActive == true ||
+            mvDetailResolveJob?.isActive == true ||
+            mvQualityJob?.isActive == true ||
+            mvResolveJob?.isActive == true
+        mvQueueGeneration++
+        mvQueueJob?.cancel(); mvQueueJob = null
+        mvDetailResolveJob?.cancel(); mvDetailResolveJob = null
+        mvQualityJob?.cancel(); mvQualityJob = null
+        mvPickerGeneration++
+        mvSearchJob?.cancel(); mvSearchJob = null
+        mvResolveJob?.cancel(); mvResolveJob = null
+        if (wasResolving) {
+            _mvDetail.update {
+                it.copy(
+                    loading = false,
+                    switchingQuality = false,
+                    message = "已取消取链，点上一支/下一支或相关 MV 可重试",
+                )
+            }
+        }
+    }
+
+    /** fix254 暂停 MV 并保留详情/队列/位置待命。 */
+    private fun retainMv() {
+        // fix254 小修 先取消在途取链，保留态不被旧结果唤醒
+        cancelMvResolveJobs()
+        val mvState = _state.value.mvState
+        if (mvState.mode == MvMode.AUDIO ||
+            mvState.mode == MvMode.MV_BACKGROUND) return
+        retainedMvState = mvState
+        retainedMvDirect = mvDirect
+        retainedMvTitle = _mvDetail.value.title
+            .ifBlank { _state.value.title }
+        retainedMvLyricKey = mvLyricOffsetKey
+        mvPlayer?.pause()
+        mvDirect = false
+        applyMvEvent(MvEvent.ExitMv)
+        queue.setSpeed(_state.value.playbackSpeed)
+        restoreSongLyricOffset()
+    }
+
+    private fun clearRetainedMv() {
+        retainedMvState = null
+        retainedMvDirect = false
+        retainedMvTitle = null
+        retainedMvLyricKey = null
+    }
+
+    /** fix254 MV 切听歌：保留 MV 待命，歌曲同进度续播。 */
+    private fun switchToMusicRetainingMv() {
+        val mvState = _state.value.mvState
+        val takeover = shouldPauseSongAudio(mvState)
+        val songPos = mvToSongPositionMs(
+            mvPlayer?.positionMs ?: queue.positionMs,
+            mvState.offsetMs, current?.durationMs)
+        retainMv()
+        val track = current
+        if (track != null) {
+            if (takeover) queue.seekTo(songPos)
+            if (!queue.isPlaying) queue.togglePlay()
+            _state.update { it.copy(isPlaying = true) }
+            val badge = currentBadge
+            if (badge != null && _state.value.lyricLines.isEmpty()) {
+                lyricJob?.cancel(); lyricJob = null
+                lyricJobLocator = null
+                startLyricLoad(track, badge)
+            }
+        } else {
+            queue.pause()
+            _state.update { it.copy(isPlaying = false) }
+        }
+    }
+
+    /** fix254 再切 MV：同歌名直接恢复保留详情继续播，
+     * 不重新搜索候选；不一致清保留走正常搜索。 */
+    private fun restoreRetainedMv(): Boolean {
+        val retained = retainedMvState ?: return false
+        if (_state.value.mvState.mode != MvMode.AUDIO) return false
+        if (!ModeReturnLogic.canRestoreRetainedMv(
+                retainedMvTitle,
+                current?.title ?: _state.value.title)) {
+            clearRetainedMv()
+            return false
+        }
+        mvDirect = retainedMvDirect
+        val lyricKey = retainedMvLyricKey
+        clearRetainedMv()
+        _state.update {
+            it.copy(mvState = retained, isPlaying = true)
+        }
+        PlaybackService.setMvSessionActive(
+            retained.audioMode == MvAudioMode.MV_AUDIO)
+        mvPlayer?.setSpeed(_mvDetail.value.speed)
+        queue.setSpeed(_mvDetail.value.speed)
+        if (retained.audioMode == MvAudioMode.SONG_AUDIO &&
+            current != null) {
+            queue.seekTo(mvToSongPositionMs(
+                mvPlayer?.positionMs ?: queue.positionMs,
+                retained.offsetMs, current?.durationMs))
+            if (!queue.isPlaying) queue.togglePlay()
+        } else {
+            queue.pause()
+        }
+        lyricKey?.let { loadMvLyricOffset(it) }
+        mvPlayer?.play()
+        startProgressPolling()
+        return true
+    }
+
+    /**
+     * fix254 K歌返回继续播放：MV 来源恢复 MV 续播，
+     * 听歌/底部页来源恢复歌曲续播（旧只切界面保持
+     * 暂停，用户问为什么这样设计）。伴奏由调用方先停。
+     */
+    fun resumeAfterKaraoke(returnToMv: Boolean) {
+        val mvState = _state.value.mvState
+        when (ModeReturnLogic.karaokeReturnTarget(
+            returnToMv,
+            hasCurrentTrack = currentTrack() != null ||
+                _state.value.title.isNotBlank())) {
+            ModeReturnLogic.KaraokeReturnTarget.MV_DETAIL -> {
+                if (mvState.mode != MvMode.AUDIO) {
+                    if (mvState.audioMode ==
+                        MvAudioMode.SONG_AUDIO && current != null) {
+                        if (!queue.isPlaying) queue.togglePlay()
+                    } else {
+                        queue.pause()
+                    }
+                    mvPlayer?.play()
+                    _state.update { it.copy(isPlaying = true) }
+                } else {
+                    // 保留态（K歌中切过听歌等）：恢复保留详情
+                    restoreRetainedMv()
+                }
+            }
+            ModeReturnLogic.KaraokeReturnTarget.MUSIC_DETAIL -> {
+                if (mvState.mode != MvMode.AUDIO) {
+                    switchToMusicRetainingMv()
+                } else if (!queue.isPlaying) {
+                    queue.togglePlay()
+                    _state.update { it.copy(isPlaying = true) }
+                }
+            }
+            ModeReturnLogic.KaraokeReturnTarget.DISCOVER -> Unit
         }
     }
 
@@ -1708,6 +1907,8 @@ class PlayerViewModel(
         if (seed.title.isBlank()) return null
         mvSwitchJob?.cancel()
         mvSwitchJob = null
+        // fix254 小修 切 K歌同样取消在途 MV 取链防叠播
+        cancelMvResolveJobs()
         // fix251 只暂停保留 MV 详情/队列/位置：K歌返回回来源
         // MV 详情同位置（旧 exitMv 清详情只能回听歌，用户
         // 纠正从哪跳回哪）。暂停态不会播完自动下一支，
@@ -1783,7 +1984,8 @@ class PlayerViewModel(
             registerTrack(locator, hit)
             pendingSeekTitle = hit.title
             pendingSeekMs = position
-            exitMv(resumeSong = false)
+            // fix254 保留 MV 待命：听歌接播后切 MV 回详情
+            retainMv()
             playQueue(
                 listOf(
                     MergedTrackUi(
@@ -1950,6 +2152,8 @@ class PlayerViewModel(
         keepMvQueue: Boolean = false,
     ) {
         if (!keepMvQueue) clearMvQueue()
+        // fix254 小修 新 MV 入口清旧保留，防恢复串上一支
+        clearRetainedMv()
         mvDirect = true
         clearLyricForMvDirect()
         queue.pause()
@@ -1993,6 +2197,10 @@ class PlayerViewModel(
         /** fix247 队列内切支/入口已入队时保留 MV 队列。 */
         keepMvQueue: Boolean = false,
     ) {
+        // fix254 小修 保留态下外部取链迟到完成不唤醒 MV
+        // 叠播（切听歌/K歌后 AppNav/发现页旧结果到达）
+        if (retainedMvState != null &&
+            _state.value.mvState.mode == MvMode.AUDIO) return
         if (!keepMvQueue) clearMvQueue()
         val player = mvPlayer ?: return
         // fix219 直播 MV 接管先停旧音频：旧口径 hasAudioTrack=false
@@ -2065,6 +2273,7 @@ class PlayerViewModel(
     ) {
         val mvState = _state.value.mvState
         if (mvState.mode == MvMode.AUDIO) return
+        clearRetainedMv()
         if (!keepMvQueue) clearMvQueue()
         // fix189 直播退出不恢复上一首；无歌曲上下文时清播放态不假播
         if (resumeSong && !mvDirect &&
@@ -2122,7 +2331,9 @@ class PlayerViewModel(
         when (_state.value.mvState.mode) {
             // fix94 背景态点 MV 回 MV详情（恢复接管判定）
             MvMode.MV_BACKGROUND -> toggleMvBackground()
-            MvMode.AUDIO -> enterMv()
+            // fix254 有保留 MV 同歌名直接回详情续播，
+            // 不重新搜索候选；无保留才搜索
+            MvMode.AUDIO -> if (!restoreRetainedMv()) enterMv()
             else -> Unit // 已在 MV详情/影院/加载中
         }
     }
@@ -2181,6 +2392,7 @@ class PlayerViewModel(
     fun onMvPlayerError(message: String) {
         val before = _state.value.mvState
         if (before.mode == MvMode.AUDIO) return
+        clearRetainedMv()
         if (shouldPauseSongAudio(before) && !queue.isPlaying) {
             queue.togglePlay()
         }
@@ -2218,7 +2430,17 @@ class PlayerViewModel(
      * 详情页直接落新歌听歌详情；胶囊点开当前曲不走此路，
      * MV 暂停态保留。
      */
-    private fun resetMvForNewTrack() {
+    private fun resetMvForNewTrack(newTitle: String? = null) {
+        // fix254 保留 MV 与新曲同歌名（MV切听歌接播同歌）
+        // 不清详情待命；切新歌不一致清保留防串上一支
+        if (_state.value.mvState.mode == MvMode.AUDIO &&
+            retainedMvState != null &&
+            ModeReturnLogic.canRestoreRetainedMv(
+                retainedMvTitle, newTitle)) {
+            mvSwitchJob?.cancel()
+            return
+        }
+        clearRetainedMv()
         mvDirect = false
         mvSwitchJob?.cancel()
         if (_state.value.mvState.mode == MvMode.AUDIO &&
@@ -2253,7 +2475,7 @@ class PlayerViewModel(
         // 以为点错歌（真机回归：点七里香仍显示上一首）。
         val track = tracks.getOrNull(startIndex)
         if (track != null) {
-            resetMvForNewTrack()
+            resetMvForNewTrack(track.title)
             current = track
             currentBadge = track.sources.firstOrNull()
             closeMvPicker()
@@ -2311,7 +2533,7 @@ class PlayerViewModel(
         }
         closeLyricPicker()
         closeCoverPicker()
-        resetMvForNewTrack()
+        resetMvForNewTrack(track.title)
         if (current === track && _state.value.isLoading) {
             // fix195 取链阶段即触发歌词加载，不等起播
             track.sources.firstOrNull()?.let { startLyricLoad(track, it) }

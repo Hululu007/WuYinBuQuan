@@ -303,7 +303,7 @@ fun PlayerScreen(
     onEnterTheatre: () -> Unit = {},
     onExitTheatre: () -> Unit = {},
     onSelectMvQuality: (String) -> Unit = {},
-    onCycleMvSpeed: () -> Unit = {},
+    onSelectMvSpeed: (Float) -> Unit = {},
     onDownloadMv: (Boolean) -> Unit = {},
     onPlayMvCandidate: (MvCandidateUi) -> Unit = {},
     /** fix239 MV 歌词校准（详情动作行入口，点按即保存）。 */
@@ -393,7 +393,7 @@ fun PlayerScreen(
                 detail = mvDetail,
                 // fix253 全屏去睡眠按钮（面板内仍有）
                 onOpenCustomize = { mvCustomizeOpen = true },
-                onCycleSpeed = onCycleMvSpeed,
+                onSelectSpeed = onSelectMvSpeed,
             )
             // fix252 MV 总设置改 MV 播放控制开关面板，
             // 不用听歌可视化/封面样式面板
@@ -405,7 +405,7 @@ fun PlayerScreen(
                     sleepTimerRemainingMinutes,
                 sleepTimerSetMinutes = sleepTimerSetMinutes,
                 onSleepTimer = onSleepTimer,
-                onCycleSpeed = onCycleMvSpeed,
+                onSelectSpeed = onSelectMvSpeed,
                 onSelectQuality = onSelectMvQuality,
                 onLyricOffsetAdjust = onMvLyricOffsetAdjust,
                 onLyricOffsetReset = onMvLyricOffsetReset,
@@ -433,7 +433,7 @@ fun PlayerScreen(
                     onTogglePlay = onTogglePlay, onSeek = onSeek,
                     onEnterTheatre = onEnterTheatre,
                     onSelectQuality = onSelectMvQuality,
-                    onCycleSpeed = onCycleMvSpeed,
+                    onSelectSpeed = onSelectMvSpeed,
                     onDownloadMv = onDownloadMv,
                     onToggleFavorite = onToggleFavorite,
                     onPlayCandidate = onPlayMvCandidate,
@@ -474,7 +474,7 @@ fun PlayerScreen(
                     sleepTimerRemainingMinutes,
                 sleepTimerSetMinutes = sleepTimerSetMinutes,
                 onSleepTimer = onSleepTimer,
-                onCycleSpeed = onCycleMvSpeed,
+                onSelectSpeed = onSelectMvSpeed,
                 onSelectQuality = onSelectMvQuality,
                 onLyricOffsetAdjust = onMvLyricOffsetAdjust,
                 onLyricOffsetReset = onMvLyricOffsetReset,
@@ -2575,7 +2575,7 @@ private fun MvPlaybackControlOverlay(
     sleepTimerRemainingMinutes: Int?,
     sleepTimerSetMinutes: Int?,
     onSleepTimer: (Int?) -> Unit,
-    onCycleSpeed: () -> Unit,
+    onSelectSpeed: (Float) -> Unit,
     onSelectQuality: (String) -> Unit,
     onLyricOffsetAdjust: (Long) -> Unit,
     onLyricOffsetReset: () -> Unit,
@@ -2636,15 +2636,21 @@ private fun MvPlaybackControlOverlay(
             Text("倍速", fontSize = tokens.bodySize,
                 fontWeight = FontWeight.Medium,
                 color = tokens.onBackground)
-            FilterChip(
-                selected = true,
-                onClick = onCycleSpeed,
-                label = {
-                    Text("当前 " +
-                        "${detail.speed}x".replace(".0x", "x") +
-                        " · 点按切换")
-                },
-            )
+            // fix254 小修 倍速直选档位，不再点按循环
+            FlowRow(
+                horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing),
+            ) {
+                PLAYBACK_SPEEDS.forEach { option ->
+                    FilterChip(
+                        selected = option == detail.speed,
+                        onClick = { onSelectSpeed(option) },
+                        label = {
+                            Text(playbackSpeedLabel(option))
+                        },
+                    )
+                }
+            }
             Text(
                 "睡眠定时" + (sleepTimerRemainingMinutes?.let {
                     "（剩余约 $it 分钟）"
@@ -4862,9 +4868,10 @@ private fun PlayerControls(
         // 文字提示3秒（与播放控制提示统一），已收藏实心+强调色
         // fix247 中间居中音质胶囊去掉（错误位置）：
         // 音质去前缀移到播放行上一首左侧，倍速在下一首右侧
+        // fix254 上行五图标同下行五等分格，垂直同列对齐
+        // （旧 SpaceEvenly+56dp 定宽与下行 weight 不对齐）
         if (showActions) Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(
@@ -4872,7 +4879,7 @@ private fun PlayerControls(
                     showControlHint("favorite", if (state.favorite) "已取消收藏" else "已收藏")
                     onToggleFavorite()
                 },
-                modifier = Modifier.size(width = 56.dp, height = 52.dp),
+                modifier = Modifier.weight(1f).height(52.dp),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
@@ -4893,7 +4900,7 @@ private fun PlayerControls(
                     showControlHint("playlist", "添加到歌单")
                     onAddToPlaylist()
                 },
-                modifier = Modifier.size(width = 56.dp, height = 52.dp),
+                modifier = Modifier.weight(1f).height(52.dp),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
@@ -4917,7 +4924,7 @@ private fun PlayerControls(
                             else -> "顺序播放"
                         })
                 },
-                modifier = Modifier.size(width = 56.dp, height = 52.dp),
+                modifier = Modifier.weight(1f).height(52.dp),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
@@ -4940,7 +4947,7 @@ private fun PlayerControls(
                     showControlHint("download", "下载：选音质存到本机/NAS")
                     onDownload()
                 },
-                modifier = Modifier.size(width = 56.dp, height = 52.dp),
+                modifier = Modifier.weight(1f).height(52.dp),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
@@ -4956,7 +4963,7 @@ private fun PlayerControls(
                     showControlHint("queue", "播放列表：点选跳播")
                     onOpenQueue()
                 },
-                modifier = Modifier.size(width = 56.dp, height = 52.dp),
+                modifier = Modifier.weight(1f).height(52.dp),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(

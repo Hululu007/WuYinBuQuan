@@ -11,6 +11,6 @@ ok(p.includes('ic_seek_back_10')&&p.includes('ic_seek_forward_10'),'both directi
 ok(ic.includes('睡眠定时码表')&&ic.includes('M9.5,2.8h5'),'sleep timer stopwatch icon');
 ok(!ic.includes('M5,3.5L3,5.5'),'alarm bells gone');
 ok(r('android/app/src/main/res/drawable/ic_tab_karaoke.xml').includes('android:strokeWidth="4.2"')&&r('android/app/src/main/res/drawable/ic_tab_karaoke.xml').includes('android:scaleX="1.12"'),'karaoke icon thicker bigger');
-ok(b.includes('?: "0.5.73"')&&b.includes('?: 573000'),'version');
-ok(s.includes('"0.5.73"')&&s.includes('"fix253"'),'server version');
+ok(b.includes('?: "0.5.74"')&&b.includes('?: 574000'),'version');
+ok(s.includes('"0.5.74"')&&s.includes('"fix254"'),'server version');
 console.log('fix229-verify',n,'ok');

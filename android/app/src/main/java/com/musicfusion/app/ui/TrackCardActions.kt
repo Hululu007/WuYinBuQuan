@@ -171,6 +171,8 @@ fun TrackMoreMenu(
     onPerform: (() -> Unit)? = null,
     /** fix170 删除：仅 NAS/本地/下载自有文件卡传入，在线卡不显示。 */
     onDelete: (() -> Unit)? = null,
+    /** fix254 删除项明示口径（删文件/移除记录），不笼统「删除」。 */
+    deleteLabel: String = "删除",
 ) {
     val tokens = LocalMusicFusionTokens.current
     var expanded by remember { mutableStateOf(false) }
@@ -215,7 +217,7 @@ fun TrackMoreMenu(
             onDelete?.let { delete ->
                 DropdownMenuItem(
                     text = {
-                        Text("删除", color =
+                        Text(deleteLabel, color =
                             androidx.compose.ui.graphics.Color(0xFFFF6B6B))
                     },
                     onClick = { expanded = false; delete() },

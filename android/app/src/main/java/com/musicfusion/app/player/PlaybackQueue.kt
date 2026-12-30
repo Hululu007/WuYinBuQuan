@@ -1594,6 +1594,7 @@ class PlaybackQueue(
         val startLabel = track.sources.getOrNull(sourceIndex)?.label
         // fix243 原曲歌手/时长（补源 updatedTrack 会改显示
         // 歌手，严格校验须以原曲为准防错歌手混入）
+        val originalTitle = track.title
         val originalArtists = track.artists
         val originalDurationMs = track.durationMs
         // 逐个来源尝试：取链成功才交给 ExoPlayer，失败直接下一来源
@@ -1650,6 +1651,15 @@ class PlaybackQueue(
                 lastError = attempt.exceptionOrNull()?.message
                     ?: "${badge.label} 取链失败"
             }
+            if (resolved != null &&
+                !ArtistMatchLogic.titleMatches(
+                    originalTitle, badge.trackTitle)) {
+                // fix254 补源候选标题与原曲不一致拒绝，
+                // 继续下一来源/补源，不播错歌
+                lastError = "${badge.label} 歌名与原曲不一致，已拒绝"
+                sourceIndex++
+                continue
+            }
             if (resolved != null && badge.trackArtists.isNotEmpty() &&
                 !ArtistMatchLogic.strictMatch(
                     originalArtists, badge.trackArtists,
@@ -1701,7 +1711,7 @@ class PlaybackQueue(
                 // 短片段（十几秒），时长远短于歌曲即判该来源
                 // 失败，清直链缓存并自动换源/补源，不播提示语音。
                 if (badge.kind == BadgeKind.ONLINE &&
-                    (track.durationMs ?: 0) >= 90_000L) {
+                    (originalDurationMs ?: 0) >= 30_000L) {
                     var waited = 0L
                     while (waited < 4_000L && gen == generation &&
                         player.playbackState != Player.STATE_READY &&
@@ -1709,7 +1719,13 @@ class PlaybackQueue(
                         delay(100); waited += 100
                     }
                     if (gen != generation) return
-                    if (ShortClipLogic.isPromptClip(
+                    // fix254 错歌校验：实际时长与原曲差
+                    // >10 秒判错歌/错版本（主源错链元数据
+                    // 正确也拦），拒绝换源不整首播错
+                    val wrongTrack = ArtistMatchLogic
+                        .isWrongTrackDuration(
+                            originalDurationMs, player.duration)
+                    if (wrongTrack || ShortClipLogic.isPromptClip(
                             track.durationMs, player.duration)) {
                         urlCache.remove(
                             badge.locator + "|" + effectiveQuality())
@@ -1721,8 +1737,11 @@ class PlaybackQueue(
                         // 才按播放方式跳歌（下方 sourceIndex++
                         // 继续循环即换源，不直接跳歌）
                         recordBreakerFailure(badge)
-                        sawTrialClip = true
-                        lastError = "${badge.label} 返回试听/权限提示片段"
+                        if (!wrongTrack) sawTrialClip = true
+                        lastError = if (wrongTrack)
+                            "${badge.label} 实际时长与原曲不一致" +
+                                "（疑似错歌），已换源"
+                        else "${badge.label} 返回试听/权限提示片段"
                         sourceIndex++
                         continue
                     }

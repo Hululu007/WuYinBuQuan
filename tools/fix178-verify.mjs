@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync,existsSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.73"')&&read("android/app/build.gradle.kts").includes("?: 573000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.74"')&&read("android/app/build.gradle.kts").includes("?: 574000"),"version 0.5.6/548000");
 const ne=read("server/src/recognition-netease.ts");
 ok(ne.includes("interface.music.163.com/api/music/audio/match")&&ne.includes("shazam_v2"),"网易云audio/match接口");
 ok(ne.includes("takeLast3Seconds8k"),"fix248最后3秒单窗");

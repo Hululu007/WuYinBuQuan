@@ -4,12 +4,12 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.73"') && b.includes('?: 573000'), 'version 0.5.73');
-ok(s.includes('"0.5.73"') && s.includes('"fix253"'), 'server fix253');
+ok(b.includes('?: "0.5.74"') && b.includes('?: 574000'), 'version 0.5.74');
+ok(s.includes('"0.5.74"') && s.includes('"fix254"'), 'server fix254');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 41') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 31, 107)'),
-   'counts 41/175 31/107');
+ok(mile.includes('TOTAL_DONE = 42') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 32, 107)'),
+   'counts 42/175 32/107');
 // 1 收藏同步一致：服务端全量下行+按用户+引用补齐，客户端墓碑
 const server = r('server/src/index.ts');
 ok(server.includes('fix253 收藏全量下行') &&
@@ -60,11 +60,11 @@ ok(ps.includes('已唱字同色光晕'), 'sweep sung glow');
 // 5 MV 详情位置
 const mv = r('android/app/src/main/java/com/musicfusion/app/ui/MvDetailScreen.kt');
 const mvRow = mv.slice(mv.indexOf('private fun MvDetailActionRow'));
-const mvOrder = ['mvQualityShortLabel', 'ic_visualizer', 'MvSleepTimerButton',
-  'MvSpeedButton', 'ic_player_favorite', 'description = "桌面歌词"',
+const mvOrder = ['mvQualityShortLabel', 'MvSpeedButton', 'MvSleepTimerButton',
+  'ic_visualizer', 'ic_player_favorite', 'description = "桌面歌词"',
   'ic_lyric_adjust', 'ic_player_download'].map(x => mvRow.indexOf(x));
 ok(mvOrder.every((v, i) => v >= 0 && (i === 0 || v > mvOrder[i - 1])),
-   'mv detail row order fix253');
+   'mv detail row order fix254 swap');
 const mvVideo = mv.slice(mv.indexOf('private fun MvDetailVideoArea'),
   mv.indexOf('internal fun MvSpeedButton'));
 ok(!mvVideo.includes('MvSleepTimerButton') &&
@@ -72,16 +72,16 @@ ok(!mvVideo.includes('MvSleepTimerButton') &&
    'mv detail content no sleep speed');
 // 6 MV 全屏位置 + 退出图标 + 横竖屏图标
 const th = r('android/app/src/main/java/com/musicfusion/app/ui/MvTheatreScreen.kt');
-ok(th.includes('总设置移右上角') &&
-   th.indexOf('description = "MV播放控制"') <
+ok(th.includes('倍速与总设置互换：倍速放右上角') &&
+   th.indexOf('MvSpeedButton(') <
      th.indexOf('Box(modifier = Modifier.weight(1f))'),
-   'theatre settings top right');
+   'theatre speed top right fix254');
 ok(!th.includes('MvSleepTimerButton') &&
-   th.includes('倍速移原睡眠位置'),
-   'theatre no sleep speed left');
+   th.includes('总设置放倍速原位置（左端）'),
+   'theatre no sleep settings left fix254');
 const exitIcon = r('android/app/src/main/res/drawable/ic_player_fullscreen_exit.xml');
-ok(exitIcon.includes('M14,19h2v-3h3v-2h-5v5z'),
-   'exit fullscreen icon fixed');
+ok(exitIcon.includes('fix254 退出全屏方向修'),
+   'exit fullscreen icon inward fix254');
 const rotIcon = r('android/app/src/main/res/drawable/ic_screen_rotation.xml');
 ok(rotIcon.includes('横屏手机（左下）与竖屏手机（右上）') &&
    rotIcon.includes('轴心圆点') &&

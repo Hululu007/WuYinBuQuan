@@ -4,11 +4,11 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.73"') && b.includes('?: 573000'), 'version 0.5.71');
-ok(s.includes('"0.5.73"') && s.includes('"fix253"'), 'server fix250');
+ok(b.includes('?: "0.5.74"') && b.includes('?: 574000'), 'version 0.5.71');
+ok(s.includes('"0.5.74"') && s.includes('"fix254"'), 'server fix250');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 41') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 31, 107)'),
+ok(mile.includes('TOTAL_DONE = 42') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 32, 107)'),
    'counts 38/175 28/107');
 // 1 颜色对比最佳方案
 const pal = r('android/app/src/main/java/com/musicfusion/app/ui/theme/CoverPalette.kt');
@@ -120,8 +120,8 @@ const mvDetail = r('android/app/src/main/java/com/musicfusion/app/ui/MvDetailScr
 ok(mvDetail.includes('睡眠/倍速移总设置行'),
    'mv detail sleep speed settings row fix253');
 const mvTheatre = r('android/app/src/main/java/com/musicfusion/app/ui/MvTheatreScreen.kt');
-ok(mvTheatre.includes('倍速左端/横竖屏右端'),
-   'mv theatre speed landscape row ends fix253');
+ok(mvTheatre.includes('总设置左端/横竖屏右端'),
+   'mv theatre settings landscape row ends fix254');
 // 7 小修：MV 取链慢排查（两段降优先级让取链抢占+结果缓存）
 const adapters = r('android/app/src/main/java/com/musicfusion/app/plugin/Adapters.kt');
 ok(adapters.includes('const val MV_SECTIONS = 5') &&

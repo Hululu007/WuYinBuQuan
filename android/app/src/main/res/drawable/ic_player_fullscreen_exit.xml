@@ -1,3 +1,4 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M5,16h3v3h2v-5H5v2zM8,5H6v3H3v2h5V5zM16,8h3V6h-5v5h2V8zM14,19h2v-3h3v-2h-5v5z" android:fillColor="#FF000000"/>
+    <!-- fix254 退出全屏方向修：四角箭头向中心收拢（向内），与进入全屏向外区分 -->
+    <path android:pathData="M4,4h7v3H8l3,3 -2,2 -3,-3v3H4zM20,4h-7v3h3l-3,3 2,2 3,-3v3h2zM4,20h7v-3H8l3,-3 -2,-2 -3,3v-3H4zM20,20h-7v-3h3l-3,-3 2,-2 3,3v-3h2z" android:fillColor="#FF000000"/>
 </vector>

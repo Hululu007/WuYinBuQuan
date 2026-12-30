@@ -14,8 +14,8 @@ ok(pq.includes('fix232 带预算受限标记')&&pq.includes('shared.budgetLimite
 ok(pq.includes('全预算重试一次再判主源失败'),'foreground full-budget retry');
 ok(pq.includes('catch (e: kotlinx.coroutines.CancellationException) {\n                throw e'),'cancellation propagates');
 ok(t.includes('fastSuccessDoesNotClassifyPerTierNull')&&t.includes('internalChainBehaviorSurvivesFastSuccess'),'unit tests');
-ok(b.includes('?: "0.5.73"')&&b.includes('?: 573000'),'version');
-ok(s.includes('"0.5.73"')&&s.includes('"fix253"'),'server version');
+ok(b.includes('?: "0.5.74"')&&b.includes('?: 574000'),'version');
+ok(s.includes('"0.5.74"')&&s.includes('"fix254"'),'server version');
 
 const vh=r('android/app/src/main/java/com/musicfusion/app/ui/VisualizerHost.kt');
 const va=r('android/app/src/main/java/com/musicfusion/app/player/VisualizerAudioSource.kt');

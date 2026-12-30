@@ -4,11 +4,11 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.73"') && b.includes('?: 573000'), 'version 0.5.71');
-ok(s.includes('"0.5.73"') && s.includes('"fix253"'), 'server fix249');
+ok(b.includes('?: "0.5.74"') && b.includes('?: 574000'), 'version 0.5.71');
+ok(s.includes('"0.5.74"') && s.includes('"fix254"'), 'server fix249');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 41') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 31, 107)'),
+ok(mile.includes('TOTAL_DONE = 42') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 32, 107)'),
    'counts 38/175 28/107');
 // 1 队列标题第二行
 const nav = r('android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt');
@@ -76,8 +76,8 @@ ok(vm.includes('bindManualMvLyric') && vm.includes('lyricPickerMvTitle'),
 ok(vm.includes('手动绑定优先'), 'mv manual lyric priority on reenter');
 ok(ps.includes('MV 未匹配手动歌词搜索弹层'), 'mv lyric dialog in mv branch');
 ok(vm.includes('任一形态切 K歌都带当前 MV') &&
-   vm.includes('exitMv(resumeSong = false)'),
-   'mv to karaoke seed stop mv');
+   vm.includes('retainMv()'),
+   'mv to karaoke seed pause retain mv fix254');
 const kv = r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/KaraokeViewModel.kt');
 ok(kv.includes('fun enterFromMv') && kv.includes('pinToTop(item.id)'),
    'karaoke enter from mv becomes current');

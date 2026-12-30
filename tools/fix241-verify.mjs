@@ -6,8 +6,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 // 版本 v0.5.71/fix241 全仓一致
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.73"') && b.includes('?: 573000'), 'version 0.5.71');
-ok(s.includes('"0.5.73"') && s.includes('"fix253"'), 'server version fix241');
+ok(b.includes('?: "0.5.74"') && b.includes('?: 574000'), 'version 0.5.71');
+ok(s.includes('"0.5.74"') && s.includes('"fix254"'), 'server version fix241');
 
 // 1) 熔断纯逻辑：连续失败3次熔断5分钟，成功清零，到期半开
 const breaker = r('android/app/src/main/java/com/musicfusion/app/plugin/ResolveCircuitBreaker.kt');
@@ -74,9 +74,9 @@ ok(nav.includes('wizardChanged = true // fix241'),
 
 // 5) 关于页完成数 30/175、20/107（17.1%/18.7%）
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mp.includes('TOTAL_DONE = 41') && mp.includes('TOTAL_TASKS = 175'),
+ok(mp.includes('TOTAL_DONE = 42') && mp.includes('TOTAL_TASKS = 175'),
    'total 32/175');
-ok(mp.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 31, 107)'),
+ok(mp.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 32, 107)'),
    'v0.5 22/107');
 ok((32 * 100 / 175).toFixed(1) === '18.3' &&
    (22 * 100 / 107).toFixed(1) === '20.6', '18.3 and 20.6');

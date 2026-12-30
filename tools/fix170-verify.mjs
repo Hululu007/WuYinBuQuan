@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.73"')&&read("android/app/build.gradle.kts").includes("?: 573000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.74"')&&read("android/app/build.gradle.kts").includes("?: 574000"),"version 0.5.6/548000");
 const lib=read("android/app/src/main/java/com/musicfusion/app/ui/LibraryScreen.kt");
 ok(!lib.includes('actionLabel = "取消收藏"')&&!lib.includes("onRemoveFavorite"),"收藏卡无取消收藏文字按钮");
 ok(lib.includes("favoriteSourceLabels[track.id]")&&lib.includes("isFavorite = true"),"收藏卡补印戳+实心爱心");
@@ -25,7 +25,7 @@ const sync=read("android/app/src/main/java/com/musicfusion/app/sync/SyncManager.
 ok(sync.includes("localDuplicateTitle")&&sync.includes("duplicateTitle(")&&sync.includes("进行中任务同曲"),"NAS/本地下载去重预检含进行中任务");
 ok(sync.includes("deleteNasTrack")&&read("android/app/src/main/java/com/musicfusion/app/sync/ServerClient.kt").includes("deleteLibraryRecording"),"NAS删除走服务端真删");
 ok(read("android/app/src/main/java/com/musicfusion/app/AppContainer.kt").includes("deleteLocalTrack"),"本地删除真删文件");
-ok(act.includes("onDelete: (() -> Unit)?")&&act.includes('Text("删除"'),"更多下拉删除菜单项");
+ok(act.includes("onDelete: (() -> Unit)?")&&act.includes('Text(deleteLabel'),"更多下拉删除菜单项");
 ok(lib.includes("疑似重复")&&lib.includes("pendingDeleteTrack")&&lib.includes("不可恢复"),"重复标识+删除二次确认");
 ok(!lib.split("LibraryTab.FAVORITES")[1].split("LibraryTab.LOCAL")[0].includes("onDelete"),"收藏在线卡无删除");
 const srv=read("server/src/index.ts");
