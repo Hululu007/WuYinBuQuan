@@ -4,11 +4,11 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.77"') && b.includes('?: 577000'), 'version 0.5.77');
-ok(s.includes('"0.5.77"') && s.includes('"fix257"'), 'server fix256');
+ok(b.includes('?: "0.5.78"') && b.includes('?: 578000'), 'version 0.5.78');
+ok(s.includes('"0.5.78"') && s.includes('"fix258"'), 'server fix256');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 45') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 35, 107)'),
+ok(mile.includes('TOTAL_DONE = 46') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 36, 107)'),
    'counts 45/175 35/107');
 // 1 K歌页签一行
 const ks = r('android/app/src/main/java/com/musicfusion/app/ui/KaraokeScreen.kt');
@@ -27,16 +27,18 @@ ok(nav.includes('fix256 底栏轮廓') &&
    'nav divider outline');
 // 3 主题点选取消关联开关
 const mine = r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');
-ok(mine.includes('fix256 主题点选取消关联开关') &&
-   mine.includes('onCoverFollowGlobalChange(false)') &&
-   mine.includes('onCoverFollowPlayerChange(false)'),
+// fix258 命名主题快照 follow=false，成套应用即取消关联
+const bundle256 = r('android/app/src/main/java/com/musicfusion/app/settings/ThemeBundle.kt');
+ok(bundle256.includes('"原型推荐"') &&
+   !bundle256.slice(bundle256.indexOf('"原型推荐"'))
+     .includes('followGlobal = true'),
    'theme pick cancels follow switches');
 const wiz = r('android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt');
 ok(wiz.includes('fix256 主题点选取消关联开关（同设置）') &&
    wiz.includes('onCoverFollowGlobalChange(false)'),
    'wizard theme pick cancels follow');
 // 4 自动预设独立不绑原型
-ok(mine.includes('fix256 全自动/仅播放页独立不绑原型') &&
+ok(bundle256.includes('自动主题不吃绑定') &&
    !mine.includes('CoverThemePreset.BASE_STYLE)'),
    'auto preset independent settings');
 ok(wiz.includes('fix256 自动预设独立不绑原型（同设置）') &&
@@ -55,9 +57,8 @@ ok(mine.includes('fix256 小修 插件收起常显功能') &&
    mine.indexOf('"设为常用优先"') &&
    mine.includes('plugin.subscriptionUrl'),
    'plugin collapsed always functions');
-ok(mine.includes('fix256 小修 主题单选描边') &&
-   mine.includes('val autoSelected') &&
-   mine.includes('!autoSelected'),
+ok(mine.includes('val selected = if (isAuto)') &&
+   mine.includes('!current.followGlobal'),
    'theme single border settings');
 ok(wiz.includes('fix256 小修 主题单选描边') &&
    wiz.includes('!autoSelected'),

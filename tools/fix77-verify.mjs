@@ -10,7 +10,7 @@ const server=read("../server/src/index.ts");
 let n=0;const ok=(c,m)=>{if(!c)throw new Error(m);n++;};
 // 1 歌词间距顶部锚定+功能框
 ok(screen.includes("weight(1f)")&&screen.includes("clipToBounds()"),"lyric window fixed partition"); // fix99 弹性分区替代 minHeight
-ok(screen.includes("Spacer(Modifier.height(26.dp))"),"fullscreen top anchor 26dp");
+ok(screen.includes("Spacer(Modifier.height(12.dp))"),"fullscreen top anchor tightened 12dp fix258");
 ok(!screen.includes("sectionSpacing * 2"),"classic gap not doubled");
 ok(!screen.includes("padding(top = 10.dp)"),"no alignment hack");
 ok(screen.includes("歌词不对？")&&screen.includes("搜索歌词")&&screen.includes("上传本地歌词"),"lyric tools row");

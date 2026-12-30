@@ -5,11 +5,11 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.77"') && b.includes('?: 577000'), 'version 0.5.71');
-ok(s.includes('"0.5.77"') && s.includes('"fix257"'), 'server fix248');
+ok(b.includes('?: "0.5.78"') && b.includes('?: 578000'), 'version 0.5.71');
+ok(s.includes('"0.5.78"') && s.includes('"fix258"'), 'server fix248');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 45') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 35, 107)'),
+ok(mile.includes('TOTAL_DONE = 46') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 36, 107)'),
    'counts 38/175 28/107');
 
 const player = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
@@ -29,7 +29,7 @@ ok(player.includes('PLAYBACK_SPEEDS') &&
    'speed options');
 ok(player.includes('playbackSpeedLabel'), 'speed label');
 // 4 全屏删快捷行音质、五钮共用 PlayerControls
-ok(player.includes('快捷行不再重复放音质胶囊'),
+ok(player.includes('删中间 -10/睡眠/+10 行'),
    'fullscreen shortcut quality removed');
 ok((player.match(/playbackSpeed = playbackSpeed/g) || []).length >= 4,
    'speed wired classic stage fullscreen controls');

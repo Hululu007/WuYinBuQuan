@@ -44,6 +44,8 @@ package com.musicfusion.app.ui
  * 总 44/175=25.1%、v0.5 内 34/107=31.8%。
  * fix257 完成数同步（fix256 真机通过转完成）：
  * 总 45/175=25.7%、v0.5 内 35/107=32.7%。
+ * fix258 完成数同步进度表口径（fix257 真机通过转完成）：
+ * 总 46/175=26.3%、v0.5 内 36/107=33.6%。
  */
 data class MilestoneProgress(
     val version: String,
@@ -65,8 +67,8 @@ data class MilestoneProgress(
 }
 
 object MilestoneRoadmap {
-    // 进度表快照 2026-12-30（fix257 同步）：全部 175 项，已完成 45 项。
-    const val TOTAL_DONE = 45
+    // 进度表快照 2026-12-31（fix258 同步）：全部 175 项，已完成 46 项。
+    const val TOTAL_DONE = 46
     const val TOTAL_TASKS = 175
 
     /** 总进度一位小数百分比文本（不含 %），如 "16.6"。 */
@@ -74,7 +76,7 @@ object MilestoneRoadmap {
         get() = MilestoneProgress.percentTextOf(TOTAL_DONE, TOTAL_TASKS)
 
     val milestones = listOf(
-        MilestoneProgress("v0.5", "模块化/发现听歌识曲", 35, 107),
+        MilestoneProgress("v0.5", "模块化/发现听歌识曲", 36, 107),
         MilestoneProgress("v0.6", "MV", 2, 14),
         MilestoneProgress("v0.7", "K歌", 0, 16),
         MilestoneProgress("v0.8", "演奏", 0, 6),

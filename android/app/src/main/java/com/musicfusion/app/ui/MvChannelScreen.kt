@@ -293,9 +293,9 @@ fun MvChannelScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(tokens.cardRadius),
                         colors = CardDefaults.cardColors(
-                            containerColor = tokens.card,
+                            containerColor = tokens.songCardBackground,
                             contentColor = tokens.onSurface),
-                    ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
                         Column(
                             modifier = Modifier.padding(tokens.cardPadding),
                             verticalArrangement =
@@ -418,8 +418,8 @@ private fun MvCandidateCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(tokens.cardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = tokens.card, contentColor = tokens.onSurface),
-    ) {
+            containerColor = tokens.songCardBackground, contentColor = tokens.onSurface),
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
         Column(
             modifier = Modifier.padding(tokens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
@@ -525,8 +525,8 @@ private fun NasMvCard(recording: NasMvRecording, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(tokens.cardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = tokens.card, contentColor = tokens.onSurface),
-    ) {
+            containerColor = tokens.songCardBackground, contentColor = tokens.onSurface),
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
         Column(
             modifier = Modifier.padding(tokens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),

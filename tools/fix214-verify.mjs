@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.77"') &&
-  read("android/app/build.gradle.kts").includes("?: 577000"), "version 0.5.48/548000");
-ok(read("server/src/version.ts").includes('"0.5.77"') &&
-  read("server/src/version.ts").includes('"fix257"'), "期望服务器 v0.5.48/fix215");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.78"') &&
+  read("android/app/build.gradle.kts").includes("?: 578000"), "version 0.5.48/548000");
+ok(read("server/src/version.ts").includes('"0.5.78"') &&
+  read("server/src/version.ts").includes('"fix258"'), "期望服务器 v0.5.48/fix215");
 const nav = read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt");
 const sig = nav.slice(nav.indexOf("private fun downloadTrack("), nav.indexOf("\n) {", nav.indexOf("private fun downloadTrack(")));
 ok(sig.indexOf("force: Boolean") < sig.indexOf("onFinished:") &&

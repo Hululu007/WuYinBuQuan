@@ -1,13 +1,13 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.77"')&&read("android/app/build.gradle.kts").includes("?: 577000"),"v0.5.29/548000");
-ok(read("server/src/version.ts").includes('"0.5.77"')&&read("server/src/version.ts").includes('"fix257"'),"期望服务器 v0.5.29");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.78"')&&read("android/app/build.gradle.kts").includes("?: 578000"),"v0.5.29/548000");
+ok(read("server/src/version.ts").includes('"0.5.78"')&&read("server/src/version.ts").includes('"fix258"'),"期望服务器 v0.5.29");
 ok(read("docs/decisions.md").includes("fix198（v0.5.18"),"decisions 记录");
-const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
+const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerAppearanceEditor.kt");
 // 编译修复：when 穷尽含镜像柱（预览+标题+选项）
 ok((ps.match(/VisualizerEffect\.MIRROR_BARS/g)||[]).length>=3,"PlayerScreen 镜像柱分支齐全");
 ok(ps.includes('VisualizerEffect.MIRROR_BARS -> "镜像柱"'),"面板当前值镜像柱");
-ok(read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt").includes('VisualizerEffect.MIRROR_BARS to "镜像柱"'),"设置页镜像柱选项同步");
+ok(ps.includes('VisualizerEffect.MIRROR_BARS to "镜像柱"'),"设置页镜像柱选项同步");
 // 恢复线程
 const store=read("android/app/src/main/java/com/musicfusion/app/plugin/PluginStore.kt");
 ok(store.includes("withContext(Dispatchers.Default)"),"插件恢复整体 Default 线程");

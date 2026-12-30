@@ -345,10 +345,10 @@ private fun DetailTrackRow(
         modifier = Modifier.fillMaxWidth().clickable { onPlay() },
         shape = RoundedCornerShape(tokens.cardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = tokens.card,
+            containerColor = tokens.songCardBackground,
             contentColor = tokens.onSurface,
         ),
-    ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
         Box(Modifier.fillMaxWidth()) {
             // 歌曲列表行印戳水印（fix37）：-12° 最底层不遮内容
             SourceStampRowWatermark(

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -125,6 +126,8 @@ import com.musicfusion.app.player.VisualizerParams
 import com.musicfusion.app.settings.PlayerControlSettings
 import com.musicfusion.app.settings.QualityLogic
 import com.musicfusion.app.settings.ProgressDynamic
+import com.musicfusion.app.settings.ProgressRowMode
+import com.musicfusion.app.settings.Seek10DisplayStyle
 import com.musicfusion.app.settings.CoverFx
 import com.musicfusion.app.settings.CoverStyle
 import com.musicfusion.app.settings.TurntableGeometry
@@ -133,6 +136,7 @@ import com.musicfusion.app.player.VisualizerEffect
 import com.musicfusion.app.settings.PlayerAppearanceSettings
 import com.musicfusion.app.settings.ProgressStyle
 import com.musicfusion.app.settings.ProgressThumbStyle
+import com.musicfusion.app.settings.SettingIconFx
 import androidx.compose.foundation.border
 
 /**
@@ -328,7 +332,15 @@ fun PlayerScreen(
     onCoverStyleChange: (CoverStyle) -> Unit = {},
     onCoverFxChange: (CoverFx) -> Unit = {},
     onLyricEffectChange: (LyricEffect) -> Unit = {},
+    /** fix258 设置图标特效开关+样式回调。 */
+    onSettingIconFxEnabledChange: (Boolean) -> Unit = {},
+    onSettingIconFxChange: (SettingIconFx) -> Unit = {},
+    onSettingIconSyncCoverImageChange: (Boolean) -> Unit = {},
+    onLyricFullscreenVisualizerChange: (Boolean?) -> Unit = {},
     onVisualizerEffectChange: (VisualizerEffect?) -> Unit = {},
+    /** fix258 播放页外观共用编辑器完整可视化设置回调。 */
+    onVisualizerSettingsChange:
+        (com.musicfusion.app.settings.VisualizerSettings) -> Unit = {},
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
     /** 歌词全屏快捷：睡眠定时剩余分钟（null 未设定）与设定/取消。 */
     sleepTimerRemainingMinutes: Int? = null,
@@ -518,6 +530,35 @@ fun PlayerScreen(
                     onPlaybackSpeedChange = onPlaybackSpeedChange,
                     onCyclePlayOrder = onCyclePlayOrder,
             onAddToPlaylist = onAddToPlaylist,
+                    visualizerEnabled = visualizerEnabled,
+                    visualizerParams = visualizerParams,
+                    visualizerHeightDp = visualizerHeightDp,
+                    visualizerFrameSource = visualizerFrameSource,
+                    visualizerDemoMode = visualizerDemoMode,
+                    onCoverStyleChange = onCoverStyleChange,
+                    onCoverFxChange = onCoverFxChange,
+                    onLyricEffectChange = onLyricEffectChange,
+                    onVisualizerSettingsChange =
+                        onVisualizerSettingsChange,
+                    onPlayerControlSettingsChange =
+                        onPlayerControlSettingsChange,
+                    onSettingIconFxEnabledChange =
+                        onSettingIconFxEnabledChange,
+                    onSettingIconFxChange = onSettingIconFxChange,
+                    onSettingIconSyncCoverImageChange =
+                        onSettingIconSyncCoverImageChange,
+                        onLyricFullscreenVisualizerChange =
+                            onLyricFullscreenVisualizerChange,
+                    dynamicBackgroundEnabled =
+                        dynamicBackgroundEnabled,
+                    onDynamicBackgroundChange =
+                        onDynamicBackgroundChange,
+                    coverFollowGlobal = coverFollowGlobal,
+                    coverFollowPlayer = coverFollowPlayer,
+                    onCoverFollowGlobalChange =
+                        onCoverFollowGlobalChange,
+                    onCoverFollowPlayerChange =
+                        onCoverFollowPlayerChange,
                 )
             } else when (effective) {
                 // 圆角/原型风格播放页用经典布局，靠令牌大圆角/配色区分
@@ -530,7 +571,18 @@ fun PlayerScreen(
                     visualizerEnabled, visualizerHeightDp,
                     playerControlSettings, appearance,
                     onCoverStyleChange, onCoverFxChange, onLyricEffectChange,
-                    onVisualizerEffectChange, onPlayerControlSettingsChange,
+                    onVisualizerEffectChange,
+                    onVisualizerSettingsChange =
+                        onVisualizerSettingsChange,
+                    onPlayerControlSettingsChange =
+                        onPlayerControlSettingsChange,
+                    onSettingIconFxEnabledChange =
+                        onSettingIconFxEnabledChange,
+                    onSettingIconFxChange = onSettingIconFxChange,
+                    onSettingIconSyncCoverImageChange =
+                        onSettingIconSyncCoverImageChange,
+                        onLyricFullscreenVisualizerChange =
+                            onLyricFullscreenVisualizerChange,
                     onOpenLyrics = { lyricFullscreen = true },
                     onOpenLyricSearch = onOpenLyricSearch,
                     onUploadLyric = onUploadLyric,
@@ -559,7 +611,18 @@ fun PlayerScreen(
                     visualizerEnabled, visualizerHeightDp,
                     playerControlSettings, appearance,
                     onCoverStyleChange, onCoverFxChange, onLyricEffectChange,
-                    onVisualizerEffectChange, onPlayerControlSettingsChange,
+                    onVisualizerEffectChange,
+                    onVisualizerSettingsChange =
+                        onVisualizerSettingsChange,
+                    onPlayerControlSettingsChange =
+                        onPlayerControlSettingsChange,
+                    onSettingIconFxEnabledChange =
+                        onSettingIconFxEnabledChange,
+                    onSettingIconFxChange = onSettingIconFxChange,
+                    onSettingIconSyncCoverImageChange =
+                        onSettingIconSyncCoverImageChange,
+                        onLyricFullscreenVisualizerChange =
+                            onLyricFullscreenVisualizerChange,
                     onOpenLyrics = { lyricFullscreen = true },
                     onOpenLyricSearch = onOpenLyricSearch,
                     onUploadLyric = onUploadLyric,
@@ -632,7 +695,14 @@ private fun ClassicPlayer(
     onCoverStyleChange: (CoverStyle) -> Unit = {},
     onCoverFxChange: (CoverFx) -> Unit = {},
     onLyricEffectChange: (LyricEffect) -> Unit = {},
+    /** fix258 设置图标特效开关+样式回调。 */
+    onSettingIconFxEnabledChange: (Boolean) -> Unit = {},
+    onSettingIconFxChange: (SettingIconFx) -> Unit = {},
+    onSettingIconSyncCoverImageChange: (Boolean) -> Unit = {},
+    onLyricFullscreenVisualizerChange: (Boolean?) -> Unit = {},
     onVisualizerEffectChange: (VisualizerEffect?) -> Unit = {},
+    onVisualizerSettingsChange:
+        (com.musicfusion.app.settings.VisualizerSettings) -> Unit = {},
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
     onOpenLyrics: () -> Unit = {},
     onOpenLyricSearch: () -> Unit = {},
@@ -688,7 +758,13 @@ private fun ClassicPlayer(
     Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
         PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected,
             onToggleCustomize = { customizeOpen = !customizeOpen },
-            customizeOpen = customizeOpen)
+            customizeOpen = customizeOpen,
+            settingIconFxEnabled = appearance.settingIconFxEnabled,
+            settingIconFx = appearance.settingIconFx,
+                settingIconSyncCoverImage =
+                    appearance.settingIconSyncCoverImage,
+                coverStyle = appearance.coverStyle,
+                coverFx = appearance.coverFx)
         // fix156 封面以上整体上移：顶栏下保留 itemSpacing 不重叠
         // fix230 歌名到歌词整体再上移 8dp：只收顶栏下间距，
         // 歌词区 weight 底部不变，可视化及以下位置不变。
@@ -754,14 +830,22 @@ private fun ClassicPlayer(
     // 不挤控制行；点遮罩/再点图标/关闭按钮退出
     if (customizeOpen) CustomizeOverlay(
         tokens, state, appearance, visualizerEnabled, visualizerParams,
+        visualizerHeightDp,
         playerControlSettings, onCoverStyleChange, onCoverFxChange,
-        onLyricEffectChange, onVisualizerEffectChange,
+        onLyricEffectChange, onVisualizerSettingsChange,
         onPlayerControlSettingsChange,
         dynamicBackgroundEnabled, onDynamicBackgroundChange,
         coverFollowGlobal = coverFollowGlobal,
         coverFollowPlayer = coverFollowPlayer,
         onCoverFollowGlobalChange = onCoverFollowGlobalChange,
         onCoverFollowPlayerChange = onCoverFollowPlayerChange,
+        onSettingIconFxEnabledChange =
+            onSettingIconFxEnabledChange,
+        onSettingIconFxChange = onSettingIconFxChange,
+        onSettingIconSyncCoverImageChange =
+            onSettingIconSyncCoverImageChange,
+            onLyricFullscreenVisualizerChange =
+                onLyricFullscreenVisualizerChange,
         onClose = { customizeOpen = false },
     )
     }
@@ -796,7 +880,14 @@ private fun StagePlayer(
     onCoverStyleChange: (CoverStyle) -> Unit = {},
     onCoverFxChange: (CoverFx) -> Unit = {},
     onLyricEffectChange: (LyricEffect) -> Unit = {},
+    /** fix258 设置图标特效开关+样式回调。 */
+    onSettingIconFxEnabledChange: (Boolean) -> Unit = {},
+    onSettingIconFxChange: (SettingIconFx) -> Unit = {},
+    onSettingIconSyncCoverImageChange: (Boolean) -> Unit = {},
+    onLyricFullscreenVisualizerChange: (Boolean?) -> Unit = {},
     onVisualizerEffectChange: (VisualizerEffect?) -> Unit = {},
+    onVisualizerSettingsChange:
+        (com.musicfusion.app.settings.VisualizerSettings) -> Unit = {},
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
     onOpenLyrics: () -> Unit = {},
     onOpenLyricSearch: () -> Unit = {},
@@ -873,7 +964,13 @@ private fun StagePlayer(
         Column(modifier = Modifier.fillMaxSize().padding(tokens.screenPadding)) {
             PlayerTopBar(tokens, state, onCollapse, onPlayModeSelected,
                 onToggleCustomize = { customizeOpen = !customizeOpen },
-                customizeOpen = customizeOpen)
+                customizeOpen = customizeOpen,
+                settingIconFxEnabled = appearance.settingIconFxEnabled,
+                settingIconFx = appearance.settingIconFx,
+                settingIconSyncCoverImage =
+                    appearance.settingIconSyncCoverImage,
+                coverStyle = appearance.coverStyle,
+                coverFx = appearance.coverFx)
             // fix230 歌名到歌词整体上移 8dp，可视化及以下不变
             Spacer(Modifier.height(
                 maxOf(tokens.itemSpacing - 8.dp, 0.dp)))
@@ -939,10 +1036,21 @@ private fun StagePlayer(
         // fix98 同经典布局：独立浮层，不与详情/歌词混排
         if (customizeOpen) CustomizeOverlay(
             tokens, state, appearance, visualizerEnabled,
-            visualizerParams, playerControlSettings,
+            visualizerParams, visualizerHeightDp, playerControlSettings,
             onCoverStyleChange, onCoverFxChange, onLyricEffectChange,
-            onVisualizerEffectChange, onPlayerControlSettingsChange,
+            onVisualizerSettingsChange, onPlayerControlSettingsChange,
             dynamicBackgroundEnabled, onDynamicBackgroundChange,
+            coverFollowGlobal = coverFollowGlobal,
+            coverFollowPlayer = coverFollowPlayer,
+            onCoverFollowGlobalChange = onCoverFollowGlobalChange,
+            onCoverFollowPlayerChange = onCoverFollowPlayerChange,
+            onSettingIconFxEnabledChange =
+                onSettingIconFxEnabledChange,
+            onSettingIconFxChange = onSettingIconFxChange,
+                    onSettingIconSyncCoverImageChange =
+                        onSettingIconSyncCoverImageChange,
+                        onLyricFullscreenVisualizerChange =
+                            onLyricFullscreenVisualizerChange,
             onClose = { customizeOpen = false },
         )
     }
@@ -1029,8 +1137,10 @@ private fun PlayerTitleBlock(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 两侧图标各占固定 48dp 触控区，长歌名在中间省略
-        Box(modifier = Modifier.size(48.dp),
+        // 两侧图标各占至少 48dp 触控区（全屏右侧睡眠+
+        // 设置两图标可更宽），长歌名在中间省略
+        Box(modifier = Modifier.height(48.dp)
+            .widthIn(min = 48.dp),
             contentAlignment = Alignment.Center) {
             titleLeading?.invoke()
         }
@@ -1044,7 +1154,8 @@ private fun PlayerTitleBlock(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Box(modifier = Modifier.size(48.dp),
+        Box(modifier = Modifier.height(48.dp)
+            .widthIn(min = 48.dp),
             contentAlignment = Alignment.Center) {
             titleTrailing?.invoke()
         }
@@ -1146,8 +1257,127 @@ private fun FullscreenLyricPlayer(
     onCyclePlayOrder: () -> Unit = {},
     /** fix152 添加到歌单（收藏与顺序之间）。 */
     onAddToPlaylist: () -> Unit = {},
+    /** fix258 全屏独立设置页：播放页外观全部回调。 */
+    visualizerEnabled: Boolean = true,
+    visualizerParams: VisualizerParams = VisualizerParams(),
+    visualizerHeightDp: Int = 72,
+    visualizerFrameSource: VisualizerFrameSource? = null,
+    visualizerDemoMode: Boolean = false,
+    onCoverStyleChange: (CoverStyle) -> Unit = {},
+    onCoverFxChange: (CoverFx) -> Unit = {},
+    onLyricEffectChange: (LyricEffect) -> Unit = {},
+    onVisualizerSettingsChange:
+        (com.musicfusion.app.settings.VisualizerSettings) -> Unit = {},
+    onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
+    onSettingIconFxEnabledChange: (Boolean) -> Unit = {},
+    onSettingIconFxChange: (SettingIconFx) -> Unit = {},
+    onSettingIconSyncCoverImageChange: (Boolean) -> Unit = {},
+    onLyricFullscreenVisualizerChange: (Boolean?) -> Unit = {},
+    dynamicBackgroundEnabled: Boolean = false,
+    onDynamicBackgroundChange: (Boolean) -> Unit = {},
+    coverFollowGlobal: Boolean = true,
+    coverFollowPlayer: Boolean = true,
+    onCoverFollowGlobalChange: (Boolean) -> Unit = {},
+    onCoverFollowPlayerChange: (Boolean) -> Unit = {},
 ) {
+    // fix258 歌词步调不再常驻图标：顶栏设置图标点开
+    // 独立设置页（步调+进度模式+播放页外观+图标特效）
     var lyricSettingsOpen by rememberSaveable { mutableStateOf(false) }
+    if (lyricSettingsOpen) {
+        BackHandler { lyricSettingsOpen = false }
+        Column(
+            modifier = Modifier.fillMaxSize().statusBarsPadding()
+                .padding(tokens.screenPadding)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement =
+                Arrangement.spacedBy(tokens.itemSpacing),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = { lyricSettingsOpen = false },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_player_back),
+                        contentDescription = "返回歌词全屏",
+                        tint = tokens.onBackground,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Text(
+                    "歌词全屏设置",
+                    fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.onBackground,
+                )
+            }
+            Text(
+                "歌词步调调整",
+                fontSize = tokens.bodySize,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.onBackground,
+            )
+            Box(
+                modifier = Modifier.fillMaxWidth().height(470.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                LyricOffsetPanel(
+                    state, tokens,
+                    onAdjust = onLyricOffsetAdjust,
+                    onReset = onLyricOffsetReset,
+                    onSave = onLyricOffsetSave,
+                )
+            }
+            // 播放页外观全部（进度行显示模式/设置按钮
+            // 特效自定义与动态开关都在共用编辑器内）
+            PlayerAppearanceEditor(
+                tokens = tokens,
+                appearance = appearance,
+                visualizerSettings =
+                    com.musicfusion.app.settings.VisualizerSettings(
+                        enabled = visualizerEnabled,
+                        params = visualizerParams,
+                        heightDp = visualizerHeightDp,
+                    ),
+                controlSettings = playerControlSettings,
+                onCoverStyleChange = onCoverStyleChange,
+                onCoverFxChange = onCoverFxChange,
+                onLyricEffectChange = onLyricEffectChange,
+                onVisualizerSettingsChange =
+                    onVisualizerSettingsChange,
+                onPlayerControlSettingsChange =
+                    onPlayerControlSettingsChange,
+                onSettingIconFxEnabledChange =
+                    onSettingIconFxEnabledChange,
+                onSettingIconFxChange = onSettingIconFxChange,
+                onSettingIconSyncCoverImageChange =
+                    onSettingIconSyncCoverImageChange,
+                    onLyricFullscreenVisualizerChange =
+                        onLyricFullscreenVisualizerChange,
+                dynamicBackgroundEnabled =
+                    dynamicBackgroundEnabled ||
+                        state.mvState.mode ==
+                            MvMode.MV_BACKGROUND,
+                dynamicAvailable = state.title.isNotBlank() ||
+                    state.mvState.mode == MvMode.MV_BACKGROUND,
+                onDynamicBackgroundChange =
+                    onDynamicBackgroundChange,
+                coverFollowGlobal = coverFollowGlobal,
+                coverFollowPlayer = coverFollowPlayer,
+                onCoverFollowGlobalChange =
+                    onCoverFollowGlobalChange,
+                onCoverFollowPlayerChange =
+                    onCoverFollowPlayerChange,
+                title = "播放页外观",
+                scrollable = false,
+                onClose = null,
+            )
+        }
+        return
+    }
     // fix82 自适应屏高：小屏压缩歌词窗，控制区不溢出屏外
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(tokens.screenPadding)) { // fix142 标题下移避状态栏
@@ -1171,24 +1401,36 @@ private fun FullscreenLyricPlayer(
                 }
             },
             titleTrailing = {
-                // fix157 上下箭头组合图标示意歌词调整（原齿轮）
-                IconButton(
-                    onClick = { lyricSettingsOpen = !lyricSettingsOpen },
-                    modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        painterResource(R.drawable.ic_lyric_adjust),
-                        contentDescription = "歌词调整",
-                        tint = if (lyricSettingsOpen) tokens.primary
-                            else tokens.onBackground,
-                        modifier = Modifier.size(24.dp),
+                // fix258 顶栏右侧：睡眠定时（设定后显剩余
+                // 分钟）+ 详情同款带特效设置图标，点开
+                // 独立设置页；歌词步调不再常驻图标
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SleepTimerButton(
+                        tokens = tokens,
+                        remainingMinutes =
+                            sleepTimerRemainingMinutes,
+                        setMinutes = sleepTimerSetMinutes,
+                        onSleepTimer = onSleepTimer,
+                    )
+                    PlayerSettingIconButton(
+                        tokens = tokens,
+                        state = state,
+                        open = lyricSettingsOpen,
+                        settingIconFxEnabled =
+                            appearance.settingIconFxEnabled,
+                        settingIconFx = appearance.settingIconFx,
+                        settingIconSyncCoverImage =
+                            appearance.settingIconSyncCoverImage,
+                        coverStyle = appearance.coverStyle,
+                        coverFx = appearance.coverFx,
+                        onClick = { lyricSettingsOpen = true },
                     )
                 }
             },
         )
-        // fix77 顶部锚定：首行距标题固定26dp起排，不再 weight
-        // Box 垂直居中；多余高度由下方 Spacer(weight) 吸收，
-        // 落在功能框与控制区之间，控制区钉底
-        Spacer(Modifier.height(26.dp))
+        // fix258 收紧标题-歌词间距26→12dp，腾高给下方
+        // 正常高度可视化，歌词行数不减
+        Spacer(Modifier.height(12.dp))
         // fix99 歌词区弹性+裁切，快捷行与控制行固定底部始终可见
         // fix129 歌词前进/后退调整放右侧竖排，与歌词自上而下
         // 进度方向一致：后退在上、前进在下，歌词区让出右栏
@@ -1207,122 +1449,37 @@ private fun FullscreenLyricPlayer(
                     },
                     modifier = Modifier.fillMaxSize())
             }
-            if (lyricSettingsOpen) LyricOffsetPanel(
-                state, tokens,
-                onAdjust = onLyricOffsetAdjust,
-                onReset = onLyricOffsetReset,
-                onSave = onLyricOffsetSave,
-            )
         }
         LyricFallbackActions(state, tokens, centered = true,
             onOpenLyricSearch, onUploadLyric, fullscreen = true)
-        // fix75 歌词全屏只留歌词+歌词设置+播放快捷：无封面/
-        // 可视化/界面自定义/模式切换；快捷行快退快进+睡眠定时
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = {
-                onSeek((state.positionMs - 10_000).coerceAtLeast(0))
-            }) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_seek_back_10),
-                        contentDescription = "后退10秒",
-                        tint = tokens.onBackground,
-                        modifier = Modifier.size(34.dp))
-                    // fix229 数字 10 在箭头圆圈正中间（参照视频播放器）：
-                    // 去掉顶部内边距，行高与字号一致消除额外行距偏移
-                    Text("10", fontSize = 11.sp, lineHeight = 11.sp,
-                        color = tokens.onBackground)
-                }
-            }
-            // fix203 睡眠定时完整选项与设置页一致：
-            // 15/30/45/60/90 分+取消，当前设定高亮，
-            // 点选即生效并同步设置页显示（同一状态源）
-            Box {
-                var sleepMenuOpen by remember { mutableStateOf(false) }
-                TextButton(onClick = { sleepMenuOpen = true }) {
-                    Icon(painterResource(R.drawable.ic_sleep_alarm),
-                        contentDescription = "睡眠定时",
-                        tint = if (sleepTimerRemainingMinutes != null)
-                            tokens.primary else tokens.onBackground,
-                        modifier = Modifier.size(26.dp))
-                    Text(
-                        sleepTimerRemainingMinutes?.let { " ${it}分" }
-                            ?: "",
-                        color = tokens.primary,
-                    )
-                }
-                DropdownMenu(
-                    expanded = sleepMenuOpen,
-                    onDismissRequest = { sleepMenuOpen = false },
-                ) {
-                    listOf(15, 30, 45, 60, 90).forEach { minutes ->
-                        val selected = sleepTimerSetMinutes == minutes ||
-                            (sleepTimerSetMinutes != null &&
-                                sleepTimerSetMinutes !in
-                                listOf(15, 30, 45, 60, 90) &&
-                                sleepTimerRemainingMinutes == minutes)
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    (if (selected) "✓ " else "") +
-                                        "$minutes 分",
-                                    color = if (selected)
-                                        tokens.primary
-                                    else tokens.onBackground,
-                                )
-                            },
-                            onClick = {
-                                sleepMenuOpen = false
-                                onSleepTimer(minutes)
-                            },
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                (if (sleepTimerRemainingMinutes == null)
-                                    "✓ " else "") + "取消",
-                                color = if (
-                                    sleepTimerRemainingMinutes == null
-                                ) tokens.primary else tokens.onBackground,
-                            )
-                        },
-                        onClick = {
-                            sleepMenuOpen = false
-                            onSleepTimer(null)
-                        },
-                    )
-                }
-            }
-            // fix247 音质移到播放行上一首左侧（与详情五钮一致），
-            // 快捷行不再重复放音质胶囊
-            IconButton(onClick = {
-                val target = state.positionMs + 10_000
-                onSeek(
-                    if (state.durationMs > 0)
-                        target.coerceAtMost(state.durationMs) else target,
-                )
-            }) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_seek_forward_10),
-                        contentDescription = "前进10秒",
-                        tint = tokens.onBackground,
-                        modifier = Modifier.size(34.dp))
-                    // fix229 数字 10 在箭头圆圈正中间（参照视频播放器）：
-                    // 去掉顶部内边距，行高与字号一致消除额外行距偏移
-                    Text("10", fontSize = 11.sp, lineHeight = 11.sp,
-                        color = tokens.onBackground)
-                }
-            }
+        // fix258 删中间 -10/睡眠/+10 行：进度条与详情
+        // 一致新式（模式可选；模式①±10 在进度行不另设
+        // 行，模式②经典式进度行上方恢复一行 ±10 不带
+        // 睡眠，见 PlayerControls classicSeek10Row），
+        // 睡眠上顶栏；
+        // 腾出位置放音频可视化：不用紧凑档压缩，正常
+        // 高度与详情页高度设置一致（visualizerHeightDp，
+        // 默认72dp）；高度从歌词搜索胶囊与最后一句歌词
+        // 之间大间距收紧腾出（歌词区弹性盒上下空档吸收，
+        // 7行歌词行数不减），开关默认跟随音频可视化，
+        // 关则收起歌词区扩高
+        if (appearance.lyricFullscreenVisualizer
+                ?: visualizerEnabled) {
+            PlayerVisualizerOverlay(
+                enabled = true,
+                heightDp = visualizerHeightDp,
+                frameSource = visualizerFrameSource,
+                params = visualizerParams,
+                demoMode = visualizerDemoMode,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         PlayerControls(
             state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
             onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
             controlSettings = playerControlSettings,
             showActions = false,
+            classicSeek10Row = true,
             onCyclePlayOrder = onCyclePlayOrder,
             onAddToPlaylist = onAddToPlaylist,
             playQuality = playQuality,
@@ -2277,7 +2434,9 @@ private fun LyricFallbackActions(
     if (!fullscreen && state.lyricStatus != LyricStatus.NONE &&
         !(state.lyricStatus == LyricStatus.LOADED &&
             state.lyricLines.isEmpty())) return
-    Spacer(Modifier.height(tokens.itemSpacing))
+    // fix258 全屏收紧歌词-搜索胶囊间距，腾高给可视化
+    Spacer(Modifier.height(
+        if (fullscreen) 4.dp else tokens.itemSpacing))
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (centered)
@@ -2775,11 +2934,13 @@ private fun CustomizeOverlay(
     appearance: PlayerAppearanceSettings,
     visualizerEnabled: Boolean,
     visualizerParams: VisualizerParams,
+    visualizerHeightDp: Int,
     controlSettings: PlayerControlSettings,
     onCoverStyleChange: (CoverStyle) -> Unit,
     onCoverFxChange: (CoverFx) -> Unit,
     onLyricEffectChange: (LyricEffect) -> Unit,
-    onVisualizerEffectChange: (VisualizerEffect?) -> Unit,
+    onVisualizerSettingsChange:
+        (com.musicfusion.app.settings.VisualizerSettings) -> Unit,
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit,
     dynamicBackgroundEnabled: Boolean,
     onDynamicBackgroundChange: (Boolean) -> Unit,
@@ -2787,6 +2948,10 @@ private fun CustomizeOverlay(
     coverFollowPlayer: Boolean = true,
     onCoverFollowGlobalChange: (Boolean) -> Unit = {},
     onCoverFollowPlayerChange: (Boolean) -> Unit = {},
+    onSettingIconFxEnabledChange: (Boolean) -> Unit = {},
+    onSettingIconFxChange: (SettingIconFx) -> Unit = {},
+    onSettingIconSyncCoverImageChange: (Boolean) -> Unit = {},
+    onLyricFullscreenVisualizerChange: (Boolean?) -> Unit = {},
     onClose: () -> Unit,
 ) {
     BackHandler { onClose() }
@@ -2808,987 +2973,211 @@ private fun CustomizeOverlay(
                     indication = null,
                 ) {},
         ) {
-            CustomizePanel(
-                tokens, state, appearance, visualizerEnabled,
-                visualizerParams, controlSettings, onCoverStyleChange,
-                onCoverFxChange, onLyricEffectChange, onVisualizerEffectChange,
-                onPlayerControlSettingsChange,
-                dynamicBackgroundEnabled, onDynamicBackgroundChange,
-                coverFollowGlobal, coverFollowPlayer,
-                onCoverFollowGlobalChange, onCoverFollowPlayerChange,
-                onClose,
-            )
+            // fix258 详情面板与设置「播放页外观」同一套编辑器
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(vertical = tokens.itemSpacing),
+                shape = RoundedCornerShape(tokens.cardRadius),
+                colors = CardDefaults.cardColors(
+                    containerColor = tokens.dialogSurface,
+                    contentColor = tokens.onSurface,
+                ),
+                elevation = CardDefaults.cardElevation(
+                    defaultElevation = 8.dp),
+            ) {
+                PlayerAppearanceEditor(
+                    tokens = tokens,
+                    appearance = appearance,
+                    visualizerSettings =
+                        com.musicfusion.app.settings.VisualizerSettings(
+                            enabled = visualizerEnabled,
+                            params = visualizerParams,
+                            heightDp = visualizerHeightDp,
+                        ),
+                    controlSettings = controlSettings,
+                    onCoverStyleChange = onCoverStyleChange,
+                    onCoverFxChange = onCoverFxChange,
+                    onLyricEffectChange = onLyricEffectChange,
+                    onVisualizerSettingsChange =
+                        onVisualizerSettingsChange,
+                    onPlayerControlSettingsChange =
+                        onPlayerControlSettingsChange,
+                    onSettingIconFxEnabledChange =
+                        onSettingIconFxEnabledChange,
+                    onSettingIconFxChange = onSettingIconFxChange,
+                    onSettingIconSyncCoverImageChange =
+                        onSettingIconSyncCoverImageChange,
+                        onLyricFullscreenVisualizerChange =
+                            onLyricFullscreenVisualizerChange,
+                    dynamicBackgroundEnabled =
+                        dynamicBackgroundEnabled ||
+                            state.mvState.mode ==
+                                MvMode.MV_BACKGROUND,
+                    dynamicAvailable = state.title.isNotBlank() ||
+                        state.mvState.mode == MvMode.MV_BACKGROUND,
+                    onDynamicBackgroundChange =
+                        onDynamicBackgroundChange,
+                    coverFollowGlobal = coverFollowGlobal,
+                    coverFollowPlayer = coverFollowPlayer,
+                    onCoverFollowGlobalChange =
+                        onCoverFollowGlobalChange,
+                    onCoverFollowPlayerChange =
+                        onCoverFollowPlayerChange,
+                    title = "可视化特效自定义",
+                    scrollable = true,
+                    onClose = onClose,
+                )
+            }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * fix258 详情同款带特效设置图标：黑胶圆环+可视化图标，
+ * 特效开关/样式/同步封面与详情顶栏同一套，歌词全屏
+ * 顶栏复用（点开独立设置页）。
+ */
 @Composable
-private fun CustomizePanel(
+private fun PlayerSettingIconButton(
     tokens: MusicFusionTokens,
     state: PlayerUiState,
-    appearance: PlayerAppearanceSettings,
-    visualizerEnabled: Boolean,
-    visualizerParams: VisualizerParams,
-    controlSettings: PlayerControlSettings,
-    onCoverStyleChange: (CoverStyle) -> Unit,
-    onCoverFxChange: (CoverFx) -> Unit,
-    onLyricEffectChange: (LyricEffect) -> Unit,
-    onVisualizerEffectChange: (VisualizerEffect?) -> Unit,
-    onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit,
-    dynamicBackgroundEnabled: Boolean = false,
-    onDynamicBackgroundChange: (Boolean) -> Unit = {},
-    coverFollowGlobal: Boolean = true,
-    coverFollowPlayer: Boolean = true,
-    onCoverFollowGlobalChange: (Boolean) -> Unit = {},
-    onCoverFollowPlayerChange: (Boolean) -> Unit = {},
-    onClose: () -> Unit = {},
-) {
-    // fix197 参考 MusicFree 修改版「播放样式」：分类标题+右侧当前值，
-    // 选项卡片带小预览图横排，选中描边+右上角勾，底部恢复默认/完成。
-    // 分类顺序按播放详情页从上到下；点选即时生效，完成=关闭。
-    val dynamicOn = dynamicBackgroundEnabled ||
-        state.mvState.mode == MvMode.MV_BACKGROUND
-    Card(
-        modifier = Modifier.fillMaxWidth()
-            .padding(vertical = tokens.itemSpacing),
-        shape = RoundedCornerShape(tokens.cardRadius),
-        // fix129 弹窗实体色与其他弹窗一致：dialogSurface 实底
-        colors = CardDefaults.cardColors(
-            containerColor = tokens.dialogSurface,
-            contentColor = tokens.onSurface,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth()
-                .heightIn(max = 620.dp)
-                .padding(tokens.cardPadding),
-            verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "可视化特效自定义",
-                    fontSize = tokens.sectionTitleSize,
-                    fontWeight = FontWeight.Bold,
-                )
-                TextButton(onClick = onClose) { Text("关闭") }
-            }
-            Column(
-                modifier = Modifier.fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
-            ) {
-                // 背景（全页背景，页面最上层）
-                CustomizeCategoryHeader(
-                    tokens, "背景", if (dynamicOn) "动态背景开" else "动态背景关",
-                )
-                val dynamicAvailable = state.title.isNotBlank() ||
-                    state.mvState.mode == MvMode.MV_BACKGROUND
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("动态背景", fontSize = tokens.bodySize,
-                            color = if (dynamicAvailable) tokens.onSurface
-                                else tokens.onSurfaceMuted)
-                        Text(
-                            if (dynamicAvailable)
-                                "开启后 MV 作听歌背景静音续播，歌曲出声；" +
-                                    "未加载 MV 时自动搜索候选，选定即生效"
-                            else "先播放一首歌，再开启动态背景",
-                            fontSize = tokens.captionSize,
-                            color = tokens.onSurfaceMuted,
-                        )
-                    }
-                    androidx.compose.material3.Switch(
-                        checked = dynamicOn,
-                        onCheckedChange = onDynamicBackgroundChange,
-                        enabled = dynamicAvailable,
-                    )
-                }
-                // fix250 封面跟随两开关（背景分类内，与设置
-                // 主题卡同状态源）：全局管其他页面，局部只管
-                // 本播放页，独立控制互不影响
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("全局页面跟随封面",
-                            fontSize = tokens.bodySize,
-                            color = tokens.onSurface)
-                        Text(
-                            "发现、我的、设置等页面随封面变色",
-                            fontSize = tokens.captionSize,
-                            color = tokens.onSurfaceMuted,
-                        )
-                    }
-                    Switch(
-                        checked = coverFollowGlobal,
-                        onCheckedChange = onCoverFollowGlobalChange,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("播放页跟随封面",
-                            fontSize = tokens.bodySize,
-                            color = tokens.onSurface)
-                        Text(
-                            "本页背景、歌词与特效随封面配色，" +
-                                "自动高对比",
-                            fontSize = tokens.captionSize,
-                            color = tokens.onSurfaceMuted,
-                        )
-                    }
-                    Switch(
-                        checked = coverFollowPlayer,
-                        onCheckedChange = onCoverFollowPlayerChange,
-                    )
-                }
-                // fix246 面板按页面自上而下：背景/封面样式/
-                // 封面特效/歌词展现特效/音频可视化/进度条
-                CustomizeCategoryHeader(
-                    tokens, "封面样式", appearance.coverStyle.label,
-                )
-                FlowRow(horizontalArrangement =
-                    Arrangement.spacedBy(tokens.chipSpacing)) {
-                    CoverStyle.entries.forEach { style ->
-                        CustomizeOptionCard(
-                            tokens, style.label,
-                            selected = appearance.coverStyle == style,
-                            onClick = { onCoverStyleChange(style) },
-                        ) { CoverStylePreview(tokens, style) }
-                    }
-                }
-                CustomizeCategoryHeader(
-                    tokens, "封面特效", appearance.coverFx.label,
-                )
-                FlowRow(horizontalArrangement =
-                    Arrangement.spacedBy(tokens.chipSpacing)) {
-                    CoverFx.entries.forEach { fx ->
-                        CustomizeOptionCard(
-                            tokens, fx.label,
-                            selected = appearance.coverFx == fx,
-                            onClick = { onCoverFxChange(fx) },
-                        ) { CoverFxPreview(tokens, fx) }
-                    }
-                }
-                // 歌词展现特效
-                CustomizeCategoryHeader(
-                    tokens, "歌词展现特效", appearance.lyricEffect.label,
-                )
-                FlowRow(horizontalArrangement =
-                    Arrangement.spacedBy(tokens.chipSpacing)) {
-                    LyricEffect.entries.forEach { effect ->
-                        CustomizeOptionCard(
-                            tokens, effect.label,
-                            selected = appearance.lyricEffect == effect,
-                            onClick = { onLyricEffectChange(effect) },
-                        ) { LyricEffectPreview(tokens, effect) }
-                    }
-                }
-                // 音频可视化（播放控制条正上方）
-                CustomizeCategoryHeader(
-                    tokens, "音频可视化",
-                    if (!visualizerEnabled) "关闭" else when (visualizerParams.effect) {
-                        VisualizerEffect.BARS -> "频谱柱"
-                        VisualizerEffect.MIRROR_BARS -> "镜像柱"
-                        VisualizerEffect.WAVE -> "波形"
-                        VisualizerEffect.MIRROR_WAVE -> "镜像波形"
-                        VisualizerEffect.CIRCULAR -> "声波圈"
-                        VisualizerEffect.LEGACY_MIRROR_FILL ->
-                            "镜像波形·旧版填充"
-                        VisualizerEffect.LEGACY_BARS -> "频谱柱·旧版方柱"
-                        VisualizerEffect.LEGACY_WAVE_LINE -> "波形线·旧版"
-                    },
-                )
-                // fix225 面板内明示开启开关（与设置页播放可视化
-                // 同一份保存），选特效自动开、关开关即关闭
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        "开启音频可视化",
-                        fontSize = tokens.bodySize,
-                        color = tokens.onBackground,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(
-                        checked = visualizerEnabled,
-                        onCheckedChange = { on ->
-                            onVisualizerEffectChange(
-                                if (on) visualizerParams.effect
-                                else null)
-                        },
-                    )
-                }
-                FlowRow(horizontalArrangement =
-                    Arrangement.spacedBy(tokens.chipSpacing)) {
-                    listOf(
-                        VisualizerEffect.BARS to "频谱柱",
-                        VisualizerEffect.MIRROR_BARS to "镜像柱",
-                        VisualizerEffect.WAVE to "波形",
-            VisualizerEffect.MIRROR_WAVE to "镜像波形",
-                        VisualizerEffect.CIRCULAR to "声波圈",
-                        VisualizerEffect.LEGACY_MIRROR_FILL to
-                            "镜像波形·旧版填充",
-                        VisualizerEffect.LEGACY_BARS to "频谱柱·旧版方柱",
-                        VisualizerEffect.LEGACY_WAVE_LINE to "波形线·旧版",
-                    ).forEach { (effect, label) ->
-                        CustomizeOptionCard(
-                            tokens, label,
-                            selected = visualizerEnabled &&
-                                visualizerParams.effect == effect,
-                            onClick = { onVisualizerEffectChange(effect) },
-                        ) { VisualizerPreview(tokens, effect) }
-                    }
-                    CustomizeOptionCard(
-                        tokens, "关闭",
-                        selected = !visualizerEnabled,
-                        onClick = { onVisualizerEffectChange(null) },
-                    ) { VisualizerPreview(tokens, null) }
-                }
-                // 进度条样式（形状/动态/滑块三子类保留）
-                CustomizeCategoryHeader(
-                    tokens, "进度条样式（形状）",
-                    controlSettings.progressStyle.label,
-                )
-                FlowRow(horizontalArrangement =
-                    Arrangement.spacedBy(tokens.chipSpacing)) {
-                    ProgressStyle.entries.forEach { style ->
-                        CustomizeOptionCard(
-                            tokens, style.label,
-                            selected = controlSettings.progressStyle == style,
-                            onClick = {
-                                onPlayerControlSettingsChange(
-                                    controlSettings.copy(progressStyle = style))
-                            },
-                        ) { ProgressStylePreview(tokens, style) }
-                    }
-                }
-                CustomizeCategoryHeader(
-                    tokens, "进度条样式（动态）",
-                    controlSettings.progressDynamic.label,
-                )
-                FlowRow(horizontalArrangement =
-                    Arrangement.spacedBy(tokens.chipSpacing)) {
-                    ProgressDynamic.entries.forEach { dynamic ->
-                        CustomizeOptionCard(
-                            tokens, dynamic.label,
-                            selected = controlSettings.progressDynamic == dynamic,
-                            onClick = {
-                                onPlayerControlSettingsChange(
-                                    controlSettings.copy(
-                                        progressDynamic = dynamic))
-                            },
-                        ) { ProgressDynamicPreview(tokens, dynamic) }
-                    }
-                }
-                CustomizeCategoryHeader(
-                    tokens, "进度条样式（滑块）",
-                    controlSettings.thumbStyle.label,
-                )
-                FlowRow(horizontalArrangement =
-                    Arrangement.spacedBy(tokens.chipSpacing)) {
-                    ProgressThumbStyle.entries.forEach { thumb ->
-                        CustomizeOptionCard(
-                            tokens, thumb.label,
-                            selected = controlSettings.thumbStyle == thumb,
-                            onClick = {
-                                onPlayerControlSettingsChange(
-                                    controlSettings.copy(thumbStyle = thumb))
-                            },
-                        ) { ProgressThumbPreview(tokens, thumb) }
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        // 恢复本面板全部默认：动态背景关/方形+无特效/
-                        // 逐字扫光/可视化开频谱柱/简洁细线/静止/圆点
-                        if (dynamicOn) onDynamicBackgroundChange(false)
-                        onCoverStyleChange(CoverStyle.SQUARE)
-                        onCoverFxChange(CoverFx.NONE)
-                        onLyricEffectChange(LyricEffect.SWEEP)
-                        onVisualizerEffectChange(VisualizerEffect.BARS)
-                        onPlayerControlSettingsChange(
-                            controlSettings.copy(
-                                progressStyle = ProgressStyle.SLIM,
-                                progressDynamic = ProgressDynamic.STATIC,
-                                thumbStyle = ProgressThumbStyle.DOT,
-                            ),
-                        )
-                    },
-                    modifier = Modifier.weight(1f),
-                ) { Text("恢复默认") }
-                Button(
-                    onClick = onClose,
-                    modifier = Modifier.weight(1f),
-                ) { Text("完成") }
-            }
-        }
-    }
-}
-
-/** fix197 分类标题行：左分类名、右当前值。 */
-@Composable
-private fun CustomizeCategoryHeader(
-    tokens: MusicFusionTokens,
-    title: String,
-    current: String,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, fontSize = tokens.bodySize,
-            fontWeight = FontWeight.Medium, color = tokens.onSurfaceMuted)
-        Text(current, fontSize = tokens.bodySize, color = tokens.onSurface)
-    }
-}
-
-/** fix197 选项卡片：小预览图+名称，选中描边+右上角勾。 */
-@Composable
-private fun CustomizeOptionCard(
-    tokens: MusicFusionTokens,
-    label: String,
-    selected: Boolean,
+    open: Boolean,
+    settingIconFxEnabled: Boolean,
+    settingIconFx: SettingIconFx,
+    settingIconSyncCoverImage: Boolean,
+    coverStyle: CoverStyle,
+    coverFx: CoverFx,
     onClick: () -> Unit,
-    preview: @Composable () -> Unit,
 ) {
-    Column(
-        modifier = Modifier.width(72.dp).clickable { onClick() },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    val content = tokens.onBackground.copy(alpha = tokens.controlAlpha)
+    // fix225 图标边缘加圆形唱片：黑胶圆环+纹路随图标
+    // 同角度转动，唱片标记点位置变化可见
+    ControlIconTipButton(
+        description = "播放界面功能开关",
+        onClick = onClick,
+        tint = if (open) tokens.primary else content,
+        buttonSize = 48.dp,
+        iconSize = 34.dp,
     ) {
-        Box(
-            modifier = Modifier.fillMaxWidth().height(60.dp)
-                .background(tokens.card, RoundedCornerShape(14.dp))
-                .then(
-                    if (selected) Modifier.border(
-                        2.dp, tokens.onSurface, RoundedCornerShape(14.dp),
-                    ) else Modifier,
-                ),
-            contentAlignment = Alignment.Center,
+        SettingIconFxBox(
+            enabled = settingIconFxEnabled,
+            fx = settingIconFx,
+            playing = state.isPlaying,
+            glowColor = tokens.primary,
+            coverStyle = coverStyle,
+            coverFx = coverFx,
         ) {
-            preview()
-            if (selected) {
-                Box(
-                    modifier = Modifier.align(Alignment.TopEnd)
-                        .offset(x = 6.dp, y = (-6).dp)
-                        .size(20.dp)
-                        .background(tokens.onSurface, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Canvas(Modifier.size(12.dp)) {
-                        val w = size.width; val h = size.height
-                        drawLine(tokens.dialogSurface,
-                            Offset(w * 0.18f, h * 0.55f),
-                            Offset(w * 0.42f, h * 0.78f), strokeWidth = 2.5f)
-                        drawLine(tokens.dialogSurface,
-                            Offset(w * 0.42f, h * 0.78f),
-                            Offset(w * 0.84f, h * 0.24f), strokeWidth = 2.5f)
-                    }
-                }
+            Canvas(Modifier.fillMaxSize()) {
+                val r = size.minDimension / 2f
+                drawCircle(
+                    color = if (open) tokens.primary else content,
+                    radius = r - 1f,
+                    style = Stroke(width = 2f),
+                )
+                drawCircle(
+                    color = (if (open) tokens.primary
+                        else content).copy(alpha = 0.45f),
+                    radius = r * 0.72f,
+                    style = Stroke(width = 1.5f),
+                )
+                drawCircle(
+                    color = tokens.primary,
+                    radius = 2.5f,
+                    center = Offset(center.x, center.y - r + 4f),
+                )
             }
+            if (settingIconSyncCoverImage) {
+                CoverImage(
+                    state.coverSource, state.title, 20.dp,
+                    modifier = Modifier.size(20.dp)
+                        .clip(CircleShape),
+                    corner = 10.dp,
+                )
+            }
+            Icon(
+                painterResource(R.drawable.ic_visualizer),
+                contentDescription = "播放界面功能开关",
+                tint = if (open) tokens.primary else content,
+                modifier = Modifier.size(18.dp),
+            )
         }
-        Text(
-            label, fontSize = tokens.captionSize,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) tokens.onSurface else tokens.onSurfaceMuted,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
-/** fix246 封面样式小预览（Compose 形状画，不用 emoji）。 */
+/**
+ * fix258 睡眠定时按钮（歌词全屏顶栏右侧）：码表图标，
+ * 设定后显剩余分钟；选项 15/30/45/60/90+取消，
+ * 当前设定高亮，点选即生效同状态源。
+ */
 @Composable
-private fun CoverStylePreview(tokens: MusicFusionTokens, style: CoverStyle) {
-    Canvas(Modifier.size(44.dp)) {
-        val w = size.width; val h = size.height
-        when (style) {
-            CoverStyle.CIRCLE -> drawCircle(
-                brush = Brush.linearGradient(
-                    listOf(tokens.primary, tokens.secondary)),
-                radius = w * 0.40f, center = center,
+private fun SleepTimerButton(
+    tokens: MusicFusionTokens,
+    remainingMinutes: Int?,
+    setMinutes: Int?,
+    onSleepTimer: (Int?) -> Unit,
+) {
+    Box {
+        var sleepMenuOpen by remember { mutableStateOf(false) }
+        TextButton(
+            onClick = { sleepMenuOpen = true },
+            contentPadding = PaddingValues(horizontal = 6.dp),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_sleep_alarm),
+                contentDescription = "睡眠定时",
+                tint = if (remainingMinutes != null)
+                    tokens.primary else tokens.onBackground,
+                modifier = Modifier.size(26.dp),
             )
-            CoverStyle.VINYL -> {
-                drawCircle(Color(0xFF101116), w * 0.42f, center)
-                drawCircle(tokens.outline, w * 0.42f, center,
-                    style = Stroke(width = 2f))
-                drawCircle(tokens.primary, w * 0.15f, center)
-                drawCircle(Color.White, w * 0.045f, center)
-            }
-            CoverStyle.TURNTABLE -> {
-                // 底座+纹路唱片+长针（预览同本体口径）
-                drawRoundRect(
-                    color = tokens.card,
-                    topLeft = Offset(w * 0.04f, h * 0.04f),
-                    size = androidx.compose.ui.geometry.Size(
-                        w * 0.92f, h * 0.92f),
-                    cornerRadius = androidx.compose.ui.geometry
-                        .CornerRadius(10f, 10f),
-                )
-                drawCircle(Color(0xFF14151B), w * 0.36f, center)
-                for (r in listOf(0.30f, 0.24f, 0.18f)) {
-                    drawCircle(
-                        Color.White.copy(alpha = 0.25f), w * r,
-                        center, style = Stroke(width = 1.5f))
-                }
-                drawCircle(tokens.primary, w * 0.13f, center)
-                // fix248 预览针尖同本体几何：落盘面纹路区
-                val pivot = Offset(
-                    w * TurntableGeometry.PIVOT_X,
-                    h * TurntableGeometry.PIVOT_Y)
-                val (tipFx, tipFy) = TurntableGeometry.tip(
-                    TurntableGeometry.PLAYING_ANGLE)
-                val tip = Offset(w * tipFx, h * tipFy)
-                drawLine(tokens.onSurface, pivot, tip,
-                    strokeWidth = 3.5f,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                drawCircle(tokens.primary, 4f, tip)
-                drawCircle(tokens.onSurfaceMuted, 6f, pivot)
-            }
-            CoverStyle.CD -> {
-                // 银盘+彩虹反光+中心标签+孔（预览同本体口径）
-                drawCircle(
-                    brush = Brush.sweepGradient(
-                        listOf(
-                            Color(0xFFE8ECF2), Color(0xFFF6C6E3),
-                            Color(0xFFB8E6F5), Color(0xFFF9E7A8),
-                            Color(0xFFC9F2D8), Color(0xFFE8ECF2),
-                        ),
-                    ),
-                    radius = w * 0.42f, center = center,
-                )
-                drawCircle(tokens.outline, w * 0.42f, center,
-                    style = Stroke(width = 2f))
-                drawCircle(tokens.primary, w * 0.17f, center)
-                drawCircle(Color.White.copy(alpha = 0.6f),
-                    w * 0.08f, center)
-                drawCircle(tokens.card, w * 0.04f, center)
-            }
-            CoverStyle.CASSETTE -> {
-                // 横式带盒+标签+双轮（预览同本体口径）
-                drawRoundRect(
-                    color = Color(0xFF1B1D24),
-                    topLeft = Offset(w * 0.03f, h * 0.20f),
-                    size = androidx.compose.ui.geometry.Size(
-                        w * 0.94f, h * 0.60f),
-                    cornerRadius = androidx.compose.ui.geometry
-                        .CornerRadius(8f, 8f),
-                )
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        listOf(tokens.primary, tokens.secondary)),
-                    topLeft = Offset(w * 0.10f, h * 0.26f),
-                    size = androidx.compose.ui.geometry.Size(
-                        w * 0.80f, h * 0.22f),
-                    cornerRadius = androidx.compose.ui.geometry
-                        .CornerRadius(6f, 6f),
-                )
-                for (cx in listOf(0.30f, 0.70f)) {
-                    val reel = Offset(w * cx, h * 0.64f)
-                    drawCircle(Color(0xFFF2F3F7), w * 0.11f, reel)
-                    for (i in 0 until 6) {
-                        val angle = i * 3.14159f / 3f
-                        drawLine(
-                            Color(0xFF1B1D24),
-                            Offset(
-                                reel.x + kotlin.math.cos(angle) *
-                                    w * 0.035f,
-                                reel.y + kotlin.math.sin(angle) *
-                                    w * 0.035f),
-                            Offset(
-                                reel.x + kotlin.math.cos(angle) *
-                                    w * 0.095f,
-                                reel.y + kotlin.math.sin(angle) *
-                                    w * 0.095f),
-                            strokeWidth = 3.5f,
-                            cap = androidx.compose.ui.graphics
-                                .StrokeCap.Round,
+            if (remainingMinutes != null) Text(
+                " ${remainingMinutes}分",
+                color = tokens.primary,
+                maxLines = 1, softWrap = false,
+            )
+        }
+        DropdownMenu(
+            expanded = sleepMenuOpen,
+            onDismissRequest = { sleepMenuOpen = false },
+        ) {
+            listOf(15, 30, 45, 60, 90).forEach { minutes ->
+                val selected = setMinutes == minutes ||
+                    (setMinutes != null &&
+                        setMinutes !in listOf(15, 30, 45, 60, 90) &&
+                        remainingMinutes == minutes)
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            (if (selected) "✓ " else "") +
+                                "$minutes 分",
+                            color = if (selected) tokens.primary
+                                else tokens.onBackground,
                         )
-                    }
-                    drawCircle(Color(0xFF1B1D24), w * 0.03f, reel)
-                }
-            }
-            CoverStyle.SQUARE -> drawRoundRect(
-                brush = Brush.linearGradient(
-                    listOf(tokens.primary, tokens.secondary)),
-                topLeft = Offset(w * 0.14f, h * 0.14f),
-                size = androidx.compose.ui.geometry.Size(
-                    w * 0.72f, h * 0.72f),
-                cornerRadius = androidx.compose.ui.geometry
-                    .CornerRadius(10f, 10f),
-            )
-            CoverStyle.FULLSCREEN -> {
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        listOf(tokens.primary, tokens.secondary)),
-                    topLeft = Offset(w * 0.02f, h * 0.02f),
-                    size = androidx.compose.ui.geometry.Size(
-                        w * 0.96f, h * 0.96f),
-                    cornerRadius = androidx.compose.ui.geometry
-                        .CornerRadius(8f, 8f),
-                )
-                drawRoundRect(
-                    color = Color.Black.copy(alpha = 0.45f),
-                    topLeft = Offset(w * 0.02f, h * 0.02f),
-                    size = androidx.compose.ui.geometry.Size(
-                        w * 0.96f, h * 0.96f),
-                    cornerRadius = androidx.compose.ui.geometry
-                        .CornerRadius(8f, 8f),
-                )
-                drawLine(Color.White, Offset(w * 0.25f, h * 0.45f),
-                    Offset(w * 0.75f, h * 0.45f), strokeWidth = 4f,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                drawLine(Color.White.copy(alpha = 0.6f),
-                    Offset(w * 0.32f, h * 0.62f),
-                    Offset(w * 0.68f, h * 0.62f), strokeWidth = 4f,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            }
-            CoverStyle.LYRICS_ONLY -> {
-                for ((y, frac) in listOf(
-                    0.28f to 0.55f, 0.5f to 0.8f, 0.72f to 0.55f)) {
-                    drawLine(
-                        if (y == 0.5f) tokens.primary
-                        else tokens.onSurfaceMuted.copy(alpha = 0.6f),
-                        Offset(w * (0.5f - frac / 2), h * y),
-                        Offset(w * (0.5f + frac / 2), h * y),
-                        strokeWidth = if (y == 0.5f) 6f else 4f,
-                        cap = androidx.compose.ui.graphics
-                            .StrokeCap.Round)
-                }
-            }
-        }
-    }
-}
-
-/** fix246 封面特效小预览。 */
-@Composable
-private fun CoverFxPreview(tokens: MusicFusionTokens, fx: CoverFx) {
-    Canvas(Modifier.size(44.dp)) {
-        val w = size.width; val h = size.height
-        fun body() {
-            drawRoundRect(
-                brush = Brush.linearGradient(
-                    listOf(tokens.primary, tokens.secondary)),
-                topLeft = Offset(w * 0.26f, h * 0.26f),
-                size = androidx.compose.ui.geometry.Size(
-                    w * 0.48f, h * 0.48f),
-                cornerRadius = androidx.compose.ui.geometry
-                    .CornerRadius(8f, 8f),
-            )
-        }
-        when (fx) {
-            CoverFx.NONE -> {
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        listOf(tokens.primary, tokens.secondary)),
-                    topLeft = Offset(w * 0.14f, h * 0.14f),
-                    size = androidx.compose.ui.geometry.Size(
-                        w * 0.72f, h * 0.72f),
-                    cornerRadius = androidx.compose.ui.geometry
-                        .CornerRadius(10f, 10f),
+                    },
+                    onClick = {
+                        sleepMenuOpen = false
+                        onSleepTimer(minutes)
+                    },
                 )
             }
-            CoverFx.GLOW -> {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(tokens.primary.copy(alpha = 0.9f),
-                            tokens.secondary.copy(alpha = 0.45f),
-                            Color.Transparent)),
-                    radius = w * 0.5f, center = center,
-                )
-                body()
-            }
-            CoverFx.RIPPLE, CoverFx.SPEAKER -> {
-                for (r in listOf(0.46f, 0.38f)) {
-                    drawCircle(
-                        tokens.primary.copy(
-                            alpha = if (r > 0.4f) 0.35f else 0.65f),
-                        w * r, center, style = Stroke(width = 2.5f))
-                }
-                body()
-            }
-            CoverFx.SPECTRUM -> {
-                for (i in 0 until 24) {
-                    val angle = i * 6.28318f / 24f
-                    val len = w * (0.05f + 0.07f *
-                        kotlin.math.abs(kotlin.math.sin(i * 1.3f)))
-                    val inner = w * 0.34f
-                    drawLine(
-                        tokens.primary,
-                        Offset(center.x + kotlin.math.cos(angle) *
-                            inner,
-                            center.y + kotlin.math.sin(angle) *
-                                inner),
-                        Offset(center.x + kotlin.math.cos(angle) *
-                            (inner + len),
-                            center.y + kotlin.math.sin(angle) *
-                                (inner + len)),
-                        strokeWidth = 3f,
-                        cap = androidx.compose.ui.graphics
-                            .StrokeCap.Round)
-                }
-                body()
-            }
-            CoverFx.PARTICLES -> {
-                for (i in 0 until 14) {
-                    val seed = (i * 2654435761L % 1000) / 1000f
-                    val angle = seed * 6.28318f
-                    val radius = w * (0.38f + seed * 0.10f)
-                    drawCircle(
-                        tokens.primary.copy(alpha = 0.4f + seed * 0.5f),
-                        radius = 2f + seed * 3f,
-                        center = Offset(
-                            center.x + kotlin.math.cos(angle) * radius,
-                            center.y + kotlin.math.sin(angle) * radius),
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        (if (remainingMinutes == null) "✓ " else "") +
+                            "取消",
+                        color = if (remainingMinutes == null)
+                            tokens.primary else tokens.onBackground,
                     )
-                }
-                body()
-            }
-            CoverFx.WAVE -> {
-                body()
-                // 三层波浪压下缘+白沫线（预览同本体口径）
-                for ((baseY, alpha, phaseOff) in listOf(
-                    Triple(0.74f, 0.45f, 0f),
-                    Triple(0.82f, 0.60f, 2.1f),
-                    Triple(0.90f, 0.80f, 4.2f))) {
-                    val path = androidx.compose.ui.graphics.Path()
-                    val foam = androidx.compose.ui.graphics.Path()
-                    for (i in 0..32) {
-                        val x = w * i / 32f
-                        val y = h * baseY + kotlin.math.sin(
-                            i / 32f * 6.28318f * 2f + phaseOff) *
-                            h * 0.035f
-                        if (i == 0) {
-                            path.moveTo(x, y); foam.moveTo(x, y)
-                        } else {
-                            path.lineTo(x, y); foam.lineTo(x, y)
-                        }
-                    }
-                    path.lineTo(w, h); path.lineTo(0f, h)
-                    path.close()
-                    drawPath(
-                        path, tokens.primary.copy(alpha = alpha))
-                    drawPath(
-                        foam, Color.White.copy(alpha = 0.65f),
-                        style = Stroke(width = 2f))
-                }
-            }
+                },
+                onClick = {
+                    sleepMenuOpen = false
+                    onSleepTimer(null)
+                },
+            )
         }
     }
 }
 
-/** fix197 歌词特效小预览：三行横线示意当前行效果。 */
-@Composable
-private fun LyricEffectPreview(tokens: MusicFusionTokens, effect: LyricEffect) {
-    Canvas(Modifier.size(width = 52.dp, height = 44.dp)) {
-        val w = size.width; val h = size.height
-        fun line(y: Float, frac: Float, color: Color, thick: Float) {
-            drawLine(color, Offset(w * (0.5f - frac / 2), y),
-                Offset(w * (0.5f + frac / 2), y),
-                strokeWidth = thick,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        }
-        line(h * 0.22f, 0.55f, tokens.onSurfaceMuted.copy(alpha = 0.5f), 5f)
-        line(h * 0.78f, 0.55f, tokens.onSurfaceMuted.copy(alpha = 0.5f), 5f)
-        when (effect) {
-            LyricEffect.SWEEP -> {
-                line(h * 0.5f, 0.8f, tokens.onSurfaceMuted.copy(alpha = 0.4f), 7f)
-                drawLine(tokens.primary, Offset(w * 0.1f, h * 0.5f),
-                    Offset(w * 0.55f, h * 0.5f), strokeWidth = 7f,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            }
-            LyricEffect.LINE -> line(h * 0.5f, 0.8f, tokens.primary, 7f)
-            LyricEffect.FOCUS -> line(h * 0.5f, 0.95f, tokens.primary, 11f)
-            LyricEffect.GLOW -> {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(tokens.primary.copy(alpha = 0.55f),
-                            Color.Transparent)),
-                    radius = w * 0.42f, center = center,
-                )
-                line(h * 0.5f, 0.8f, tokens.primary, 7f)
-            }
-            LyricEffect.BOUNCE -> {
-                for (i in 0..4) {
-                    val x = w * (0.18f + i * 0.16f)
-                    val y = h * (0.5f - listOf(0f, 0.12f, 0.2f, 0.12f, 0f)[i])
-                    drawCircle(tokens.primary, 5f, Offset(x, y))
-                }
-            }
-            LyricEffect.PLAIN -> line(h * 0.5f, 0.8f, tokens.onSurface, 6f)
-        }
-    }
-}
-
-/** fix197 音频可视化小预览。 */
-@Composable
-private fun VisualizerPreview(
-    tokens: MusicFusionTokens,
-    effect: VisualizerEffect?,
-) {
-    Canvas(Modifier.size(width = 52.dp, height = 44.dp)) {
-        val w = size.width; val h = size.height
-        when (effect) {
-            VisualizerEffect.BARS -> {
-                val heights = listOf(0.35f, 0.7f, 1f, 0.55f, 0.85f, 0.45f)
-                heights.forEachIndexed { i, frac ->
-                    val x = w * (0.14f + i * 0.145f)
-                    drawLine(tokens.primary, Offset(x, h * 0.85f),
-                        Offset(x, h * (0.85f - frac * 0.65f)),
-                        strokeWidth = 6f,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                }
-            }
-            VisualizerEffect.MIRROR_BARS -> {
-                // fix198 镜像柱预览：上下镜像的频谱柱（与绘制层同义）
-                val heights = listOf(0.35f, 0.7f, 1f, 0.55f, 0.85f, 0.45f)
-                heights.forEachIndexed { i, frac ->
-                    val x = w * (0.14f + i * 0.145f)
-                    drawLine(tokens.primary, Offset(x, h * 0.5f),
-                        Offset(x, h * (0.5f - frac * 0.38f)),
-                        strokeWidth = 6f,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                    drawLine(tokens.primary.copy(alpha = 0.55f),
-                        Offset(x, h * 0.5f),
-                        Offset(x, h * (0.5f + frac * 0.38f)),
-                        strokeWidth = 6f,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                }
-            }
-            VisualizerEffect.WAVE -> {
-                val path = androidx.compose.ui.graphics.Path()
-                for (i in 0..40) {
-                    val x = w * i / 40f
-                    val y = h * 0.5f +
-                        kotlin.math.sin(i / 40f * 6.28f * 1.5f) * h * 0.28f
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                drawPath(path, tokens.primary, style = Stroke(width = 4f))
-            }
-            VisualizerEffect.MIRROR_WAVE -> {
-                // fix208 镜像波形预览：上下对称竖线渐变
-                val heights = listOf(0.3f, 0.65f, 1f, 0.5f, 0.85f, 0.4f, 0.7f)
-                heights.forEachIndexed { i, frac ->
-                    val x = w * (0.1f + i * 0.13f)
-                    drawLine(tokens.primary, Offset(x, h * (0.5f - frac * 0.4f)),
-                        Offset(x, h * (0.5f + frac * 0.4f)),
-                        strokeWidth = 5f,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                }
-            }
-            VisualizerEffect.CIRCULAR -> {
-                drawCircle(tokens.primary, w * 0.3f, center,
-                    style = Stroke(width = 4f))
-                for (i in 0..7) {
-                    val a = i * 6.283f / 8f
-                    drawCircle(tokens.primary, 3.5f, Offset(
-                        center.x + kotlin.math.cos(a) * w * 0.42f,
-                        center.y + kotlin.math.sin(a) * w * 0.42f))
-                }
-            }
-            VisualizerEffect.LEGACY_MIRROR_FILL -> {
-                val path = androidx.compose.ui.graphics.Path()
-                val hs = listOf(0.2f, 0.6f, 1f, 0.45f, 0.8f, 0.3f)
-                hs.forEachIndexed { i, frac ->
-                    val x = w * (0.08f + i * 0.17f)
-                    if (i == 0) path.moveTo(x, h * (0.5f - frac * 0.4f))
-                    else path.lineTo(x, h * (0.5f - frac * 0.4f))
-                }
-                for (i in hs.indices.reversed()) {
-                    path.lineTo(w * (0.08f + i * 0.17f),
-                        h * (0.5f + hs[i] * 0.4f))
-                }
-                path.close()
-                drawPath(path, tokens.primary)
-            }
-            VisualizerEffect.LEGACY_BARS -> {
-                val heights = listOf(0.35f, 0.7f, 1f, 0.55f, 0.85f, 0.45f)
-                heights.forEachIndexed { i, frac ->
-                    drawRect(tokens.primary,
-                        topLeft = Offset(w * (0.12f + i * 0.145f),
-                            h * (0.85f - frac * 0.65f)),
-                        size = androidx.compose.ui.geometry.Size(
-                            7f, h * frac * 0.65f))
-                }
-            }
-            VisualizerEffect.LEGACY_WAVE_LINE -> {
-                val path = androidx.compose.ui.graphics.Path()
-                for (i in 0..40) {
-                    val x = w * i / 40f
-                    val y = h * 0.5f +
-                        kotlin.math.sin(i / 40f * 6.28f * 2f) * h * 0.3f
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                drawPath(path, tokens.primary, style = Stroke(width = 3f))
-            }
-            null -> drawLine(
-                tokens.onSurfaceMuted.copy(alpha = 0.5f),
-                Offset(w * 0.15f, h * 0.5f), Offset(w * 0.85f, h * 0.5f),
-                strokeWidth = 4f,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        }
-    }
-}
-
-/** fix197 进度条形状小预览。 */
-@Composable
-private fun ProgressStylePreview(
-    tokens: MusicFusionTokens,
-    style: ProgressStyle,
-) {
-    Canvas(Modifier.size(width = 52.dp, height = 44.dp)) {
-        val w = size.width; val h = size.height; val y = h * 0.5f
-        val track = tokens.onSurfaceMuted.copy(alpha = 0.35f)
-        when (style) {
-            ProgressStyle.SLIM -> {
-                drawLine(track, Offset(w * 0.08f, y), Offset(w * 0.92f, y),
-                    strokeWidth = 4f,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                drawLine(tokens.primary, Offset(w * 0.08f, y),
-                    Offset(w * 0.6f, y), strokeWidth = 4f,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                drawCircle(tokens.primary, 6f, Offset(w * 0.6f, y))
-            }
-            ProgressStyle.THICK -> {
-                drawLine(track, Offset(w * 0.1f, y), Offset(w * 0.9f, y),
-                    strokeWidth = 14f,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                drawLine(tokens.primary, Offset(w * 0.1f, y),
-                    Offset(w * 0.6f, y), strokeWidth = 14f,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            }
-            ProgressStyle.WAVE -> {
-                val path = androidx.compose.ui.graphics.Path()
-                for (i in 0..40) {
-                    val x = w * (0.08f + 0.84f * i / 40f)
-                    val yy = y + kotlin.math.sin(i / 40f * 6.28f * 2f) * h * 0.16f
-                    if (i == 0) path.moveTo(x, yy) else path.lineTo(x, yy)
-                }
-                drawPath(path, tokens.primary, style = Stroke(width = 5f))
-            }
-            ProgressStyle.SEGMENT -> {
-                for (i in 0..5) {
-                    val x = w * (0.1f + i * 0.15f)
-                    drawLine(
-                        if (i < 4) tokens.primary else track,
-                        Offset(x, y - h * 0.14f), Offset(x, y + h * 0.14f),
-                        strokeWidth = 6f,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                }
-            }
-            ProgressStyle.CAPSULE -> {
-                drawRoundRect(track, Offset(w * 0.06f, y - 11f),
-                    androidx.compose.ui.geometry.Size(w * 0.88f, 22f),
-                    androidx.compose.ui.geometry.CornerRadius(11f, 11f))
-                drawRoundRect(tokens.primary, Offset(w * 0.06f, y - 11f),
-                    androidx.compose.ui.geometry.Size(w * 0.55f, 22f),
-                    androidx.compose.ui.geometry.CornerRadius(11f, 11f))
-            }
-        }
-    }
-}
-
-/** fix197 进度条动态小预览。 */
-@Composable
-private fun ProgressDynamicPreview(
-    tokens: MusicFusionTokens,
-    dynamic: ProgressDynamic,
-) {
-    Canvas(Modifier.size(width = 52.dp, height = 44.dp)) {
-        val w = size.width; val h = size.height; val y = h * 0.5f
-        val track = tokens.onSurfaceMuted.copy(alpha = 0.35f)
-        drawLine(track, Offset(w * 0.08f, y), Offset(w * 0.92f, y),
-            strokeWidth = 6f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        when (dynamic) {
-            ProgressDynamic.STATIC -> drawLine(
-                tokens.primary, Offset(w * 0.08f, y), Offset(w * 0.6f, y),
-                strokeWidth = 6f,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            ProgressDynamic.FLOW -> drawLine(
-                brush = Brush.horizontalGradient(
-                    listOf(tokens.primary, tokens.secondary, tokens.primary)),
-                start = Offset(w * 0.08f, y), end = Offset(w * 0.75f, y),
-                strokeWidth = 6f,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            ProgressDynamic.BREATH -> {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(tokens.primary.copy(alpha = 0.6f),
-                            Color.Transparent)),
-                    radius = w * 0.3f, center = Offset(w * 0.6f, y))
-                drawLine(tokens.primary, Offset(w * 0.08f, y),
-                    Offset(w * 0.6f, y), strokeWidth = 6f,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            }
-            ProgressDynamic.BEAT -> {
-                drawLine(tokens.primary, Offset(w * 0.08f, y),
-                    Offset(w * 0.6f, y), strokeWidth = 6f,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                listOf(0.14f, 0.24f, 0.34f).forEachIndexed { i, r ->
-                    drawCircle(tokens.primary.copy(alpha = 0.7f - i * 0.2f),
-                        w * r, Offset(w * 0.6f, y), style = Stroke(width = 3f))
-                }
-            }
-        }
-        drawCircle(tokens.primary, 6f, Offset(w * 0.6f, y))
-    }
-}
-
-/** fix197 进度滑块小预览。 */
-@Composable
-private fun ProgressThumbPreview(
-    tokens: MusicFusionTokens,
-    thumb: ProgressThumbStyle,
-) {
-    Canvas(Modifier.size(width = 52.dp, height = 44.dp)) {
-        val w = size.width; val h = size.height; val y = h * 0.5f
-        drawLine(tokens.onSurfaceMuted.copy(alpha = 0.35f),
-            Offset(w * 0.08f, y), Offset(w * 0.92f, y), strokeWidth = 5f,
-            cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        drawLine(tokens.primary, Offset(w * 0.08f, y),
-            Offset(w * 0.58f, y), strokeWidth = 5f,
-            cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        when (thumb) {
-            ProgressThumbStyle.DOT ->
-                drawCircle(tokens.primary, 6f, Offset(w * 0.58f, y))
-            ProgressThumbStyle.LARGE ->
-                drawCircle(tokens.primary, 12f, Offset(w * 0.58f, y))
-            ProgressThumbStyle.RING -> {
-                drawCircle(tokens.dialogSurface, 11f, Offset(w * 0.58f, y))
-                drawCircle(tokens.primary, 11f, Offset(w * 0.58f, y),
-                    style = Stroke(width = 4f))
-            }
-            ProgressThumbStyle.HIDDEN -> Unit
-        }
-    }
-}
-
-/** 顶栏：返回图标 + 模式切换（听歌|MV|K歌，两风格共用）。
- *  fix94 MV 详情页共用；无 MV 来源时 MV 标签置灰（点按仍开候选
- *  弹层给出原因，不进空白页）。 */
+/** 顶栏：返回图标 + 模式切换（听歌|MV|K歌，两风格共用）。 */
 @Composable
 internal fun PlayerTopBar(
     tokens: MusicFusionTokens,
@@ -3802,26 +3191,19 @@ internal fun PlayerTopBar(
     customizeOpen: Boolean = false,
     /** fix147 MV详情外层已预留状态栏时关闭，避免双重安全区挤压顶栏。 */
     applyStatusBarsPadding: Boolean = true,
+    /** fix258 设置图标特效开关+样式（关=固定不动）。 */
+    settingIconFxEnabled: Boolean = true,
+    settingIconFx: SettingIconFx = SettingIconFx.ROTATE,
+    /** 同步封面特效联动用的当前封面样式/特效。 */
+    coverStyle: CoverStyle = CoverStyle.SQUARE,
+    coverFx: CoverFx = CoverFx.NONE,
+    /** fix258 图标中心同步当前封面小图（默认关）。 */
+    settingIconSyncCoverImage: Boolean = false,
 ) {
     val content = tokens.onBackground.copy(alpha = tokens.controlAlpha)
-    // fix222 可视化按钮动态：图标设计不变，播放中随黑胶封面
-    // 同方向同速度转动（黑胶 9 秒一圈），暂停冻结在当前角度
-    // 不跳回 0；只动此按钮，其余功能冻结不改。
-    var customizeRotation by remember { mutableStateOf(0f) }
-    LaunchedEffect(state.isPlaying) {
-        if (!state.isPlaying) return@LaunchedEffect
-        var lastFrame = -1L
-        while (true) {
-            withFrameMillis { frame ->
-                if (lastFrame >= 0) {
-                    customizeRotation =
-                        (customizeRotation +
-                            (frame - lastFrame) * 360f / 9000f) % 360f
-                }
-                lastFrame = frame
-            }
-        }
-    }
+    // fix222/fix258 可视化按钮动态：开关开启时按所选特效
+    // 动（旋转 9 秒一圈同黑胶/呼吸光晕/脉冲缩放/摇摆），
+    // 暂停冻结，关开关固定不动；图标设计不变。
     val currentMode = when (state.mvState.mode) {
         MvMode.AUDIO -> PlayMode.MUSIC
         else -> PlayMode.MV
@@ -3881,50 +3263,18 @@ internal fun PlayerTopBar(
         }
         // fix75 可视化按钮在顶部「K歌」标签最右侧，点开
         // 「可视化特效自定义」面板（藏封面/歌词特效/进度条）
-        if (showCustomize) ControlIconTipButton(
-            description = "播放界面功能开关",
+        if (showCustomize) PlayerSettingIconButton(
+            tokens = tokens,
+            state = state,
+            open = customizeOpen,
+            settingIconFxEnabled = settingIconFxEnabled,
+            settingIconFx = settingIconFx,
+            settingIconSyncCoverImage =
+                settingIconSyncCoverImage,
+            coverStyle = coverStyle,
+            coverFx = coverFx,
             onClick = onToggleCustomize,
-            tint = if (customizeOpen) tokens.primary else content,
-            buttonSize = 48.dp,
-            iconSize = 34.dp,
-        ) {
-            // fix225 图标边缘加圆形唱片：黑胶圆环+纹路随图标
-            // 同角度转动，一眼看出是唱片在转；图标本体不变
-            Box(
-                modifier = Modifier.size(34.dp)
-                    .graphicsLayer { rotationZ = customizeRotation },
-                contentAlignment = Alignment.Center,
-            ) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val r = size.minDimension / 2f
-                    drawCircle(
-                        color = if (customizeOpen) tokens.primary
-                            else content,
-                        radius = r - 1f,
-                        style = Stroke(width = 2f),
-                    )
-                    drawCircle(
-                        color = (if (customizeOpen) tokens.primary
-                            else content).copy(alpha = 0.45f),
-                        radius = r * 0.72f,
-                        style = Stroke(width = 1.5f),
-                    )
-                    // 唱片标记点：转动时位置变化可见
-                    drawCircle(
-                        color = tokens.primary,
-                        radius = 2.5f,
-                        center = Offset(center.x, center.y - r + 4f),
-                    )
-                }
-                Icon(
-                    painterResource(R.drawable.ic_visualizer),
-                    contentDescription = "播放界面功能开关",
-                    tint = if (customizeOpen) tokens.primary
-                        else content,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        } else {
+        ) else {
             Spacer(Modifier.size(48.dp))
         }
     }
@@ -4612,6 +3962,11 @@ private fun PlayerControls(
         (com.musicfusion.app.plugin.QualityTier) -> Unit = {},
     playbackSpeed: Float = 1f,
     onPlaybackSpeedChange: (Float) -> Unit = {},
+    /** fix258 歌词全屏专属：模式②经典式进度行无 ±10，
+     * 进度行上方恢复一行 ±10 按钮（不带睡眠，睡眠在
+     * 顶栏）；模式①进度行已有 ±10，此行不显不重复。
+     * 详情/舞台不传，经典式保持无 ±10。 */
+    classicSeek10Row: Boolean = false,
 ) {
     val content = tokens.onBackground.copy(alpha = tokens.controlAlpha)
     val accentColor = accent ?: tokens.primary
@@ -4692,17 +4047,72 @@ private fun PlayerControls(
                 fontSize = tokens.bodySize, color = mutedColor,
             )
         }
-        // fix75 计时与进度条合并一行：当前时间左端、总时长右端，
-        // 不再单独占一行，给歌词腾空间（详情/歌词全屏共用）
-        Row(
-            modifier = Modifier.fillMaxWidth(),
+        // fix258 模式②经典式歌词全屏：进度行上方恢复
+        // 一行 ±10 按钮（左右两端，不带睡眠）；模式①
+        // 进度行已有 ±10 不显此行。点按提示与进度行
+        // 同口径（3 秒「后退10秒/前进10秒」）
+        if (classicSeek10Row &&
+            controlSettings.progressRowMode ==
+                ProgressRowMode.CLASSIC_TIME_SIDES) Row(
+            modifier = Modifier.fillMaxWidth().height(40.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-        if (controlSettings.showTimeLabels) Text(
-            formatMs(dragMs?.toLong() ?: state.positionMs),
-            fontSize = tokens.captionSize, color = mutedColor,
-            // fix245 计时数字与进度条间距缩短，整行不变
-            modifier = Modifier.padding(end = 2.dp),
+            Seek10Button(
+                back = true,
+                enabled = state.durationMs > 0,
+                tint = content,
+                style = controlSettings.seek10DisplayStyle,
+                onClick = {
+                    showControlHint("seekBack", "后退10秒")
+                    onSeek(seekByMs(
+                        dragMs?.toLong() ?: state.positionMs,
+                        state.durationMs, -10_000L))
+                },
+            )
+            Seek10Button(
+                back = false,
+                enabled = state.durationMs > 0,
+                tint = content,
+                style = controlSettings.seek10DisplayStyle,
+                onClick = {
+                    showControlHint("seekForward", "前进10秒")
+                    onSeek(seekByMs(
+                        dragMs?.toLong() ?: state.positionMs,
+                        state.durationMs, 10_000L))
+                },
+            )
+        }
+        // fix258 第8子项：进度行左右计时数字换成 -10s/+10s
+        // 按钮，计时小字移进度条下方左右对齐起止；行高
+        // 压紧 40dp（旧 Slider 触控高约 48dp），计时行
+        // 14dp+间距 2dp，整组 56dp 对旧 52dp，歌词/
+        // 可视化块净缩约 4dp，爱心行与播放行锚定不动
+        // （详情/歌词全屏共用 PlayerControls 一处）。
+        Row(
+            modifier = Modifier.fillMaxWidth().height(40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+        // fix258 模式②经典式：左右计时数字（无 ±10s 按钮）
+        if (controlSettings.progressRowMode ==
+            ProgressRowMode.CLASSIC_TIME_SIDES) {
+            if (controlSettings.showTimeLabels) Text(
+                formatMs(dragMs?.toLong() ?: state.positionMs),
+                fontSize = tokens.captionSize, color = mutedColor,
+                modifier = Modifier.padding(end = 2.dp),
+                maxLines = 1, softWrap = false,
+            )
+        } else Seek10Button(
+            back = true,
+            enabled = state.durationMs > 0,
+            tint = content,
+            style = controlSettings.seek10DisplayStyle,
+            onClick = {
+                showControlHint("seekBack", "后退10秒")
+                onSeek(seekByMs(
+                    dragMs?.toLong() ?: state.positionMs,
+                    state.durationMs, -10_000L))
+            },
         )
         Box(modifier = Modifier.weight(1f)) {
         if (state.durationMs > 0) {
@@ -4851,22 +4261,63 @@ private fun PlayerControls(
                         }
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(40.dp),
             )
         } else {
-            LinearProgressIndicator(
-                progress = { 0f },
-                color = accentColor,
-                trackColor = mutedColor.copy(alpha = 0.28f),
-                modifier = Modifier.fillMaxWidth(),
+            Box(
+                modifier = Modifier.fillMaxWidth().height(40.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                LinearProgressIndicator(
+                    progress = { 0f },
+                    color = accentColor,
+                    trackColor = mutedColor.copy(alpha = 0.28f),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        }
+        if (controlSettings.progressRowMode ==
+            ProgressRowMode.CLASSIC_TIME_SIDES) {
+            if (controlSettings.showTimeLabels) Text(
+                formatMs(state.durationMs),
+                fontSize = tokens.captionSize, color = mutedColor,
+                modifier = Modifier.padding(start = 2.dp),
+                maxLines = 1, softWrap = false,
             )
-        }
-        }
-        if (controlSettings.showTimeLabels) Text(
-            formatMs(state.durationMs),
-            fontSize = tokens.captionSize, color = mutedColor,
-            modifier = Modifier.padding(start = 2.dp),
+        } else Seek10Button(
+            back = false,
+            enabled = state.durationMs > 0,
+            tint = content,
+            style = controlSettings.seek10DisplayStyle,
+            onClick = {
+                showControlHint("seekForward", "前进10秒")
+                onSeek(seekByMs(
+                    dragMs?.toLong() ?: state.positionMs,
+                    state.durationMs, 10_000L))
+            },
         )
+        }
+        // fix258 计时小字在进度条下方，左右内缩按钮宽
+        // 44dp 与进度起止对齐；关时间标签则整行不占高
+        if (controlSettings.showTimeLabels &&
+            controlSettings.progressRowMode ==
+                ProgressRowMode.SEEK10_TIME_BELOW) Row(
+            modifier = Modifier.fillMaxWidth().height(14.dp)
+                .padding(horizontal = 44.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                formatMs(dragMs?.toLong() ?: state.positionMs),
+                fontSize = tokens.captionSize, color = mutedColor,
+                lineHeight = 14.sp, maxLines = 1,
+            )
+            Text(
+                formatMs(state.durationMs),
+                fontSize = tokens.captionSize, color = mutedColor,
+                lineHeight = 14.sp, maxLines = 1,
+            )
         }
         // fix131 进度条与收藏行间距=收藏行与播放行间距
         // （同为 controlRowGap）；提示改浮层上移叠在进度条
@@ -4876,7 +4327,12 @@ private fun PlayerControls(
         // fix192 提示改全区浮层锚定按钮正上方（见列尾
         // ControlHintOverlay）；旧 4dp 高盒+offset 浮层被
         // 裁剪只剩深色横线压波形，根治移除。
-        Spacer(Modifier.height(controlRowGap))
+        // fix258 有计时行时间距收 2dp（高度账见进度行注释）
+        Spacer(Modifier.height(
+            if (controlSettings.showTimeLabels &&
+                controlSettings.progressRowMode ==
+                    ProgressRowMode.SEEK10_TIME_BELOW) 2.dp
+            else controlRowGap))
         // fix176 收藏/歌单/顺序/下载/队列只留图标去常驻文字，
         // 点按统一 3 秒功能说明提示（播放方式提示含切换后模式，
         // 图标形态+强调色辨当前模式）。原 fix82 纯图标行（原型位置：播放行
@@ -5104,6 +4560,60 @@ private fun PlayerControls(
     )
     }
 }
+
+/**
+ * fix258 前进/后退10秒图标按钮：歌词全屏同款圆箭头+10
+ * （ic_seek_back_10/ic_seek_forward_10，图标 34dp、数字
+ * 10 居圆圈正中 11sp），详情进度行与歌词全屏同图标
+ * 同尺寸；按钮占位 44×40dp 适配进度行高。
+ */
+@Composable
+private fun Seek10Button(
+    back: Boolean,
+    enabled: Boolean,
+    tint: Color,
+    onClick: () -> Unit,
+    style: Seek10DisplayStyle = Seek10DisplayStyle.CIRCLE_ICON,
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.width(44.dp).height(40.dp),
+    ) {
+        if (style == Seek10DisplayStyle.TEXT_10S) {
+            Text(
+                if (back) "-10s" else "+10s",
+                fontSize = 13.sp, lineHeight = 13.sp,
+                fontWeight = FontWeight.Medium, color = tint,
+                maxLines = 1, softWrap = false,
+            )
+            return@IconButton
+        }
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painterResource(
+                    if (back) R.drawable.ic_seek_back_10
+                    else R.drawable.ic_seek_forward_10),
+                contentDescription =
+                    if (back) "后退10秒" else "前进10秒",
+                tint = tint,
+                modifier = Modifier.size(34.dp),
+            )
+            Text(
+                "10", fontSize = 11.sp, lineHeight = 11.sp,
+                color = tint,
+            )
+        }
+    }
+}
+
+/** fix258 ±10s seek 目标：边界钳制 0/总时长（纯函数单测）。 */
+internal fun seekByMs(
+    positionMs: Long,
+    durationMs: Long,
+    deltaMs: Long,
+): Long = (positionMs + deltaMs)
+    .coerceIn(0L, durationMs.coerceAtLeast(0L))
 
 private fun formatMs(ms: Long): String {
     val totalSeconds = (ms / 1000).coerceAtLeast(0)

@@ -152,7 +152,7 @@ check("搜索态可返回发现态", discover.includes("onClearSearch") &&
   discoverVm.includes("fun clearSearch()") &&
   discoverVm.includes("searchJob?.cancel()") &&
   nav.includes("container.discoverViewModel.clearSearch()"));
-check("删空关键词回发现且清残留提示",
+check("一页三态删空关键词回历史不清类型且清残留提示",
   discoverVm.includes("if (keyword.isBlank())") &&
   discoverVm.includes("searchMessage = null"));
 check("在线音乐插件子分类全量分页", discover.includes('"在线音乐"') &&
@@ -186,17 +186,17 @@ check("在线音乐小字灰色紧跟标题", discover.includes('"在线音乐",
 check("全部每插件一个代表榜", discoverVm.includes("cs.firstOrNull()"));
 check("单平台六个封顶加查看全部", discover.includes("rotatedCharts.take(6)") &&
   discover.includes("查看全部榜单") && discover.includes("AllChartsPage("));
-check("搜索结果单独页加分页", discover.includes("SearchResultsPage(") &&
+check("搜索一页三态结果区加分页", discover.includes("SearchResultsContent(") &&
   discover.includes("加载更多结果") && discoverVm.includes("onLoadMoreSearch"));
 check("榜单大卡色块封面印戳", discover.includes("card.chartTitle.take(2)") &&
   discover.includes("SourceStampCard("));
 check("fix42删插件子分类chips行", !discover.includes("items(state.sourceNames)") &&
   discover.includes("DiscoverScopeChips(state, onScopeChange)"));
-check("fix43搜索结果全屏覆盖页眉", discover.includes(
-  "搜索结果全屏单独页（fix43）") &&
-  discover.indexOf("if (state.searchPageOpen && state.detail == null)") >
+check("fix258搜索一页三态全屏覆盖页眉", discover.includes(
+  "搜索一页三态（用户 2026-12-31 拍板合并）") &&
+  discover.indexOf("if (searchOpen && state.detail == null)") >
     discover.indexOf("PageHeader(") &&
-  (discover.match(/SearchResultsPage\(/g) || []).length === 2);
+  (discover.match(/SearchPage\(/g) || []).length === 2);
 check("fix45插件加载中不误报无插件", discover.includes("pluginsLoading") &&
   discover.includes("正在加载插件") &&
   discover.includes("!state.pluginsLoading && state.sourceNames.isEmpty()") &&
@@ -215,7 +215,7 @@ check("fix46详情全屏覆盖页眉", discover.includes(
   discover.indexOf("state.detail?.let") >
     discover.indexOf("PageHeader(") &&
   discover.indexOf("state.detail?.let") <
-    discover.indexOf("if (state.searchPageOpen && state.detail == null)") &&
+    discover.indexOf("if (searchOpen && state.detail == null)") &&
   detail.includes("全屏单独页渲染（fix46"));
 check("fix46全部榜单全屏", discover.includes(
   "全部榜单全屏单独页（fix46）") &&

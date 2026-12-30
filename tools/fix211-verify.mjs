@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.77"') &&
-  read("android/app/build.gradle.kts").includes("?: 577000"), "version 0.5.33/548000");
-ok(read("server/src/version.ts").includes('"0.5.77"') &&
-  read("server/src/version.ts").includes('"fix257"'), "期望服务器 v0.5.33/fix213");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.78"') &&
+  read("android/app/build.gradle.kts").includes("?: 578000"), "version 0.5.33/548000");
+ok(read("server/src/version.ts").includes('"0.5.78"') &&
+  read("server/src/version.ts").includes('"fix258"'), "期望服务器 v0.5.33/fix213");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
 ok(vm.includes("fun refreshDiscover()") && vm.includes("onlineCaches.clear()") &&
   vm.includes("loadOnlineSection(forceRefresh = true)"), "下拉刷新绕缓存重拉");
@@ -22,7 +22,7 @@ ok(vl.includes("LEGACY_MIRROR_FILL") && vl.includes("LEGACY_BARS") &&
 const vv = read("android/app/src/main/java/com/musicfusion/app/ui/VisualizerView.kt");
 ok(vv.includes("drawLegacyMirrorFill") && vv.includes("drawLegacyBars") &&
   vv.includes("drawLegacyWaveLine"), "旧版三样式真实绘制");
-const ps = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
+const ps = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt")+read("android/app/src/main/java/com/musicfusion/app/ui/PlayerAppearanceEditor.kt");
 ok(ps.includes("镜像波形·旧版填充") && ps.includes("频谱柱·旧版方柱") &&
   ps.includes("波形线·旧版"), "面板旧版样式可选");
 const ms = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");

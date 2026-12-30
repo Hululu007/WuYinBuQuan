@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -151,7 +152,20 @@ data class MusicFusionTokens(
     val pitchChartHeight: Dp,
     val candidateListMaxHeight: Dp,
     val queueListMaxHeight: Dp,
-)
+) {
+    /**
+     * fix258 歌曲卡底色：与页面背景形成色差。深色/取色
+     * 背景下比底色亮一档（向前景混 14%），浅色下向白
+     * 提亮；全主题与全自动跟随封面都保色差。
+     */
+    val songCardBackground: Color
+        get() = if (isDark) lerp(background, onBackground, 0.14f)
+            else lerp(card.compositeOver(background), Color.White, 0.4f)
+
+    /** fix258 歌曲卡描边：前景色 38%，同设置卡口径。 */
+    val songCardBorderColor: Color
+        get() = onSurface.copy(alpha = 0.38f)
+}
 
 /** 经典：浅色、高密度、小圆角。 */
 val ClassicTokens = MusicFusionTokens(
@@ -756,6 +770,13 @@ data class ThemeSettings(
     val coverFollowGlobal: Boolean = true,
     /** fix250 封面取色跟随播放详情局部页面，默认开，与全局独立。 */
     val coverFollowPlayer: Boolean = true,
+    /** fix258 切换主题生效范围：默认成套搭配，可切只换颜色。 */
+    val themeApplyScope:
+        com.musicfusion.app.settings.ThemeApplyScope =
+        com.musicfusion.app.settings.ThemeApplyScope.FULL,
+    /** fix258 我的主题整套快照（保存为我的主题存整套）。 */
+    val myThemeBundle:
+        com.musicfusion.app.settings.ThemeBundleSnapshot? = null,
 )
 
 /**
@@ -798,9 +819,17 @@ class ThemeStore(
             dao.get(KEY_COVER_FOLLOW_GLOBAL) != "false"
         val coverFollowPlayer =
             dao.get(KEY_COVER_FOLLOW_PLAYER) != "false"
+        val themeApplyScope =
+            com.musicfusion.app.settings.ThemeApplyScope.entries
+                .firstOrNull { it.name == dao.get(KEY_APPLY_SCOPE) }
+                ?: com.musicfusion.app.settings.ThemeApplyScope.FULL
+        val myThemeBundle =
+            com.musicfusion.app.settings.ThemeBundleSnapshot
+                .decode(dao.get(KEY_MY_THEME_BUNDLE))
         if (!userChanged) _state.value = ThemeSettings(
             themeStyle, playerStyle, themeMode, customAccent,
-            coverFollowGlobal, coverFollowPlayer)
+            coverFollowGlobal, coverFollowPlayer,
+            themeApplyScope, myThemeBundle)
     }
 
     fun setThemeStyle(style: ThemeStyle) {
@@ -856,7 +885,36 @@ class ThemeStore(
         }
     }
 
+    /** fix258 切换主题生效范围（成套搭配/只换颜色）。 */
+    fun setThemeApplyScope(
+        applyScope: com.musicfusion.app.settings.ThemeApplyScope,
+    ) {
+        userChanged = true
+        _state.update { it.copy(themeApplyScope = applyScope) }
+        scope.launch {
+            runCatching {
+                dao.put(AppSettingRow(KEY_APPLY_SCOPE, applyScope.name))
+            }
+        }
+    }
+
+    /** fix258 保存为我的主题：整套快照落盘。 */
+    fun setMyThemeBundle(
+        bundle: com.musicfusion.app.settings.ThemeBundleSnapshot?,
+    ) {
+        userChanged = true
+        _state.update { it.copy(myThemeBundle = bundle) }
+        scope.launch {
+            runCatching {
+                dao.put(AppSettingRow(
+                    KEY_MY_THEME_BUNDLE, bundle?.encode() ?: ""))
+            }
+        }
+    }
+
     companion object {
+        const val KEY_APPLY_SCOPE = "theme.apply_scope"
+        const val KEY_MY_THEME_BUNDLE = "theme.my_bundle"
         const val KEY_THEME_STYLE = "theme.style"
         const val KEY_PLAYER_STYLE = "theme.player_style"
         const val KEY_THEME_MODE = "theme.mode"

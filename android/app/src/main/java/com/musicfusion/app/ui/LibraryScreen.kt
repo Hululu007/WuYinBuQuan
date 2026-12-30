@@ -284,7 +284,7 @@ fun LibraryScreen(
         TransientNotice(state.message)
         TabRow(
             selectedTabIndex = pagerState.currentPage,
-            containerColor = tokens.card, // fix47 半透明卡色圆角条，不再纯深底
+            containerColor = tokens.songCardBackground, // fix47 半透明卡色圆角条，不再纯深底
             contentColor = tokens.primary,
         ) {
             LibraryTab.entries.forEachIndexed { index, tab ->
@@ -1070,9 +1070,9 @@ private fun NasHintCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(tokens.cardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = tokens.card, contentColor = tokens.onSurface,
+            containerColor = tokens.songCardBackground, contentColor = tokens.onSurface,
         ),
-    ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
         Column(
             modifier = Modifier.padding(tokens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
@@ -1234,9 +1234,9 @@ private fun PlaylistCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(tokens.cardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = tokens.card, contentColor = tokens.onSurface,
+            containerColor = tokens.songCardBackground, contentColor = tokens.onSurface,
         ),
-    ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
         Column(modifier = Modifier.padding(tokens.cardPadding)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1288,9 +1288,9 @@ private fun DownloadCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(tokens.cardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = tokens.card, contentColor = tokens.onSurface,
+            containerColor = tokens.songCardBackground, contentColor = tokens.onSurface,
         ),
-    ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
         Column(
             modifier = Modifier.padding(tokens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
@@ -1465,9 +1465,9 @@ private fun TrackRow(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(tokens.cardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = tokens.card, contentColor = tokens.onSurface,
+            containerColor = tokens.songCardBackground, contentColor = tokens.onSurface,
         ),
-    ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
         Box(Modifier.fillMaxWidth()) {
             // 歌曲列表行印戳水印（fix37）：-12° 最底层不遮内容
             SourceStampRowWatermark(stampLabel)
@@ -1642,9 +1642,9 @@ private fun JellyfinItemRow(
         modifier = Modifier.fillMaxWidth().clickable { onClick() },
         shape = RoundedCornerShape(tokens.cardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = tokens.card, contentColor = tokens.onSurface,
+            containerColor = tokens.songCardBackground, contentColor = tokens.onSurface,
         ),
-    ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
         Box(Modifier.fillMaxWidth()) {
             SourceStampRowWatermark(stampLabel)
             Column(modifier = Modifier.padding(tokens.cardPadding)) {
@@ -1682,9 +1682,9 @@ private fun JellyfinSongRow(
         modifier = Modifier.fillMaxWidth().clickable { onPlay() },
         shape = RoundedCornerShape(tokens.cardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = tokens.card, contentColor = tokens.onSurface,
+            containerColor = tokens.songCardBackground, contentColor = tokens.onSurface,
         ),
-    ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
         Box(Modifier.fillMaxWidth()) {
             SourceStampRowWatermark(stampLabel)
             Column(modifier = Modifier.padding(tokens.cardPadding)) {

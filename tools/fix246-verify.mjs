@@ -5,14 +5,14 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.77"') && b.includes('?: 577000'), 'version 0.5.71');
-ok(s.includes('"0.5.77"') && s.includes('"fix257"'), 'server fix248');
+ok(b.includes('?: "0.5.78"') && b.includes('?: 578000'), 'version 0.5.71');
+ok(s.includes('"0.5.78"') && s.includes('"fix258"'), 'server fix248');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 45') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 35, 107)'),
+ok(mile.includes('TOTAL_DONE = 46') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 36, 107)'),
    'counts 38/175 28/107');
 
-const player = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
+const player = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt') + r('android/app/src/main/java/com/musicfusion/app/ui/PlayerAppearanceEditor.kt');
 // 1 歌词全屏从这句播
 ok(player.includes('▶ 从这句播') && player.includes('onPlayFromLine'),
    'play from line button');
@@ -98,15 +98,15 @@ for (const t of ['client_download_records', 'localListCount',
   ok(idx.includes(t), 'server ' + t);
 }
 const mine = r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');
-ok(mine.includes('立即同步全部') && mine.includes('"封面样式') &&
-   mine.includes('"封面特效"'), 'mine sync label + cover editors');
+ok(mine.includes('立即同步全部') && mine.includes('PlayerAppearanceEditor('),
+   'mine sync label + cover editors');
 const nav = r('android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt');
 ok(nav.includes('同步全部完成') && nav.includes('breakdown.playlists'),
    'sync result breakdown');
 
 // 阻断小修四项
-ok(store.includes('persist(bindingKey(style, "cover"), "")') &&
-   store.includes('newKeysWritten'),
+// fix258 绑定只读迁移，newKeysWritten 防旧绑定复活
+ok(store.includes('newKeysWritten'),
    'unbind clears legacy cover key, no migration resurrection');
 ok(sync.includes('!it.id.startsWith("sync:")') &&
    sync.includes('downloadRecordTombstones') &&
@@ -131,7 +131,7 @@ ok(player.includes('实际音质纯文本（不可点') &&
    player.includes('播放行五钮') &&
    player.includes('prefix = ""') &&
    player.includes('actualFirst = false') &&
-   player.includes('快捷行不再重复放音质胶囊'),
+   player.includes('删中间 -10/睡眠/+10 行'),
    'top actual quality plain, selector capsule in controls');
 const titleBlock = player.slice(player.indexOf('private fun PlayerTitleBlock'),
   player.indexOf('private fun FullscreenLyricPlayer'));

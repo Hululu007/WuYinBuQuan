@@ -25,8 +25,9 @@ check("点击提示3秒消失", player.includes("controlHint") &&
   player.includes("CONTROL_HINT_DELAY_MS = 3_000L"));
 check("可视化设置持久化", store.includes('"visualizer.effect"') &&
   store.includes('"visualizer.height_dp"') && store.includes("setParams"));
-check("设置页可视化编辑器", mine.includes("播放可视化") &&
-  mine.includes("VisualizerSettingsEditor") && mine.includes("显示峰值刻度"));
+// fix258 可视化并入播放页外观共用编辑器
+check("设置页可视化编辑器", mine.includes("播放页外观") &&
+  mine.includes("PlayerAppearanceEditor("));
 check("播放页用自定制参数", nav.includes("visualizerSettings.params") &&
   player.includes("visualizerHeightDp") && player.includes("visualizerEnabled"));
 check("自定义主题保存", theme.includes('"theme.custom_accent"') &&
@@ -34,8 +35,8 @@ check("自定义主题保存", theme.includes('"theme.custom_accent"') &&
   mine.includes("CustomAccentRow"));
 check("在线收藏物化", player.length > 0);
 check("封面居中", player.includes("contentAlignment = Alignment.Center"));
-check("进度条定制保存", mine.includes('"播放控制"') &&
-  mine.includes("ProgressStyle") && player.includes("ProgressStyle.WAVE") &&
+check("进度条定制保存", mine.includes('"播放页外观"') &&
+  player.includes("ProgressStyle.WAVE") &&
   player.includes("ProgressThumbStyle.RING"));
 check("收起改返回图标", existsSync(join(root,
   "android/app/src/main/res/drawable/ic_player_back.xml")) &&

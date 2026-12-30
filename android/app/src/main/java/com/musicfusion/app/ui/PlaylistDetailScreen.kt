@@ -61,7 +61,7 @@ fun PlaylistDetailScreen(
     val tokens = LocalMusicFusionTokens.current
     val cardShape = RoundedCornerShape(tokens.cardRadius)
     val cardColors = CardDefaults.cardColors(
-        containerColor = tokens.card, contentColor = tokens.onSurface,
+        containerColor = tokens.songCardBackground, contentColor = tokens.onSurface,
     )
     var showRename by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
@@ -129,7 +129,7 @@ fun PlaylistDetailScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
-            ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
                 Box(Modifier.fillMaxWidth()) {
                     // fix170 歌单详情补来源印戳（右端对齐分色）
                     SourceStampRowWatermark(

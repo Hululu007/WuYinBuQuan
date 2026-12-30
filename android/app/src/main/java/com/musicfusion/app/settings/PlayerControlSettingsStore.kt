@@ -24,6 +24,18 @@ enum class ProgressDynamic(val label: String) {
     STATIC("静止"), FLOW("流光流动"), BREATH("呼吸光晕"), BEAT("节拍脉动"),
 }
 
+/** fix258 进度行显示模式：新默认 ±10s+计时在下 / 经典计时在左右。 */
+enum class ProgressRowMode(val label: String) {
+    SEEK10_TIME_BELOW("±10秒按钮+计时在下"),
+    CLASSIC_TIME_SIDES("计时在左右经典式"),
+}
+
+/** fix258 进度条前进/后退显示方式：默认带圈图标缩小版。 */
+enum class Seek10DisplayStyle(val label: String) {
+    CIRCLE_ICON("带圈图标"),
+    TEXT_10S("±10s文字"),
+}
+
 /** 进度滑块样式。 */
 enum class ProgressThumbStyle(val label: String) {
     DOT("圆点"), LARGE("大圆"), RING("圆环"), HIDDEN("隐藏"),
@@ -39,6 +51,10 @@ data class PlayerControlSettings(
     val thumbStyle: ProgressThumbStyle = ProgressThumbStyle.DOT,
     val showTimeLabels: Boolean = true,
     val controlHintEnabled: Boolean = true,
+    val progressRowMode: ProgressRowMode =
+        ProgressRowMode.SEEK10_TIME_BELOW,
+    val seek10DisplayStyle: Seek10DisplayStyle =
+        Seek10DisplayStyle.CIRCLE_ICON,
 )
 
 class PlayerControlSettingsStore(
@@ -70,6 +86,13 @@ class PlayerControlSettingsStore(
             } ?: ProgressThumbStyle.DOT,
             showTimeLabels = dao.get(KEY_TIME) != "false",
             controlHintEnabled = dao.get(KEY_HINT) != "false",
+            progressRowMode = ProgressRowMode.entries.firstOrNull {
+                it.name == dao.get(KEY_ROW_MODE)
+            } ?: ProgressRowMode.SEEK10_TIME_BELOW,
+            seek10DisplayStyle =
+                Seek10DisplayStyle.entries.firstOrNull {
+                    it.name == dao.get(KEY_SEEK10_STYLE)
+                } ?: Seek10DisplayStyle.CIRCLE_ICON,
         )
         if (!userChanged) _state.value = loaded
     }
@@ -82,6 +105,8 @@ class PlayerControlSettingsStore(
         persist(KEY_THUMB, settings.thumbStyle.name)
         persist(KEY_TIME, settings.showTimeLabels.toString())
         persist(KEY_HINT, settings.controlHintEnabled.toString())
+        persist(KEY_ROW_MODE, settings.progressRowMode.name)
+        persist(KEY_SEEK10_STYLE, settings.seek10DisplayStyle.name)
     }
 
     private fun persist(key: String, value: String) {
@@ -94,5 +119,7 @@ class PlayerControlSettingsStore(
         const val KEY_THUMB = "player.progress_thumb"
         const val KEY_TIME = "player.show_time_labels"
         const val KEY_HINT = "player.control_hint"
+        const val KEY_ROW_MODE = "player.progress_row_mode"
+        const val KEY_SEEK10_STYLE = "player.seek10_display_style"
     }
 }

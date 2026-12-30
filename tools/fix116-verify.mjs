@@ -12,7 +12,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.77"') && gradle.includes("?: 577000"),
+ok(gradle.includes('?: "0.5.78"') && gradle.includes("?: 578000"),
   "version 0.5.6/548000");
 const wizard = read(
   "android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt");
@@ -73,7 +73,7 @@ ok(nav.includes("localBundleLauncher.launch") &&
   "复用现有 launchers + NAS/插件设置指路");
 ok(nav.includes("discoverSourceSettingsStore::set") &&
    nav.includes("deviceConnectionSettingsStore::set") &&
-   nav.includes("applyThemeWithBinding"),
+   nav.includes("applyThemeBundle"),
   "复用现有 stores，不新建配置存储");
 const mine = read(
   "android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt");

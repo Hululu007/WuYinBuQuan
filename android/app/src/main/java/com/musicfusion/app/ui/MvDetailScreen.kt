@@ -1260,7 +1260,12 @@ private fun MvManualLyricRow(
 private fun MvMoreCard(candidate: MvCandidateUi, onClick: () -> Unit) {
     val tokens = LocalMusicFusionTokens.current
     Column(
-        modifier = Modifier.width(148.dp).clickable { onClick() },
+        modifier = Modifier.width(148.dp)
+            .background(tokens.songCardBackground,
+                RoundedCornerShape(12.dp))
+            .border(1.dp, tokens.songCardBorderColor,
+                RoundedCornerShape(12.dp))
+            .clickable { onClick() }.padding(6.dp),
     ) {
         Box {
             CoverImage(
@@ -1297,8 +1302,12 @@ private fun MvRelatedRow(candidate: MvCandidateUi, onClick: () -> Unit) {
     val tokens = LocalMusicFusionTokens.current
     Row(
         modifier = Modifier.fillMaxWidth()
+            .background(tokens.songCardBackground,
+                RoundedCornerShape(12.dp))
+            .border(1.dp, tokens.songCardBorderColor,
+                RoundedCornerShape(12.dp))
             .clickable { onClick() }
-            .padding(vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoverImage(

@@ -265,6 +265,7 @@ object SearchSuggestLogic {
         history: List<String>, keyword: String,
         customWords: List<String> = emptyList(),
         limit: Int = 10,
+        includeHot: Boolean = true,
     ): List<String> {
         val kw = keyword.trim()
         fun match(words: List<String>) =
@@ -272,11 +273,74 @@ object SearchSuggestLogic {
                 it.contains(kw, ignoreCase = true) ||
                     isSubsequence(kw, it)
             }
-        // fix257小修 顺序：历史 > NAS自定义专题词 > 热门词
+        // fix258 独立搜索页联想只含历史+快速搜索歌名歌手，
+        // 不含新歌/热门分类词（includeHot=false）
         return (match(history) + match(customWords) +
-            match(HOT_WORDS)).distinct()
-            .filter { it != kw }.take(limit)
+            if (includeHot) match(HOT_WORDS) else emptyList())
+            .distinct().filter { it != kw }.take(limit)
     }
+
+    /**
+     * fix258 发现页搜索栏下一行：NAS 专题推荐/新歌/热门
+     * 横滑保持现状，只去掉「热门·热门」类重复前缀，
+     * 胶囊留后面的词；历史不在这一行（移独立搜索页）。
+     */
+    fun discoverRowWords(
+        customWords: List<String>,
+    ): List<String> {
+        fun clean(word: String): String {
+            var w = word.trim()
+            for (prefix in listOf("专题·", "热门·", "历史·")) {
+                if (w.startsWith(prefix)) {
+                    w = w.removePrefix(prefix).trim()
+                }
+            }
+            return w
+        }
+        return (customWords.map(::clean) + HOT_WORDS)
+            .filter { it.isNotEmpty() }.distinct()
+    }
+
+    /**
+     * fix258 独立搜索页快速搜索：从推荐/热门类内容里挑
+     * 部分歌名、歌手供快速搜索，分类词本身不进历史区。
+     */
+    fun quickPicks(candidates: List<String>, limit: Int = 12):
+        List<String> = candidates.map { it.trim() }
+            .filter { !isCategoryWord(it) }
+            .distinct().take(limit)
+    /**
+     * fix258小修 分类词判定：新歌/热门等 HOT_WORDS、NAS
+     * 自定义推荐词，及带「热门·/专题·/历史·」前缀的存量
+     * 条目，都不进历史记录（发现一行点词搜索也不记录）。
+     */
+    fun isCategoryWord(
+        word: String, customWords: List<String> = emptyList(),
+    ): Boolean {
+        val w = word.trim()
+        if (w.isEmpty()) return true
+        val prefixes = listOf("热门·", "专题·", "历史·")
+        if (prefixes.any { w.startsWith(it) }) return true
+        val custom = customWords.map { c ->
+            var x = c.trim()
+            for (prefix in prefixes) {
+                if (x.startsWith(prefix)) {
+                    x = x.removePrefix(prefix).trim()
+                }
+            }
+            x
+        }
+        return w in HOT_WORDS || w in custom
+    }
+
+    /** fix258小修 存量历史过滤分类词（加载/显示同口径）。 */
+    fun sanitizeHistory(
+        history: List<String>,
+        customWords: List<String> = emptyList(),
+    ): List<String> = history.map { it.trim() }
+        .filter { !isCategoryWord(it, customWords) }
+        .distinct().take(20)
+
     /** fix257小修 单删一条搜索历史。 */
     fun remove(history: List<String>, word: String): List<String> =
         history.filter { it != word }
@@ -288,79 +352,380 @@ object SearchSuggestLogic {
         }
         return i == needle.length && needle.isNotEmpty()
     }
-    fun record(history: List<String>, keyword: String): List<String> {
+    fun record(
+        history: List<String>, keyword: String,
+        customWords: List<String> = emptyList(),
+    ): List<String> {
         val kw = keyword.trim()
-        if (kw.isEmpty()) return history
-        return (listOf(kw) + history.filter { it != kw }).take(20)
+        val clean = sanitizeHistory(history, customWords)
+        if (kw.isEmpty() || isCategoryWord(kw, customWords)) {
+            return clean
+        }
+        return (listOf(kw) + clean.filter { it != kw }).take(20)
     }
 }
 
-/** fix257 推荐词胶囊行：历史在前、NAS专题、热门补位，横滑。
- *  fix257小修 历史胶囊带×单删，末尾「清空历史」。 */
-@androidx.compose.runtime.Composable
-private fun SearchSuggestRow(
+/** fix258 发现页推荐一行：NAS 专题/新歌/热门横滑，
+ *  无重复前缀，点词直接搜；历史移独立搜索页。 */
+@Composable
+private fun DiscoverRecommendRow(
     state: DiscoverUiState, onPick: (String) -> Unit,
-    onDeleteHistory: (String) -> Unit = {},
-    onClearHistory: () -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
-    val words = SearchSuggestLogic.suggest(
-        state.searchHistory, state.keyword,
+    val words = SearchSuggestLogic.discoverRowWords(
         state.customSuggestWords)
-    if (words.isEmpty() && state.searchHistory.isEmpty()) return
+    if (words.isEmpty()) return
     LazyRow(
         horizontalArrangement =
             Arrangement.spacedBy(tokens.chipSpacing),
         modifier = Modifier.padding(top = tokens.chipSpacing),
     ) {
         items(words) { word ->
-            val isHistory = word in state.searchHistory
-            val prefix = when {
-                isHistory -> "历史·"
-                word in state.customSuggestWords -> "专题·"
-                else -> "热门·"
+            FilterChip(
+                selected = false,
+                onClick = { onPick(word) },
+                label = {
+                    Text(word,
+                        fontSize = tokens.captionSize,
+                        maxLines = 1, softWrap = false)
+                },
+            )
+        }
+    }
+}
+
+/**
+ * fix258小修 搜索类型行（单曲/专辑/作者/歌单/MV）：
+ * 独立搜索页与结果页同布局，都在搜索框上一行，
+ * 五等分全显、选中态实底高亮，名称固定不拼计数。
+ */
+@Composable
+private fun SearchTypeRow(
+    selected: SearchResultTab,
+    onSelect: (SearchResultTab) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Row(
+        horizontalArrangement =
+            Arrangement.spacedBy(tokens.chipSpacing),
+        modifier = Modifier.fillMaxWidth()
+            .padding(top = tokens.itemSpacing),
+    ) {
+        SearchResultTab.entries.forEach { entry ->
+            FilterChip(
+                modifier = Modifier.weight(1f),
+                selected = selected == entry,
+                onClick = { onSelect(entry) },
+                colors = androidx.compose.material3
+                    .FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = tokens.primary,
+                        selectedLabelColor = tokens.onPrimary,
+                    ),
+                label = {
+                    Text(
+                        entry.label,
+                        fontSize = tokens.captionSize,
+                        fontWeight = if (selected == entry)
+                            FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1, softWrap = false,
+                        textAlign = androidx.compose.ui
+                            .text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+            )
+        }
+    }
+}
+
+/**
+ * fix258小修 搜索一页三态（用户 2026-12-31 拍板合并）：
+ * 类型行固定在搜索框上一行，类型选中态全程同一份
+ * （VM searchTab）；空词态历史记录+快速搜索，输词态
+ * 模糊联想，提交/点词/语音后同页下方五页签结果
+ * （范围行在搜索框下）；返回键结果态→历史态→发现页；
+ * 改词重搜不跳页。历史只放真正搜过的词，快速搜索放
+ * MV 推荐/最近/收藏挑出的歌名歌手，不放分类词本身。
+ */
+private enum class SearchPageMode { HISTORY, SUGGEST, RESULTS }
+
+@Composable
+private fun SearchPage(
+    state: DiscoverUiState,
+    mode: SearchPageMode,
+    onBack: () -> Unit,
+    onKeywordChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onDeleteHistory: (String) -> Unit,
+    onClearHistory: () -> Unit,
+    onNasStatusClick: () -> Unit = {},
+    onScopeChange: (DiscoverScope) -> Unit = {},
+    onSearchPluginFilterChange: (String?) -> Unit = {},
+    onSearchTabChange: (SearchResultTab) -> Unit = {},
+    onOpenSearchAlbum: (SearchAlbumCardUi) -> Unit = {},
+    onOpenSearchArtist: (SearchArtistCardUi) -> Unit = {},
+    onOpenSearchPlaylist: (Int) -> Unit = {},
+    onPlaySearchMv: (Int) -> Unit = {},
+    onToggleSource: (String) -> Unit = {},
+    onLoadMore: () -> Unit = {},
+    onPlay: (MergedTrackUi, Int) -> Unit = { _, _ -> },
+    onPlayMv: (MergedTrackUi, Int) -> Unit = { _, _ -> },
+    onKaraoke: (MergedTrackUi) -> Unit = {},
+    onPerform: (MergedTrackUi) -> Unit = {},
+    onDownload: (MergedTrackUi, DownloadTarget) -> Unit =
+        { _, _ -> },
+    onEnqueue: (MergedTrackUi) -> Unit = {},
+    onFavorite: (MergedTrackUi) -> Unit = {},
+    onAddToPlaylist: (MergedTrackUi) -> Unit = {},
+    miniPlayerVisible: Boolean = false,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    androidx.activity.compose.BackHandler { onBack() }
+    val focusRequester = remember {
+        androidx.compose.ui.focus.FocusRequester()
+    }
+    val initialMode = remember { mode }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (initialMode != SearchPageMode.RESULTS) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .themeGlowBackground(tokens)
+            .padding(
+                start = tokens.screenPadding,
+                top = tokens.screenPadding,
+                end = tokens.screenPadding,
+            ),
+    ) {
+        GreetingNasRow(state.nasState, onNasStatusClick)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) {
+                Text("‹ 返回", fontSize = tokens.bodySize)
             }
-            if (isHistory) {
-                androidx.compose.material3.InputChip(
-                    selected = false,
-                    onClick = { onPick(word) },
-                    label = {
-                        Text(prefix + word,
-                            fontSize = tokens.captionSize,
-                            maxLines = 1, softWrap = false)
+            Text(
+                if (mode == SearchPageMode.RESULTS)
+                    "「${state.keyword.trim()}」搜索结果"
+                else "搜索",
+                fontSize = tokens.sectionTitleSize,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.onBackground, maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        // 类型行固定搜索框上一行，三态共用同一选中态
+        SearchTypeRow(state.searchTab, onSearchTabChange)
+        OutlinedTextField(
+            value = state.keyword,
+            onValueChange = onKeywordChange,
+            placeholder = { Text("搜索歌曲、歌手、歌单") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+                .padding(top = tokens.itemSpacing)
+                .androidx.compose.ui.focus.focusRequester(
+                    focusRequester),
+            keyboardOptions =
+                androidx.compose.foundation.text.KeyboardOptions(
+                    imeAction =
+                        androidx.compose.ui.text.input.ImeAction.Search,
+                ),
+            keyboardActions =
+                androidx.compose.foundation.text.KeyboardActions(
+                    onSearch = {
+                        if (state.keyword.isNotBlank()) onSearch()
                     },
-                    trailingIcon = {
-                        Text("×",
-                            fontSize = tokens.captionSize,
-                            color = tokens.onSurfaceMuted,
-                            modifier = Modifier.clickable {
-                                onDeleteHistory(word)
-                            })
-                    },
+                ),
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (state.keyword.isNotEmpty()) {
+                        TextButton(onClick = { onKeywordChange("") }) {
+                            Text("×", fontSize = 20.sp,
+                                color = tokens.onSurfaceMuted)
+                        }
+                    }
+                    VoiceSearchButton(prompt = "说出歌名或歌手") { text ->
+                        onKeywordChange(text); onSearch()
+                    }
+                    TextButton(onClick = {
+                        if (state.keyword.isNotBlank()) onSearch()
+                    }) { Text("搜索") }
+                }
+            },
+        )
+        if (mode == SearchPageMode.RESULTS) {
+            SearchResultsContent(
+                state = state,
+                onScopeChange = onScopeChange,
+                onSearchPluginFilterChange =
+                    onSearchPluginFilterChange,
+                onOpenSearchAlbum = onOpenSearchAlbum,
+                onOpenSearchArtist = onOpenSearchArtist,
+                onOpenSearchPlaylist = onOpenSearchPlaylist,
+                onPlaySearchMv = onPlaySearchMv,
+                onToggleSource = onToggleSource,
+                onLoadMore = onLoadMore,
+                onPlay = onPlay,
+                onPlayMv = onPlayMv,
+                onKaraoke = onKaraoke,
+                onPerform = onPerform,
+                onDownload = onDownload,
+                onEnqueue = onEnqueue,
+                onFavorite = onFavorite,
+                onAddToPlaylist = onAddToPlaylist,
+                miniPlayerVisible = miniPlayerVisible,
+            )
+        } else {
+            SearchHistoryContent(
+                state = state,
+                mode = mode,
+                onKeywordChange = onKeywordChange,
+                onSearch = onSearch,
+                onDeleteHistory = onDeleteHistory,
+                onClearHistory = onClearHistory,
+            )
+        }
+    }
+}
+
+/** 一页三态之历史/联想区：空词历史+快速，输词联想。 */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SearchHistoryContent(
+    state: DiscoverUiState,
+    mode: SearchPageMode,
+    onKeywordChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onDeleteHistory: (String) -> Unit,
+    onClearHistory: () -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    // fix258小修 存量历史显示过滤分类词（含热门·前缀）
+    val history = SearchSuggestLogic.sanitizeHistory(
+        state.searchHistory, state.customSuggestWords)
+    val quickPicks = SearchSuggestLogic.quickPicks(
+        state.mvRecommendations.flatMap {
+            listOf(it.title, it.artistText)
+        } + state.recentTracks.map { it.title } +
+            state.favoriteTracks.map { it.title },
+    )
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .padding(top = tokens.itemSpacing)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement =
+            Arrangement.spacedBy(tokens.itemSpacing),
+    ) {
+        if (mode == SearchPageMode.SUGGEST) {
+            val suggestions = SearchSuggestLogic.suggest(
+                history, state.keyword, quickPicks,
+                includeHot = false,
+            )
+            if (suggestions.isNotEmpty()) {
+                Text(
+                    "联想",
+                    fontSize = tokens.bodySize,
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.onSurfaceMuted,
+                )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(tokens.chipSpacing),
+                ) {
+                    suggestions.forEach { word ->
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                onKeywordChange(word); onSearch()
+                            },
+                            label = {
+                                Text(word,
+                                    fontSize = tokens.captionSize,
+                                    maxLines = 1, softWrap = false)
+                            },
+                        )
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "历史记录",
+                    fontSize = tokens.bodySize,
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.onSurfaceMuted,
+                )
+                if (history.isNotEmpty()) {
+                    TextButton(onClick = onClearHistory) {
+                        Text("清空历史",
+                            fontSize = tokens.captionSize)
+                    }
+                }
+            }
+            if (history.isEmpty()) {
+                Text(
+                    "还没有搜索记录",
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
                 )
             } else {
-                FilterChip(
-                    selected = false,
-                    onClick = { onPick(word) },
-                    label = {
-                        Text(prefix + word,
-                            fontSize = tokens.captionSize,
-                            maxLines = 1, softWrap = false)
-                    },
-                )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(tokens.chipSpacing),
+                ) {
+                    history.forEach { word ->
+                        androidx.compose.material3.InputChip(
+                            selected = false,
+                            onClick = {
+                                onKeywordChange(word); onSearch()
+                            },
+                            label = {
+                                Text(word,
+                                    fontSize = tokens.captionSize,
+                                    maxLines = 1, softWrap = false)
+                            },
+                            trailingIcon = {
+                                Text("×",
+                                    fontSize = tokens.captionSize,
+                                    color = tokens.onSurfaceMuted,
+                                    modifier = Modifier.clickable {
+                                        onDeleteHistory(word)
+                                    })
+                            },
+                        )
+                    }
+                }
             }
-        }
-        if (state.searchHistory.isNotEmpty()) {
-            item {
-                FilterChip(
-                    selected = false,
-                    onClick = onClearHistory,
-                    label = {
-                        Text("清空历史",
-                            fontSize = tokens.captionSize,
-                            maxLines = 1, softWrap = false)
-                    },
+            if (quickPicks.isNotEmpty()) {
+                Text(
+                    "快速搜索",
+                    fontSize = tokens.bodySize,
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.onSurfaceMuted,
                 )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(tokens.chipSpacing),
+                ) {
+                    quickPicks.forEach { word ->
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                onKeywordChange(word); onSearch()
+                            },
+                            label = {
+                                Text(word,
+                                    fontSize = tokens.captionSize,
+                                    maxLines = 1, softWrap = false)
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -709,6 +1074,8 @@ fun DiscoverScreen(
     state: DiscoverUiState,
     onKeywordChange: (String) -> Unit,
     onSearch: () -> Unit,
+    /** fix258小修 独立搜索页预选页签搜索（停预选页签）。 */
+    onSearchPreservingTab: () -> Unit = onSearch,
     /** fix257小修 搜索历史单删/清空。 */
     onDeleteSearchHistory: (String) -> Unit = {},
     onClearSearchHistory: () -> Unit = {},
@@ -797,6 +1164,35 @@ fun DiscoverScreen(
     val scrollScope = rememberCoroutineScope()
     // fix41：搜索结果单独页覆盖层，发现页始终显示推荐内容，
     // 返回时 LazyColumn 滚动位置原样保留
+    // fix258小修 搜索一页三态：同页历史/联想/结果，
+    // 类型选中态只认 VM searchTab；外部搜索（推荐一行/
+    // 语音直达）searchPageOpen 变 true 时同页进结果态
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchMode by remember {
+        mutableStateOf(SearchPageMode.HISTORY)
+    }
+    androidx.compose.runtime.LaunchedEffect(state.searchPageOpen) {
+        if (state.searchPageOpen) {
+            searchOpen = true
+            searchMode = SearchPageMode.RESULTS
+        }
+    }
+    val openSearchPage: () -> Unit = {
+        searchMode = if (state.keyword.isBlank())
+            SearchPageMode.HISTORY else SearchPageMode.SUGGEST
+        searchOpen = true
+    }
+    val onSearchKeywordChange: (String) -> Unit = { kw ->
+        onKeywordChange(kw)
+        if (searchMode != SearchPageMode.RESULTS) {
+            searchMode = if (kw.isBlank())
+                SearchPageMode.HISTORY else SearchPageMode.SUGGEST
+        }
+    }
+    val submitSearch: () -> Unit = {
+        searchMode = SearchPageMode.RESULTS
+        onSearchPreservingTab()
+    }
     val clearSearchAndScrollTop: () -> Unit = {
         onClearSearch()
         scrollScope.launch { listState.scrollToItem(0) }
@@ -831,43 +1227,56 @@ fun DiscoverScreen(
                 }
             },
         )
-        OutlinedTextField(
-            value = state.keyword,
-            onValueChange = onKeywordChange,
-            placeholder = { Text("搜索歌曲、歌手、歌单") },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+        // fix258 搜索框改入口：点进独立搜索输入页，
+        // 语音搜索保持直达，推荐一行在下方保持现状
+        Card(
+            onClick = openSearchPage,
             modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = tokens.songCardBackground,
+                contentColor = tokens.onSurface,
             ),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                onSearch = { onSearch() },
-            ),
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (state.keyword.isNotEmpty()) {
-                        TextButton(onClick = clearSearchAndScrollTop) {
-                            Text("×", fontSize = 20.sp,
-                                color = tokens.onSurfaceMuted)
-                        }
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp, tokens.onSurface.copy(alpha = 0.38f)),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    state.keyword.ifBlank { "搜索歌曲、歌手、歌单" },
+                    fontSize = tokens.bodySize,
+                    color = if (state.keyword.isBlank())
+                        tokens.onSurfaceMuted else tokens.onSurface,
+                    maxLines = 1,
+                    overflow =
+                        androidx.compose.ui.text.style
+                            .TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.keyword.isNotEmpty()) {
+                    TextButton(onClick = clearSearchAndScrollTop) {
+                        Text("×", fontSize = 20.sp,
+                            color = tokens.onSurfaceMuted)
                     }
-                    VoiceSearchButton(prompt = "说出歌名或歌手") { text ->
-                        onKeywordChange(text); onSearch()
-                    }
-                    TextButton(onClick = onSearch) { Text("搜索") }
                 }
-            },
-        )
+                VoiceSearchButton(prompt = "说出歌名或歌手") { text ->
+                    onKeywordChange(text); onSearch()
+                }
+                TextButton(onClick = openSearchPage) {
+                    Text("搜索")
+                }
+            }
+        }
 
-        // fix257 搜索历史模糊推荐词+新歌热门：点词直接搜
-        SearchSuggestRow(
+        // fix258 发现页推荐一行：专题/新歌/热门无重复前缀
+        DiscoverRecommendRow(
             state,
             onPick = { word ->
                 onKeywordChange(word); onSearch()
             },
-            onDeleteHistory = onDeleteSearchHistory,
-            onClearHistory = onClearSearchHistory,
         )
 
         // 插件加载中（fix45）：骨架加载态，不误报无插件错误；
@@ -885,10 +1294,10 @@ fun DiscoverScreen(
                     .padding(top = tokens.itemSpacing),
                 shape = RoundedCornerShape(tokens.cardRadius),
                 colors = CardDefaults.cardColors(
-                    containerColor = tokens.card,
+                    containerColor = tokens.songCardBackground,
                     contentColor = tokens.onSurface,
                 ),
-            ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
                     verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
@@ -1408,8 +1817,8 @@ fun DiscoverScreen(
                                 shape = RoundedCornerShape(
                                     percent = 50),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = tokens.card),
-                            ) {
+                                    containerColor = tokens.songCardBackground),
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
                                 Box(
                                     modifier = Modifier.fillMaxWidth()
                                         .padding(
@@ -1457,8 +1866,8 @@ fun DiscoverScreen(
                                 shape = RoundedCornerShape(
                                     percent = 50),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = tokens.card),
-                            ) {
+                                    containerColor = tokens.songCardBackground),
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
                                 Box(
                                     modifier = Modifier.fillMaxWidth()
                                         .padding(
@@ -1534,17 +1943,25 @@ fun DiscoverScreen(
             onVisibleTracks = onDetailVisibleTracks,
         )
     }
-    // 搜索结果全屏单独页（fix43）：覆盖整个内容区含页眉位置，
-    // 只留一套搜索框+范围chips；返回清搜索，发现页滚动保留
-    // fix248 详情（专辑/作者/歌单曲目）打开时搜索页让位，
-    // 关详情后搜索页原样回来（页签/结果不丢）
-    if (state.searchPageOpen && state.detail == null) {
-        SearchResultsPage(
+    // fix258小修 搜索一页三态覆盖层：详情打开时让位，
+    // 关详情后原样回来；返回结果态→历史态→发现页
+    if (searchOpen && state.detail == null) {
+        SearchPage(
             state = state,
+            mode = searchMode,
+            onBack = {
+                if (searchMode == SearchPageMode.RESULTS) {
+                    searchMode = SearchPageMode.HISTORY
+                } else {
+                    searchOpen = false
+                    onClearSearch()
+                }
+            },
+            onKeywordChange = onSearchKeywordChange,
+            onSearch = submitSearch,
+            onDeleteHistory = onDeleteSearchHistory,
+            onClearHistory = onClearSearchHistory,
             onNasStatusClick = onNasStatusClick,
-            onBack = onClearSearch,
-            onKeywordChange = onKeywordChange,
-            onSearch = onSearch,
             onScopeChange = onScopeChange,
             onSearchPluginFilterChange = onSearchPluginFilterChange,
             onSearchTabChange = onSearchTabChange,
@@ -1567,7 +1984,6 @@ fun DiscoverScreen(
     }
     }
 }
-
 
 /**
  * 搜索结果行：点卡片播放；「下载 ▾」下拉菜单与 MV 候选
@@ -1606,10 +2022,10 @@ private fun DiscoverTrackCard(
         ),
         shape = RoundedCornerShape(tokens.cardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = tokens.card,
+            containerColor = tokens.songCardBackground,
             contentColor = tokens.onSurface,
         ),
-    ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
         // fix105 Box 撑满卡片宽：印戳 TopEnd 对齐胶囊最右端
         Box(Modifier.fillMaxWidth()) {
             // 歌曲列表行印戳（fix37）：右上角 -12° 微倾斜、最底层
@@ -1884,6 +2300,8 @@ private fun RecommendCard(
                 else tints[tintIndex % tints.size].copy(alpha = 0.16f),
             contentColor = tokens.onSurface,
         ),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp, tokens.songCardBorderColor),
     ) {
         Column(
             modifier = Modifier.fillMaxSize()
@@ -1944,7 +2362,12 @@ private fun PlaylistCard(
     val tokens = LocalMusicFusionTokens.current
     Column(
         modifier = Modifier.width(132.dp)
-            .clickable(enabled = !loading) { onClick() },
+            .background(tokens.songCardBackground,
+                RoundedCornerShape(tokens.cardRadius))
+            .border(1.dp, tokens.songCardBorderColor,
+                RoundedCornerShape(tokens.cardRadius))
+            .clickable(enabled = !loading) { onClick() }
+            .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box {
@@ -1973,7 +2396,12 @@ private fun PlaylistCard(
 private fun MvRecommendCard(card: MvCardUi, onClick: () -> Unit) {
     val tokens = LocalMusicFusionTokens.current
     Column(
-        modifier = Modifier.width(160.dp).clickable { onClick() },
+        modifier = Modifier.width(160.dp)
+            .background(tokens.songCardBackground,
+                RoundedCornerShape(tokens.cardRadius))
+            .border(1.dp, tokens.songCardBorderColor,
+                RoundedCornerShape(tokens.cardRadius))
+            .clickable { onClick() }.padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box {
@@ -2036,7 +2464,9 @@ private fun ChartCard(
                 ) else Modifier,
             ),
         shape = RoundedCornerShape(tokens.cardRadius),
-        colors = CardDefaults.cardColors(containerColor = tokens.card),
+        colors = CardDefaults.cardColors(containerColor = tokens.songCardBackground),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp, tokens.songCardBorderColor),
     ) {
         Box(Modifier.fillMaxWidth()) {
             Row(
@@ -2119,10 +2549,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
                 .combinedClickable(onClick = { onPlayRecording(rows, row) }),
             shape = RoundedCornerShape(tokens.cardRadius),
             colors = CardDefaults.cardColors(
-                containerColor = tokens.card,
+                containerColor = tokens.songCardBackground,
                 contentColor = tokens.onSurface,
             ),
-        ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
             // fix105 Box 撑满卡片宽：印戳靠胶囊最右端
             Box(Modifier.fillMaxWidth()) {
                 // 歌曲列表行印戳水印（fix37）：-12° 最底层不遮内容
@@ -2268,10 +2698,10 @@ private fun OnlineSectionHeader(
             Card(
                 shape = RoundedCornerShape(999.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = tokens.card.copy(alpha = 0.5f),
+                    containerColor = tokens.songCardBackground.copy(alpha = 0.5f),
                     contentColor = tokens.onSurfaceMuted,
                 ),
-            ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
                 Text(
                     "全部 ▾",
                     fontSize = tokens.bodySize, maxLines = 1,
@@ -2305,10 +2735,10 @@ private fun PluginFilterDropdown(
             onClick = { expanded = true },
             shape = RoundedCornerShape(999.dp),
             colors = CardDefaults.cardColors(
-                containerColor = tokens.card,
+                containerColor = tokens.songCardBackground,
                 contentColor = tokens.onSurface,
             ),
-        ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
             Text(
                 "${selected ?: "全部"} ▾",
                 fontSize = tokens.bodySize, maxLines = 1,
@@ -2428,19 +2858,14 @@ private fun AllChartsPage(
 }
 
 /**
- * 搜索结果全屏单独页（fix43）：关键词标题 + 可改词再搜 + 来源范围
- * chips + 印戳结果行 + 分页加载更多；返回保留发现页滚动位置。
+ * 一页三态之结果区：范围行在搜索框下，五页签结果同页
+ * 下方显示；类型选中态只认 VM searchTab 一份。
  */
 @Composable
-private fun SearchResultsPage(
+private fun SearchResultsContent(
     state: DiscoverUiState,
-    onNasStatusClick: () -> Unit,
-    onBack: () -> Unit,
-    onKeywordChange: (String) -> Unit,
-    onSearch: () -> Unit,
     onScopeChange: (DiscoverScope) -> Unit,
     onSearchPluginFilterChange: (String?) -> Unit,
-    onSearchTabChange: (SearchResultTab) -> Unit = {},
     onOpenSearchAlbum: (SearchAlbumCardUi) -> Unit = {},
     onOpenSearchArtist: (SearchArtistCardUi) -> Unit = {},
     onOpenSearchPlaylist: (Int) -> Unit = {},
@@ -2458,443 +2883,369 @@ private fun SearchResultsPage(
     miniPlayerVisible: Boolean = false,
 ) {
     val tokens = LocalMusicFusionTokens.current
-    Column(
-        modifier = Modifier.fillMaxSize()
-            .themeGlowBackground(tokens)
-            .padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding),
+    DiscoverScopeChips(state, onScopeChange)
+    // fix248 五页签：单曲保持按来源分条不合并+印戳；
+    // 专辑/作者由当前范围可见单曲结果按来源聚合；
+    // 歌单为已加载推荐歌单标题匹配（明示）；MV 切页签
+    // 时 VM 懒加载真 mvSearch。范围胶囊口径不变，
+    // 本地/NAS 范围下歌单/MV 明示在线资源不充数。
+    // fix85 范围过滤口径不变（原 LazyColumn 内计算上提，
+    // 五页签共用同一可见集，保留原下标传 onPlay）。
+    val visibleResults = state.results.withIndex().filter {
+        (_, track) ->
+        when (state.scope) {
+            DiscoverScope.ALL -> true
+            DiscoverScope.LOCAL -> track.sources.any {
+                it.kind == BadgeKind.LOCAL_FILE
+            }
+            DiscoverScope.NAS -> track.sources.any {
+                it.kind == BadgeKind.NAS_FILE
+            }
+            DiscoverScope.ONLINE -> track.sources.any { src ->
+                src.kind == BadgeKind.ONLINE &&
+                    (state.searchPluginFilter == null ||
+                        src.label == state.searchPluginFilter)
+            }
+        }
+    }
+    val visibleTracks = visibleResults.map { it.value }
+    val albumCards = SearchTabLogic.deriveAlbums(visibleTracks)
+    val artistCards = SearchTabLogic.deriveArtists(visibleTracks)
+    val onlineScope = state.scope == DiscoverScope.ALL ||
+        state.scope == DiscoverScope.ONLINE
+    val playlistCards = if (onlineScope)
+        SearchTabLogic.matchPlaylists(
+            state.recommendedPlaylists, state.keyword)
+    else emptyList()
+    // 在线插件子分类（fix109 改参照发现页三处下拉设计）：
+    // 仅选中「在线音乐」时显示（全部不显示口径不变），
+    // 「全部 ▾」下拉+搜索快速定位+只列有结果的插件+单击选中，
+    // 去掉横滑 chips 长排。
+    val onlinePluginNames = state.results
+        .flatMap { it.sources }
+        .filter { it.kind == BadgeKind.ONLINE }
+        .map { it.label }.distinct()
+    if (state.scope == DiscoverScope.ONLINE &&
+        onlinePluginNames.isNotEmpty() &&
+        state.searchTab != SearchResultTab.MV &&
+        state.searchTab != SearchResultTab.PLAYLISTS
     ) {
-        // 顶部问候+NAS连接状态行（fix46），其余不变
-        GreetingNasRow(state.nasState, onNasStatusClick)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) {
-                Text("‹ 返回", fontSize = tokens.bodySize)
-            }
-            Text(
-                "「${state.keyword.trim()}」搜索结果",
-                fontSize = tokens.sectionTitleSize,
-                fontWeight = FontWeight.SemiBold,
-                color = tokens.onBackground, maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        OutlinedTextField(
-            value = state.keyword,
-            onValueChange = onKeywordChange,
-            placeholder = { Text("搜索歌曲、歌手、歌单") },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth()
-                .padding(top = tokens.itemSpacing),
-            keyboardOptions =
-                androidx.compose.foundation.text.KeyboardOptions(
-                    imeAction =
-                        androidx.compose.ui.text.input.ImeAction.Search,
-                ),
-            keyboardActions =
-                androidx.compose.foundation.text.KeyboardActions(
-                    onSearch = { onSearch() },
-                ),
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    VoiceSearchButton(prompt = "说出歌名或歌手") { text ->
-                        onKeywordChange(text); onSearch()
-                    }
-                    TextButton(onClick = onSearch) { Text("搜索") }
-                }
-            },
-        )
-        DiscoverScopeChips(state, onScopeChange)
-        // fix248 五页签：单曲保持按来源分条不合并+印戳；
-        // 专辑/作者由当前范围可见单曲结果按来源聚合；
-        // 歌单为已加载推荐歌单标题匹配（明示）；MV 切页签
-        // 时 VM 懒加载真 mvSearch。范围胶囊口径不变，
-        // 本地/NAS 范围下歌单/MV 明示在线资源不充数。
-        // fix85 范围过滤口径不变（原 LazyColumn 内计算上提，
-        // 五页签共用同一可见集，保留原下标传 onPlay）。
-        val visibleResults = state.results.withIndex().filter {
-            (_, track) ->
-            when (state.scope) {
-                DiscoverScope.ALL -> true
-                DiscoverScope.LOCAL -> track.sources.any {
-                    it.kind == BadgeKind.LOCAL_FILE
-                }
-                DiscoverScope.NAS -> track.sources.any {
-                    it.kind == BadgeKind.NAS_FILE
-                }
-                DiscoverScope.ONLINE -> track.sources.any { src ->
-                    src.kind == BadgeKind.ONLINE &&
-                        (state.searchPluginFilter == null ||
-                            src.label == state.searchPluginFilter)
-                }
-            }
-        }
-        val visibleTracks = visibleResults.map { it.value }
-        val albumCards = SearchTabLogic.deriveAlbums(visibleTracks)
-        val artistCards = SearchTabLogic.deriveArtists(visibleTracks)
-        val onlineScope = state.scope == DiscoverScope.ALL ||
-            state.scope == DiscoverScope.ONLINE
-        val playlistCards = if (onlineScope)
-            SearchTabLogic.matchPlaylists(
-                state.recommendedPlaylists, state.keyword)
-        else emptyList()
-        // 页签本地态随新搜索回 VM 态（新词回单曲、切范围
-        // VM 保留当前页签），点选同步通知 VM（MV 懒加载）
-        var tab by remember(state.searchSession) {
-            mutableStateOf(state.searchTab)
-        }
-        // fix257 搜索五页签可见：五等分一行全显，
-        // 不横滑藏 MV 页签（旧 LazyRow 窄屏末签出屏）
         Row(
-            horizontalArrangement =
-                Arrangement.spacedBy(tokens.chipSpacing),
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
                 .padding(bottom = tokens.itemSpacing),
         ) {
-            SearchResultTab.entries.forEach { entry ->
-                val count = when (entry) {
-                    SearchResultTab.TRACKS -> visibleResults.size
-                    SearchResultTab.ALBUMS -> albumCards.size
-                    SearchResultTab.ARTISTS -> artistCards.size
-                    SearchResultTab.PLAYLISTS -> playlistCards.size
-                    SearchResultTab.MV -> state.searchMvResults.size
-                }
-                FilterChip(
-                    modifier = Modifier.weight(1f),
-                    selected = tab == entry,
-                    onClick = {
-                        tab = entry
-                        onSearchTabChange(entry)
-                    },
-                    label = {
-                        Text(
-                            if (count > 0)
-                                "${entry.label} $count"
-                            else entry.label,
-                            fontSize = tokens.captionSize,
-                            maxLines = 1, softWrap = false,
-                            textAlign = androidx.compose.ui
-                                .text.style.TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    },
-                )
-            }
-        }
-        // 在线插件子分类（fix109 改参照发现页三处下拉设计）：
-        // 仅选中「在线音乐」时显示（全部不显示口径不变），
-        // 「全部 ▾」下拉+搜索快速定位+只列有结果的插件+单击选中，
-        // 去掉横滑 chips 长排。
-        val onlinePluginNames = state.results
-            .flatMap { it.sources }
-            .filter { it.kind == BadgeKind.ONLINE }
-            .map { it.label }.distinct()
-        if (state.scope == DiscoverScope.ONLINE &&
-            onlinePluginNames.isNotEmpty() &&
-            tab != SearchResultTab.MV &&
-            tab != SearchResultTab.PLAYLISTS
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-                    .padding(bottom = tokens.itemSpacing),
-            ) {
-                Text(
-                    "在线音乐平台", fontSize = tokens.bodySize,
-                    color = tokens.onSurfaceMuted,
-                )
-                Spacer(Modifier.weight(1f))
-                PluginFilterDropdown(
-                    plugins = onlinePluginNames,
-                    selected = state.searchPluginFilter,
-                    onSelect = onSearchPluginFilterChange,
-                    resourceLabels = state.pluginResourceLabels,
-                )
-            }
-        }
-        state.searchMessage?.let { message ->
             Text(
-                message, fontSize = tokens.bodySize,
-                color = tokens.secondary,
-                modifier = Modifier.padding(bottom = tokens.itemSpacing),
+                "在线音乐平台", fontSize = tokens.bodySize,
+                color = tokens.onSurfaceMuted,
+            )
+            Spacer(Modifier.weight(1f))
+            PluginFilterDropdown(
+                plugins = onlinePluginNames,
+                selected = state.searchPluginFilter,
+                onSelect = onSearchPluginFilterChange,
+                resourceLabels = state.pluginResourceLabels,
             )
         }
-        if (state.searching) Text(
-            if (state.searchTotalCount > 0)
-                "正在搜索…已搜 ${state.searchDoneCount}/" +
-                    "${state.searchTotalCount} 个来源" +
-                    if (state.searchFailedCount > 0)
-                        "（${state.searchFailedCount} 个失败/超时）"
-                    else ""
-            else "正在聚合搜索…",
+    }
+    state.searchMessage?.let { message ->
+        Text(
+            message, fontSize = tokens.bodySize,
+            color = tokens.secondary,
+            modifier = Modifier.padding(bottom = tokens.itemSpacing),
+        )
+    }
+    if (state.searching) Text(
+        if (state.searchTotalCount > 0)
+            "正在搜索…已搜 ${state.searchDoneCount}/" +
+                "${state.searchTotalCount} 个来源" +
+                if (state.searchFailedCount > 0)
+                    "（${state.searchFailedCount} 个失败/超时）"
+                else ""
+        else "正在聚合搜索…",
+        fontSize = tokens.bodySize,
+        color = tokens.onSurfaceMuted,
+    ) else if (state.hasSearched) {
+        // fix258 条数状态行：搜完才报当前页签总数，
+        // 搜索中不拿旧数冒充总数
+        val currentCount = when (state.searchTab) {
+            SearchResultTab.TRACKS -> visibleResults.size
+            SearchResultTab.ALBUMS -> albumCards.size
+            SearchResultTab.ARTISTS -> artistCards.size
+            SearchResultTab.PLAYLISTS -> playlistCards.size
+            SearchResultTab.MV -> state.searchMvResults.size
+        }
+        Text(
+            "${state.searchTab.label}共 $currentCount 条",
             fontSize = tokens.bodySize,
             color = tokens.onSurfaceMuted,
         )
-        LazyColumn(
-            contentPadding = PaddingValues(bottom = if (miniPlayerVisible) 76.dp else tokens.screenPadding),
-            verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
-        ) {
-            // fix248 能力明示（专辑/作者/歌单）：结果来源
-            // 如实说明，不冒充插件类型搜索全量
-            SearchTabLogic.capabilityNote(
-                tab, state.searchDeclaredTypeCounts, state.keyword,
-            )?.let { note ->
-                item {
-                    Text(
-                        note, fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
+    }
+    LazyColumn(
+        contentPadding = PaddingValues(bottom = if (miniPlayerVisible) 76.dp else tokens.screenPadding),
+        verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+    ) {
+        // fix248 能力明示（专辑/作者/歌单）：结果来源
+        // 如实说明，不冒充插件类型搜索全量
+        SearchTabLogic.capabilityNote(
+            state.searchTab, state.searchDeclaredTypeCounts, state.keyword,
+        )?.let { note ->
+            item {
+                Text(
+                    note, fontSize = tokens.captionSize,
+                    color = tokens.onSurfaceMuted,
+                )
+            }
+        }
+        when (state.searchTab) {
+            SearchResultTab.TRACKS -> {
+                // fix85 按范围只列该来源真实结果，口径不变：
+                // 本地/NAS 没有就共 0 条真实空，不拿在线充数
+                if (visibleResults.isEmpty() && !state.searching &&
+                    state.hasSearched
+                ) {
+                    item {
+                        Text(
+                            when (state.scope) {
+                                DiscoverScope.LOCAL ->
+                                    "本地音乐中共 0 条「" +
+                                        state.keyword.trim() +
+                                        "」：本地曲库里没有这首歌，" +
+                                        "不会拿在线音乐结果充数"
+                                DiscoverScope.NAS ->
+                                    when (state.nasState) {
+                                        com.musicfusion.app.sync
+                                            .NasConnectionState
+                                            .CONNECTED ->
+                                            "NAS曲库中共 0 条「" +
+                                                state.keyword
+                                                    .trim() +
+                                                "」：服务器中没有" +
+                                                "这首歌，不会拿" +
+                                                "在线音乐结果充数"
+                                        com.musicfusion.app.sync
+                                            .NasConnectionState
+                                            .UNCONFIGURED ->
+                                            "NAS曲库暂不可用：" +
+                                                "NAS服务器未配置，" +
+                                                "共 0 条，不会拿" +
+                                                "在线音乐结果充数"
+                                        com.musicfusion.app.sync
+                                            .NasConnectionState
+                                            .DISCONNECTED ->
+                                            "NAS曲库暂不可用：" +
+                                                "NAS服务器已断开，" +
+                                                "共 0 条，不会拿" +
+                                                "在线音乐结果充数"
+                                    }
+                                DiscoverScope.ONLINE ->
+                                    if (state.results
+                                            .isNotEmpty())
+                                        "该插件暂无结果，" +
+                                            "换「全部插件」看看"
+                                    else ""
+                                DiscoverScope.ALL -> ""
+                            },
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                }
+                items(visibleResults) { (index, track) ->
+                    DiscoverTrackCard(
+                        track = track,
+                        isFavorite = track.isFavoriteIn(
+                            state.favoriteIds),
+                        serverConnected = state.serverConnected,
+                        downloadingKeys = state.downloadingKeys,
+                        onPlay = { onPlay(track, index) },
+                        onPlayMv = { onPlayMv(track, index) },
+                        onKaraoke = { onKaraoke(track) },
+                        onPerform = { onPerform(track) },
+                        onDownload = { target ->
+                            onDownload(track, target)
+                        },
+                        onEnqueue = { onEnqueue(track) },
+                        onFavorite = { onFavorite(track) },
+                        onAddToPlaylist = {
+                            onAddToPlaylist(track)
+                        },
+                    )
+                }
+                if (state.searchHasMore &&
+                    state.results.isNotEmpty()
+                ) {
+                    item {
+                        TextButton(
+                            onClick = onLoadMore,
+                            enabled = !state.searchLoadingMore,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                if (state.searchLoadingMore)
+                                    "加载中…"
+                                else "加载更多结果",
+                            )
+                        }
+                    }
+                }
+            }
+            SearchResultTab.ALBUMS -> {
+                if (albumCards.isEmpty() && !state.searching) {
+                    item {
+                        Text(
+                            "本次结果中没有带专辑名的曲目，" +
+                                "专辑页签共 0 条（不编造专辑）",
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                }
+                items(albumCards) { card ->
+                    SearchCollectionCard(
+                        title = card.album,
+                        subtitle = listOf(
+                            card.artistText,
+                            "已搜到 ${card.foundTrackCount} 首",
+                        ).filter { it.isNotBlank() }
+                            .joinToString(" · "),
+                        coverUrl = card.coverUrl,
+                        sourceLabel = card.sourceLabel,
+                        onClick = { onOpenSearchAlbum(card) },
                     )
                 }
             }
-            when (tab) {
-                SearchResultTab.TRACKS -> {
-                    // fix85 按范围只列该来源真实结果，口径不变：
-                    // 本地/NAS 没有就共 0 条真实空，不拿在线充数
-                    if (visibleResults.isEmpty() && !state.searching &&
-                        state.hasSearched
-                    ) {
+            SearchResultTab.ARTISTS -> {
+                if (artistCards.isEmpty() && !state.searching) {
+                    item {
+                        Text(
+                            "本次结果中没有作者信息，" +
+                                "作者页签共 0 条",
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                }
+                items(artistCards) { card ->
+                    SearchCollectionCard(
+                        title = card.artist,
+                        subtitle = "已搜到 " +
+                            "${card.foundTrackCount} 首" +
+                            if (card.albumCount > 0)
+                                " · ${card.albumCount} 张专辑"
+                            else "",
+                        coverUrl = card.coverUrl,
+                        sourceLabel = card.sourceLabel,
+                        onClick = { onOpenSearchArtist(card) },
+                    )
+                }
+            }
+            SearchResultTab.PLAYLISTS -> {
+                if (!onlineScope) {
+                    item {
+                        Text(
+                            "歌单为在线音乐资源，当前" +
+                                state.scope.label +
+                                "范围共 0 条，不拿本地/NAS " +
+                                "结果充数；切「全部」或" +
+                                "「在线音乐」看歌单",
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                } else if (playlistCards.isEmpty()) {
+                    item {
+                        Text(
+                            if (state.recommendedPlaylists
+                                    .isEmpty())
+                                "推荐歌单尚未加载完成，" +
+                                    "暂无可匹配的歌单；" +
+                                    "回发现页加载后再搜"
+                            else "已加载推荐歌单中没有标题" +
+                                "匹配「" +
+                                state.keyword.trim() +
+                                "」的歌单，共 0 条",
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                }
+                items(playlistCards) { card ->
+                    SearchCollectionCard(
+                        title = card.title,
+                        subtitle = card.playCountText.orEmpty(),
+                        coverUrl = card.coverUrl,
+                        sourceLabel = card.pluginName,
+                        onClick = {
+                            onOpenSearchPlaylist(
+                                SearchTabLogic
+                                    .playlistSourceIndex(card))
+                        },
+                    )
+                }
+            }
+            SearchResultTab.MV -> {
+                if (!onlineScope) {
+                    item {
+                        Text(
+                            "MV 为在线音乐资源，当前" +
+                                state.scope.label +
+                                "范围共 0 条，不拿单曲充数；" +
+                                "切「全部」或「在线音乐」" +
+                                "看 MV",
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                } else {
+                    if (state.searchMvLoading) {
                         item {
                             Text(
-                                when (state.scope) {
-                                    DiscoverScope.LOCAL ->
-                                        "本地音乐中共 0 条「" +
-                                            state.keyword.trim() +
-                                            "」：本地曲库里没有这首歌，" +
-                                            "不会拿在线音乐结果充数"
-                                    DiscoverScope.NAS ->
-                                        when (state.nasState) {
-                                            com.musicfusion.app.sync
-                                                .NasConnectionState
-                                                .CONNECTED ->
-                                                "NAS曲库中共 0 条「" +
-                                                    state.keyword
-                                                        .trim() +
-                                                    "」：服务器中没有" +
-                                                    "这首歌，不会拿" +
-                                                    "在线音乐结果充数"
-                                            com.musicfusion.app.sync
-                                                .NasConnectionState
-                                                .UNCONFIGURED ->
-                                                "NAS曲库暂不可用：" +
-                                                    "NAS服务器未配置，" +
-                                                    "共 0 条，不会拿" +
-                                                    "在线音乐结果充数"
-                                            com.musicfusion.app.sync
-                                                .NasConnectionState
-                                                .DISCONNECTED ->
-                                                "NAS曲库暂不可用：" +
-                                                    "NAS服务器已断开，" +
-                                                    "共 0 条，不会拿" +
-                                                    "在线音乐结果充数"
-                                        }
-                                    DiscoverScope.ONLINE ->
-                                        if (state.results
-                                                .isNotEmpty())
-                                            "该插件暂无结果，" +
-                                                "换「全部插件」看看"
-                                        else ""
-                                    DiscoverScope.ALL -> ""
-                                },
+                                "正在向 MV 能力插件搜索「" +
+                                    state.keyword.trim() +
+                                    "」MV…",
                                 fontSize = tokens.bodySize,
                                 color = tokens.onSurfaceMuted,
                             )
                         }
                     }
-                    items(visibleResults) { (index, track) ->
-                        DiscoverTrackCard(
-                            track = track,
-                            isFavorite = track.isFavoriteIn(
-                                state.favoriteIds),
-                            serverConnected = state.serverConnected,
-                            downloadingKeys = state.downloadingKeys,
-                            onPlay = { onPlay(track, index) },
-                            onPlayMv = { onPlayMv(track, index) },
-                            onKaraoke = { onKaraoke(track) },
-                            onPerform = { onPerform(track) },
-                            onDownload = { target ->
-                                onDownload(track, target)
-                            },
-                            onEnqueue = { onEnqueue(track) },
-                            onFavorite = { onFavorite(track) },
-                            onAddToPlaylist = {
-                                onAddToPlaylist(track)
-                            },
-                        )
+                    state.searchMvMessage?.let { message ->
+                        item {
+                            Text(
+                                message,
+                                fontSize = tokens.bodySize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
                     }
-                    if (state.searchHasMore &&
-                        state.results.isNotEmpty()
+                    if (!state.searchMvLoading &&
+                        state.searchMvMessage == null &&
+                        state.searchMvResults.isEmpty()
                     ) {
                         item {
-                            TextButton(
-                                onClick = onLoadMore,
-                                enabled = !state.searchLoadingMore,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    if (state.searchLoadingMore)
-                                        "加载中…"
-                                    else "加载更多结果",
-                                )
-                            }
+                            Text(
+                                "正在准备 MV 搜索…",
+                                fontSize = tokens.bodySize,
+                                color = tokens.onSurfaceMuted,
+                            )
                         }
                     }
                 }
-                SearchResultTab.ALBUMS -> {
-                    if (albumCards.isEmpty() && !state.searching) {
-                        item {
-                            Text(
-                                "本次结果中没有带专辑名的曲目，" +
-                                    "专辑页签共 0 条（不编造专辑）",
-                                fontSize = tokens.bodySize,
-                                color = tokens.onSurfaceMuted,
-                            )
-                        }
-                    }
-                    items(albumCards) { card ->
+                if (onlineScope) {
+                    itemsIndexed(state.searchMvResults) {
+                        index, card ->
                         SearchCollectionCard(
-                            title = card.album,
+                            title = card.title,
                             subtitle = listOf(
                                 card.artistText,
-                                "已搜到 ${card.foundTrackCount} 首",
+                                card.durationText,
+                                card.playCountText,
                             ).filter { it.isNotBlank() }
                                 .joinToString(" · "),
                             coverUrl = card.coverUrl,
-                            sourceLabel = card.sourceLabel,
-                            onClick = { onOpenSearchAlbum(card) },
-                        )
-                    }
-                }
-                SearchResultTab.ARTISTS -> {
-                    if (artistCards.isEmpty() && !state.searching) {
-                        item {
-                            Text(
-                                "本次结果中没有作者信息，" +
-                                    "作者页签共 0 条",
-                                fontSize = tokens.bodySize,
-                                color = tokens.onSurfaceMuted,
-                            )
-                        }
-                    }
-                    items(artistCards) { card ->
-                        SearchCollectionCard(
-                            title = card.artist,
-                            subtitle = "已搜到 " +
-                                "${card.foundTrackCount} 首" +
-                                if (card.albumCount > 0)
-                                    " · ${card.albumCount} 张专辑"
-                                else "",
-                            coverUrl = card.coverUrl,
-                            sourceLabel = card.sourceLabel,
-                            onClick = { onOpenSearchArtist(card) },
-                        )
-                    }
-                }
-                SearchResultTab.PLAYLISTS -> {
-                    if (!onlineScope) {
-                        item {
-                            Text(
-                                "歌单为在线音乐资源，当前" +
-                                    state.scope.label +
-                                    "范围共 0 条，不拿本地/NAS " +
-                                    "结果充数；切「全部」或" +
-                                    "「在线音乐」看歌单",
-                                fontSize = tokens.bodySize,
-                                color = tokens.onSurfaceMuted,
-                            )
-                        }
-                    } else if (playlistCards.isEmpty()) {
-                        item {
-                            Text(
-                                if (state.recommendedPlaylists
-                                        .isEmpty())
-                                    "推荐歌单尚未加载完成，" +
-                                        "暂无可匹配的歌单；" +
-                                        "回发现页加载后再搜"
-                                else "已加载推荐歌单中没有标题" +
-                                    "匹配「" +
-                                    state.keyword.trim() +
-                                    "」的歌单，共 0 条",
-                                fontSize = tokens.bodySize,
-                                color = tokens.onSurfaceMuted,
-                            )
-                        }
-                    }
-                    items(playlistCards) { card ->
-                        SearchCollectionCard(
-                            title = card.title,
-                            subtitle = card.playCountText.orEmpty(),
-                            coverUrl = card.coverUrl,
                             sourceLabel = card.pluginName,
-                            onClick = {
-                                onOpenSearchPlaylist(
-                                    SearchTabLogic
-                                        .playlistSourceIndex(card))
-                            },
+                            onClick = { onPlaySearchMv(index) },
                         )
-                    }
-                }
-                SearchResultTab.MV -> {
-                    if (!onlineScope) {
-                        item {
-                            Text(
-                                "MV 为在线音乐资源，当前" +
-                                    state.scope.label +
-                                    "范围共 0 条，不拿单曲充数；" +
-                                    "切「全部」或「在线音乐」" +
-                                    "看 MV",
-                                fontSize = tokens.bodySize,
-                                color = tokens.onSurfaceMuted,
-                            )
-                        }
-                    } else {
-                        if (state.searchMvLoading) {
-                            item {
-                                Text(
-                                    "正在向 MV 能力插件搜索「" +
-                                        state.keyword.trim() +
-                                        "」MV…",
-                                    fontSize = tokens.bodySize,
-                                    color = tokens.onSurfaceMuted,
-                                )
-                            }
-                        }
-                        state.searchMvMessage?.let { message ->
-                            item {
-                                Text(
-                                    message,
-                                    fontSize = tokens.bodySize,
-                                    color = tokens.onSurfaceMuted,
-                                )
-                            }
-                        }
-                        if (!state.searchMvLoading &&
-                            state.searchMvMessage == null &&
-                            state.searchMvResults.isEmpty()
-                        ) {
-                            item {
-                                Text(
-                                    "正在准备 MV 搜索…",
-                                    fontSize = tokens.bodySize,
-                                    color = tokens.onSurfaceMuted,
-                                )
-                            }
-                        }
-                    }
-                    if (onlineScope) {
-                        itemsIndexed(state.searchMvResults) {
-                            index, card ->
-                            SearchCollectionCard(
-                                title = card.title,
-                                subtitle = listOf(
-                                    card.artistText,
-                                    card.durationText,
-                                    card.playCountText,
-                                ).filter { it.isNotBlank() }
-                                    .joinToString(" · "),
-                                coverUrl = card.coverUrl,
-                                sourceLabel = card.pluginName,
-                                onClick = { onPlaySearchMv(index) },
-                            )
-                        }
                     }
                 }
             }
@@ -2918,8 +3269,8 @@ private fun SearchCollectionCard(
     Card(
         modifier = Modifier.fillMaxWidth().clickable { onClick() },
         shape = RoundedCornerShape(tokens.cardRadius),
-        colors = CardDefaults.cardColors(containerColor = tokens.card),
-    ) {
+        colors = CardDefaults.cardColors(containerColor = tokens.songCardBackground),
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
         Box(Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.padding(tokens.cardPadding),

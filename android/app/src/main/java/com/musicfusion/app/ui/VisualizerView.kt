@@ -305,7 +305,8 @@ fun VisualizerStage(
 private fun barColor(start: Color, end: Color, index: Int, count: Int): Color =
     lerp(start, end, if (count > 1) index.toFloat() / (count - 1) else 0f)
 
-/** 频谱柱/镜像柱：静默时保留 2px 基线刻度（占位可见、不跳动）。 */
+/** 频谱柱/镜像柱：fix258 不画镜像参考横线/基线（动起来
+ * 横线穿歌词），静默时只保留 2px 柱刻度占位。 */
 private fun DrawScope.drawSpectrumBars(
     state: SpectrumFrameState,
     params: VisualizerParams,
@@ -321,10 +322,6 @@ private fun DrawScope.drawSpectrumBars(
     val maxBarHeight = if (mirrored) size.height / 2f else size.height
     val slot = size.width / count
     val barWidth = max(1f, slot * (1f - params.barGapRatio.toFloat()))
-    drawLine(
-        baselineColor, Offset(0f, baselineY), Offset(size.width, baselineY),
-        strokeWidth = 1f,
-    )
     for (i in 0 until count) {
         val value = state.values[i].toFloat().coerceIn(0f, 1f)
         val barHeight = max(value * maxBarHeight, 2f)
@@ -367,7 +364,7 @@ private fun DrawScope.drawSpectrumBars(
     }
 }
 
-/** 波形包络：每点画 min..max 竖线；无包络数据只画中线（静默基线）。 */
+/** 波形包络：每点画 min..max 竖线；无数据不画中线（fix258）。 */
 private fun DrawScope.drawWaveform(
     envelope: List<WaveformEnvelopePoint>,
     startColor: Color,
@@ -376,10 +373,6 @@ private fun DrawScope.drawWaveform(
 ) {
     if (size.width <= 0f || size.height <= 0f) return
     val centerY = size.height / 2f
-    drawLine(
-        baselineColor, Offset(0f, centerY), Offset(size.width, centerY),
-        strokeWidth = 1f,
-    )
     if (envelope.isEmpty()) return
     val amplitude = size.height / 2f
     val slot = size.width / envelope.size
@@ -406,7 +399,7 @@ private fun DrawScope.drawWaveform(
 /**
  * fix208 镜像波形（恢复旧版）：真实 PCM 包络取绝对峰值
  * 上下对称镜像，蓝绿渐变（start→end 横向），叠歌词区下部
- * 与旧截图同式；无数据只中线不伪造。
+ * 与旧截图同式；无数据不画中线不伪造（fix258）。
  */
 private fun DrawScope.drawMirrorWaveform(
     envelope: List<WaveformEnvelopePoint>,
@@ -416,10 +409,6 @@ private fun DrawScope.drawMirrorWaveform(
 ) {
     if (size.width <= 0f || size.height <= 0f) return
     val centerY = size.height / 2f
-    drawLine(
-        baselineColor, Offset(0f, centerY), Offset(size.width, centerY),
-        strokeWidth = 1f,
-    )
     if (envelope.isEmpty()) return
     val amplitude = size.height / 2f
     val slot = size.width / envelope.size
@@ -441,7 +430,7 @@ private fun DrawScope.drawMirrorWaveform(
     }
 }
 
-/** 环形柱：自顶部顺时针径向柱 + 峰值点；静默时为基圆加短刻度。 */
+/** 环形柱：自顶部顺时针径向柱 + 峰值点；不画基圆参考线（fix258）。 */
 private fun DrawScope.drawCircularBars(
     state: SpectrumFrameState,
     params: VisualizerParams,
@@ -458,12 +447,6 @@ private fun DrawScope.drawCircularBars(
     val maxLength = maxRadius * 0.5f
     val strokeWidth = (2f * PI.toFloat() * baseRadius / count *
         (1f - params.barGapRatio.toFloat())).coerceIn(1f, 24f)
-    drawCircle(
-        color = baselineColor,
-        radius = baseRadius,
-        center = center,
-        style = Stroke(width = 1f),
-    )
     for (i in 0 until count) {
         val angle = -PI / 2 + 2 * PI * i / count
         val direction = Offset(cos(angle).toFloat(), sin(angle).toFloat())
@@ -489,7 +472,7 @@ private fun DrawScope.drawCircularBars(
 
 /**
  * fix211 旧版填充镜像波形：PCM 包络绝对峰值上下对称平滑
- * 剪影填充（旧截图式），横向渐变；无数据只中线不伪造。
+ * 剪影填充（旧截图式），横向渐变；无数据不画中线（fix258）。
  */
 private fun DrawScope.drawLegacyMirrorFill(
     envelope: List<WaveformEnvelopePoint>,
@@ -497,8 +480,6 @@ private fun DrawScope.drawLegacyMirrorFill(
 ) {
     if (size.width <= 0f || size.height <= 0f) return
     val centerY = size.height / 2f
-    drawLine(baselineColor, Offset(0f, centerY),
-        Offset(size.width, centerY), strokeWidth = 1f)
     if (envelope.isEmpty()) return
     val amplitude = size.height / 2f
     val slot = size.width / envelope.size
@@ -532,8 +513,6 @@ private fun DrawScope.drawLegacyBars(
 ) {
     val count = state.values.size
     if (count == 0 || size.width <= 0f || size.height <= 0f) return
-    drawLine(baselineColor, Offset(0f, size.height),
-        Offset(size.width, size.height), strokeWidth = 1f)
     val slot = size.width / count
     val barWidth = max(1f, slot * 0.7f)
     for (i in 0 until count) {
@@ -555,8 +534,6 @@ private fun DrawScope.drawLegacyWaveLine(
 ) {
     if (size.width <= 0f || size.height <= 0f) return
     val centerY = size.height / 2f
-    drawLine(baselineColor, Offset(0f, centerY),
-        Offset(size.width, centerY), strokeWidth = 1f)
     if (envelope.isEmpty()) return
     val amplitude = size.height / 2f
     val slot = size.width / envelope.size

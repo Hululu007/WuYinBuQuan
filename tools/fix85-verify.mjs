@@ -12,7 +12,7 @@ const vm = read(
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.77"') && gradle.includes("?: 577000"),
+ok(gradle.includes('?: "0.5.78"') && gradle.includes("?: 578000"),
   "version 0.5.6/548000 (fix89 bump)");
 
 // 根因修复一：结果页点选范围按新范围真搜，不只改选中态
@@ -47,7 +47,7 @@ ok(screen.includes("DiscoverScope.ONLINE -> track.sources.any { src ->") &&
   screen.includes("src.label == state.searchPluginFilter") &&
   screen.includes("该插件暂无结果，"),
   "online subfilter unchanged");
-ok(screen.includes("state.scope == DiscoverScope.ONLINE &&\n            onlinePluginNames.isNotEmpty()"),
+ok(screen.includes("state.scope == DiscoverScope.ONLINE &&\n        onlinePluginNames.isNotEmpty()"),
   "subfilter row only in online scope");
 
 // 真实空文案：共0条+不拿在线充数，NAS 三态分开说

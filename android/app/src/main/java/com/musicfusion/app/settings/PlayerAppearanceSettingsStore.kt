@@ -13,8 +13,9 @@ import kotlinx.coroutines.launch
 
 /**
  * fix73 播放外观三拆分（原型确认）：封面效果 / 音频可视化 /
- * 进度条是三个独立功能，可分别选择、分别绑定主题，
- * 也可一键组合成一套。封面仍在播放详情页原位置，只换呈现；
+ * 进度条是三个独立功能，可分别选择。fix258 起主题默认
+ * 成套搭配（见 ThemeBundle），旧绑定值只作迁移来源保留
+ * 读取，一键组合/绑定编辑已取消。封面仍在原位置，只换呈现；
  * 可视化移到播放控制条正上方（详情/歌词全屏两态同位）。
  * fix74 纠正：定制只调进度条形状+动态，不换整个控制功能区
  * （fix73 整区换肤作废）。可视化本体复用 VisualizerSettings，
@@ -131,50 +132,67 @@ data class ThemeAppearanceBinding(
     val lyricEffect: LyricEffect? = null,
 )
 
+/** fix258 设置图标特效（开关开启时选一生效，关=固定不动）。 */
+enum class SettingIconFx(val label: String) {
+    ROTATE("旋转"),
+    GLOW("呼吸光晕"),
+    PULSE("脉冲缩放"),
+    SWAY("摇摆"),
+    /** 动态效果与封面样式/特效关联联动（映射见下）。 */
+    SYNC_COVER("同步封面特效"),
+}
+
+/**
+ * fix258 同步封面特效映射表（纯逻辑可单测）：
+ * 封面特效优先（非无时）：音响振动→脉冲缩放、光晕→
+ * 呼吸光晕、水波粼粼→摇摆、频谱条→脉冲缩放、
+ * 粒子→呼吸光晕、海浪翻滚→摇摆；特效为无时按封面
+ * 样式：黑胶旋转/唱片机/CD光盘/圆形→旋转、磁带→摇摆、
+ * 全屏背景/方形/纯歌词→呼吸光晕。
+ * 非同步选项原样返回。
+ */
+fun resolveSettingIconFx(
+    fx: SettingIconFx,
+    coverStyle: CoverStyle,
+    coverFx: CoverFx,
+): SettingIconFx {
+    if (fx != SettingIconFx.SYNC_COVER) return fx
+    return when (coverFx) {
+        CoverFx.SPEAKER -> SettingIconFx.PULSE
+        CoverFx.GLOW -> SettingIconFx.GLOW
+        CoverFx.RIPPLE -> SettingIconFx.SWAY
+        CoverFx.SPECTRUM -> SettingIconFx.PULSE
+        CoverFx.PARTICLES -> SettingIconFx.GLOW
+        CoverFx.WAVE -> SettingIconFx.SWAY
+        CoverFx.NONE -> when (coverStyle) {
+            CoverStyle.VINYL, CoverStyle.TURNTABLE,
+            CoverStyle.CD, CoverStyle.CIRCLE ->
+                SettingIconFx.ROTATE
+            CoverStyle.CASSETTE -> SettingIconFx.SWAY
+            CoverStyle.FULLSCREEN, CoverStyle.SQUARE,
+            CoverStyle.LYRICS_ONLY -> SettingIconFx.GLOW
+        }
+    }
+}
+
 data class PlayerAppearanceSettings(
     val coverStyle: CoverStyle = CoverStyle.SQUARE,
     val coverFx: CoverFx = CoverFx.NONE,
     val lyricEffect: LyricEffect = LyricEffect.SWEEP,
+    /** fix258 详情页右上角设置图标特效开关+样式（默认开/旋转）。 */
+    val settingIconFxEnabled: Boolean = true,
+    val settingIconFx: SettingIconFx = SettingIconFx.ROTATE,
+    /** fix258 设置图标中心同步当前封面小图（默认关，
+     * 与特效开关/同步封面特效相互独立可组合）。 */
+    val settingIconSyncCoverImage: Boolean = false,
+    /** fix258 歌词全屏显示可视化：null=默认跟随音频
+     * 可视化开启状态，true/false=用户显式开关。 */
+    val lyricFullscreenVisualizer: Boolean? = null,
     val bindings: Map<ThemeStyle, ThemeAppearanceBinding> = emptyMap(),
 ) {
     fun bindingFor(style: ThemeStyle): ThemeAppearanceBinding =
         bindings[style] ?: ThemeAppearanceBinding()
 }
-
-/** 一键组合：一套主题 + 封面样式/特效 + 可视化 + 控制条同时切换。 */
-data class AppearanceCombo(
-    val label: String,
-    val themeStyle: ThemeStyle,
-    val coverStyle: CoverStyle,
-    val coverFx: CoverFx,
-    val vizEffect: VisualizerEffect,
-    val progressStyle: ProgressStyle,
-    val progressDynamic: ProgressDynamic,
-    val lyricEffect: LyricEffect = LyricEffect.SWEEP,
-)
-
-val APPEARANCE_COMBOS: List<AppearanceCombo> = listOf(
-    AppearanceCombo(
-        "原型频谱", ThemeStyle.PROTOTYPE, CoverStyle.SQUARE,
-        CoverFx.NONE, VisualizerEffect.BARS, ProgressStyle.SLIM,
-        ProgressDynamic.FLOW,
-    ),
-    AppearanceCombo(
-        "黑胶经典", ThemeStyle.CLASSIC, CoverStyle.VINYL,
-        CoverFx.NONE, VisualizerEffect.WAVE, ProgressStyle.CAPSULE,
-        ProgressDynamic.STATIC,
-    ),
-    AppearanceCombo(
-        "清新光晕", ThemeStyle.ROUNDED, CoverStyle.SQUARE,
-        CoverFx.GLOW, VisualizerEffect.CIRCULAR, ProgressStyle.THICK,
-        ProgressDynamic.BREATH,
-    ),
-    AppearanceCombo(
-        "舞台黑胶", ThemeStyle.STAGE, CoverStyle.VINYL,
-        CoverFx.NONE, VisualizerEffect.BARS, ProgressStyle.WAVE,
-        ProgressDynamic.BEAT,
-    ),
-)
 
 class PlayerAppearanceSettingsStore(
     private val dao: AppSettingDao,
@@ -240,6 +258,19 @@ class PlayerAppearanceSettingsStore(
             lyricEffect = LyricEffect.entries.firstOrNull {
                 it.name == dao.get(KEY_LYRIC_EFFECT)
             } ?: LyricEffect.SWEEP,
+            settingIconFxEnabled =
+                dao.get(KEY_SETTING_ICON_FX_ENABLED) != "false",
+            settingIconFx = SettingIconFx.entries.firstOrNull {
+                it.name == dao.get(KEY_SETTING_ICON_FX)
+            } ?: SettingIconFx.ROTATE,
+            settingIconSyncCoverImage =
+                dao.get(KEY_SETTING_ICON_SYNC_COVER_IMAGE) == "true",
+            lyricFullscreenVisualizer =
+                when (dao.get(KEY_LYRIC_FULLSCREEN_VIZ)) {
+                    "true" -> true
+                    "false" -> false
+                    else -> null
+                },
             bindings = bindings,
         )
         if (!userChanged) _state.value = loaded
@@ -263,60 +294,31 @@ class PlayerAppearanceSettingsStore(
         persist(KEY_LYRIC_EFFECT, effect.name)
     }
 
-    /** 分别绑定：只改该主题的一项，其余绑定保持。 */
-    fun setBinding(style: ThemeStyle, binding: ThemeAppearanceBinding) {
+    fun setSettingIconFxEnabled(enabled: Boolean) {
         userChanged = true
-        _state.update {
-            it.copy(bindings = it.bindings + (style to binding))
-        }
-        // fix246 阻断小修：解绑/改绑必须清旧 cover 键，
-        // 否则新键为空时 load 按旧值迁移，解绑被复活
-        persist(bindingKey(style, "cover"), "")
-        persist(
-            bindingKey(style, "cover_style"),
-            binding.coverStyle?.name ?: "",
-        )
-        persist(
-            bindingKey(style, "cover_fx"),
-            binding.coverFx?.name ?: "",
-        )
-        persist(bindingKey(style, "viz"), binding.vizEffect?.wire ?: "")
-        persist(
-            bindingKey(style, "viz_enabled"),
-            binding.vizEnabled?.toString() ?: "",
-        )
-        persist(
-            bindingKey(style, "progress_shape"),
-            binding.progressStyle?.name ?: "",
-        )
-        persist(
-            bindingKey(style, "progress_dynamic"),
-            binding.progressDynamic?.name ?: "",
-        )
-        persist(
-            bindingKey(style, "lyric_effect"),
-            binding.lyricEffect?.name ?: "",
-        )
+        _state.update { it.copy(settingIconFxEnabled = enabled) }
+        persist(KEY_SETTING_ICON_FX_ENABLED, enabled.toString())
     }
 
-    /** 切主题应用绑定后需宿主同步的外部设置（无绑定项为 null）。 */
-    data class BindingApply(
-        val vizEnabled: Boolean?,
-        val vizEffect: VisualizerEffect?,
-        val progressStyle: ProgressStyle?,
-        val progressDynamic: ProgressDynamic?,
-    )
+    fun setSettingIconFx(fx: SettingIconFx) {
+        userChanged = true
+        _state.update { it.copy(settingIconFx = fx) }
+        persist(KEY_SETTING_ICON_FX, fx.name)
+    }
 
-    /** 切主题时应用绑定（宿主在主题切换回调里调用）。 */
-    fun applyBinding(style: ThemeStyle): BindingApply {
-        val binding = _state.value.bindingFor(style)
-        binding.coverStyle?.let { setCoverStyle(it) }
-        binding.coverFx?.let { setCoverFx(it) }
-        binding.lyricEffect?.let { setLyricEffect(it) }
-        return BindingApply(
-            binding.vizEnabled, binding.vizEffect,
-            binding.progressStyle, binding.progressDynamic,
-        )
+    fun setSettingIconSyncCoverImage(enabled: Boolean) {
+        userChanged = true
+        _state.update {
+            it.copy(settingIconSyncCoverImage = enabled)
+        }
+        persist(KEY_SETTING_ICON_SYNC_COVER_IMAGE,
+            enabled.toString())
+    }
+
+    fun setLyricFullscreenVisualizer(enabled: Boolean?) {
+        userChanged = true
+        _state.update { it.copy(lyricFullscreenVisualizer = enabled) }
+        persist(KEY_LYRIC_FULLSCREEN_VIZ, enabled?.toString() ?: "")
     }
 
     private fun persist(key: String, value: String) {
@@ -329,6 +331,13 @@ class PlayerAppearanceSettingsStore(
         const val KEY_COVER_STYLE = "player.cover_style"
         const val KEY_COVER_FX = "player.cover_fx"
         const val KEY_LYRIC_EFFECT = "player.lyric_effect"
+        const val KEY_SETTING_ICON_FX_ENABLED =
+            "player.setting_icon_fx_enabled"
+        const val KEY_SETTING_ICON_FX = "player.setting_icon_fx"
+        const val KEY_SETTING_ICON_SYNC_COVER_IMAGE =
+            "player.setting_icon_sync_cover_image"
+        const val KEY_LYRIC_FULLSCREEN_VIZ =
+            "player.lyric_fullscreen_visualizer"
         fun bindingKey(style: ThemeStyle, part: String): String =
             "theme.binding.${style.name.lowercase()}.$part"
     }

@@ -225,9 +225,12 @@ class DiscoverViewModel(
                 database?.settings()?.get(SEARCH_HISTORY_KEY)
             }.getOrNull()
             if (!raw.isNullOrBlank()) {
+                // fix258小修 存量历史加载过滤分类词
                 _state.update { it.copy(searchHistory =
-                    raw.split("\u0001").filter { w ->
-                        w.isNotBlank() }) }
+                    com.musicfusion.app.ui.SearchSuggestLogic
+                        .sanitizeHistory(
+                            raw.split("\u0001"),
+                            it.customSuggestWords)) }
             }
         }
         refreshSuggestWords()
@@ -1850,7 +1853,11 @@ class DiscoverViewModel(
      */
     fun onKeywordChange(keyword: String) {
         if (keyword.isBlank()) {
-            clearSearch()
+            // fix258小修 一页三态清空词只回历史态，不清
+            // 类型选中态/结果（返回发现页才 clearSearch）
+            _state.update {
+                it.copy(keyword = "", searchMessage = null)
+            }
         } else {
             _state.update { it.copy(keyword = keyword, searchMessage = null) }
         }
@@ -1937,6 +1944,8 @@ class DiscoverViewModel(
         _state.update { it.copy(searchTab = tab) }
         val st = _state.value
         if (tab != com.musicfusion.app.ui.SearchResultTab.MV) return
+        // 一页三态历史/联想态预选 MV 不提前搜，提交时再搜
+        if (!st.searchPageOpen) return
         if (st.scope != com.musicfusion.app.ui.DiscoverScope.ALL &&
             st.scope != com.musicfusion.app.ui.DiscoverScope.ONLINE
         ) return
@@ -2288,12 +2297,27 @@ class DiscoverViewModel(
 
     fun onSearch() = onSearchInternal(preserveTab = false)
 
+    /**
+     * fix258小修 一页三态提交搜索：类型选中态只认
+     * searchTab 一份，点词/语音/搜索/改词重搜都停当前
+     * 类型，不跳页、不回单曲。
+     */
+    fun onSearchPreservingTab() =
+        onSearchInternal(preserveTab = true)
+
     /** fix257小修 拉 NAS 自定义推荐词（失败静默保留旧值）。 */
     fun refreshSuggestWords() {
         viewModelScope.launch {
             val words = runCatching { serverSuggestWords() }
                 .getOrNull() ?: return@launch
             _state.update { it.copy(customSuggestWords = words) }
+            // fix258小修 自定义词到齐后存量历史再过滤一遍
+            val clean = com.musicfusion.app.ui
+                .SearchSuggestLogic.sanitizeHistory(
+                    _state.value.searchHistory, words)
+            if (clean != _state.value.searchHistory) {
+                persistSearchHistory(clean)
+            }
         }
     }
 
@@ -2334,10 +2358,12 @@ class DiscoverViewModel(
             _state.update { it.copy(searchMessage = "请输入歌名、歌手或专辑再搜索") }
             return
         }
-        // fix257 记录搜索历史（去重置顶上限20）并落盘
+        // fix257 记录搜索历史（去重置顶上限20）并落盘；
+        // fix258小修 分类词（新歌/热门/NAS自定义）不记录
         val newHistory = com.musicfusion.app.ui
             .SearchSuggestLogic.record(
-                _state.value.searchHistory, keyword)
+                _state.value.searchHistory, keyword,
+                _state.value.customSuggestWords)
         persistSearchHistory(newHistory)
         refreshSources(reloadOnline = false)
         val scope = _state.value.scope

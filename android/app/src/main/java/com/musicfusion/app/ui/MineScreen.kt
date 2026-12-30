@@ -72,8 +72,6 @@ import com.musicfusion.app.settings.DiscoverSourceSettings
 import com.musicfusion.app.settings.PlayerControlSettings
 import com.musicfusion.app.settings.ProgressStyle
 import com.musicfusion.app.settings.ProgressThumbStyle
-import com.musicfusion.app.settings.APPEARANCE_COMBOS
-import com.musicfusion.app.settings.AppearanceCombo
 import com.musicfusion.app.settings.ProgressDynamic
 import com.musicfusion.app.settings.CoverFx
 import com.musicfusion.app.settings.CoverStyle
@@ -137,6 +135,15 @@ data class MineUiState(
     /** fix250 封面跟随全局/播放页局部开关（独立，默认开）。 */
     val coverFollowGlobal: Boolean = true,
     val coverFollowPlayer: Boolean = true,
+    /** fix258 切换主题生效范围（默认成套搭配）。 */
+    val themeApplyScope:
+        com.musicfusion.app.settings.ThemeApplyScope =
+        com.musicfusion.app.settings.ThemeApplyScope.FULL,
+    /** fix258 我的主题整套快照（null 未保存）。 */
+    val myThemeBundle:
+        com.musicfusion.app.settings.ThemeBundleSnapshot? = null,
+    /** fix258 动态背景开关（播放页外观与详情面板同源）。 */
+    val dynamicBackground: Boolean = false,
     /** 播放可视化自定制设置。 */
     val visualizerSettings: VisualizerSettings = VisualizerSettings(),
     /** fix172 识曲服务设置。 */
@@ -241,9 +248,24 @@ fun MineScreen(
     onCoverStyleChange: (CoverStyle) -> Unit = {},
     onCoverFxChange: (CoverFx) -> Unit = {},
     onLyricEffectChange: (LyricEffect) -> Unit = {},
-    onAppearanceBindingChange: (ThemeStyle, ThemeAppearanceBinding) -> Unit =
-        { _, _ -> },
-    onApplyAppearanceCombo: (AppearanceCombo) -> Unit = {},
+    /** fix258 设置图标特效开关+样式回调。 */
+    onSettingIconFxEnabledChange: (Boolean) -> Unit = {},
+    onSettingIconFxChange:
+        (com.musicfusion.app.settings.SettingIconFx) -> Unit = {},
+    onSettingIconSyncCoverImageChange: (Boolean) -> Unit = {},
+    onLyricFullscreenVisualizerChange: (Boolean?) -> Unit = {},
+    /** fix258 主题成套/只换颜色范围切换。 */
+    onThemeApplyScopeChange:
+        (com.musicfusion.app.settings.ThemeApplyScope) -> Unit = {},
+    /** fix258 点选主题成套生效（范围由宿主按当前开关应用）。 */
+    onApplyThemeBundle:
+        (com.musicfusion.app.settings.ThemeBundleSnapshot, Boolean) ->
+            Unit = { _, _ -> },
+    /** fix258 保存为我的主题（整套快照）。 */
+    onSaveMyTheme:
+        (com.musicfusion.app.settings.ThemeBundleSnapshot) -> Unit = {},
+    /** fix258 动态背景开关（播放页外观卡）。 */
+    onDynamicBackgroundChange: (Boolean) -> Unit = {},
     onDataSaverChange: (DataSaverMode) -> Unit = {},
     onManualBitrateChange: (Int?) -> Unit = {},
     onPrebufferModeChange: (PrebufferMode) -> Unit = {},
@@ -352,10 +374,74 @@ fun MineScreen(
     var expandSceneModes by rememberPersistedExpand(
         "fix245-expandSceneModes", defaultExpanded = true)
     // fix123 设置各板块伸缩一致（▸/▾ 在标题前）；fix135 默认收起
-    var expandDiscoverPage by rememberPersistedExpand("fix135-expandDiscoverPage")
-    var expandThemeCard by rememberPersistedExpand("fix135-expandThemeCard")
-    var expandVisualizerCard by rememberPersistedExpand("fix135-expandVisualizerCard")
-    var expandPlayerControlCard by rememberPersistedExpand("fix135-expandPlayerControlCard")
+    // fix258 界面与导航默认全收起（换新键重置旧展开态）：
+    // 通用主题/播放页外观 + 六板块说明卡全部默认收起胶囊
+    var expandDiscoverPage by rememberPersistedExpand("fix258-expandDiscoverPage")
+    var expandThemeCard by rememberPersistedExpand("fix258-expandThemeCard")
+    var expandAppearanceCard by rememberPersistedExpand("fix258-expandAppearanceCard")
+    var expandMvPage by rememberPersistedExpand("fix258-expandMvPage")
+    var expandKaraokePage by rememberPersistedExpand("fix258-expandKaraokePage")
+    var expandPerformancePage by rememberPersistedExpand("fix258-expandPerformancePage")
+    var expandWriteSongPage by rememberPersistedExpand("fix258-expandWriteSongPage")
+    var expandRadioPage by rememberPersistedExpand("fix258-expandRadioPage")
+    // fix258 主题切换撤销：切换前整套快照，10 秒内可撤销
+    var undoThemeBundle by remember {
+        mutableStateOf<
+            com.musicfusion.app.settings.ThemeBundleSnapshot?>(null)
+    }
+    var undoThemeNonce by remember { mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(undoThemeNonce) {
+        if (undoThemeNonce > 0) {
+            delay(10_000)
+            undoThemeBundle = null
+        }
+    }
+    fun currentThemeBundle():
+        com.musicfusion.app.settings.ThemeBundleSnapshot =
+        com.musicfusion.app.settings.ThemeBundleSnapshot(
+            style = state.themeStyle, mode = state.themeMode,
+            playerStyle = state.playerStyle,
+            customAccent = state.customAccent,
+            followGlobal = state.coverFollowGlobal,
+            followPlayer = state.coverFollowPlayer,
+            dynamicBackground = state.dynamicBackground,
+            coverStyle = state.appearance.coverStyle,
+            coverFx = state.appearance.coverFx,
+            lyricEffect = state.appearance.lyricEffect,
+            vizEnabled = state.visualizerSettings.enabled,
+            vizEffect = state.visualizerSettings.params.effect,
+            progressStyle = state.playerControlSettings.progressStyle,
+            progressDynamic =
+                state.playerControlSettings.progressDynamic,
+            thumbStyle = state.playerControlSettings.thumbStyle,
+            showTimeLabels = state.playerControlSettings.showTimeLabels,
+            controlHintEnabled =
+                state.playerControlSettings.controlHintEnabled,
+            settingIconFxEnabled =
+                state.appearance.settingIconFxEnabled,
+            settingIconFx = state.appearance.settingIconFx,
+            settingIconSyncCoverImage =
+                state.appearance.settingIconSyncCoverImage,
+            vizBandCount =
+                state.visualizerSettings.params.bandCount,
+            vizGain = state.visualizerSettings.params.gain,
+            vizHeightDp = state.visualizerSettings.heightDp,
+            vizShowPeaks =
+                state.visualizerSettings.params.showPeaks,
+            progressRowMode =
+                state.playerControlSettings.progressRowMode,
+            lyricFullscreenVisualizer =
+                state.appearance.lyricFullscreenVisualizer,
+            seek10DisplayStyle =
+                state.playerControlSettings.seek10DisplayStyle,
+        )
+    fun pickThemeBundle(
+        bundle: com.musicfusion.app.settings.ThemeBundleSnapshot,
+    ) {
+        undoThemeBundle = currentThemeBundle()
+        undoThemeNonce++
+        onApplyThemeBundle(bundle, false)
+    }
     var expandNasCard by rememberPersistedExpand("fix135-expandNasCard")
     var expandStorageCard by rememberPersistedExpand("fix135-expandStorageCard")
     var expandDownloadSettingsCard by rememberPersistedExpand("fix135-expandDownloadSettingsCard")
@@ -457,6 +543,7 @@ fun MineScreen(
     androidx.compose.runtime.LaunchedEffect(highlightVisualizerNonce) {
         if (highlightVisualizerNonce > 0) {
             settingsPage = SettingsPage.UI_NAV
+            expandAppearanceCard = true
             highlightItem(sectionBase + 3)
             onHighlightNonceConsumed()
         }
@@ -507,21 +594,19 @@ fun MineScreen(
             SettingsPage.BACKUP, sectionBase + 1),
         SettingsEntry("发现页", "设置 › 界面与导航 › 底部功能菜单",
             "发现页 MV预览 搜索来源 在线音乐 本地音乐 NAS曲库 拖放排序",
-            SettingsPage.UI_NAV, sectionBase + 6),
-        SettingsEntry("主题", "设置 › 界面与导航 › 主题与播放控制",
-            "主题 风格 颜色 白天 黑夜 强调色 封面跟随 全局 播放页 预设 封面效果 黑胶 光晕 进度条 形状 动态 波浪 流光 绑定 一键组合",
+            SettingsPage.UI_NAV, sectionBase + 5),
+        SettingsEntry("主题", "设置 › 界面与导航 › 通用",
+            "主题 风格 颜色 白天 黑夜 强调色 封面跟随 全局 播放页 预设 成套搭配 只换颜色 我的主题 全自动搭配",
             SettingsPage.UI_NAV, sectionBase + 2),
-        SettingsEntry("播放可视化", "设置 › 界面与导航 › 主题与播放控制",
-            "可视化 音频可视化 特效 开启 频谱柱 镜像柱 波形 镜像波形 声波圈 旧版", SettingsPage.UI_NAV, sectionBase + 3),
-        SettingsEntry("播放控制", "设置 › 界面与导航 › 主题与播放控制",
-            "播放控制 进度条 滑块 时间标签",
-            SettingsPage.UI_NAV, sectionBase + 4),
+        SettingsEntry("播放页外观", "设置 › 界面与导航 › 通用",
+            "播放页外观 可视化 音频可视化 特效 封面样式 封面特效 歌词特效 动态背景 进度条 滑块 时间标签 控件提示 频谱柱 波形",
+            SettingsPage.UI_NAV, sectionBase + 3),
         SettingsEntry("常用优先", "设置 › 界面与导航 › 发现页",
             "常用插件 搜索优先 优先顺序 推荐歌单 MV推荐 榜单 常用优先排序 加载成功先后 发现页显示",
-            SettingsPage.UI_NAV, sectionBase + 6),
+            SettingsPage.UI_NAV, sectionBase + 5),
         SettingsEntry("榜单常用优先", "设置 › 界面与导航 › 发现页 › 榜单",
             "榜单常用平台 榜单墙 发现页显示 优先顺序",
-            SettingsPage.UI_NAV, sectionBase + 6),
+            SettingsPage.UI_NAV, sectionBase + 5),
         SettingsEntry("应用模块", "设置 › 插件与音源 › 应用模块",
             "应用模块 底部菜单 手动开关 排序 拖放 我的 发现 MV K歌 演奏 写歌 电台 模块 安装 停用 场景模式 入口开关 导航 设置固定",
             SettingsPage.PLUGINS, sectionBase + 1),
@@ -644,6 +729,15 @@ fun MineScreen(
                             onClick = {
                                 settingsPage = entry.page
                                 settingsQuery = ""
+                                // fix258 搜设置定位到的项自动展开
+                                when (entry.label) {
+                                    "主题" -> expandThemeCard = true
+                                    "播放页外观" ->
+                                        expandAppearanceCard = true
+                                    "发现页", "常用优先",
+                                    "榜单常用优先" ->
+                                        expandDiscoverPage = true
+                                }
                                 if (entry.label == "备份与还原") {
                                     highlightItem(entry.index)
                                 } else if (entry.label == "新手向导" || entry.label == "场景模式") {
@@ -871,44 +965,98 @@ fun MineScreen(
                         "主题", expandThemeCard,
                     ) { expandThemeCard = !expandThemeCard }
                     if (expandThemeCard) {
+                    // fix258 主题成套搭配：每主题完整搭配，
+                    // 顶部开关成套/只换颜色，取消一键组合/绑定
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(tokens.chipSpacing),
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "切换主题时",
+                            fontSize = tokens.bodySize,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        com.musicfusion.app.settings.ThemeApplyScope
+                            .entries.forEach { scope ->
+                                FilterChip(
+                                    selected =
+                                        state.themeApplyScope == scope,
+                                    onClick = {
+                                        onThemeApplyScopeChange(scope)
+                                    },
+                                    label = {
+                                        Text(
+                                            scope.label,
+                                            fontSize = tokens.bodySize,
+                                        )
+                                    },
+                                )
+                            }
+                    }
                     Text(
-                        "推荐主题一键搭配，或在下方自由组合风格与颜色",
+                        "当前：" + com.musicfusion.app.settings
+                            .themeStatusLabel(
+                                currentThemeBundle(),
+                                com.musicfusion.app.settings
+                                    .THEME_BUNDLE_PRESETS.map {
+                                        it.withMigratedBinding(
+                                            state.appearance.bindings)
+                                    },
+                            ) + if (state.themeApplyScope ==
+                            com.musicfusion.app.settings
+                                .ThemeApplyScope.FULL)
+                            " · 点主题整套生效（封面/歌词/可视化/进度条一起换）"
+                        else " · 点主题只换颜色，外观保持不变",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
-                    RecommendedThemes(
-                        selectedStyle = state.themeStyle,
-                        selectedMode = state.themeMode,
-                        customAccent = state.customAccent,
-                        coverFollowGlobal = state.coverFollowGlobal,
-                        coverFollowPlayer = state.coverFollowPlayer,
-                        // fix256 全自动/仅播放页独立不绑原型：
-                        // 点自动预设只切跟随开关，基底主题
-                        // 保持当前选定（旧口径强制原型推荐）
-                        onPickAuto = { preset ->
-                            onCoverFollowGlobalChange(
-                                preset.followGlobal)
-                            onCoverFollowPlayerChange(
-                                preset.followPlayer)
-                        },
-                        // fix256 主题点选取消关联开关：点普通
-                        // 主题即关全局+播放页跟随，选定主题
-                        // 不再被封面色覆盖、自动预设取消选中
-                        onPick = { style, mode ->
-                            onCustomAccentChange(null)
-                            onThemeStyleChange(style)
-                            onThemeModeChange(mode)
-                            onCoverFollowGlobalChange(false)
-                            onCoverFollowPlayerChange(false)
-                        },
-                        onPickCustom = {
-                            if (state.customAccent == null) {
-                                onCustomAccentChange(0xFF0E7C66)
+                    undoThemeBundle?.let { previous ->
+                        Row(
+                            verticalAlignment = androidx.compose.ui
+                                .Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "已切换主题搭配",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                            TextButton(onClick = {
+                                undoThemeBundle = null
+                                onApplyThemeBundle(previous, true)
+                            }) {
+                                Text(
+                                    "撤销",
+                                    fontSize = tokens.captionSize,
+                                )
                             }
+                        }
+                    }
+                    Text(
+                        "推荐主题（成套搭配，点选整套生效）",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    RecommendedThemes(
+                        current = currentThemeBundle(),
+                        bindings = state.appearance.bindings,
+                        myThemeBundle = state.myThemeBundle,
+                        onPickPreset = { preset ->
+                            pickThemeBundle(preset.bundle)
+                        },
+                        onPickMyTheme = {
+                            state.myThemeBundle?.let {
+                                pickThemeBundle(it)
+                            }
+                        },
+                        onSaveMyTheme = {
+                            onSaveMyTheme(currentThemeBundle())
                         },
                     )
                     Text(
-                        "自定义主题颜色（选色即保存为「我的主题」，在当前风格与颜色上换强调色）",
+                        "自定义强调色（选色后当前主题显示为已自定义；" +
+                            "保存为我的主题存整套搭配）",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
@@ -992,20 +1140,7 @@ fun MineScreen(
                                 onCoverFollowPlayerChange,
                         )
                     }
-                    // fix73 三拆分 + fix74 进度条形状/动态分别绑定
-                    AppearanceEditor(
-                        appearance = state.appearance,
-                        visualizerSettings = state.visualizerSettings,
-                        playerControlSettings = state.playerControlSettings,
-                        onCoverStyleChange = onCoverStyleChange,
-                        onCoverFxChange = onCoverFxChange,
-                        onLyricEffectChange = onLyricEffectChange,
-                        onPlayerControlSettingsChange =
-                            onPlayerControlSettingsChange,
-                        onVisualizerSettingsChange = onVisualizerSettingsChange,
-                        onBindingChange = onAppearanceBindingChange,
-                        onApplyCombo = onApplyAppearanceCombo,
-                    )                    }
+                    }
 
                 }
             }
@@ -1021,57 +1156,57 @@ fun MineScreen(
                     modifier = Modifier.padding(tokens.cardPadding),
                     verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    // fix225 收起时摘要明示开启状态+当前特效，
-                    // 不展开也能确认设置项存在与当前选择
+                    // fix258 播放可视化+播放控制合并为一张
+                    // 「播放页外观」，与详情面板同一套编辑器；
+                    // 收起摘要明示当前封面/可视化选择
                     CollapsibleTitle(
-                        "播放可视化", expandVisualizerCard,
-                        summary = if (state.visualizerSettings.enabled)
-                            "已开启 · " +
-                                state.visualizerSettings.params
-                                    .effect.label
-                        else "已关闭",
-                    ) { expandVisualizerCard = !expandVisualizerCard }
-                    if (expandVisualizerCard) {
+                        "播放页外观", expandAppearanceCard,
+                        summary = state.appearance.coverStyle.label +
+                            " · " + if (state.visualizerSettings.enabled)
+                            state.visualizerSettings.params.effect.label
+                        else "可视化关",
+                    ) { expandAppearanceCard = !expandAppearanceCard }
+                    if (expandAppearanceCard) {
                     Text(
-                        "播放页与可视化窗口共用，改动即时保存",
+                        "与播放详情页可视化特效自定义面板同一套，" +
+                            "改动即时保存；改单项后当前主题显示为已自定义",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
-                    VisualizerSettingsEditor(
-                        settings = state.visualizerSettings,
-                        onChange = onVisualizerSettingsChange,
+                    PlayerAppearanceEditor(
+                        tokens = tokens,
+                        appearance = state.appearance,
+                        visualizerSettings = state.visualizerSettings,
+                        controlSettings = state.playerControlSettings,
+                        onCoverStyleChange = onCoverStyleChange,
+                        onCoverFxChange = onCoverFxChange,
+                        onLyricEffectChange = onLyricEffectChange,
+                        onVisualizerSettingsChange =
+                            onVisualizerSettingsChange,
+                        onPlayerControlSettingsChange =
+                            onPlayerControlSettingsChange,
+                        dynamicBackgroundEnabled =
+                            state.dynamicBackground,
+                        dynamicAvailable = true,
+                        onDynamicBackgroundChange =
+                            onDynamicBackgroundChange,
+                        coverFollowGlobal = state.coverFollowGlobal,
+                        coverFollowPlayer = state.coverFollowPlayer,
+                        onCoverFollowGlobalChange =
+                            onCoverFollowGlobalChange,
+                        onCoverFollowPlayerChange =
+                            onCoverFollowPlayerChange,
+                        onSettingIconFxEnabledChange =
+                            onSettingIconFxEnabledChange,
+                        onSettingIconFxChange = onSettingIconFxChange,
+                        onSettingIconSyncCoverImageChange =
+                            onSettingIconSyncCoverImageChange,
+                            onLyricFullscreenVisualizerChange =
+                                onLyricFullscreenVisualizerChange,
                     )
                     TextButton(onClick = onOpenVisualizer) {
                         Text("打开可视化窗口", color = tokens.primary)
                     }                    }
-
-                }
-            }
-        }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 4)),
-                shape = cardShape, colors = cardColors,
-                    border = cardBorder,
-            ) {
-                Column(
-                    modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
-                ) {
-                    CollapsibleTitle(
-                        "播放控制", expandPlayerControlCard,
-                    ) { expandPlayerControlCard = !expandPlayerControlCard }
-                    if (expandPlayerControlCard) {
-                    Text(
-                        "进度条美化与播放页控件个性化，改动即时保存",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    PlayerControlEditor(
-                        settings = state.playerControlSettings,
-                        onChange = onPlayerControlSettingsChange,
-                    )                    }
 
                 }
             }
@@ -1090,7 +1225,7 @@ fun MineScreen(
             // MV歌单/榜单/最近播放顺序排列，不再独立成卡
             Card(
                 modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 6)),
+                    .then(highlightModifier(sectionBase + 5)),
                 shape = cardShape, colors = cardColors,
                     border = cardBorder,
             ) {
@@ -1258,16 +1393,16 @@ fun MineScreen(
                     verticalArrangement =
                         Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    Text(
-                        "MV页", fontSize = tokens.bodySize,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.onSurface,
-                    )
+                    CollapsibleTitle(
+                        "MV页", expandMvPage,
+                    ) { expandMvPage = !expandMvPage }
+                    if (expandMvPage) {
                     Text(
                         "MV 画质、倍速、桌面歌词与歌词校准在 MV 播放详情页内调整；暂无独立设置项。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
+                    }
                 }
             }
         }
@@ -1282,16 +1417,16 @@ fun MineScreen(
                     verticalArrangement =
                         Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    Text(
-                        "K歌页", fontSize = tokens.bodySize,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.onSurface,
-                    )
+                    CollapsibleTitle(
+                        "K歌页", expandKaraokePage,
+                    ) { expandKaraokePage = !expandKaraokePage }
+                    if (expandKaraokePage) {
                     Text(
                         "伴奏插件在「插件与音源」导入；开麦、升降调与混响在 K歌详情页内调整。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
+                    }
                 }
             }
         }
@@ -1306,16 +1441,16 @@ fun MineScreen(
                     verticalArrangement =
                         Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    Text(
-                        "演奏页", fontSize = tokens.bodySize,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.onSurface,
-                    )
+                    CollapsibleTitle(
+                        "演奏页", expandPerformancePage,
+                    ) { expandPerformancePage = !expandPerformancePage }
+                    if (expandPerformancePage) {
                     Text(
                         "演奏设置随 v0.8 演奏模块完善，暂无独立设置项。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
+                    }
                 }
             }
         }
@@ -1330,16 +1465,16 @@ fun MineScreen(
                     verticalArrangement =
                         Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    Text(
-                        "写歌页", fontSize = tokens.bodySize,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.onSurface,
-                    )
+                    CollapsibleTitle(
+                        "写歌页", expandWriteSongPage,
+                    ) { expandWriteSongPage = !expandWriteSongPage }
+                    if (expandWriteSongPage) {
                     Text(
                         "写歌设置随 v0.9 写歌模块完善，暂无独立设置项。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
+                    }
                 }
             }
         }
@@ -1354,16 +1489,16 @@ fun MineScreen(
                     verticalArrangement =
                         Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    Text(
-                        "电台页", fontSize = tokens.bodySize,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.onSurface,
-                    )
+                    CollapsibleTitle(
+                        "电台页", expandRadioPage,
+                    ) { expandRadioPage = !expandRadioPage }
+                    if (expandRadioPage) {
                     Text(
                         "电台定时在电台页内单独设定；暂无独立设置项。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
+                    }
                 }
             }
         }
@@ -3333,7 +3468,9 @@ fun MineScreen(
                             "并在播放页注明实际音质。与下载默认音质" +
                             "（设置 › 曲库与存储 › 下载设置）分开设置；" +
                             "与下方 NAS 转码省流/手动码率（只管 NAS 服务器" +
-                            "转码选源）也互不影响，三处各管各的。",
+                            "转码选源）也互不影响，三处各管各的。" +
+                            "这里是默认档；播放详情页音质胶囊只管" +
+                            "当前队列，不反向改这里的默认。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )                    }
@@ -3377,7 +3514,9 @@ fun MineScreen(
                     PrebufferChips(
                         state.prebufferMode, onPrebufferModeChange)
                     Text(
-                        "歌曲睡眠定时（到点暂停歌曲播放；电台定时在电台页单独设定）",
+                        "歌曲睡眠定时（本次设定，到点暂停歌曲播放；" +
+                            "与播放详情页睡眠入口同一状态，" +
+                            "电台定时在电台页单独设定）",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
@@ -4256,120 +4395,52 @@ private fun AppModuleOrderEditor(
     }
 }
 
-/** 推荐主题预设：风格+颜色搭配好，一键快速选择。 */
-private data class ThemePreset(
-    val name: String,
-    val description: String,
-    val style: ThemeStyle,
-    val mode: ThemeMode,
-)
-
-private val themePresets = listOf(
-    // fix181 用户定版命名；风格/模式 id 不变，存量已选主题不丢
-    // fix243 主题顺序定版：原型/舞台同排，清新在魔幻前
-    ThemePreset("原型推荐", "圆角•背景光晕", ThemeStyle.PROTOTYPE, ThemeMode.DARK),
-    ThemePreset("舞台沉浸", "歌词舞台 · 黑夜", ThemeStyle.STAGE, ThemeMode.DARK),
-    ThemePreset("清新明亮", "圆角•明亮白色", ThemeStyle.ROUNDED, ThemeMode.LIGHT),
-    ThemePreset("魔幻暗黑", "圆角•暗黑色系", ThemeStyle.ROUNDED, ThemeMode.DARK),
-    ThemePreset("经典浅白", "方角•明亮白色", ThemeStyle.CLASSIC, ThemeMode.LIGHT),
-    ThemePreset("经典深黑", "方角•深黑色系", ThemeStyle.CLASSIC, ThemeMode.DARK),
-)
-
 /**
- * 推荐主题双列预览卡：卡面直接用该预设的底色/强调色预览，
- * 选中态描边；点按同时写入风格与颜色模式。
+ * fix258 主题预设卡：全自动/仅播放页自动在前，其后六个
+ * 命名主题，每卡是完整搭配（旧绑定值迁移覆盖），点选
+ * 按顶部范围成套或只换颜色生效；我的主题存整套快照。
  */
 @Composable
 private fun RecommendedThemes(
-    selectedStyle: ThemeStyle,
-    selectedMode: ThemeMode,
-    customAccent: Long?,
-    coverFollowGlobal: Boolean = true,
-    coverFollowPlayer: Boolean = true,
-    onPickAuto: (CoverThemePreset) -> Unit = {},
-    onPick: (ThemeStyle, ThemeMode) -> Unit,
-    onPickCustom: () -> Unit,
+    current: com.musicfusion.app.settings.ThemeBundleSnapshot,
+    bindings: Map<ThemeStyle,
+        com.musicfusion.app.settings.ThemeAppearanceBinding>,
+    myThemeBundle:
+        com.musicfusion.app.settings.ThemeBundleSnapshot?,
+    onPickPreset:
+        (com.musicfusion.app.settings.ThemeBundlePreset) -> Unit,
+    onPickMyTheme: () -> Unit,
+    onSaveMyTheme: () -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
+    val presets = com.musicfusion.app.settings.THEME_BUNDLE_PRESETS
+        .map { it.withMigratedBinding(bindings) }
     Column(verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
-        // fix252 全自动搭配第一、仅播放页自动第二（同排在最前）
-        // fix256 小修 主题单选描边：自动预设选中时普通主题/
-        // 我的主题不再同时描边，全屏只一张卡选中不迷惑
-        val autoSelected = CoverThemePreset.entries.any {
-            it.isSelected(coverFollowGlobal, coverFollowPlayer)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
-            CoverThemePreset.entries.forEach { preset ->
-                val preview = tokensFor(
-                    CoverThemePreset.BASE_STYLE, dark = true)
-                val selected = preset.isSelected(
-                    coverFollowGlobal, coverFollowPlayer)
-                Card(
-                    onClick = { onPickAuto(preset) },
-                    modifier = Modifier.weight(1f).height(84.dp).then(
-                        if (selected) Modifier.border(
-                            2.dp, tokens.primary,
-                            RoundedCornerShape(preview.cardRadius),
-                        ) else Modifier,
-                    ),
-                    shape = RoundedCornerShape(preview.cardRadius),
-                    colors = CardDefaults.cardColors(
-                        containerColor = preview.background,
-                        contentColor = preview.onBackground,
-                    ),
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(12.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            horizontalArrangement =
-                                Arrangement.spacedBy(tokens.chipSpacing),
-                        ) {
-                            // 多色点示意随封面自动搭配
-                            listOf(
-                                Color(0xFFE5484D), Color(0xFFF5A524),
-                                Color(0xFF2FD6A3), Color(0xFF3E6AE1),
-                            ).forEach { color ->
-                                androidx.compose.foundation.layout.Box(
-                                    modifier = Modifier.size(14.dp)
-                                        .background(color, CircleShape)
-                                        .border(
-                                            1.dp, preview.outline,
-                                            CircleShape,
-                                        ),
-                                )
-                            }
-                        }
-                        Column {
-                            Text(
-                                preset.label, fontSize = tokens.bodySize,
-                                fontWeight = FontWeight.SemiBold,
-                                color = preview.onBackground, maxLines = 1,
-                            )
-                            Text(
-                                preset.description,
-                                fontSize = tokens.captionSize,
-                                color = preview.onSurfaceMuted,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        themePresets.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
+        presets.chunked(2).forEach { pair ->
+            Row(
+                horizontalArrangement =
+                    Arrangement.spacedBy(tokens.itemSpacing),
+            ) {
                 pair.forEach { preset ->
+                    val bundle = preset.bundle
+                    val isAuto = bundle.followGlobal ||
+                        bundle.followPlayer
                     val preview = tokensFor(
-                        preset.style, preset.mode == ThemeMode.DARK,
+                        bundle.style,
+                        bundle.mode == ThemeMode.DARK,
                     )
-                    val selected = !autoSelected &&
-                        customAccent == null &&
-                        preset.style == selectedStyle &&
-                        preset.mode == selectedMode
+                    val selected = if (isAuto) {
+                        bundle.followGlobal == current.followGlobal &&
+                            bundle.followPlayer == current.followPlayer
+                    } else {
+                        !current.followGlobal &&
+                            !current.followPlayer &&
+                            current.customAccent == null &&
+                            bundle.style == current.style &&
+                            bundle.mode == current.mode
+                    }
                     Card(
-                        onClick = { onPick(preset.style, preset.mode) },
+                        onClick = { onPickPreset(preset) },
                         modifier = Modifier.weight(1f).height(84.dp).then(
                             if (selected) Modifier.border(
                                 2.dp, tokens.primary,
@@ -4383,54 +4454,74 @@ private fun RecommendedThemes(
                         ),
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxSize().padding(12.dp),
-                            verticalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxSize()
+                                .padding(12.dp),
+                            verticalArrangement =
+                                Arrangement.SpaceBetween,
                         ) {
                             Row(
                                 horizontalArrangement =
-                                    Arrangement.spacedBy(tokens.chipSpacing),
+                                    Arrangement.spacedBy(
+                                        tokens.chipSpacing),
                             ) {
-                                listOf(
+                                val dots = if (isAuto) listOf(
+                                    Color(0xFFE5484D),
+                                    Color(0xFFF5A524),
+                                    Color(0xFF2FD6A3),
+                                    Color(0xFF3E6AE1),
+                                ) else listOf(
                                     preview.primary, preview.secondary,
-                                    // 原型卡片为半透明白，预览改显背景光晕色
-                                    if (preview.style == ThemeStyle.PROTOTYPE)
+                                    if (preview.style ==
+                                        ThemeStyle.PROTOTYPE)
                                         preview.backgroundGlowTop
                                     else preview.card,
-                                ).forEach { color ->
+                                )
+                                dots.forEach { color ->
                                     androidx.compose.foundation.layout.Box(
                                         modifier = Modifier.size(14.dp)
-                                            .background(color, CircleShape)
+                                            .background(
+                                                color, CircleShape)
                                             .border(
-                                                1.dp, preview.outline, CircleShape,
+                                                1.dp, preview.outline,
+                                                CircleShape,
                                             ),
                                     )
                                 }
                             }
                             Column {
                                 Text(
-                                    preset.name, fontSize = tokens.bodySize,
+                                    preset.name,
+                                    fontSize = tokens.bodySize,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = preview.onBackground, maxLines = 1,
+                                    color = preview.onBackground,
+                                    maxLines = 1,
                                 )
                                 Text(
                                     preset.description,
                                     fontSize = tokens.captionSize,
-                                    color = preview.onSurfaceMuted, maxLines = 1,
+                                    color = preview.onSurfaceMuted,
+                                    maxLines = 1,
                                 )
                             }
                         }
                     }
                 }
+                if (pair.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
             }
         }
-        // 我的主题：自定制强调色，作为推荐方案之一快速启用
+        // 我的主题：整套快照，点按成套/只换颜色同口径
         Card(
-            onClick = onPickCustom,
+            onClick = onPickMyTheme,
             modifier = Modifier.fillMaxWidth().height(64.dp).then(
-                if (!autoSelected && customAccent != null)
+                if (myThemeBundle != null &&
+                    current.sameColorAs(myThemeBundle) &&
+                    current.sameAppearanceAs(myThemeBundle))
                     Modifier.border(
-                    2.dp, tokens.primary, RoundedCornerShape(20.dp),
-                ) else Modifier,
+                        2.dp, tokens.primary,
+                        RoundedCornerShape(20.dp),
+                    ) else Modifier,
             ),
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(
@@ -4439,12 +4530,15 @@ private fun RecommendedThemes(
             ),
         ) {
             Row(
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                verticalAlignment =
+                    androidx.compose.ui.Alignment.CenterVertically,
+                modifier = Modifier.fillMaxSize()
+                    .padding(horizontal = 16.dp),
             ) {
                 androidx.compose.foundation.layout.Box(
                     modifier = Modifier.size(28.dp).background(
-                        customAccent?.let { Color(it) } ?: tokens.outline,
+                        myThemeBundle?.customAccent?.let { Color(it) }
+                            ?: tokens.outline,
                         CircleShape,
                     ),
                 )
@@ -4454,13 +4548,20 @@ private fun RecommendedThemes(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        if (customAccent != null) "自定义强调色 · 已启用"
-                        else "自定义强调色 · 点按启用",
+                        if (myThemeBundle != null)
+                            "整套搭配已保存 · 点按切换"
+                        else "尚未保存 · 点下方保存当前整套",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
                 }
             }
+        }
+        TextButton(onClick = onSaveMyTheme) {
+            Text(
+                "保存为我的主题（存当前整套搭配）",
+                fontSize = tokens.captionSize,
+            )
         }
     }
 }
@@ -4500,93 +4601,6 @@ private fun CustomAccentRow(
     }
 }
 
-/** 播放可视化自定制编辑器：开关/效果/柱数/增益/高度/峰值。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun VisualizerSettingsEditor(
-    settings: VisualizerSettings,
-    onChange: (VisualizerSettings) -> Unit,
-) {
-    val tokens = LocalMusicFusionTokens.current
-    val params = settings.params
-    Row(
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            "播放页显示可视化", fontSize = tokens.bodySize,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(
-            checked = settings.enabled,
-            onCheckedChange = { onChange(settings.copy(enabled = it)) },
-        )
-    }
-    Text("效果", fontSize = tokens.bodySize, fontWeight = FontWeight.Medium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        VisualizerEffect.entries.forEach { effect ->
-            FilterChip(
-                selected = params.effect == effect,
-                onClick = {
-                    onChange(settings.copy(params = params.copy(effect = effect)))
-                },
-                label = { Text(effect.label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Text("柱数", fontSize = tokens.bodySize, fontWeight = FontWeight.Medium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        listOf(24, 48, 72).forEach { bands ->
-            FilterChip(
-                selected = params.bandCount == bands,
-                onClick = {
-                    onChange(settings.copy(params = params.copy(bandCount = bands)))
-                },
-                label = { Text("$bands", fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Text("灵敏度", fontSize = tokens.bodySize, fontWeight = FontWeight.Medium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        listOf(0.7 to "柔和", 1.0 to "标准", 1.4 to "灵敏").forEach { (gain, label) ->
-            FilterChip(
-                selected = params.gain == gain,
-                onClick = {
-                    onChange(settings.copy(params = params.copy(gain = gain)))
-                },
-                label = { Text(label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Text("高度", fontSize = tokens.bodySize, fontWeight = FontWeight.Medium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        listOf(48, 72, 96).forEach { height ->
-            FilterChip(
-                selected = settings.heightDp == height,
-                onClick = { onChange(settings.copy(heightDp = height)) },
-                label = { Text("${height}dp", fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Row(
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            "显示峰值刻度", fontSize = tokens.bodySize,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(
-            checked = params.showPeaks,
-            onCheckedChange = {
-                onChange(settings.copy(params = params.copy(showPeaks = it)))
-            },
-        )
-    }
-}
-
-
-/** fix132 发现页子板块标题（搜索/继续听/推荐歌单/MV歌单/榜单/最近播放）。 */
 @Composable
 private fun DiscoverSubTitle(title: String) {
     val tokens = LocalMusicFusionTokens.current
@@ -5049,355 +5063,6 @@ private fun DiscoverSourceEditor(
                 )
             }
         } }
-    }
-}
-
-/** 播放控制个性化编辑器：进度样式/滑块/时间标签/点击提示。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PlayerControlEditor(
-    settings: PlayerControlSettings,
-    onChange: (PlayerControlSettings) -> Unit,
-) {
-    val tokens = LocalMusicFusionTokens.current
-    // 进度条形状/动态在上方主题区 AppearanceEditor（可绑主题）
-    Text("进度滑块", fontSize = tokens.bodySize, fontWeight = FontWeight.Medium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        ProgressThumbStyle.entries.forEach { thumb ->
-            FilterChip(
-                selected = settings.thumbStyle == thumb,
-                onClick = { onChange(settings.copy(thumbStyle = thumb)) },
-                label = { Text(thumb.label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Row(
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            "显示时间标签", fontSize = tokens.bodySize,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(
-            checked = settings.showTimeLabels,
-            onCheckedChange = { onChange(settings.copy(showTimeLabels = it)) },
-        )
-    }
-    Row(
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            "控件点击文字提示（3秒）", fontSize = tokens.bodySize,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(
-            checked = settings.controlHintEnabled,
-            onCheckedChange = {
-                onChange(settings.copy(controlHintEnabled = it))
-            },
-        )
-    }
-}
-
-
-/**
- * fix73 三拆分 + fix74 纠正编辑器：封面效果 / 音频可视化 /
- * 进度条形状 / 进度条动态各自选择（只调进度条本身，
- * 不换整个控制功能区）；每主题分别绑定（可不绑定）；
- * 一键组合同时换主题+封面+可视化+进度条。改动即时保存。
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AppearanceEditor(
-    appearance: PlayerAppearanceSettings,
-    visualizerSettings: VisualizerSettings,
-    playerControlSettings: PlayerControlSettings,
-    onCoverStyleChange: (CoverStyle) -> Unit,
-    onCoverFxChange: (CoverFx) -> Unit,
-    onLyricEffectChange: (LyricEffect) -> Unit,
-    onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit,
-    onVisualizerSettingsChange: (VisualizerSettings) -> Unit,
-    onBindingChange: (ThemeStyle, ThemeAppearanceBinding) -> Unit,
-    onApplyCombo: (AppearanceCombo) -> Unit,
-) {
-    val tokens = LocalMusicFusionTokens.current
-    // fix246 封面拆样式+特效（与播放详情面板同序同口径）
-    Text(
-        "封面样式（播放详情页原位置，只换呈现）",
-        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        CoverStyle.entries.forEach { style ->
-            FilterChip(
-                selected = appearance.coverStyle == style,
-                onClick = { onCoverStyleChange(style) },
-                label = { Text(style.label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Text(
-        "封面特效",
-        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        CoverFx.entries.forEach { fx ->
-            FilterChip(
-                selected = appearance.coverFx == fx,
-                onClick = { onCoverFxChange(fx) },
-                label = { Text(fx.label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Text(
-        "歌词展现特效",
-        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        LyricEffect.entries.forEach { effect ->
-            FilterChip(
-                selected = appearance.lyricEffect == effect,
-                onClick = { onLyricEffectChange(effect) },
-                label = { Text(effect.label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Text(
-        "音频可视化（播放控制条正上方）",
-        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        listOf(
-            VisualizerEffect.BARS to "频谱柱",
-            VisualizerEffect.MIRROR_BARS to "镜像柱",
-            VisualizerEffect.WAVE to "波形",
-            VisualizerEffect.MIRROR_WAVE to "镜像波形",
-            VisualizerEffect.CIRCULAR to "声波圈",
-            VisualizerEffect.LEGACY_MIRROR_FILL to "镜像波形·旧版填充",
-            VisualizerEffect.LEGACY_BARS to "频谱柱·旧版方柱",
-            VisualizerEffect.LEGACY_WAVE_LINE to "波形线·旧版",
-        ).forEach { (effect, label) ->
-            FilterChip(
-                selected = visualizerSettings.enabled &&
-                    visualizerSettings.params.effect == effect,
-                onClick = {
-                    onVisualizerSettingsChange(
-                        visualizerSettings.copy(
-                            enabled = true,
-                            params = visualizerSettings.params.copy(effect = effect),
-                        ),
-                    )
-                },
-                label = { Text(label, fontSize = tokens.bodySize) },
-            )
-        }
-        FilterChip(
-            selected = !visualizerSettings.enabled,
-            onClick = {
-                onVisualizerSettingsChange(visualizerSettings.copy(enabled = false))
-            },
-            label = { Text("关闭", fontSize = tokens.bodySize) },
-        )
-    }
-    Text(
-        "进度条形状（只调进度条本身）",
-        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        ProgressStyle.entries.forEach { style ->
-            FilterChip(
-                selected = playerControlSettings.progressStyle == style,
-                onClick = {
-                    onPlayerControlSettingsChange(
-                        playerControlSettings.copy(progressStyle = style),
-                    )
-                },
-                label = { Text(style.label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Text(
-        "进度条动态效果",
-        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        ProgressDynamic.entries.forEach { dynamic ->
-            FilterChip(
-                selected = playerControlSettings.progressDynamic == dynamic,
-                onClick = {
-                    onPlayerControlSettingsChange(
-                        playerControlSettings.copy(progressDynamic = dynamic),
-                    )
-                },
-                label = { Text(dynamic.label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Text(
-        "一键组合（主题+封面+可视化+进度条成套切换）",
-        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        APPEARANCE_COMBOS.forEach { combo ->
-            FilterChip(
-                selected = false,
-                onClick = { onApplyCombo(combo) },
-                label = { Text(combo.label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    // 分别绑定：先选要绑定的主题，再逐项选绑定值或不绑定；
-    // 切到该主题时已绑定项自动切换，未绑定项保持当前选择
-    var bindTheme by remember { mutableStateOf(ThemeStyle.PROTOTYPE) }
-    val binding = appearance.bindingFor(bindTheme)
-    Text(
-        "绑定到主题（切主题自动切换已绑定项）",
-        fontSize = tokens.bodySize, fontWeight = FontWeight.Medium,
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        ThemeStyle.entries.forEach { style ->
-            FilterChip(
-                selected = bindTheme == style,
-                onClick = { bindTheme = style },
-                label = { Text(style.label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Text("绑定封面样式", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        FilterChip(
-            selected = binding.coverStyle == null,
-            onClick = { onBindingChange(bindTheme, binding.copy(coverStyle = null)) },
-            label = { Text("不绑定", fontSize = tokens.bodySize) },
-        )
-        CoverStyle.entries.forEach { style ->
-            FilterChip(
-                selected = binding.coverStyle == style,
-                onClick = {
-                    onBindingChange(bindTheme, binding.copy(coverStyle = style))
-                },
-                label = { Text(style.label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Text("绑定封面特效", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        FilterChip(
-            selected = binding.coverFx == null,
-            onClick = { onBindingChange(bindTheme, binding.copy(coverFx = null)) },
-            label = { Text("不绑定", fontSize = tokens.bodySize) },
-        )
-        CoverFx.entries.forEach { fx ->
-            FilterChip(
-                selected = binding.coverFx == fx,
-                onClick = {
-                    onBindingChange(bindTheme, binding.copy(coverFx = fx))
-                },
-                label = { Text(fx.label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Text("绑定歌词特效", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        FilterChip(
-            selected = binding.lyricEffect == null,
-            onClick = { onBindingChange(bindTheme, binding.copy(lyricEffect = null)) },
-            label = { Text("不绑定", fontSize = tokens.bodySize) },
-        )
-        LyricEffect.entries.forEach { effect ->
-            FilterChip(
-                selected = binding.lyricEffect == effect,
-                onClick = {
-                    onBindingChange(bindTheme, binding.copy(lyricEffect = effect))
-                },
-                label = { Text(effect.label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Text("绑定可视化", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        FilterChip(
-            selected = binding.vizEnabled == null && binding.vizEffect == null,
-            onClick = {
-                onBindingChange(
-                    bindTheme,
-                    binding.copy(vizEnabled = null, vizEffect = null),
-                )
-            },
-            label = { Text("不绑定", fontSize = tokens.bodySize) },
-        )
-        listOf(
-            VisualizerEffect.BARS to "频谱柱",
-            VisualizerEffect.MIRROR_BARS to "镜像柱",
-            VisualizerEffect.WAVE to "波形",
-            VisualizerEffect.MIRROR_WAVE to "镜像波形",
-            VisualizerEffect.CIRCULAR to "声波圈",
-            VisualizerEffect.LEGACY_MIRROR_FILL to "镜像波形·旧版填充",
-            VisualizerEffect.LEGACY_BARS to "频谱柱·旧版方柱",
-            VisualizerEffect.LEGACY_WAVE_LINE to "波形线·旧版",
-        ).forEach { (effect, label) ->
-            FilterChip(
-                selected = binding.vizEnabled == true && binding.vizEffect == effect,
-                onClick = {
-                    onBindingChange(
-                        bindTheme,
-                        binding.copy(vizEnabled = true, vizEffect = effect),
-                    )
-                },
-                label = { Text(label, fontSize = tokens.bodySize) },
-            )
-        }
-        FilterChip(
-            selected = binding.vizEnabled == false,
-            onClick = {
-                onBindingChange(
-                    bindTheme,
-                    binding.copy(vizEnabled = false, vizEffect = null),
-                )
-            },
-            label = { Text("关闭", fontSize = tokens.bodySize) },
-        )
-    }
-    Text("绑定进度条形状", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        FilterChip(
-            selected = binding.progressStyle == null,
-            onClick = {
-                onBindingChange(bindTheme, binding.copy(progressStyle = null))
-            },
-            label = { Text("不绑定", fontSize = tokens.bodySize) },
-        )
-        ProgressStyle.entries.forEach { style ->
-            FilterChip(
-                selected = binding.progressStyle == style,
-                onClick = {
-                    onBindingChange(bindTheme, binding.copy(progressStyle = style))
-                },
-                label = { Text(style.label, fontSize = tokens.bodySize) },
-            )
-        }
-    }
-    Text("绑定进度条动态", fontSize = tokens.captionSize, color = tokens.onSurfaceMuted)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-        FilterChip(
-            selected = binding.progressDynamic == null,
-            onClick = {
-                onBindingChange(bindTheme, binding.copy(progressDynamic = null))
-            },
-            label = { Text("不绑定", fontSize = tokens.bodySize) },
-        )
-        ProgressDynamic.entries.forEach { dynamic ->
-            FilterChip(
-                selected = binding.progressDynamic == dynamic,
-                onClick = {
-                    onBindingChange(
-                        bindTheme, binding.copy(progressDynamic = dynamic),
-                    )
-                },
-                label = { Text(dynamic.label, fontSize = tokens.bodySize) },
-            )
-        }
     }
 }
 

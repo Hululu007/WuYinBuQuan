@@ -22,10 +22,11 @@ for(const e of ["STATIC","FLOW","BREATH","BEAT"]) ok(control.includes(e),"dynami
 for(const e of ["FLOW","BREATH","BEAT"]) ok(player.includes("ProgressDynamic."+e),"dynamic render "+e);
 ok(control.includes("player.progress_dynamic"),"dynamic persist");
 ok(!appearance.includes("ControlBarStyle")&&!player.includes("ControlBarStyle")&&!mine.includes("ControlBarStyle")&&!nav.includes("ControlBarStyle"),"whole-area skin gone");
-ok(mine.includes("进度条形状（只调进度条本身）")&&mine.includes("进度条动态效果"),"settings shape+dynamic");
-ok(mine.includes("绑定进度条形状")&&mine.includes("绑定进度条动态"),"bind shape+dynamic");
+ok(read("../android/app/src/main/java/com/musicfusion/app/ui/PlayerAppearanceEditor.kt").includes("进度条样式（形状）"),"settings shape+dynamic");
+// fix258 绑定编辑取消，旧绑定迁移进主题成套搭配
+ok(mine.includes("THEME_BUNDLE_PRESETS"),"bind migrated to theme bundle");
 ok(appearance.includes("progress_shape")&&appearance.includes("progress_dynamic"),"binding persist");
-ok(nav.includes("applied.progressStyle")&&nav.includes("combo.progressDynamic"),"nav apply binding+combo");
+ok(nav.includes("bundle.progressStyle")&&nav.includes("bundle.progressDynamic"),"nav apply theme bundle");
 // 3 最近/收藏提速
 ok(daos.includes("ofRecordings")&&daos.includes("observeFavoritesLimit")&&daos.includes("observeLocalRecordingsLimit"),"dao batch+limit");
 ok(vm.includes("ofRecordings(rows.map")&&vm.includes("observeFavoritesLimit(\"local\", 10)")&&vm.includes("observeLocalRecordingsLimit(10)"),"vm batch+limit");

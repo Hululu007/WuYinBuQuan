@@ -6,8 +6,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 // 版本 v0.5.71/fix241 全仓一致（fix241 同步）
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.77"') && b.includes('?: 577000'), 'version 0.5.71');
-ok(s.includes('"0.5.77"') && s.includes('"fix257"'), 'server version fix241');
+ok(b.includes('?: "0.5.78"') && b.includes('?: 578000'), 'version 0.5.71');
+ok(s.includes('"0.5.78"') && s.includes('"fix258"'), 'server version fix241');
 
 // 1) 本地扫描权限：纯逻辑按 SDK 选权限、结果分类不静默报 0
 const logic = r('android/app/src/main/java/com/musicfusion/app/library/LocalScanLogic.kt');
@@ -82,8 +82,8 @@ ok(nav.includes('正在自动连接NAS服务器并同步…'), 'auto sync messag
 
 // 3) 关于页百分比：分母 30/175、20/107，一位小数 17.1%/18.7%
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mp.includes('TOTAL_DONE = 45') && mp.includes('TOTAL_TASKS = 175'), 'total 32/175');
-ok(mp.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 35, 107)'), 'v0.5 22/107');
+ok(mp.includes('TOTAL_DONE = 46') && mp.includes('TOTAL_TASKS = 175'), 'total 32/175');
+ok(mp.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 36, 107)'), 'v0.5 22/107');
 ok(mp.includes('(done * 1000 + total / 2) / total'), 'percent tenths rounds half up');
 ok(mp.includes('val totalPercentText') && mp.includes('val percentText'),
    'one decimal percent text');

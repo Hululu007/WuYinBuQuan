@@ -6,10 +6,11 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 // 版本 v0.5.71/fix243 全仓一致
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.77"') && b.includes('?: 577000'), 'version 0.5.71');
-ok(s.includes('"0.5.77"') && s.includes('"fix257"'), 'server version fix243');
+ok(b.includes('?: "0.5.78"') && b.includes('?: 578000'), 'version 0.5.71');
+ok(s.includes('"0.5.78"') && s.includes('"fix258"'), 'server version fix243');
 
 const mine = r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');
+const bundle243 = r('android/app/src/main/java/com/musicfusion/app/settings/ThemeBundle.kt');
 const wizard = r('android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt');
 const lib = r('android/app/src/main/java/com/musicfusion/app/ui/LibraryScreen.kt');
 const player = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
@@ -17,7 +18,7 @@ const queue = r('android/app/src/main/java/com/musicfusion/app/player/PlaybackQu
 
 // 1) 主题顺序设置与向导同序
 const themeOrder = ['原型推荐', '舞台沉浸', '清新明亮', '魔幻暗黑', '经典浅白', '经典深黑'];
-for (const src of [mine, wizard]) {
+for (const src of [bundle243, wizard]) {
   const idx = themeOrder.map(t => src.indexOf(`"${t}"`));
   ok(idx.every((v, i) => v >= 0 && (i === 0 || v > idx[i - 1])),
      'theme order prototype/stage/fresh/magic/classic');
@@ -90,8 +91,8 @@ ok(mp.includes('v0.1 主骨架与界面原型') &&
    mp.includes('v0.2 发现页与播放外观') &&
    mp.includes('v0.3 NAS曲库与设备连接') &&
    mp.includes('v0.4 插件取链与下载音质'), 'roadmap wording');
-ok(mp.includes('TOTAL_DONE = 45') &&
-   mp.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 35, 107)'),
+ok(mp.includes('TOTAL_DONE = 46') &&
+   mp.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 36, 107)'),
    'counts 32/175 22/107');
 ok((32 * 100 / 175).toFixed(1) === '18.3' &&
    (22 * 100 / 107).toFixed(1) === '20.6', '18.3 and 20.6');

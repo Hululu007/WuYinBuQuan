@@ -4,11 +4,11 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.77"') && b.includes('?: 577000'), 'version 0.5.72');
-ok(s.includes('"0.5.77"') && s.includes('"fix257"'), 'server fix252');
+ok(b.includes('?: "0.5.78"') && b.includes('?: 578000'), 'version 0.5.72');
+ok(s.includes('"0.5.78"') && s.includes('"fix258"'), 'server fix252');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 45') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 35, 107)'),
+ok(mile.includes('TOTAL_DONE = 46') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 36, 107)'),
    'counts 41/175 31/107');
 // 1 胶囊跟随封面反差：令牌配色，无写死深蓝/绿
 const ps = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
@@ -27,14 +27,16 @@ ok(theme.includes('enum class CoverThemePreset') &&
    theme.includes('fun isSelected(followGlobal: Boolean, followPlayer: Boolean)'),
    'cover theme preset derived');
 const mine = r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');
-ok(mine.includes('全自动搭配第一、仅播放页自动第二') &&
-   mine.includes('CoverThemePreset.entries.forEach') &&
-   mine.indexOf('CoverThemePreset.entries.forEach') <
-     mine.indexOf('themePresets.chunked(2)'),
+const bundle252 = r('android/app/src/main/java/com/musicfusion/app/settings/ThemeBundle.kt');
+ok(bundle252.indexOf('CoverThemePreset.AUTO_ALL') <
+     bundle252.indexOf('CoverThemePreset.AUTO_PLAYER_ONLY') &&
+   bundle252.indexOf('CoverThemePreset.AUTO_PLAYER_ONLY') <
+     bundle252.indexOf('"原型推荐"') &&
+   mine.includes('presets.chunked(2)'),
    'settings auto presets first');
-ok(mine.includes('onPickAuto') &&
-   mine.includes('preset.followGlobal') &&
-   mine.includes('preset.followPlayer'),
+ok(mine.includes('pickThemeBundle(preset.bundle)') &&
+   bundle252.includes('followGlobal = true') &&
+   bundle252.includes('followPlayer = true'),
    'settings auto pick wiring');
 // 3 向导默认全自动 + 摘要
 const wiz = r('android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt');

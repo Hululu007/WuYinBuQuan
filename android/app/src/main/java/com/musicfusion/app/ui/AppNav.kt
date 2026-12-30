@@ -1,6 +1,7 @@
 package com.musicfusion.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -416,28 +417,62 @@ private fun AppNavContent(
         container.playerControlSettingsStore.state.collectAsState()
     val appearance by
         container.playerAppearanceSettingsStore.state.collectAsState()
-    // fix73/74 切主题应用分别绑定：已绑定项自动切换，未绑定保持
-    val applyThemeWithBinding: (ThemeStyle) -> Unit = { style ->
-        container.themeStore.setThemeStyle(style)
-        val applied =
-            container.playerAppearanceSettingsStore.applyBinding(style)
-        applied.vizEnabled?.let {
-            container.visualizerSettingsStore.setEnabled(it)
-        }
-        applied.vizEffect?.let {
+    // fix258 主题成套应用：成套范围整套快照生效，
+    // 只换颜色仅风格/模式/跟随/强调色；撤销强制整套。
+    // 旧绑定已迁移进预设搭配（MineScreen 侧合并），
+    // 此处不再单独应用绑定。
+    val applyThemeBundle: (
+        com.musicfusion.app.settings.ThemeBundleSnapshot,
+        Boolean,
+    ) -> Unit = { bundle, forceFull ->
+        val full = forceFull ||
+            themeSettings.themeApplyScope ==
+                com.musicfusion.app.settings.ThemeApplyScope.FULL
+        container.themeStore.setThemeStyle(bundle.style)
+        container.themeStore.setThemeMode(bundle.mode)
+        container.themeStore.setPlayerStyle(bundle.playerStyle)
+        container.themeStore.setCustomAccent(bundle.customAccent)
+        container.themeStore.setCoverFollowGlobal(bundle.followGlobal)
+        container.themeStore.setCoverFollowPlayer(bundle.followPlayer)
+        if (full) {
+            container.playerViewModel
+                .setDynamicBackground(bundle.dynamicBackground)
+            container.playerAppearanceSettingsStore
+                .setCoverStyle(bundle.coverStyle)
+            container.playerAppearanceSettingsStore
+                .setCoverFx(bundle.coverFx)
+            container.playerAppearanceSettingsStore
+                .setLyricEffect(bundle.lyricEffect)
+            container.playerAppearanceSettingsStore
+                .setSettingIconFxEnabled(bundle.settingIconFxEnabled)
+            container.playerAppearanceSettingsStore
+                .setSettingIconFx(bundle.settingIconFx)
+            container.playerAppearanceSettingsStore
+                .setSettingIconSyncCoverImage(
+                    bundle.settingIconSyncCoverImage)
+            container.playerAppearanceSettingsStore
+                .setLyricFullscreenVisualizer(
+                    bundle.lyricFullscreenVisualizer)
+            container.visualizerSettingsStore
+                .setEnabled(bundle.vizEnabled)
             container.visualizerSettingsStore.setParams(
-                visualizerSettings.params.copy(effect = it),
+                visualizerSettings.params.copy(
+                    effect = bundle.vizEffect,
+                    bandCount = bundle.vizBandCount,
+                    gain = bundle.vizGain,
+                    showPeaks = bundle.vizShowPeaks),
             )
-        }
-        if (applied.progressStyle != null ||
-            applied.progressDynamic != null
-        ) {
+            container.visualizerSettingsStore
+                .setHeightDp(bundle.vizHeightDp)
             container.playerControlSettingsStore.set(
                 playerControlSettings.copy(
-                    progressStyle = applied.progressStyle
-                        ?: playerControlSettings.progressStyle,
-                    progressDynamic = applied.progressDynamic
-                        ?: playerControlSettings.progressDynamic,
+                    progressStyle = bundle.progressStyle,
+                    progressDynamic = bundle.progressDynamic,
+                    thumbStyle = bundle.thumbStyle,
+                    showTimeLabels = bundle.showTimeLabels,
+                    controlHintEnabled = bundle.controlHintEnabled,
+                    progressRowMode = bundle.progressRowMode,
+                    seek10DisplayStyle = bundle.seek10DisplayStyle,
                 ),
             )
         }
@@ -1628,7 +1663,7 @@ private fun AppNavContent(
             },
             onThemeStyleChange = { style ->
                 wizardChanged = true // fix241
-                applyThemeWithBinding(style)
+                container.themeStore.setThemeStyle(style)
             },
             onThemeModeChange = { mode ->
                 wizardChanged = true // fix241
@@ -2208,6 +2243,17 @@ private fun AppNavContent(
                 container.playerAppearanceSettingsStore::setCoverFx,
             onLyricEffectChange =
                 container.playerAppearanceSettingsStore::setLyricEffect,
+            onSettingIconFxEnabledChange =
+                container.playerAppearanceSettingsStore
+                    ::setSettingIconFxEnabled,
+            onSettingIconFxChange =
+                container.playerAppearanceSettingsStore::setSettingIconFx,
+            onSettingIconSyncCoverImageChange =
+                container.playerAppearanceSettingsStore
+                    ::setSettingIconSyncCoverImage,
+            onLyricFullscreenVisualizerChange =
+                container.playerAppearanceSettingsStore
+                    ::setLyricFullscreenVisualizer,
             onVisualizerEffectChange = { effect ->
                 if (effect == null) {
                     container.visualizerSettingsStore.setEnabled(false)
@@ -2220,6 +2266,12 @@ private fun AppNavContent(
             },
             onPlayerControlSettingsChange =
                 container.playerControlSettingsStore::set,
+            onVisualizerSettingsChange = { next ->
+                container.visualizerSettingsStore.setParams(next.params)
+                container.visualizerSettingsStore
+                    .setHeightDp(next.heightDp)
+                container.visualizerSettingsStore.setEnabled(next.enabled)
+            },
             sleepTimerRemainingMinutes =
                 sleepTimer?.remainingMinutes,
             sleepTimerSetMinutes = sleepTimer?.minutes,
@@ -2383,7 +2435,14 @@ private fun AppNavContent(
                                             .playQueueIndex(index)
                                         queueOpen = false
                                     },
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth()
+                                        .background(
+                                            tokens.songCardBackground,
+                                            RoundedCornerShape(12.dp))
+                                        .border(
+                                            1.dp,
+                                            tokens.songCardBorderColor,
+                                            RoundedCornerShape(12.dp)),
                                 ) {
                                     Text(
                                         (if (index == queueIndex)
@@ -2728,6 +2787,8 @@ private fun AppNavContent(
                         container.discoverViewModel::refreshDiscover,
                     onKeywordChange = container.discoverViewModel::onKeywordChange,
                     onSearch = container.discoverViewModel::onSearch,
+                    onSearchPreservingTab = container
+                        .discoverViewModel::onSearchPreservingTab,
                     onDeleteSearchHistory = container
                         .discoverViewModel::deleteSearchHistory,
                     onClearSearchHistory = container
@@ -4057,6 +4118,10 @@ private fun AppNavContent(
                                 themeSettings.coverFollowGlobal,
                             coverFollowPlayer =
                                 themeSettings.coverFollowPlayer,
+                            themeApplyScope =
+                                themeSettings.themeApplyScope,
+                            myThemeBundle = themeSettings.myThemeBundle,
+                            dynamicBackground = dynamicBackground,
                             visualizerSettings = visualizerSettings,
                             discoverSourceSettings = discoverSourceSettings,
                             playerControlSettings = playerControlSettings,
@@ -4665,7 +4730,8 @@ private fun AppNavContent(
                                     container.syncManager.syncNow())
                             }
                         },
-                        onThemeStyleChange = applyThemeWithBinding,
+                        onThemeStyleChange =
+                            container.themeStore::setThemeStyle,
                         onThemeModeChange = container.themeStore::setThemeMode,
                         onCustomAccentChange =
                             container.themeStore::setCustomAccent,
@@ -4692,32 +4758,26 @@ private fun AppNavContent(
                             container.playerAppearanceSettingsStore::setCoverFx,
                         onLyricEffectChange =
                             container.playerAppearanceSettingsStore::setLyricEffect,
-                        onAppearanceBindingChange = { style, binding ->
+                        onSettingIconFxEnabledChange =
                             container.playerAppearanceSettingsStore
-                                .setBinding(style, binding)
-                        },
-                        onApplyAppearanceCombo = { combo ->
-                            // 一键组合成套切换（不改各主题绑定本身）
-                            container.themeStore.setThemeStyle(combo.themeStyle)
+                                ::setSettingIconFxEnabled,
+                        onSettingIconFxChange =
                             container.playerAppearanceSettingsStore
-                                .setCoverStyle(combo.coverStyle)
+                                ::setSettingIconFx,
+                        onSettingIconSyncCoverImageChange =
                             container.playerAppearanceSettingsStore
-                                .setCoverFx(combo.coverFx)
+                                ::setSettingIconSyncCoverImage,
+                        onLyricFullscreenVisualizerChange =
                             container.playerAppearanceSettingsStore
-                                .setLyricEffect(combo.lyricEffect)
-                            container.playerControlSettingsStore.set(
-                                playerControlSettings.copy(
-                                    progressStyle = combo.progressStyle,
-                                    progressDynamic = combo.progressDynamic,
-                                ),
-                            )
-                            container.visualizerSettingsStore.setEnabled(true)
-                            container.visualizerSettingsStore.setParams(
-                                visualizerSettings.params.copy(
-                                    effect = combo.vizEffect,
-                                ),
-                            )
-                        },
+                                ::setLyricFullscreenVisualizer,
+                        onThemeApplyScopeChange =
+                            container.themeStore::setThemeApplyScope,
+                        onApplyThemeBundle = applyThemeBundle,
+                        onSaveMyTheme =
+                            container.themeStore::setMyThemeBundle,
+                        onDynamicBackgroundChange =
+                            container.playerViewModel
+                                ::setDynamicBackground,
                         onDataSaverChange =
                             container.playbackSettingsStore::setDataSaver,
                         onManualBitrateChange =

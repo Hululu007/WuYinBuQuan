@@ -4,11 +4,11 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.77"') && b.includes('?: 577000'), 'version 0.5.71');
-ok(s.includes('"0.5.77"') && s.includes('"fix257"'), 'server fix250');
+ok(b.includes('?: "0.5.78"') && b.includes('?: 578000'), 'version 0.5.71');
+ok(s.includes('"0.5.78"') && s.includes('"fix258"'), 'server fix250');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 45') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 35, 107)'),
+ok(mile.includes('TOTAL_DONE = 46') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 36, 107)'),
    'counts 38/175 28/107');
 // 1 颜色对比最佳方案
 const pal = r('android/app/src/main/java/com/musicfusion/app/ui/theme/CoverPalette.kt');
@@ -37,7 +37,7 @@ ok(theme.includes('ensureContrastAgainst(\n                accentTokens.primary'
 ok(theme.includes('COVER_GLOW_ALPHA_DARK') &&
    pal.includes('COVER_GLOW_ALPHA_DARK = 0.35f'),
    'glow alpha lowered');
-const ps = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
+const ps = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt') + r('android/app/src/main/java/com/musicfusion/app/ui/PlayerAppearanceEditor.kt');
 ok(ps.includes('特效色互补 ensured') &&
    !ps.includes('val glowColor = coverPalette?.accent'),
    'cover fx ensured color');

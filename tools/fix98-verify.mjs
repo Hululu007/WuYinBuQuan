@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const r = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(r, p), "utf8");
 const gradle = read("android/app/build.gradle.kts");
-const player = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
+const player = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt")+read("android/app/src/main/java/com/musicfusion/app/ui/PlayerAppearanceEditor.kt");
 const channel = read("android/app/src/main/java/com/musicfusion/app/ui/MvChannelScreen.kt");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 const relevance = read("android/app/src/main/java/com/musicfusion/app/player/MvRelevance.kt");
@@ -15,7 +15,7 @@ const test = read("android/app/src/test/java/com/musicfusion/app/player/MvReleva
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.77"') && gradle.includes("?: 577000"),
+ok(gradle.includes('?: "0.5.78"') && gradle.includes("?: 578000"),
   "version 0.5.6/548000");
 
 // 1) 动态背景开关移出详情页、进可视化面板，无 MV 置灰说明
@@ -36,7 +36,7 @@ ok(player.includes("fun CustomizeOverlay") &&
 ok(player.includes("BackHandler { onClose() }") &&
   player.includes('TextButton(onClick = onClose) { Text("关闭") }'),
   "点遮罩/返回/关闭按钮退出浮层");
-ok(player.includes("if (customizeOpen) tokens.primary") && player.includes("fix225 图标边缘加圆形唱片"),
+ok(player.includes("if (open) tokens.primary") && player.includes("fix225 图标边缘加圆形唱片"),
   "可视化图标打开时显示选中色");
 ok((player.match(/CustomizeOverlay\(/g) || []).length >= 3,
   "经典与舞台两布局都走浮层（定义+两处调用）");

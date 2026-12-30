@@ -4,11 +4,11 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.77"') && b.includes('?: 577000'), 'version 0.5.77');
-ok(s.includes('"0.5.77"') && s.includes('"fix257"'), 'server fix255');
+ok(b.includes('?: "0.5.78"') && b.includes('?: 578000'), 'version 0.5.78');
+ok(s.includes('"0.5.78"') && s.includes('"fix258"'), 'server fix255');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 45') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 35, 107)'),
+ok(mile.includes('TOTAL_DONE = 46') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 36, 107)'),
    'counts 45/175 35/107');
 // 1 K歌三切换 + 底部清空
 const ks = r('android/app/src/main/java/com/musicfusion/app/ui/KaraokeScreen.kt');

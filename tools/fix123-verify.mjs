@@ -9,7 +9,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.77"') && gradle.includes("?: 577000"),
+ok(gradle.includes('?: "0.5.78"') && gradle.includes("?: 578000"),
   "version 0.5.6/548000");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
 ok(vm.includes("val priorityPlugins = if (commonFirst) plugins.sortedBy"), "常用优先排序插件（fix145开关开）");
@@ -28,6 +28,6 @@ const mine = read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.k
 ok(mine.includes('SettingsEntry("常用优先", "设置 › 界面与导航 › 发现页"'), "常用插件搜索归界面与导航");
 ok(mine.includes('SettingsEntry("榜单常用优先", "设置 › 界面与导航 › 发现页 › 榜单"'), "榜单常用搜索归界面与导航");
 ok(mine.indexOf("fix132 发现页设置归类") < mine.indexOf("if (settingsPage == SettingsPage.PLUGINS)"), "常用/榜单常用不在插件页");
-for (const title of ["发现页","主题","播放可视化","播放控制","NAS服务器","存储管理","下载设置","在线播放默认音质","播放设置","版本说明","开源许可"])
+for (const title of ["发现页","主题","播放页外观","NAS服务器","存储管理","下载设置","在线播放默认音质","播放设置","版本说明","开源许可"])
   ok(mine.includes(`"${title}", expand`), `板块伸缩 ${title}`);
 console.log(`fix123 verify ${n} checks passed`);

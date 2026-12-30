@@ -1,10 +1,10 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.77"')&&read("android/app/build.gradle.kts").includes("?: 577000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.78"')&&read("android/app/build.gradle.kts").includes("?: 578000"),"version 0.5.6/548000");
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 const fs=ps.slice(ps.indexOf("private fun FullscreenLyricPlayer"),ps.indexOf("private fun LyricOffsetPanel"));
 ok(fs.includes("titleLeading = {")&&fs.includes("ic_player_back"),"歌词全屏返回图标在歌名行左侧槽位");
-ok(fs.includes("titleTrailing = {")&&fs.includes("ic_lyric_adjust"),"歌词全屏歌词调整图标在歌名行右侧槽位");
+ok(fs.includes("titleTrailing = {")&&fs.includes("SleepTimerButton(")&&fs.includes("PlayerSettingIconButton("),"歌词全屏顶栏右侧睡眠+设置图标 fix258");
 ok(!fs.includes("Box(modifier = Modifier.weight(1f))"),"全屏不再整块标题夹在两图标之间挤来源行");
 ok(fs.includes("statusBarsPadding()"),"歌词全屏标题避状态栏保持 fix142");
 const tb=ps.slice(ps.indexOf("private fun PlayerTitleBlock"),ps.indexOf("private fun FullscreenLyricPlayer"));

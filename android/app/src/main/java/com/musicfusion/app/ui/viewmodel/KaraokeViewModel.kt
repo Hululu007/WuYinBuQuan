@@ -315,15 +315,33 @@ class KaraokeViewModel(
                 }
             }.awaitAll()
             if (generation != songSearchGeneration) return@launch
+            // fix258 K歌点歌相关性过滤：排除 FM/有声/播客类
+            // 插件、>15 分钟长音频、连载分集标题，歌名/歌手
+            // 须与关键词匹配，按相关性排序，同名同歌手去重。
+            // 只收紧点歌，发现页普通搜索口径不变。
             val seen = mutableSetOf<String>()
-            val results = mutableListOf<KaraokeSongResultUi>()
+            val scored = mutableListOf<
+                Pair<Int, KaraokeSongResultUi>>()
+            var rawCount = 0
             for ((plugin, result) in outcomes) {
                 val tracks = result?.getOrNull()?.tracks.orEmpty()
+                rawCount += tracks.size
                 for (track in tracks) {
+                    if (!com.musicfusion.app.karaoke
+                            .KaraokeSearchFilter.accepts(
+                                keyword, plugin.manifest.name,
+                                plugin.manifest.supportedSearchTypes,
+                                track.title, track.artists,
+                                track.durationMs,
+                            )
+                    ) continue
                     val dedupeKey = normalizeText(track.title) + "|" +
                         normalizeArtists(track.artists).joinToString(",")
                     if (!seen.add(dedupeKey)) continue
-                    results += KaraokeSongResultUi(
+                    scored += com.musicfusion.app.karaoke
+                        .KaraokeSearchFilter.relevanceScore(
+                            keyword, track.title, track.artists,
+                        ) to KaraokeSongResultUi(
                         key = "${plugin.manifest.id}:" +
                             track.platformSongId.ifBlank { dedupeKey },
                         title = track.title,
@@ -333,12 +351,19 @@ class KaraokeViewModel(
                     )
                 }
             }
+            // 相关性高者在前，同分保持插件返回序（稳定排序）
+            val results = scored.sortedByDescending { it.first }
+                .map { it.second }
             val failed = outcomes.count { it.second?.isSuccess != true }
             _state.update {
                 it.copy(
                     isSearchingSongs = false,
                     songSearchResults = results,
                     songSearchMessage = when {
+                        results.isEmpty() && rawCount > 0 ->
+                            "未找到与「$keyword」匹配的歌曲" +
+                                "（已过滤有声/FM 等非歌曲结果），" +
+                                "换个歌名或歌手试试"
                         results.isEmpty() ->
                             "未找到「$keyword」，换个歌名或歌手试试"
                         failed > 0 ->

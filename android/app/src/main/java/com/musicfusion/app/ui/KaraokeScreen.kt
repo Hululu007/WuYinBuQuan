@@ -237,7 +237,7 @@ fun KaraokeScreen(
     val tokens = LocalMusicFusionTokens.current
     val cardShape = RoundedCornerShape(tokens.cardRadius)
     val cardColors = CardDefaults.cardColors(
-        containerColor = tokens.card, contentColor = tokens.onSurface,
+        containerColor = tokens.songCardBackground, contentColor = tokens.onSurface,
     )
     // fix53：与电台/我的等页同构——单层 Column + screenPadding，
     // 不再外套 Box 背景层；间距用 itemSpacing 与其他页一致，
@@ -367,7 +367,7 @@ fun KaraokeScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = cardShape, colors = cardColors,
-                ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
                     Box(Modifier.fillMaxWidth()) {
                         // 歌曲列表行印戳水印（fix37）：-12° 最底层
                         SourceStampRowWatermark(result.pluginName)
@@ -481,7 +481,7 @@ fun KaraokeScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
-            ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
                 Column(modifier = Modifier.padding(tokens.cardPadding)) {
                     PitchLineCanvas(
                         points = state.pitchPoints,
@@ -654,7 +654,7 @@ fun KaraokeScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
-            ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
                 Column(
                     modifier = Modifier.fillMaxWidth()
                         .padding(tokens.cardPadding),
@@ -802,7 +802,7 @@ fun KaraokeScreen(
                             modifier = Modifier.fillMaxWidth()
                                 .semantics { this.selected = selected },
                             shape = cardShape, colors = cardColors,
-                        ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth()
                                     .padding(tokens.cardPadding),
@@ -893,7 +893,7 @@ fun KaraokeScreen(
                         modifier = Modifier.fillMaxWidth()
                             .semantics { selected = item.isPlaying },
                         shape = cardShape, colors = cardColors,
-                    ) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
                         Row(
                             modifier = Modifier.fillMaxWidth()
                                 .padding(tokens.cardPadding),
