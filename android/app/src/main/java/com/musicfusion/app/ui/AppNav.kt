@@ -278,11 +278,51 @@ private fun AppNavContent(
         .collectAsState()
     val radioIsPlayingSession by container.radioPlayer.isPlayingFlow
         .collectAsState()
+    // fix257小修 播放防熄屏：任一模式正在播放（听歌/MV/
+    // K歌伴奏/电台）保持屏幕常亮，暂停/停播即解除，
+    // 不靠用户改系统熄屏时间；离开界面兜底清除
+    val keepScreenOn = playerState.isPlaying ||
+        karaokeState.isPlayingAccompaniment ||
+        radioIsPlayingSession
+    val keepScreenContext = LocalContext.current
+    LaunchedEffect(keepScreenOn) {
+        var ctx: android.content.Context? = keepScreenContext
+        while (ctx is android.content.ContextWrapper &&
+            ctx !is android.app.Activity) {
+            ctx = ctx.baseContext
+        }
+        val window = (ctx as? android.app.Activity)?.window
+            ?: return@LaunchedEffect
+        if (keepScreenOn) {
+            window.addFlags(android.view.WindowManager
+                .LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(android.view.WindowManager
+                .LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            var ctx: android.content.Context? =
+                keepScreenContext
+            while (ctx is android.content.ContextWrapper &&
+                ctx !is android.app.Activity) {
+                ctx = ctx.baseContext
+            }
+            (ctx as? android.app.Activity)?.window?.clearFlags(
+                android.view.WindowManager.LayoutParams
+                    .FLAG_KEEP_SCREEN_ON)
+        }
+    }
     val dynamicBackground by
         container.playerViewModel.dynamicBackground.collectAsState()
     val lyricPickerState by container.playerViewModel.lyricPicker.collectAsState()
     val coverPickerState by container.playerViewModel.coverPicker.collectAsState()
     val serverConfig by container.serverConfigStore.state.collectAsState()
+    // fix257小修 NAS 连接变化时重拉自定义推荐词
+    LaunchedEffect(serverConfig?.serverUrl) {
+        container.discoverViewModel.refreshSuggestWords()
+    }
     val syncStatus by container.syncManager.status.collectAsState()
     val serverVersionLabel by container.syncManager.serverVersionLabel.collectAsState()
     val serverSupportLabel by container.syncManager
@@ -332,6 +372,10 @@ private fun AppNavContent(
     // fix251 K歌来源：MV 详情/影院进返回 MV 详情，
     // 听歌/发现/底部页进返回听歌（从哪跳回哪）
     var karaokeReturnToMv by rememberSaveable { mutableStateOf(false) }
+    // fix257 K歌搜索点歌进全屏：返回回K歌搜索结果页，
+    // 保留搜索结果，不回听歌、不清搜索
+    var karaokeReturnToSearch by rememberSaveable {
+        mutableStateOf(false) }
     // fix148 K歌开唱返回听歌后，下次切底部K歌页清空搜歌内容
     var clearKaraokeSearchOnTabEnter by rememberSaveable {
         mutableStateOf(false)
@@ -1046,6 +1090,7 @@ private fun AppNavContent(
                 )
                 container.karaokeViewModel.enterFromPlayer(track)
                 karaokeReturnToMv = false
+                karaokeReturnToSearch = false
                 karaokeFullscreen = true
             }
         }
@@ -1856,6 +1901,13 @@ private fun AppNavContent(
     }
     if (karaokeFullscreen) {
         BackHandler {
+            if (karaokeReturnToSearch) {
+                karaokeFullscreen = false
+                container.karaokeViewModel
+                    .pauseAccompanimentForTakeover()
+                current = Tab.KARAOKE
+                return@BackHandler
+            }
             clearKaraokeSearchOnTabEnter = true
             karaokeFullscreen = false
             // fix254 返回来源继续播放：先停伴奏防叠播，
@@ -1919,9 +1971,19 @@ private fun AppNavContent(
             onUploadRecording =
                 container.karaokeViewModel::uploadLastRecording,
             fullscreen = true,
-            backLabel = if (karaokeReturnToMv)
-                "返回 MV 详情" else "返回听歌",
+            backLabel = when {
+                karaokeReturnToSearch -> "返回K歌搜索"
+                karaokeReturnToMv -> "返回 MV 详情"
+                else -> "返回听歌"
+            },
             onBackToMusic = {
+                if (karaokeReturnToSearch) {
+                    karaokeFullscreen = false
+                    container.karaokeViewModel
+                        .pauseAccompanimentForTakeover()
+                    current = Tab.KARAOKE
+                    return@KaraokeScreen
+                }
                 clearKaraokeSearchOnTabEnter = true
                 karaokeFullscreen = false
                 // fix254 同 BackHandler：返回来源继续播放
@@ -2104,6 +2166,7 @@ private fun AppNavContent(
                                 }
                         }
                         playerExpanded = false
+                        karaokeReturnToSearch = false
                         karaokeFullscreen = true
                     }
                 }
@@ -2665,6 +2728,10 @@ private fun AppNavContent(
                         container.discoverViewModel::refreshDiscover,
                     onKeywordChange = container.discoverViewModel::onKeywordChange,
                     onSearch = container.discoverViewModel::onSearch,
+                    onDeleteSearchHistory = container
+                        .discoverViewModel::deleteSearchHistory,
+                    onClearSearchHistory = container
+                        .discoverViewModel::clearSearchHistory,
                     onClearSearch = container.discoverViewModel::clearSearch,
                     onToggleSource = container.discoverViewModel::onToggleSource,
                     onScopeChange = container.discoverViewModel::onScopeChange,
@@ -2745,6 +2812,7 @@ private fun AppNavContent(
                     onKaraoke = { track ->
                         container.karaokeViewModel.enterFromPlayer(track)
                         karaokeReturnToMv = false
+                        karaokeReturnToSearch = false
                         karaokeFullscreen = true
                     },
                     onPerform = { track ->
@@ -3654,6 +3722,7 @@ private fun AppNavContent(
                     onEnqueueSongResult = { result ->
                         container.karaokeViewModel.enqueueSongResult(result)
                         karaokeReturnToMv = false
+                        karaokeReturnToSearch = true
                         karaokeFullscreen = true
                     },
                     onStartHostRoom =
@@ -3695,7 +3764,7 @@ private fun AppNavContent(
                         container.karaokeViewModel::cycleReverbPreset,
                     onUploadRecording =
                         container.karaokeViewModel::uploadLastRecording,
-                    onEnterFullscreen = { karaokeReturnToMv = false; karaokeFullscreen = true },
+                    onEnterFullscreen = { karaokeReturnToMv = false; karaokeReturnToSearch = false; karaokeFullscreen = true },
                 )
                 Tab.PERFORMANCE -> PerformanceScreen(
                     nasState = nasState,

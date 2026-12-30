@@ -4,12 +4,12 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.76"') && b.includes('?: 576000'), 'version 0.5.76');
-ok(s.includes('"0.5.76"') && s.includes('"fix256"'), 'server fix256');
+ok(b.includes('?: "0.5.77"') && b.includes('?: 577000'), 'version 0.5.77');
+ok(s.includes('"0.5.77"') && s.includes('"fix257"'), 'server fix256');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 44') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 34, 107)'),
-   'counts 44/175 34/107');
+ok(mile.includes('TOTAL_DONE = 45') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 35, 107)'),
+   'counts 45/175 35/107');
 // 1 K歌页签一行
 const ks = r('android/app/src/main/java/com/musicfusion/app/ui/KaraokeScreen.kt');
 ok(ks.includes('fix256 页签一行') &&

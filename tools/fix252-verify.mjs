@@ -4,11 +4,11 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.76"') && b.includes('?: 576000'), 'version 0.5.72');
-ok(s.includes('"0.5.76"') && s.includes('"fix256"'), 'server fix252');
+ok(b.includes('?: "0.5.77"') && b.includes('?: 577000'), 'version 0.5.72');
+ok(s.includes('"0.5.77"') && s.includes('"fix257"'), 'server fix252');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 44') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 34, 107)'),
+ok(mile.includes('TOTAL_DONE = 45') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 35, 107)'),
    'counts 41/175 31/107');
 // 1 胶囊跟随封面反差：令牌配色，无写死深蓝/绿
 const ps = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');

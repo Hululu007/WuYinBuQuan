@@ -50,6 +50,8 @@ services:
       SERVER_BUILD_TIME: "${SERVER_BUILD_TIME:-unknown}"
       # fix256 小修 最低支持客户端版本号（health 自报）
       MIN_CLIENT_VERSION: "${MIN_CLIENT_VERSION:-0.5.0}"
+      # fix257小修 NAS 自定义搜索推荐词（专题词，逗号分隔）
+      SEARCH_SUGGEST_WORDS: "${SEARCH_SUGGEST_WORDS:-}"
       # 管理员引导账号（可选，强烈建议设）：设置密码后启动确保该账号为 admin
       # （哈希仅空时写入，API 改密后 env 不覆盖）。不设则为开放模式：
       # 首个管理员可在管理后台自助创建、创建后鉴权自动开启，但创建前任何能

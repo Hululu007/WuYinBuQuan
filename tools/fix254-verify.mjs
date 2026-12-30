@@ -4,11 +4,11 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.76"') && b.includes('?: 576000'), 'version 0.5.76');
-ok(s.includes('"0.5.76"') && s.includes('"fix256"'), 'server fix254');
+ok(b.includes('?: "0.5.77"') && b.includes('?: 577000'), 'version 0.5.77');
+ok(s.includes('"0.5.77"') && s.includes('"fix257"'), 'server fix254');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 44') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 34, 107)'),
+ok(mile.includes('TOTAL_DONE = 45') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 35, 107)'),
    'counts 42/175 32/107');
 // 1 模式返回三入口：保留 MV + K歌返回续播
 const vm = r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt');
@@ -60,8 +60,8 @@ const mvD = r('android/app/src/main/java/com/musicfusion/app/ui/MvDetailScreen.k
 ok(mvD.includes('上行：画质/倍速/睡眠/总设置（fix254 倍速总设置互换）'),
    'mv detail speed settings swap');
 const mvT = r('android/app/src/main/java/com/musicfusion/app/ui/MvTheatreScreen.kt');
-ok(mvT.includes('倍速与总设置互换：倍速放右上角') &&
-   mvT.includes('总设置放倍速原位置（左端）'),
+ok(mvT.includes('全屏倍速设置互换：总设置放右上角') &&
+   mvT.includes('全屏倍速设置互换：倍速放±10行左端'),
    'mv theatre speed settings swap');
 // 6 追加全屏图标右上/退出方向/进度倍速行互换
 ok(mvD.includes('fix254 全屏图标移播放内容区右上角') &&

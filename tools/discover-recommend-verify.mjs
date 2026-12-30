@@ -184,7 +184,7 @@ check("三标题下拉同步过滤", (discover.match(/OnlineSectionHeader\(/g) |
   discover.includes("onSelectOnlinePlugin"));
 check("在线音乐小字灰色紧跟标题", discover.includes('"在线音乐", fontSize = tokens.captionSize'));
 check("全部每插件一个代表榜", discoverVm.includes("cs.firstOrNull()"));
-check("单平台六个封顶加查看全部", discover.includes("state.chartCards.take(6)") &&
+check("单平台六个封顶加查看全部", discover.includes("rotatedCharts.take(6)") &&
   discover.includes("查看全部榜单") && discover.includes("AllChartsPage("));
 check("搜索结果单独页加分页", discover.includes("SearchResultsPage(") &&
   discover.includes("加载更多结果") && discoverVm.includes("onLoadMoreSearch"));

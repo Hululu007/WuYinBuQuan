@@ -5,8 +5,8 @@
  * 环境变量 SERVER_COMMIT、SERVER_BUILD_TIME），未注入时如实 unknown，
  * 不手写假提交号。
  */
-export const SERVER_VERSION = process.env.SERVER_VERSION || "0.5.76";
-export const SERVER_FIX = process.env.SERVER_FIX || "fix256";
+export const SERVER_VERSION = process.env.SERVER_VERSION || "0.5.77";
+export const SERVER_FIX = process.env.SERVER_FIX || "fix257";
 // fix256 小修 最低支持客户端版本号：health 自报，客户端据此
 // 显示是否支持本版本客户端；协议向后兼容，门槛只随不兼容
 // 变更上调

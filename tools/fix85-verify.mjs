@@ -12,7 +12,7 @@ const vm = read(
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.76"') && gradle.includes("?: 576000"),
+ok(gradle.includes('?: "0.5.77"') && gradle.includes("?: 577000"),
   "version 0.5.6/548000 (fix89 bump)");
 
 // 根因修复一：结果页点选范围按新范围真搜，不只改选中态

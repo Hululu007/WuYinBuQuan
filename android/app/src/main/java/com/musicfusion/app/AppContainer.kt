@@ -291,6 +291,10 @@ class AppContainer(context: Context) {
         database = database,
         jellyfinSearch = { keyword -> jellyfinManager.search(keyword) },
         jellyfinConnected = { jellyfinManager.isConnected },
+        serverSuggestWords = {
+            syncManager.client()?.searchSuggestWords()
+                ?: emptyList()
+        },
     )
 
     // 二期 MV 频道页：NAS MV 库走服务端 /api/mv，在线候选走插件 mvSearch
@@ -340,7 +344,7 @@ class AppContainer(context: Context) {
     val micCapture = MicCapture(
         context = context,
         scope = appScope,
-        songPositionMs = { karaokePlayer.positionMs },
+        songPositionMs = { karaokePlayer.positionMsSnapshot },
         onPitchPoint = { point -> karaokeViewModel.onSungPitchPoint(point) },
         onPcmFrame = { samples, positionMs ->
             karaokeRecorder.onVocalPcm(samples, positionMs)
@@ -355,7 +359,7 @@ class AppContainer(context: Context) {
      */
     val webRtcMicHost = WebRtcMicHost(
         context = context,
-        songPositionMs = { karaokePlayer.positionMs },
+        songPositionMs = { karaokePlayer.positionMsSnapshot },
         onPitchPoint = { point -> karaokeViewModel.onSungPitchPoint(point) },
         onPcmFrame = { samples, positionMs ->
             karaokeRecorder.onVocalPcm(samples, positionMs)

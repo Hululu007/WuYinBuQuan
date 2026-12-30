@@ -199,6 +199,13 @@ const dataDir = resolve(process.env.DATA_DIR ?? "./data");
 const musicDir = resolve(process.env.MUSIC_DIR ?? "./music");
 const subsonicUser = process.env.SUBSONIC_USER ?? "";
 const subsonicPassword = process.env.SUBSONIC_PASSWORD ?? "";
+// fix257小修 NAS 自定义搜索推荐词：站长在 env 定制专题词
+// （热门歌曲/榜单推荐/自主专题等），逗号/顿号/分号分隔，
+// 客户端搜索框下以「专题·词」胶囊展示，点词直接搜
+const searchSuggestWords = [...new Set(
+  (process.env.SEARCH_SUGGEST_WORDS ?? "")
+    .split(/[,，、;；\n]/).map((w) => w.trim()).filter(Boolean),
+)].slice(0, 50);
 // 三期 K 歌信令房间（内存态，重启失效，见 signaling.ts 文件头）
 const karaokeSignaling = createSignalingStore({
   ttlMs: Number(process.env.KARAOKE_ROOM_TTL_MS) || undefined,
@@ -4879,6 +4886,13 @@ const server = createServer((req, res) => {
       // getUserMedia 须 HTTPS 安全上下文，见 karaoke-mic-page.ts） ----
       if (path === "/karaoke/mic" && (method === "GET" || method === "HEAD")) {
         sendHtmlPage(req, res, KARAOKE_MIC_HTML);
+        return;
+      }
+
+      // fix257小修 NAS 自定义搜索推荐词（需登录，开放模式放行）
+      if (path === "/api/search/suggest-words" && method === "GET") {
+        if (!requireUser(req, res)) return;
+        sendJson(res, 200, { ok: true, words: searchSuggestWords });
         return;
       }
 

@@ -21,9 +21,10 @@ internal fun bestDefaultMatch(names: List<String>, key: String): String? {
 
 object SearchPriority {
     /** 默认常用匹配词（按序，插件名包含即命中，每词取首个）。 */
-    // fix231 默认常用6个同序（用户定）：网易云/汽水/QQ/酷狗/哔哩/咪咕
+    // fix257 默认常用4个同序（用户定）：网易云/酷狗/QQ/汽水，
+    // 其他常用优先自定义勾选和排序
     val DEFAULT_FAVORITE_KEYS = listOf(
-        "网易云", "汽水", "QQ", "酷狗", "哔哩", "咪咕",
+        "网易云", "酷狗", "QQ", "汽水",
     )
 
     /** fix231 勾选数量不限（任意数量参与优先搜索）。 */
@@ -33,7 +34,7 @@ object SearchPriority {
     fun defaultFavorites(names: List<String>): List<String> =
         DEFAULT_FAVORITE_KEYS.mapNotNull { key ->
             bestDefaultMatch(names, key)
-        }.distinct().take(6)
+        }.distinct().take(4)
 
     /**
      * 生效常用名单：自定义用用户名单（过滤已卸载、去重、不限数量），

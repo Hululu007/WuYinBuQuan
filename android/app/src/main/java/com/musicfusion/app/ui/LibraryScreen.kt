@@ -2,6 +2,7 @@ package com.musicfusion.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1146,6 +1147,7 @@ private fun NasCompareTable(
     val tokens = LocalMusicFusionTokens.current
     val rowLabels = listOf("本机", "服务器端", "是否一致", "原因")
     // fix248 表格适配屏宽等分列，不横滑、左列不被裁
+    // fix257 单元格边框：与曲库与存储表格同口径更清晰
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1153,7 +1155,10 @@ private fun NasCompareTable(
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 "", fontSize = tokens.captionSize,
-                modifier = Modifier.width(52.dp),
+                modifier = Modifier.width(52.dp)
+                    .border(1.dp, tokens.onBackground
+                        .copy(alpha = 0.22f))
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
             )
             columns.forEach { column ->
                 Text(
@@ -1161,7 +1166,10 @@ private fun NasCompareTable(
                     fontSize = tokens.captionSize,
                     fontWeight = FontWeight.Bold,
                     color = tokens.onSurface,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f)
+                        .border(1.dp, tokens.onBackground
+                            .copy(alpha = 0.22f))
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
                 )
             }
         }
@@ -1172,7 +1180,10 @@ private fun NasCompareTable(
                     fontSize = tokens.captionSize,
                     fontWeight = FontWeight.Medium,
                     color = tokens.onSurfaceMuted,
-                    modifier = Modifier.width(52.dp),
+                    modifier = Modifier.width(52.dp)
+                    .border(1.dp, tokens.onBackground
+                        .copy(alpha = 0.22f))
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 )
                 columns.forEach { column ->
                     val cell = when (rowIndex) {
@@ -1195,7 +1206,10 @@ private fun NasCompareTable(
                                 androidx.compose.ui.graphics.Color(0xFFD64545)
                             else -> tokens.onSurface
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f)
+                        .border(1.dp, tokens.onBackground
+                            .copy(alpha = 0.22f))
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
                     )
                 }
             }

@@ -201,7 +201,7 @@ class SyncManager(
             "服务器端版本号：$shown，还没更新到 v$expected，" +
                 "识曲/删除等新功能先别测，等自动更新后再测"
         } else {
-            "服务器端版本号：$shown，已是本版要求"
+            "服务器端版本号：$shown"
         }
     }
 
@@ -209,7 +209,7 @@ class SyncManager(
     private fun serverSupportLabel(info: ServerHealthInfo): String {
         val min = info.minClientVersion.removePrefix("v")
         if (min.isBlank()) {
-            return "是否支持本版本客户端：旧版服务器未声明" +
+            return "旧版服务器未声明是否支持本版本客户端\n" +
                 "（最低支持客户端版本号：未声明）"
         }
         fun parts(v: String) = v.removePrefix("v").split(".")
@@ -225,11 +225,11 @@ class SyncManager(
         val clientShown = if (clientVersionName.isBlank())
             "本版本" else "本版本客户端 v$clientVersionName"
         return if (supported) {
-            "是否支持本版本客户端：支持$clientShown" +
+            "支持本版本客户端：v$clientVersionName\n" +
                 "（最低支持客户端版本号：v$min）"
         } else {
-            "是否支持本版本客户端：不支持$clientShown，" +
-                "请升级客户端（最低支持客户端版本号：v$min）"
+            "不支持本版本客户端：v$clientVersionName，请升级客户端\n" +
+                "（最低支持客户端版本号：v$min）"
         }
     }
 

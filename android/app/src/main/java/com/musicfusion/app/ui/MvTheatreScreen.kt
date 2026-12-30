@@ -253,15 +253,13 @@ fun MvTheatreScreen(
                         )
                     }
                 }
-                // fix254 倍速与总设置互换：倍速放右上角
-                MvSpeedButton(
-                    speed = detail.speed,
-                    onSelectSpeed = onSelectSpeed,
+                // fix257 全屏倍速设置互换：总设置放右上角
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_visualizer,
+                    description = "MV播放控制",
+                    onClick = onOpenCustomize,
+                    tint = Color.White,
                     onInteraction = resetControlsAutoHide,
-                    onMenuOpenChange = { open ->
-                        speedMenuOpen = open
-                        if (!open) resetControlsAutoHide()
-                    },
                 )
             }
             Box(modifier = Modifier.weight(1f))
@@ -275,19 +273,21 @@ fun MvTheatreScreen(
             }
             // fix254 进度行与倍速行（±10/总设置/横竖屏）互换：
             // 倍速行在上、进度行在下
-            // fix254 总设置左端/横竖屏右端，±10 秒居中
+            // fix257 倍速左端/横竖屏右端，±10 秒居中
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // fix254 总设置放倍速原位置（左端），
+                // fix257 全屏倍速设置互换：倍速放±10行左端，
                 // 睡眠仍只在总设置面板内
-                ControlIconTipButton(
-                    iconRes = R.drawable.ic_visualizer,
-                    description = "MV播放控制",
-                    onClick = onOpenCustomize,
-                    tint = Color.White,
+                MvSpeedButton(
+                    speed = detail.speed,
+                    onSelectSpeed = onSelectSpeed,
                     onInteraction = resetControlsAutoHide,
+                    onMenuOpenChange = { open ->
+                        speedMenuOpen = open
+                        if (!open) resetControlsAutoHide()
+                    },
                 )
                 Spacer(Modifier.weight(1f))
                 MvSeek10Button(
@@ -384,7 +384,7 @@ fun MvTheatreScreen(
                     iconSize = 28.dp,
                     onInteraction = resetControlsAutoHide,
                 )
-                // fix254 总设置在±10行左端，底行只留上下支/播放
+                // fix257 倍速在±10行左端，底行只留上下支/播放
                 ControlIconTipButton(
                     iconRes = if (state.isPlaying)
                         R.drawable.ic_player_pause

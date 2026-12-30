@@ -218,6 +218,12 @@ data class DiscoverUiState(
     val discoverRefreshing: Boolean = false,
     /** fix217 下拉刷新完成提示（时间+三段数量，内容不变也明示）。 */
     val discoverRefreshMessage: String? = null,
+    /** fix257 下拉换一批批次：下拉一次轮换一批显示。 */
+    val discoverBatch: Int = 0,
+    /** fix257 搜索历史（最近在前，上限 20，落盘）。 */
+    val searchHistory: List<String> = emptyList(),
+    /** fix257小修 NAS 服务端自定义推荐词（专题，空=未配置）。 */
+    val customSuggestWords: List<String> = emptyList(),
     /** MV 推荐横滑（插件有数据才显示，点卡直接播 MV）。 */
     val mvRecommendations: List<MvCardUi> = emptyList(),
     /** 榜单卡片墙（全部=交错，单插件=全部榜单；点卡进详情不展开）。 */
@@ -233,6 +239,131 @@ data class DiscoverUiState(
             localTracks.isNotEmpty() || playlistCount > 0 ||
             chartCards.isNotEmpty() || recommendedPlaylists.isNotEmpty() ||
             mvRecommendations.isNotEmpty()
+}
+
+/** fix257 下拉换一批轮换（纯逻辑）：按批错开 page 张，
+ *  保留原索引供点卡映射，绕回循环不丢卡。 */
+fun <T> rotatedBatch(
+    list: List<T>, batch: Int, page: Int = 6,
+): List<IndexedValue<T>> {
+    if (list.size <= 1 || batch == 0) {
+        return list.withIndex().toList()
+    }
+    val offset = (batch * page) % list.size
+    val indexed = list.withIndex().toList()
+    return indexed.drop(offset) + indexed.take(offset)
+}
+
+/** fix257 搜索历史模糊推荐词+新歌热门（纯逻辑）：
+ *  输入时历史模糊匹配（包含/子序列）在前，热门词补位；
+ *  空输入显最近历史+新歌热门。点词直接搜。 */
+object SearchSuggestLogic {
+    val HOT_WORDS = listOf(
+        "新歌", "热门", "抖音热歌", "经典老歌",
+        "粤语金曲", "英文歌", "纯音乐", "儿歌")
+    fun suggest(
+        history: List<String>, keyword: String,
+        customWords: List<String> = emptyList(),
+        limit: Int = 10,
+    ): List<String> {
+        val kw = keyword.trim()
+        fun match(words: List<String>) =
+            if (kw.isEmpty()) words else words.filter {
+                it.contains(kw, ignoreCase = true) ||
+                    isSubsequence(kw, it)
+            }
+        // fix257小修 顺序：历史 > NAS自定义专题词 > 热门词
+        return (match(history) + match(customWords) +
+            match(HOT_WORDS)).distinct()
+            .filter { it != kw }.take(limit)
+    }
+    /** fix257小修 单删一条搜索历史。 */
+    fun remove(history: List<String>, word: String): List<String> =
+        history.filter { it != word }
+    private fun isSubsequence(needle: String, hay: String): Boolean {
+        var i = 0
+        for (c in hay) {
+            if (i < needle.length &&
+                c.equals(needle[i], ignoreCase = true)) i++
+        }
+        return i == needle.length && needle.isNotEmpty()
+    }
+    fun record(history: List<String>, keyword: String): List<String> {
+        val kw = keyword.trim()
+        if (kw.isEmpty()) return history
+        return (listOf(kw) + history.filter { it != kw }).take(20)
+    }
+}
+
+/** fix257 推荐词胶囊行：历史在前、NAS专题、热门补位，横滑。
+ *  fix257小修 历史胶囊带×单删，末尾「清空历史」。 */
+@androidx.compose.runtime.Composable
+private fun SearchSuggestRow(
+    state: DiscoverUiState, onPick: (String) -> Unit,
+    onDeleteHistory: (String) -> Unit = {},
+    onClearHistory: () -> Unit = {},
+) {
+    val tokens = LocalMusicFusionTokens.current
+    val words = SearchSuggestLogic.suggest(
+        state.searchHistory, state.keyword,
+        state.customSuggestWords)
+    if (words.isEmpty() && state.searchHistory.isEmpty()) return
+    LazyRow(
+        horizontalArrangement =
+            Arrangement.spacedBy(tokens.chipSpacing),
+        modifier = Modifier.padding(top = tokens.chipSpacing),
+    ) {
+        items(words) { word ->
+            val isHistory = word in state.searchHistory
+            val prefix = when {
+                isHistory -> "历史·"
+                word in state.customSuggestWords -> "专题·"
+                else -> "热门·"
+            }
+            if (isHistory) {
+                androidx.compose.material3.InputChip(
+                    selected = false,
+                    onClick = { onPick(word) },
+                    label = {
+                        Text(prefix + word,
+                            fontSize = tokens.captionSize,
+                            maxLines = 1, softWrap = false)
+                    },
+                    trailingIcon = {
+                        Text("×",
+                            fontSize = tokens.captionSize,
+                            color = tokens.onSurfaceMuted,
+                            modifier = Modifier.clickable {
+                                onDeleteHistory(word)
+                            })
+                    },
+                )
+            } else {
+                FilterChip(
+                    selected = false,
+                    onClick = { onPick(word) },
+                    label = {
+                        Text(prefix + word,
+                            fontSize = tokens.captionSize,
+                            maxLines = 1, softWrap = false)
+                    },
+                )
+            }
+        }
+        if (state.searchHistory.isNotEmpty()) {
+            item {
+                FilterChip(
+                    selected = false,
+                    onClick = onClearHistory,
+                    label = {
+                        Text("清空历史",
+                            fontSize = tokens.captionSize,
+                            maxLines = 1, softWrap = false)
+                    },
+                )
+            }
+        }
+    }
 }
 
 /** fix170 曲目收藏态：recordingId 或在线物化 id 任一命中。 */
@@ -578,6 +709,9 @@ fun DiscoverScreen(
     state: DiscoverUiState,
     onKeywordChange: (String) -> Unit,
     onSearch: () -> Unit,
+    /** fix257小修 搜索历史单删/清空。 */
+    onDeleteSearchHistory: (String) -> Unit = {},
+    onClearSearchHistory: () -> Unit = {},
     /** 返回发现态（清搜索，恢复继续听/榜单/最近播放）。 */
     onClearSearch: () -> Unit = {},
     onToggleSource: (String) -> Unit,
@@ -726,6 +860,16 @@ fun DiscoverScreen(
             },
         )
 
+        // fix257 搜索历史模糊推荐词+新歌热门：点词直接搜
+        SearchSuggestRow(
+            state,
+            onPick = { word ->
+                onKeywordChange(word); onSearch()
+            },
+            onDeleteHistory = onDeleteSearchHistory,
+            onClearHistory = onClearSearchHistory,
+        )
+
         // 插件加载中（fix45）：骨架加载态，不误报无插件错误；
         // 缓存的歌单/榜单已先展示，后台刷新后替换
         // fix134 推荐歌单与 MV 已出内容后，顶部转圈撤下，
@@ -791,11 +935,15 @@ fun DiscoverScreen(
         var chartsExpanded by remember(state.selectedOnlinePlugin) {
             mutableStateOf(false)
         }
+        // fix257 下拉换一批：榜单可见卡随批次轮换
+        val rotatedCharts = rotatedBatch(
+            state.chartCards, state.discoverBatch)
+            .map { it.value }
         val visibleChartCards = when {
             state.selectedOnlinePlugin != null ->
-                state.chartCards.take(6)
-            chartsExpanded -> state.chartCards
-            else -> state.chartCards.take(state.chartFavoriteCount)
+                rotatedCharts.take(6)
+            chartsExpanded -> rotatedCharts
+            else -> rotatedCharts.take(state.chartFavoriteCount)
         }
         // fix232 卡片占位按已显示常用数补到默认 4 卡
         // （勾选更多时到达即显，占位不超默认数防跳版）；
@@ -893,8 +1041,8 @@ fun DiscoverScreen(
                 Text(
                     if (state.discoverRefreshing) "正在更新歌单/MV/榜单…"
                     else if (pullDistance >= pullThresholdPx)
-                        "松手刷新"
-                    else if (pullDistance > 0f) "下拉刷新"
+                        "松手换一批"
+                    else if (pullDistance > 0f) "下拉换一批"
                     else state.discoverRefreshMessage.orEmpty(),
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
@@ -1063,9 +1211,13 @@ fun DiscoverScreen(
                                         .spacedBy(tokens.itemSpacing),
                                 ) {
                                     itemsIndexed(
-                                        state.recommendedPlaylists,
-                                        key = { _, card -> card.key },
-                                    ) { index, card ->
+                                        rotatedBatch(
+                                            state.recommendedPlaylists,
+                                            state.discoverBatch),
+                                        key = { _, iv -> iv.value.key },
+                                    ) { _, iv ->
+                                        val index = iv.index
+                                        val card = iv.value
                                         PlaylistCard(
                                             card = card,
                                             loading = false,
@@ -1131,9 +1283,13 @@ fun DiscoverScreen(
                                     top = tokens.chipSpacing),
                             ) {
                                 itemsIndexed(
-                                    state.mvRecommendations,
-                                    key = { _, card -> card.key },
-                                ) { index, card ->
+                                    rotatedBatch(
+                                        state.mvRecommendations,
+                                        state.discoverBatch),
+                                    key = { _, iv -> iv.value.key },
+                                ) { _, iv ->
+                                    val index = iv.index
+                                    val card = iv.value
                                     MvRecommendCard(
                                         card = card,
                                         onClick = { onPlayMvCard(index) },
@@ -2386,12 +2542,15 @@ private fun SearchResultsPage(
         var tab by remember(state.searchSession) {
             mutableStateOf(state.searchTab)
         }
-        LazyRow(
+        // fix257 搜索五页签可见：五等分一行全显，
+        // 不横滑藏 MV 页签（旧 LazyRow 窄屏末签出屏）
+        Row(
             horizontalArrangement =
                 Arrangement.spacedBy(tokens.chipSpacing),
-            modifier = Modifier.padding(bottom = tokens.itemSpacing),
+            modifier = Modifier.fillMaxWidth()
+                .padding(bottom = tokens.itemSpacing),
         ) {
-            items(SearchResultTab.entries) { entry ->
+            SearchResultTab.entries.forEach { entry ->
                 val count = when (entry) {
                     SearchResultTab.TRACKS -> visibleResults.size
                     SearchResultTab.ALBUMS -> albumCards.size
@@ -2400,6 +2559,7 @@ private fun SearchResultsPage(
                     SearchResultTab.MV -> state.searchMvResults.size
                 }
                 FilterChip(
+                    modifier = Modifier.weight(1f),
                     selected = tab == entry,
                     onClick = {
                         tab = entry
@@ -2410,7 +2570,11 @@ private fun SearchResultsPage(
                             if (count > 0)
                                 "${entry.label} $count"
                             else entry.label,
-                            fontSize = tokens.bodySize,
+                            fontSize = tokens.captionSize,
+                            maxLines = 1, softWrap = false,
+                            textAlign = androidx.compose.ui
+                                .text.style.TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     },
                 )

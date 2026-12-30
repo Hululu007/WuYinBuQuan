@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.76"') &&
-  read("android/app/build.gradle.kts").includes("?: 576000"), "version 0.5.48/548000");
-ok(read("server/src/version.ts").includes('"0.5.76"') &&
-  read("server/src/version.ts").includes('"fix256"'), "期望服务器 v0.5.48/fix217");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.77"') &&
+  read("android/app/build.gradle.kts").includes("?: 577000"), "version 0.5.48/548000");
+ok(read("server/src/version.ts").includes('"0.5.77"') &&
+  read("server/src/version.ts").includes('"fix257"'), "期望服务器 v0.5.48/fix217");
 const screen = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 ok(screen.includes("pullDistance.toDp()") && screen.includes(".offset(y ="),
   "下拉内容跟随手指移动");
@@ -13,7 +13,7 @@ ok(screen.includes("64.dp.toPx()") && screen.includes("pullThresholdPx * 2.4f"),
   "下拉阈值与可拉距离");
 ok(screen.includes("discoverRefreshMessage"), "刷新完成提示显示");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
-ok(vm.includes("finishDiscoverRefresh") && vm.includes("已刷新 $time") &&
+ok(vm.includes("finishDiscoverRefresh") && vm.includes("已换一批 $time") &&
   vm.includes("歌单${st.recommendedPlaylists.size}"), "完成明示时间三段数量");
 const queue = read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt");
 ok(!queue.includes("if (urlCache.size > 64) urlCache.clear()") &&
@@ -30,7 +30,7 @@ ok(read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverView
 ok(queue.includes("badge.trackArtists") && queue.includes("badge.trackCoverUrl"),
   "换源标题歌手封面同步实际来源");
 ok(read("android/app/src/main/java/com/musicfusion/app/settings/SearchPriority.kt")
-  .includes('"网易云", "汽水", "QQ", "酷狗", "哔哩", "咪咕"'),
+  .includes('"网易云", "酷狗", "QQ", "汽水"'),
   "默认常用6个同序恢复默认");
 ok(read("android/app/src/main/java/com/musicfusion/app/plugin/QuickJsPluginEngine.kt")
   .includes('hasFn("getMvSource")'), "酷狗别名MV取链探测");

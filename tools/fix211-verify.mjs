@@ -2,16 +2,16 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.76"') &&
-  read("android/app/build.gradle.kts").includes("?: 576000"), "version 0.5.33/548000");
-ok(read("server/src/version.ts").includes('"0.5.76"') &&
-  read("server/src/version.ts").includes('"fix256"'), "期望服务器 v0.5.33/fix213");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.77"') &&
+  read("android/app/build.gradle.kts").includes("?: 577000"), "version 0.5.33/548000");
+ok(read("server/src/version.ts").includes('"0.5.77"') &&
+  read("server/src/version.ts").includes('"fix257"'), "期望服务器 v0.5.33/fix213");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
 ok(vm.includes("fun refreshDiscover()") && vm.includes("onlineCaches.clear()") &&
   vm.includes("loadOnlineSection(forceRefresh = true)"), "下拉刷新绕缓存重拉");
 ok(vm.includes("!forceRefresh && selected == null"), "强制刷新不套落盘缓存");
 const ds = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
-ok(ds.includes("onRefreshDiscover") && ds.includes("松手刷新") &&
+ok(ds.includes("onRefreshDiscover") && ds.includes("松手换一批") &&
   ds.includes("discoverRefreshing"), "下拉手势+刷新指示");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/AppNav.kt")
   .includes("::refreshDiscover"), "AppNav 接线下拉刷新");

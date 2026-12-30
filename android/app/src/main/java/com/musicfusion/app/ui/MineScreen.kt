@@ -334,6 +334,10 @@ fun MineScreen(
     val cardColors = CardDefaults.cardColors(
         containerColor = tokens.card, contentColor = tokens.onSurface,
     )
+    // fix257 设置板块边框：取色背景下卡片边缘清晰，
+    // 前景色 38% 描边随明暗自动反差（同胶囊口径）
+    val cardBorder = androidx.compose.foundation.BorderStroke(
+        1.dp, tokens.onSurface.copy(alpha = 0.38f))
     // fix135 设置一级板块默认收起（含备份与还原），展开状态持久记住
     var expandSubscription by rememberPersistedExpand("fix245-expandSubscription")
     var expandProxy by rememberPersistedExpand("fix245-expandProxy")
@@ -501,9 +505,9 @@ fun MineScreen(
         SettingsEntry("备份与还原", "设置 › 备份与还原",
             "备份 还原 一键备份 一键还原 加密备份 服务器同步 冲突 合并",
             SettingsPage.BACKUP, sectionBase + 1),
-        SettingsEntry("发现页", "设置 › 界面与导航",
+        SettingsEntry("发现页", "设置 › 界面与导航 › 底部功能菜单",
             "发现页 MV预览 搜索来源 在线音乐 本地音乐 NAS曲库 拖放排序",
-            SettingsPage.UI_NAV, sectionBase + 1),
+            SettingsPage.UI_NAV, sectionBase + 6),
         SettingsEntry("主题", "设置 › 界面与导航 › 主题与播放控制",
             "主题 风格 颜色 白天 黑夜 强调色 封面跟随 全局 播放页 预设 封面效果 黑胶 光晕 进度条 形状 动态 波浪 流光 绑定 一键组合",
             SettingsPage.UI_NAV, sectionBase + 2),
@@ -514,10 +518,10 @@ fun MineScreen(
             SettingsPage.UI_NAV, sectionBase + 4),
         SettingsEntry("常用优先", "设置 › 界面与导航 › 发现页",
             "常用插件 搜索优先 优先顺序 推荐歌单 MV推荐 榜单 常用优先排序 加载成功先后 发现页显示",
-            SettingsPage.UI_NAV, sectionBase + 1),
+            SettingsPage.UI_NAV, sectionBase + 6),
         SettingsEntry("榜单常用优先", "设置 › 界面与导航 › 发现页 › 榜单",
             "榜单常用平台 榜单墙 发现页显示 优先顺序",
-            SettingsPage.UI_NAV, sectionBase + 1),
+            SettingsPage.UI_NAV, sectionBase + 6),
         SettingsEntry("应用模块", "设置 › 插件与音源 › 应用模块",
             "应用模块 底部菜单 手动开关 排序 拖放 我的 发现 MV K歌 演奏 写歌 电台 模块 安装 停用 场景模式 入口开关 导航 设置固定",
             SettingsPage.PLUGINS, sectionBase + 1),
@@ -650,6 +654,7 @@ fun MineScreen(
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = cardShape, colors = cardColors,
+                    border = cardBorder,
                         ) {
                             Column(
                                 modifier = Modifier
@@ -681,6 +686,7 @@ fun MineScreen(
                     onClick = onOpenMyLibrary,
                     modifier = Modifier.fillMaxWidth(),
                     shape = cardShape, colors = cardColors,
+                    border = cardBorder,
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth()
@@ -714,6 +720,7 @@ fun MineScreen(
                     modifier = Modifier.fillMaxWidth()
                         .then(highlightModifier(sectionBase + 1)),
                     shape = cardShape, colors = cardColors,
+                    border = cardBorder,
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth()
@@ -765,6 +772,7 @@ fun MineScreen(
                     onClick = { settingsPage = SettingsPage.BACKUP },
                     modifier = Modifier.fillMaxWidth(),
                     shape = cardShape, colors = cardColors,
+                    border = cardBorder,
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth()
@@ -798,6 +806,7 @@ fun MineScreen(
                         onClick = { settingsPage = page },
                         modifier = Modifier.fillMaxWidth(),
                         shape = cardShape, colors = cardColors,
+                    border = cardBorder,
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth()
@@ -840,13 +849,250 @@ fun MineScreen(
             }
         }
         item {
+            // fix257 界面与导航分类：先通用归类（主题等）
+            Text(
+                "通用", fontSize = tokens.bodySize,
+                fontWeight = FontWeight.Bold,
+                color = tokens.onSurfaceMuted,
+            )
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 2)),
+                shape = cardShape, colors = cardColors,
+                    border = cardBorder,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    CollapsibleTitle(
+                        "主题", expandThemeCard,
+                    ) { expandThemeCard = !expandThemeCard }
+                    if (expandThemeCard) {
+                    Text(
+                        "推荐主题一键搭配，或在下方自由组合风格与颜色",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    RecommendedThemes(
+                        selectedStyle = state.themeStyle,
+                        selectedMode = state.themeMode,
+                        customAccent = state.customAccent,
+                        coverFollowGlobal = state.coverFollowGlobal,
+                        coverFollowPlayer = state.coverFollowPlayer,
+                        // fix256 全自动/仅播放页独立不绑原型：
+                        // 点自动预设只切跟随开关，基底主题
+                        // 保持当前选定（旧口径强制原型推荐）
+                        onPickAuto = { preset ->
+                            onCoverFollowGlobalChange(
+                                preset.followGlobal)
+                            onCoverFollowPlayerChange(
+                                preset.followPlayer)
+                        },
+                        // fix256 主题点选取消关联开关：点普通
+                        // 主题即关全局+播放页跟随，选定主题
+                        // 不再被封面色覆盖、自动预设取消选中
+                        onPick = { style, mode ->
+                            onCustomAccentChange(null)
+                            onThemeStyleChange(style)
+                            onThemeModeChange(mode)
+                            onCoverFollowGlobalChange(false)
+                            onCoverFollowPlayerChange(false)
+                        },
+                        onPickCustom = {
+                            if (state.customAccent == null) {
+                                onCustomAccentChange(0xFF0E7C66)
+                            }
+                        },
+                    )
+                    Text(
+                        "自定义主题颜色（选色即保存为「我的主题」，在当前风格与颜色上换强调色）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    CustomAccentRow(state.customAccent, onCustomAccentChange)
+                    Text(
+                        "风格",
+                        fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    ThemeStyleChips(state.themeStyle, onThemeStyleChange)
+                    Text(
+                        "颜色",
+                        fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    ThemeModeChips(state.themeMode, onThemeModeChange)
+                    Text(
+                        "播放页风格（可独立于全局，迷你播放条仍随全局）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    PlayerStyleChips(state.playerStyle, onPlayerStyleChange)
+                    // fix250 封面取色跟随两开关独立控制：
+                    // 全局管发现/我的/设置等页面，局部只管
+                    // 播放详情页；播放详情面板同状态源同步
+                    Text(
+                        "封面颜色跟随（切歌随封面变色，文字与" +
+                            "特效自动配高对比色）",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement =
+                            Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "全局页面跟随封面",
+                                fontSize = tokens.bodySize,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                "发现、我的、设置等页面背景随" +
+                                    "当前歌曲封面变色",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                        Switch(
+                            checked = state.coverFollowGlobal,
+                            onCheckedChange =
+                                onCoverFollowGlobalChange,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement =
+                            Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "播放页跟随封面",
+                                fontSize = tokens.bodySize,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                "只管播放详情页背景、歌词与特效" +
+                                    "配色，与全局开关互不影响",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                        Switch(
+                            checked = state.coverFollowPlayer,
+                            onCheckedChange =
+                                onCoverFollowPlayerChange,
+                        )
+                    }
+                    // fix73 三拆分 + fix74 进度条形状/动态分别绑定
+                    AppearanceEditor(
+                        appearance = state.appearance,
+                        visualizerSettings = state.visualizerSettings,
+                        playerControlSettings = state.playerControlSettings,
+                        onCoverStyleChange = onCoverStyleChange,
+                        onCoverFxChange = onCoverFxChange,
+                        onLyricEffectChange = onLyricEffectChange,
+                        onPlayerControlSettingsChange =
+                            onPlayerControlSettingsChange,
+                        onVisualizerSettingsChange = onVisualizerSettingsChange,
+                        onBindingChange = onAppearanceBindingChange,
+                        onApplyCombo = onApplyAppearanceCombo,
+                    )                    }
+
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 3)),
+                shape = cardShape, colors = cardColors,
+                    border = cardBorder,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    // fix225 收起时摘要明示开启状态+当前特效，
+                    // 不展开也能确认设置项存在与当前选择
+                    CollapsibleTitle(
+                        "播放可视化", expandVisualizerCard,
+                        summary = if (state.visualizerSettings.enabled)
+                            "已开启 · " +
+                                state.visualizerSettings.params
+                                    .effect.label
+                        else "已关闭",
+                    ) { expandVisualizerCard = !expandVisualizerCard }
+                    if (expandVisualizerCard) {
+                    Text(
+                        "播放页与可视化窗口共用，改动即时保存",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    VisualizerSettingsEditor(
+                        settings = state.visualizerSettings,
+                        onChange = onVisualizerSettingsChange,
+                    )
+                    TextButton(onClick = onOpenVisualizer) {
+                        Text("打开可视化窗口", color = tokens.primary)
+                    }                    }
+
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 4)),
+                shape = cardShape, colors = cardColors,
+                    border = cardBorder,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    CollapsibleTitle(
+                        "播放控制", expandPlayerControlCard,
+                    ) { expandPlayerControlCard = !expandPlayerControlCard }
+                    if (expandPlayerControlCard) {
+                    Text(
+                        "进度条美化与播放页控件个性化，改动即时保存",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    PlayerControlEditor(
+                        settings = state.playerControlSettings,
+                        onChange = onPlayerControlSettingsChange,
+                    )                    }
+
+                }
+            }
+        }
+        item {
+            // fix257 界面与导航分类：再按六板块分类
+            Text(
+                "底部功能菜单", fontSize = tokens.bodySize,
+                fontWeight = FontWeight.Bold,
+                color = tokens.onSurfaceMuted,
+            )
+        }
+        item {
             // fix132 发现页设置归类（用户定）：常用插件/榜单常用
             // 并入发现页板块，子板块按搜索/继续听/推荐歌单/
             // MV歌单/榜单/最近播放顺序排列，不再独立成卡
             Card(
                 modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 1)),
+                    .then(highlightModifier(sectionBase + 6)),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
@@ -1003,218 +1249,121 @@ fun MineScreen(
         }
         item {
             Card(
-                modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 2)),
+                modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    CollapsibleTitle(
-                        "主题", expandThemeCard,
-                    ) { expandThemeCard = !expandThemeCard }
-                    if (expandThemeCard) {
                     Text(
-                        "推荐主题一键搭配，或在下方自由组合风格与颜色",
+                        "MV页", fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.onSurface,
+                    )
+                    Text(
+                        "MV 画质、倍速、桌面歌词与歌词校准在 MV 播放详情页内调整；暂无独立设置项。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
-                    RecommendedThemes(
-                        selectedStyle = state.themeStyle,
-                        selectedMode = state.themeMode,
-                        customAccent = state.customAccent,
-                        coverFollowGlobal = state.coverFollowGlobal,
-                        coverFollowPlayer = state.coverFollowPlayer,
-                        // fix256 全自动/仅播放页独立不绑原型：
-                        // 点自动预设只切跟随开关，基底主题
-                        // 保持当前选定（旧口径强制原型推荐）
-                        onPickAuto = { preset ->
-                            onCoverFollowGlobalChange(
-                                preset.followGlobal)
-                            onCoverFollowPlayerChange(
-                                preset.followPlayer)
-                        },
-                        // fix256 主题点选取消关联开关：点普通
-                        // 主题即关全局+播放页跟随，选定主题
-                        // 不再被封面色覆盖、自动预设取消选中
-                        onPick = { style, mode ->
-                            onCustomAccentChange(null)
-                            onThemeStyleChange(style)
-                            onThemeModeChange(mode)
-                            onCoverFollowGlobalChange(false)
-                            onCoverFollowPlayerChange(false)
-                        },
-                        onPickCustom = {
-                            if (state.customAccent == null) {
-                                onCustomAccentChange(0xFF0E7C66)
-                            }
-                        },
-                    )
-                    Text(
-                        "自定义主题颜色（选色即保存为「我的主题」，在当前风格与颜色上换强调色）",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    CustomAccentRow(state.customAccent, onCustomAccentChange)
-                    Text(
-                        "风格",
-                        fontSize = tokens.bodySize,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    ThemeStyleChips(state.themeStyle, onThemeStyleChange)
-                    Text(
-                        "颜色",
-                        fontSize = tokens.bodySize,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    ThemeModeChips(state.themeMode, onThemeModeChange)
-                    Text(
-                        "播放页风格（可独立于全局，迷你播放条仍随全局）",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    PlayerStyleChips(state.playerStyle, onPlayerStyleChange)
-                    // fix250 封面取色跟随两开关独立控制：
-                    // 全局管发现/我的/设置等页面，局部只管
-                    // 播放详情页；播放详情面板同状态源同步
-                    Text(
-                        "封面颜色跟随（切歌随封面变色，文字与" +
-                            "特效自动配高对比色）",
-                        fontSize = tokens.captionSize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement =
-                            Arrangement.SpaceBetween,
-                        verticalAlignment =
-                            androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "全局页面跟随封面",
-                                fontSize = tokens.bodySize,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                "发现、我的、设置等页面背景随" +
-                                    "当前歌曲封面变色",
-                                fontSize = tokens.captionSize,
-                                color = tokens.onSurfaceMuted,
-                            )
-                        }
-                        Switch(
-                            checked = state.coverFollowGlobal,
-                            onCheckedChange =
-                                onCoverFollowGlobalChange,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement =
-                            Arrangement.SpaceBetween,
-                        verticalAlignment =
-                            androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "播放页跟随封面",
-                                fontSize = tokens.bodySize,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                "只管播放详情页背景、歌词与特效" +
-                                    "配色，与全局开关互不影响",
-                                fontSize = tokens.captionSize,
-                                color = tokens.onSurfaceMuted,
-                            )
-                        }
-                        Switch(
-                            checked = state.coverFollowPlayer,
-                            onCheckedChange =
-                                onCoverFollowPlayerChange,
-                        )
-                    }
-                    // fix73 三拆分 + fix74 进度条形状/动态分别绑定
-                    AppearanceEditor(
-                        appearance = state.appearance,
-                        visualizerSettings = state.visualizerSettings,
-                        playerControlSettings = state.playerControlSettings,
-                        onCoverStyleChange = onCoverStyleChange,
-                        onCoverFxChange = onCoverFxChange,
-                        onLyricEffectChange = onLyricEffectChange,
-                        onPlayerControlSettingsChange =
-                            onPlayerControlSettingsChange,
-                        onVisualizerSettingsChange = onVisualizerSettingsChange,
-                        onBindingChange = onAppearanceBindingChange,
-                        onApplyCombo = onApplyAppearanceCombo,
-                    )                    }
-
                 }
             }
         }
         item {
             Card(
-                modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 3)),
+                modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    // fix225 收起时摘要明示开启状态+当前特效，
-                    // 不展开也能确认设置项存在与当前选择
-                    CollapsibleTitle(
-                        "播放可视化", expandVisualizerCard,
-                        summary = if (state.visualizerSettings.enabled)
-                            "已开启 · " +
-                                state.visualizerSettings.params
-                                    .effect.label
-                        else "已关闭",
-                    ) { expandVisualizerCard = !expandVisualizerCard }
-                    if (expandVisualizerCard) {
                     Text(
-                        "播放页与可视化窗口共用，改动即时保存",
+                        "K歌页", fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.onSurface,
+                    )
+                    Text(
+                        "伴奏插件在「插件与音源」导入；开麦、升降调与混响在 K歌详情页内调整。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
-                    VisualizerSettingsEditor(
-                        settings = state.visualizerSettings,
-                        onChange = onVisualizerSettingsChange,
-                    )
-                    TextButton(onClick = onOpenVisualizer) {
-                        Text("打开可视化窗口", color = tokens.primary)
-                    }                    }
-
                 }
             }
         }
         item {
             Card(
-                modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 4)),
+                modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    CollapsibleTitle(
-                        "播放控制", expandPlayerControlCard,
-                    ) { expandPlayerControlCard = !expandPlayerControlCard }
-                    if (expandPlayerControlCard) {
                     Text(
-                        "进度条美化与播放页控件个性化，改动即时保存",
+                        "演奏页", fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.onSurface,
+                    )
+                    Text(
+                        "演奏设置随 v0.8 演奏模块完善，暂无独立设置项。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
-                    PlayerControlEditor(
-                        settings = state.playerControlSettings,
-                        onChange = onPlayerControlSettingsChange,
-                    )                    }
-
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+                    border = cardBorder,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "写歌页", fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.onSurface,
+                    )
+                    Text(
+                        "写歌设置随 v0.9 写歌模块完善，暂无独立设置项。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape, colors = cardColors,
+                    border = cardBorder,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    Text(
+                        "电台页", fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.onSurface,
+                    )
+                    Text(
+                        "电台定时在电台页内单独设定；暂无独立设置项。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
                 }
             }
         }
@@ -1236,6 +1385,7 @@ fun MineScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
             Column(
                 modifier = Modifier.padding(tokens.cardPadding),
@@ -1359,6 +1509,7 @@ fun MineScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
             Column(
                 modifier = Modifier.padding(tokens.cardPadding),
@@ -1410,6 +1561,7 @@ fun MineScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
@@ -1467,6 +1619,7 @@ fun MineScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Text(
                     hint, fontSize = tokens.bodySize,
@@ -1498,6 +1651,7 @@ fun MineScreen(
                                 dragPluginOffset.toInt() else 0)
                     },
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(modifier = Modifier.padding(tokens.cardPadding)) {
                     // fix256 插件卡默认收起：标题行点按展开详情
@@ -1808,6 +1962,7 @@ fun MineScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
@@ -1888,6 +2043,7 @@ fun MineScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
@@ -2402,6 +2558,7 @@ fun MineScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
@@ -2597,6 +2754,7 @@ fun MineScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
@@ -2700,6 +2858,7 @@ fun MineScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
             Column(
                 modifier = Modifier.padding(tokens.cardPadding),
@@ -2754,6 +2913,7 @@ fun MineScreen(
                 modifier = Modifier.fillMaxWidth()
                     .then(highlightModifier(nasIndex)),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(modifier = Modifier.padding(tokens.cardPadding)) {
                     CollapsibleTitle(
@@ -2864,6 +3024,7 @@ fun MineScreen(
                 modifier = Modifier.fillMaxWidth()
                     .then(highlightModifier(sectionBase + 2)),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
@@ -2938,6 +3099,7 @@ fun MineScreen(
                 modifier = Modifier.fillMaxWidth()
                     .then(highlightModifier(sectionBase + 3)),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
@@ -3048,6 +3210,7 @@ fun MineScreen(
                 modifier = Modifier.fillMaxWidth()
                     .then(highlightModifier(sectionBase + 1)),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
@@ -3144,6 +3307,7 @@ fun MineScreen(
                 modifier = Modifier.fillMaxWidth()
                     .then(highlightModifier(sectionBase + 2)),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
@@ -3182,6 +3346,7 @@ fun MineScreen(
                 modifier = Modifier.fillMaxWidth()
                     .then(highlightModifier(sectionBase + 3)),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
@@ -3268,6 +3433,7 @@ fun MineScreen(
                     modifier = Modifier.fillMaxWidth()
                         .then(highlightModifier(sectionBase + 1)),
                     shape = cardShape, colors = cardColors,
+                    border = cardBorder,
                 ) {
                     Column(
                         modifier = Modifier.padding(tokens.cardPadding),
@@ -3365,6 +3531,7 @@ fun MineScreen(
                 modifier = Modifier.fillMaxWidth()
                     .then(highlightModifier(sectionBase + 1)),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
@@ -3462,6 +3629,7 @@ fun MineScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
@@ -3546,6 +3714,7 @@ fun MineScreen(
                 modifier = Modifier.fillMaxWidth()
                     .then(highlightModifier(sectionBase + 2)),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Column(
                     modifier = Modifier.padding(tokens.cardPadding),
@@ -3607,6 +3776,7 @@ fun MineScreen(
                 modifier = Modifier.fillMaxWidth()
                     .then(highlightModifier(sectionBase + 3)),
                 shape = cardShape, colors = cardColors,
+                    border = cardBorder,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth()
@@ -3907,7 +4077,9 @@ fun MineScreen(
 }
 
 
-/** fix179 应用模块卡（原型01）：圆标+名称说明+内置已安装+开关。 */
+/** fix179 应用模块卡（原型01）：圆标+名称说明+内置已安装+开关。
+ *  fix257小修 模块卡边框：同设置板块卡前景色38%描边，
+ *  取色背景下边缘清晰不糊成一片。 */
 @Composable
 private fun AppModuleCard(
     badge: String,
@@ -3923,6 +4095,8 @@ private fun AppModuleCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(tokens.cardRadius),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp, tokens.onSurface.copy(alpha = 0.38f)),
         colors = CardDefaults.cardColors(
             containerColor = tokens.card,
             contentColor = tokens.onSurface,

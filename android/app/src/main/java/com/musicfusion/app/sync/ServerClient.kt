@@ -626,6 +626,18 @@ class ServerClient(
         }
     }
 
+    /** fix257小修 NAS 自定义搜索推荐词（服务端 env 定制专题词）。 */
+    suspend fun searchSuggestWords(): List<String> {
+        val json = request(
+            "GET", "/api/search/suggest-words",
+            body = null, auth = true,
+        )
+        val arr = json.optJSONArray("words") ?: JSONArray()
+        return (0 until arr.length()).mapNotNull {
+            arr.optString(it).trim().takeIf { w -> w.isNotEmpty() }
+        }
+    }
+
     /** 我的 K 歌录音列表（admin 见全部，服务端口径）。 */
     suspend fun listKaraokeRecordings(limit: Int = 100): JSONArray {
         val json = request(

@@ -45,6 +45,9 @@ class DiscoverViewModel(
     private val jellyfinSearch: suspend (String) -> List<MergedTrackUi> =
         { emptyList() },
     private val jellyfinConnected: () -> Boolean = { false },
+    /** fix257小修 NAS 服务端自定义推荐词拉取（未连接回空）。 */
+    private val serverSuggestWords: suspend () -> List<String> =
+        { emptyList() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DiscoverUiState())
@@ -216,6 +219,18 @@ class DiscoverViewModel(
     private val searchCache = mutableMapOf<String, SearchCacheEntry>()
 
     init {
+        // fix257 搜索历史落盘恢复
+        viewModelScope.launch {
+            val raw = runCatching {
+                database?.settings()?.get(SEARCH_HISTORY_KEY)
+            }.getOrNull()
+            if (!raw.isNullOrBlank()) {
+                _state.update { it.copy(searchHistory =
+                    raw.split("\u0001").filter { w ->
+                        w.isNotBlank() }) }
+            }
+        }
+        refreshSuggestWords()
         restoreOnlineCache()
         // refreshSources 内部已 loadOnlineSection；旧代码 init 再调
         // 一次，两路并发重复 eval 同一插件队列（fix66 去重）。
@@ -531,6 +546,7 @@ class DiscoverViewModel(
 
     private companion object {
         const val ONLINE_CACHE_KEY = "discover.online_cache"
+        const val SEARCH_HISTORY_KEY = "discover.search_history"
         const val NEGATIVE_CACHE_TTL_MS = 60_000L
         // fix151 发现页落盘缓存时效：期内且插件/常用设置签名
         // 未变，直接用缓存（含源对象可点详情）不重跑全部插件；
@@ -679,7 +695,10 @@ class DiscoverViewModel(
         diskCacheRoot = null
         onlineJob?.cancel()
         onlineKey = null
+        // fix257 下拉换一批：批次+1 立即轮换显示，
+        // 同时绕缓存重拉新数据（旧口径只刷新内容不变）
         _state.update { it.copy(discoverRefreshing = true,
+            discoverBatch = it.discoverBatch + 1,
             discoverRefreshMessage = null) }
         loadOnlineSection(forceRefresh = true)
         // 插件未恢复/无插件时 loadOnlineSection 直接返回，
@@ -695,7 +714,7 @@ class DiscoverViewModel(
         val time = java.text.SimpleDateFormat(
             "HH:mm:ss", java.util.Locale.CHINA)
             .format(java.util.Date())
-        val msg = "已刷新 $time · 歌单${st.recommendedPlaylists.size}" +
+        val msg = "已换一批 $time · 歌单${st.recommendedPlaylists.size}" +
             " MV${st.mvRecommendations.size} 榜单${st.chartCards.size}"
         _state.update { it.copy(discoverRefreshing = false,
             discoverRefreshMessage = msg) }
@@ -2269,6 +2288,39 @@ class DiscoverViewModel(
 
     fun onSearch() = onSearchInternal(preserveTab = false)
 
+    /** fix257小修 拉 NAS 自定义推荐词（失败静默保留旧值）。 */
+    fun refreshSuggestWords() {
+        viewModelScope.launch {
+            val words = runCatching { serverSuggestWords() }
+                .getOrNull() ?: return@launch
+            _state.update { it.copy(customSuggestWords = words) }
+        }
+    }
+
+    private fun persistSearchHistory(history: List<String>) {
+        _state.update { it.copy(searchHistory = history) }
+        viewModelScope.launch {
+            runCatching {
+                database?.settings()?.put(
+                    com.musicfusion.app.data.db.AppSettingRow(
+                        SEARCH_HISTORY_KEY,
+                        history.joinToString("\u0001")))
+            }
+        }
+    }
+
+    /** fix257小修 单删一条搜索历史并落盘。 */
+    fun deleteSearchHistory(word: String) {
+        persistSearchHistory(com.musicfusion.app.ui
+            .SearchSuggestLogic.remove(
+                _state.value.searchHistory, word))
+    }
+
+    /** fix257小修 清空全部搜索历史并落盘。 */
+    fun clearSearchHistory() {
+        persistSearchHistory(emptyList())
+    }
+
     /**
      * fix248 preserveTab：切范围胶囊重搜保留当前页签；
      * 新关键词搜索回单曲页签。
@@ -2282,6 +2334,11 @@ class DiscoverViewModel(
             _state.update { it.copy(searchMessage = "请输入歌名、歌手或专辑再搜索") }
             return
         }
+        // fix257 记录搜索历史（去重置顶上限20）并落盘
+        val newHistory = com.musicfusion.app.ui
+            .SearchSuggestLogic.record(
+                _state.value.searchHistory, keyword)
+        persistSearchHistory(newHistory)
         refreshSources(reloadOnline = false)
         val scope = _state.value.scope
         // 只选在线音乐 = 只搜在线曲库；全部 = 勾选来源聚合

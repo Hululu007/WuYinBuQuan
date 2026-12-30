@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.76"')&&read("android/app/build.gradle.kts").includes("?: 576000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.77"')&&read("android/app/build.gradle.kts").includes("?: 577000"),"version 0.5.6/548000");
 const splash=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(splash.includes("十项全能")&&splash.includes("搜 · 听 · 看 · 唱 · 演 · 写 · 存")&&splash.includes("一款软件让你享受音乐的自由"),"品牌名+口号");
 ok(splash.includes("宫")&&!splash.includes("rememberInfiniteTransition"),"五音音柱固定无律动");
@@ -15,7 +15,7 @@ const vm=read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/Discov
 ok(vm.includes("下拉名单随缓存先行")&&vm.includes("playlistPlugins = it.playlistPlugins.ifEmpty"),"下拉缓存先行");
 const disc=read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 ok(disc.includes("无缓存首拉时下拉先占位")&&(disc.match(/loading = state\.pluginsLoading/g)||[]).length===3,"三处下拉占位");
-ok((disc.match(/key = \{ _, card -> card\.key \}/g)||[]).length===2,"列表稳定key");
+ok((disc.match(/key = \{ _, iv -> iv\.value\.key \}/g)||[]).length===2,"列表稳定key");
 const cont=read("android/app/src/main/java/com/musicfusion/app/AppContainer.kt");
 ok(cont.includes("插件恢复与服务端配置并行"),"插件恢复并行");
 ok(read("docs/decisions.md").includes("fix155"),"decisions fix155");

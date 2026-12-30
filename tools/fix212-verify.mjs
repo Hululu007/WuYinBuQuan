@@ -2,17 +2,17 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.76"') &&
-  read("android/app/build.gradle.kts").includes("?: 576000"), "version 0.5.33/548000");
-ok(read("server/src/version.ts").includes('"0.5.76"') &&
-  read("server/src/version.ts").includes('"fix256"'), "期望服务器 v0.5.33/fix212");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.77"') &&
+  read("android/app/build.gradle.kts").includes("?: 577000"), "version 0.5.33/548000");
+ok(read("server/src/version.ts").includes('"0.5.77"') &&
+  read("server/src/version.ts").includes('"fix257"'), "期望服务器 v0.5.33/fix212");
 const ds = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 ok(ds.includes("import androidx.compose.ui.zIndex") &&
   ds.includes("import androidx.compose.ui.input.nestedscroll.nestedScroll") &&
   !ds.includes(".androidx.compose.ui.zIndex") &&
   ds.includes(".zIndex(1f)") && ds.includes(".nestedScroll(pullConnection)"),
   "下拉刷新扩展正规import");
-ok(ds.includes("松手刷新") && ds.includes("discoverRefreshing"), "fix211下拉刷新保留");
+ok(ds.includes("松手换一批") && ds.includes("discoverRefreshing"), "fix211下拉刷新保留");
 const ic = read("android/app/src/main/res/drawable/ic_share.xml");
 ok(ic.includes("18.07,6.56") && ic.includes("6.56,12") &&
   ic.includes("18.07,17.44") && ic.includes('android:strokeWidth="0.9"') &&

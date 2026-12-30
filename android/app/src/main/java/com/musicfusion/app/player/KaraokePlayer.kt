@@ -173,7 +173,16 @@ class KaraokePlayer(
     }
 
     val positionMs: Long
-        get() = accompanimentPlayer.currentPosition.coerceAtLeast(0)
+        get() = try {
+            accompanimentPlayer.currentPosition.coerceAtLeast(0)
+                .also { lastKnownPositionMs = it }
+        } catch (e: IllegalStateException) {
+            // fix257 采集线程读进度：ExoPlayer 只能主线程访问，
+            // 非主线程回主线程同步循环刷新的快照，不再报错中断
+            lastKnownPositionMs
+        }
+    /** fix257 任意线程可读的进度快照（开麦采集/WebRTC 用）。 */
+    val positionMsSnapshot: Long get() = lastKnownPositionMs
     val durationMs: Long
         get() = accompanimentPlayer.duration.coerceAtLeast(0)
     val isPlaying: Boolean get() = accompanimentPlayer.isPlaying

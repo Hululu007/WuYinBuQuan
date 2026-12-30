@@ -11,8 +11,8 @@ class SearchPriorityTest {
 
     @Test fun defaultFavoritesNeteaseFirst() {
         assertEquals(
-            listOf("网易云音乐", "汽水音乐", "QQ音乐", "酷狗音乐",
-                "哔哩音乐", "拾光·咪咕音乐（夏·立夏）"),
+            // fix257 默认常用四家：网易云/酷狗/QQ/汽水
+            listOf("网易云音乐", "酷狗音乐", "QQ音乐", "汽水音乐"),
             SearchPriority.defaultFavorites(names),
         )
     }

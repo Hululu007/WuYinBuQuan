@@ -5,13 +5,13 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.76"') && b.includes('?: 576000'), 'version 0.5.71');
-ok(s.includes('"0.5.76"') && s.includes('"fix256"'), 'server version fix239');
+ok(b.includes('?: "0.5.77"') && b.includes('?: 577000'), 'version 0.5.71');
+ok(s.includes('"0.5.77"') && s.includes('"fix257"'), 'server version fix239');
 
 // 百分比计数分母同步进度表实数 30/175、20/107（fix240 更新）
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mp.includes('TOTAL_DONE = 44') && mp.includes('TOTAL_TASKS = 175'), 'total 32/175');
-ok(mp.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 34, 107)'), 'v0.5 22/107');
+ok(mp.includes('TOTAL_DONE = 45') && mp.includes('TOTAL_TASKS = 175'), 'total 32/175');
+ok(mp.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 35, 107)'), 'v0.5 22/107');
 // fix240 百分比一位小数：30/175→16.0、20/107→16.8（整数 tenths 四舍五入）
 ok(mp.includes('(done * 1000 + total / 2) / total'), 'percent tenths rounds half up');
 ok(mp.includes('percentTextOf(TOTAL_DONE, TOTAL_TASKS)'), 'totalPercentText from counts');
