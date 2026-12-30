@@ -55,6 +55,7 @@ import com.musicfusion.app.settings.ProgressThumbStyle
 import com.musicfusion.app.settings.SettingIconFx
 import com.musicfusion.app.settings.TurntableGeometry
 import com.musicfusion.app.settings.VisualizerSettings
+import com.musicfusion.app.ui.theme.dialogSurface
 import com.musicfusion.app.ui.theme.LocalMusicFusionTokens
 import com.musicfusion.app.ui.theme.MusicFusionTokens
 

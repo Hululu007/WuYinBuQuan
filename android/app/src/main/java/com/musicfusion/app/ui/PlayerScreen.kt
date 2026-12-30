@@ -571,7 +571,7 @@ fun PlayerScreen(
                     visualizerEnabled, visualizerHeightDp,
                     playerControlSettings, appearance,
                     onCoverStyleChange, onCoverFxChange, onLyricEffectChange,
-                    onVisualizerEffectChange,
+                    onVisualizerEffectChange = onVisualizerEffectChange,
                     onVisualizerSettingsChange =
                         onVisualizerSettingsChange,
                     onPlayerControlSettingsChange =
@@ -611,7 +611,7 @@ fun PlayerScreen(
                     visualizerEnabled, visualizerHeightDp,
                     playerControlSettings, appearance,
                     onCoverStyleChange, onCoverFxChange, onLyricEffectChange,
-                    onVisualizerEffectChange,
+                    onVisualizerEffectChange = onVisualizerEffectChange,
                     onVisualizerSettingsChange =
                         onVisualizerSettingsChange,
                     onPlayerControlSettingsChange =
