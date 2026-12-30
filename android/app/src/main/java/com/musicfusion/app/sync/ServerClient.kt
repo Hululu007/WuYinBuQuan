@@ -261,6 +261,8 @@ data class ServerHealthInfo(
     val version: String = "",
     val fix: String = "",
     val commit: String = "",
+    /** fix256 小修 服务器声明的最低支持客户端版本（旧版空）。 */
+    val minClientVersion: String = "",
 )
 
 class ServerClient(
@@ -284,6 +286,7 @@ class ServerClient(
             version = json.optString("version"),
             fix = json.optString("fix"),
             commit = json.optString("commit"),
+            minClientVersion = json.optString("minClientVersion"),
         )
     }.getOrNull()
 

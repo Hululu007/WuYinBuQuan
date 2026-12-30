@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -257,9 +258,17 @@ fun KaraokeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onBackToMusic) {
+                    // fix256 页签一行：返回/页签收窄内边距+
+                    // 不换行，旧默认内边距+88dp占位挤得
+                    // 「K歌」换成两行
+                    TextButton(
+                        onClick = onBackToMusic,
+                        contentPadding = PaddingValues(
+                            horizontal = 4.dp, vertical = 8.dp),
+                    ) {
                         Text("‹ $backLabel",
-                            fontSize = tokens.bodySize)
+                            fontSize = tokens.bodySize,
+                            maxLines = 1, softWrap = false)
                     }
                     Row(
                         modifier = Modifier.weight(1f),
@@ -270,6 +279,9 @@ fun KaraokeScreen(
                     ) {
                         PlayMode.entries.forEach { mode ->
                             TextButton(
+                                contentPadding = PaddingValues(
+                                    horizontal = 8.dp,
+                                    vertical = 8.dp),
                                 onClick = {
                                     if (mode !=
                                         PlayMode.KARAOKE)
@@ -282,6 +294,7 @@ fun KaraokeScreen(
                             ) {
                                 Text(
                                     mode.label,
+                                    maxLines = 1, softWrap = false,
                                     fontSize = tokens.bodySize,
                                     fontWeight = if (mode ==
                                         PlayMode.KARAOKE)
@@ -296,7 +309,7 @@ fun KaraokeScreen(
                         }
                     }
                     // 右端占位与返回等宽保切换居中
-                    Box(Modifier.width(88.dp))
+                    Box(Modifier.width(56.dp))
                 }
             } else {
             // 六页统一页眉（fix37）：底部页只点歌

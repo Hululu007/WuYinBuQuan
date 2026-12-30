@@ -285,6 +285,8 @@ private fun AppNavContent(
     val serverConfig by container.serverConfigStore.state.collectAsState()
     val syncStatus by container.syncManager.status.collectAsState()
     val serverVersionLabel by container.syncManager.serverVersionLabel.collectAsState()
+    val serverSupportLabel by container.syncManager
+        .serverSupportLabel.collectAsState()
     val syncNasState by container.syncManager.nasState.collectAsState()
     val serverCounts by container.syncManager.serverCounts
         .collectAsState()
@@ -2576,8 +2578,15 @@ private fun AppNavContent(
                     }
                 }
                 if (current != Tab.DISCOVER) miniPlayerBar(false)
-                if (!isTv && tokens.style == ThemeStyle.PROTOTYPE) {
-                    HorizontalDivider(thickness = 1.dp, color = tokens.outline)
+                // fix256 底栏轮廓：跟随取色后底栏与背景同色
+                // 相，分隔线全主题显示+前景色保轮廓（旧仅
+                // 原型主题且 outline 太淡）
+                if (!isTv) {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = tokens.onBackground
+                            .copy(alpha = 0.22f),
+                    )
                 }
                 if (!isTv) NavigationBar(
                     containerColor = tokens.navigationBar ?: tokens.surface,
@@ -3966,6 +3975,9 @@ private fun AppNavContent(
                             serverUrl = serverConfig?.serverUrl ?: "",
                             jellyfinConfig = jellyfinConfig,
                             serverVersionLabel = serverVersionLabel,
+                            serverSupportLabel = serverSupportLabel,
+                            lastSyncAt = serverConfig?.lastSyncAt,
+                            nasCounts = serverCounts,
                             syncLabel = syncStatus
                                 ?: serverConfig?.lastSyncAt?.let { "上次同步 $it" },
                             message = mineMessage,

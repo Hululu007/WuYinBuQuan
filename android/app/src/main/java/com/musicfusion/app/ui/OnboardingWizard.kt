@@ -615,6 +615,18 @@ private fun WizardDeviceStep(
         subtitle = "下车断开自动暂停，不外放",
         checked = settings.carAutoPause,
     ) { onSettingsChange(settings.copy(carAutoPause = it)) }
+    // fix256 小修 向导车载开关：与设置 › 设备连接四开关
+    // 同套（原向导只有连接/断开两项，漏歌词同步与压低）
+    WizardSwitchRow(
+        title = "车载歌词同步",
+        subtitle = "歌词同步显示到车机屏",
+        checked = settings.carLyricSync,
+    ) { onSettingsChange(settings.copy(carLyricSync = it)) }
+    WizardSwitchRow(
+        title = "来电 / 导航压低音量",
+        subtitle = "通话与导航播报时自动压低",
+        checked = settings.duckOnCallNav,
+    ) { onSettingsChange(settings.copy(duckOnCallNav = it)) }
     if (!settings.carAutoPlay && !settings.carAutoPause) {
         WizardBodyText(
             "两个都关：默认用本机扬声器播放，" +
@@ -637,8 +649,12 @@ private fun WizardThemeStep(
     val tokens = LocalMusicFusionTokens.current
     WizardBodyText("选主题，点选即时预览整页换肤。" +
         "推荐全自动搭配：全部页面随歌曲封面变色。")
-    // fix252 全自动搭配第一、仅播放页自动第二（默认两开关开，
-    // 全自动搭配选中）；仅播放页自动时原型推荐同时选中
+    // fix252 全自动搭配第一、仅播放页自动第二（默认两开关开）
+    // fix256 小修 主题单选描边（同设置）：自动选中时普通
+    // 主题 chip 不同时选中
+    val autoSelected = CoverThemePreset.entries.any {
+        it.isSelected(coverFollowGlobal, coverFollowPlayer)
+    }
     FlowRow(
         horizontalArrangement =
             Arrangement.spacedBy(tokens.chipSpacing),
@@ -648,8 +664,8 @@ private fun WizardThemeStep(
                 selected = preset.isSelected(
                     coverFollowGlobal, coverFollowPlayer),
                 onClick = {
-                    onThemeStyleChange(CoverThemePreset.BASE_STYLE)
-                    onThemeModeChange(CoverThemePreset.BASE_MODE)
+                    // fix256 自动预设独立不绑原型（同设置）：
+                    // 只切跟随开关，基底保持当前
                     onCoverFollowGlobalChange(preset.followGlobal)
                     onCoverFollowPlayerChange(preset.followPlayer)
                 },
@@ -673,10 +689,14 @@ private fun WizardThemeStep(
     ) {
         presets.forEach { (name, style, mode) ->
             FilterChip(
-                selected = style == themeStyle && mode == themeMode,
+                selected = !autoSelected &&
+                    style == themeStyle && mode == themeMode,
                 onClick = {
                     onThemeStyleChange(style)
                     onThemeModeChange(mode)
+                    // fix256 主题点选取消关联开关（同设置）
+                    onCoverFollowGlobalChange(false)
+                    onCoverFollowPlayerChange(false)
                 },
                 label = { Text(name, fontSize = tokens.bodySize) },
             )
@@ -747,6 +767,10 @@ private fun WizardSummaryStep(
             append(if (deviceConnection.carAutoPlay) "开" else "关")
             append(" · 断开自动暂停")
             append(if (deviceConnection.carAutoPause) "开" else "关")
+            append(" · 车载歌词同步")
+            append(if (deviceConnection.carLyricSync) "开" else "关")
+            append(" · 来电/导航压低")
+            append(if (deviceConnection.duckOnCallNav) "开" else "关")
             if (!deviceConnection.carAutoPlay &&
                 !deviceConnection.carAutoPause
             ) append("（默认本机扬声器）")

@@ -78,6 +78,8 @@ private const val KEY_FAVORITE_TOMBSTONES =
 class SyncManager(
     private val database: AppDatabase,
     val configStore: ServerConfigStore,
+    /** fix256 小修 本机客户端版本号（判服务器是否支持本版）。 */
+    private val clientVersionName: String = "",
 ) {
     private val _status = MutableStateFlow<String?>(null)
     /** 最近一次同步状态文案（Mine 页 syncLabel）。 */
@@ -88,6 +90,11 @@ class SyncManager(
     private val _serverVersionLabel = MutableStateFlow<String?>(null)
     /** fix181 服务器实际版本文案（NAS 卡显示，未更新明示先别测）。 */
     val serverVersionLabel: StateFlow<String?> = _serverVersionLabel
+
+    private val _serverSupportLabel = MutableStateFlow<String?>(null)
+    /** fix256 小修 是否支持本版客户端+最低支持版本号文案。 */
+    val serverSupportLabel: StateFlow<String?> =
+        _serverSupportLabel
 
     private val _nasState =
         MutableStateFlow(NasConnectionState.UNCONFIGURED)
@@ -132,6 +139,8 @@ class SyncManager(
                     _nasState.value = NasConnectionState.CONNECTED
                     _serverVersionLabel.value =
                         serverVersionLabel(info)
+                    _serverSupportLabel.value =
+                        serverSupportLabel(info)
                     refreshServerCounts()
                     return@launch
                 }
@@ -150,6 +159,7 @@ class SyncManager(
             nasRetryJob?.cancel()
             _nasState.value = NasConnectionState.UNCONFIGURED
             _serverVersionLabel.value = null
+            _serverSupportLabel.value = null
             return
         }
         val info = ServerClient(config.serverUrl, config.token).healthInfo()
@@ -159,6 +169,8 @@ class SyncManager(
             NasConnectionState.DISCONNECTED
         }
         _serverVersionLabel.value = info?.let { serverVersionLabel(it) }
+        _serverSupportLabel.value =
+            info?.let { serverSupportLabel(it) }
         if (info != null) {
             nasRetryJob?.cancel()
             refreshServerCounts()
@@ -184,11 +196,40 @@ class SyncManager(
         val shown = if (info.version.isBlank()) "旧版（未自报版本）"
             else "v${info.version}" +
                 if (info.fix.isNotBlank()) "（${info.fix}）" else ""
+        // fix256 小修 NAS 显示口径：服务器端版本号
         return if (outdated) {
-            "服务器版本 $shown，还没更新到 v$expected，" +
+            "服务器端版本号：$shown，还没更新到 v$expected，" +
                 "识曲/删除等新功能先别测，等自动更新后再测"
         } else {
-            "服务器版本 $shown，已是本版要求"
+            "服务器端版本号：$shown，已是本版要求"
+        }
+    }
+
+    /** fix256 小修 是否支持本版本客户端+最低支持版本号。 */
+    private fun serverSupportLabel(info: ServerHealthInfo): String {
+        val min = info.minClientVersion.removePrefix("v")
+        if (min.isBlank()) {
+            return "是否支持本版本客户端：旧版服务器未声明" +
+                "（最低支持客户端版本号：未声明）"
+        }
+        fun parts(v: String) = v.removePrefix("v").split(".")
+            .map { it.toIntOrNull() ?: 0 }
+        val client = parts(clientVersionName)
+        val want = parts(min)
+        var supported = clientVersionName.isNotBlank()
+        for (i in 0 until maxOf(client.size, want.size)) {
+            val c = client.getOrElse(i) { 0 }
+            val w = want.getOrElse(i) { 0 }
+            if (c != w) { supported = c > w; break }
+        }
+        val clientShown = if (clientVersionName.isBlank())
+            "本版本" else "本版本客户端 v$clientVersionName"
+        return if (supported) {
+            "是否支持本版本客户端：支持$clientShown" +
+                "（最低支持客户端版本号：v$min）"
+        } else {
+            "是否支持本版本客户端：不支持$clientShown，" +
+                "请升级客户端（最低支持客户端版本号：v$min）"
         }
     }
 
@@ -236,6 +277,9 @@ class SyncManager(
         nasRetryJob?.cancel()
         configStore.clear()
         _status.value = null
+        _serverVersionLabel.value = null
+        _serverSupportLabel.value = null
+        _serverCounts.value = null
         _nasState.value = NasConnectionState.UNCONFIGURED
     }
 

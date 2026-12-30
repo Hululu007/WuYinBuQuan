@@ -119,6 +119,13 @@ data class MineUiState(
     val syncLabel: String? = null,
     /** fix181 服务器实际版本文案。 */
     val serverVersionLabel: String? = null,
+    /** fix256 小修 是否支持本版客户端+最低支持版本号文案。 */
+    val serverSupportLabel: String? = null,
+    /** fix256 小修 上次同步时间（null 尚未同步）。 */
+    val lastSyncAt: String? = null,
+    /** fix256 小修 NAS 五列统计（服务器计数，null 未拉到）。 */
+    val nasCounts:
+        com.musicfusion.app.sync.ServerSyncCounts? = null,
     /** 操作结果回显：插件导入成功/失败、连接/同步结果等。 */
     val message: String? = null,
     /** 全局界面风格（经典/圆角/歌词舞台）。 */
@@ -201,6 +208,7 @@ enum class SettingsPage {
     HOME, UI_NAV, PLUGINS, LIBRARY, PLAYBACK, DEVICES, BACKUP, ABOUT, LEGAL,
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MineScreen(
     state: MineUiState,
@@ -365,6 +373,9 @@ fun MineScreen(
     var expandAboutRelease by rememberPersistedExpand(
         "fix248-expandAboutRelease", defaultExpanded = true)
     // fix245 插件卡拖序状态（常用卡长按拖柄）
+    // fix256 插件卡默认收起、展开看详情（83 个全展开太长）
+    var expandedPluginIds by remember {
+        mutableStateOf<Set<String>>(emptySet()) }
     var dragPluginName by remember { mutableStateOf<String?>(null) }
     var dragPluginOffset by remember { mutableStateOf(0f) }
     var showImportFileChooser by remember { mutableStateOf(false) }
@@ -1015,22 +1026,24 @@ fun MineScreen(
                         customAccent = state.customAccent,
                         coverFollowGlobal = state.coverFollowGlobal,
                         coverFollowPlayer = state.coverFollowPlayer,
-                        // fix252 点自动预设：原型推荐基底+开关组合
+                        // fix256 全自动/仅播放页独立不绑原型：
+                        // 点自动预设只切跟随开关，基底主题
+                        // 保持当前选定（旧口径强制原型推荐）
                         onPickAuto = { preset ->
-                            onCustomAccentChange(null)
-                            onThemeStyleChange(
-                                CoverThemePreset.BASE_STYLE)
-                            onThemeModeChange(
-                                CoverThemePreset.BASE_MODE)
                             onCoverFollowGlobalChange(
                                 preset.followGlobal)
                             onCoverFollowPlayerChange(
                                 preset.followPlayer)
                         },
+                        // fix256 主题点选取消关联开关：点普通
+                        // 主题即关全局+播放页跟随，选定主题
+                        // 不再被封面色覆盖、自动预设取消选中
                         onPick = { style, mode ->
                             onCustomAccentChange(null)
                             onThemeStyleChange(style)
                             onThemeModeChange(mode)
+                            onCoverFollowGlobalChange(false)
+                            onCoverFollowPlayerChange(false)
                         },
                         onPickCustom = {
                             if (state.customAccent == null) {
@@ -1487,10 +1500,27 @@ fun MineScreen(
                 shape = cardShape, colors = cardColors,
             ) {
                 Column(modifier = Modifier.padding(tokens.cardPadding)) {
+                    // fix256 插件卡默认收起：标题行点按展开详情
+                    val pluginExpanded =
+                        plugin.id in expandedPluginIds
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable {
+                                expandedPluginIds =
+                                    if (pluginExpanded)
+                                        expandedPluginIds - plugin.id
+                                    else expandedPluginIds + plugin.id
+                            },
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
                     ) {
+                        Text(
+                            if (pluginExpanded) "▾" else "▸",
+                            fontSize = tokens.itemTitleSize,
+                            color = tokens.primary,
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
                         Text(
                             "${plugin.name} ${plugin.version}",
                             fontSize = tokens.itemTitleSize,
@@ -1506,6 +1536,7 @@ fun MineScreen(
                             onCheckedChange = { onTogglePlugin(plugin, it) },
                         )
                     }
+                    if (pluginExpanded) {
                     // 能力标注：可搜索 / 仅取链一目了然（LX 无 search，
                     // 只取链播放；真机反馈用户误以为装了 LX 就能搜索）
                     val canSearch = com.musicfusion.app.plugin.PluginCapability.SEARCH in
@@ -1633,6 +1664,15 @@ fun MineScreen(
                             )
                         }
                     }
+                    if (manifest?.userVariables?.isNotEmpty() == true) {
+                        TextButton(onClick = {
+                            configPlugin = plugin
+                        }) { Text("插件配置") }
+                    }
+                    }
+                    // fix256 小修 插件收起常显功能：常用优先/
+                    // 长按拖序/单独更新/移除收起也显示，方便
+                    // 直接拖放操作；其余详情点标题行展开
                     Row(
                         verticalAlignment =
                             androidx.compose.ui.Alignment.CenterVertically,
@@ -1749,12 +1789,8 @@ fun MineScreen(
                         }
                     }
                     Row {
-                        if (manifest?.userVariables?.isNotEmpty() == true) {
-                            TextButton(onClick = {
-                                configPlugin = plugin
-                            }) { Text("插件配置") }
-                        }
-                        if (subUrl != null) {
+                        if ((plugin.subscriptionUrl
+                                ?: plugin.sourceUrl) != null) {
                             TextButton(onClick = {
                                 onUpdateSubscriptionPlugin(plugin)
                             }) { Text("单独更新") }
@@ -2729,8 +2765,8 @@ fun MineScreen(
                     })
                     state.jellyfinConfig?.let { cfg ->
                         Text(
-                            "已连接 ${cfg.displayName}（只读）：" +
-                                cfg.baseUrl,
+                            "服务器地址：${cfg.baseUrl}" +
+                                "（${cfg.displayName}，只读）",
                         )
                         Text(
                             "浏览/搜索/播放/歌词/MV 只读；" +
@@ -2743,9 +2779,65 @@ fun MineScreen(
                         }
                     }
                     if (state.serverConnected) {
-                        Text("已连接：${state.serverUrl}")
+                        // fix256 小修 NAS 显示：服务器地址/
+                        // 服务器端版本号/支持与最低版本/
+                        // 上次同步时间/两行五列统计表
+                        Text("服务器地址：${state.serverUrl}")
                         state.serverVersionLabel?.let { Text(it) }
-                        state.syncLabel?.let { Text(it) }
+                        state.serverSupportLabel?.let { Text(it) }
+                        Text(
+                            "上次同步时间：" +
+                                (state.lastSyncAt ?: "尚未同步"),
+                        )
+                        state.syncLabel
+                            ?.takeIf { !it.startsWith("上次同步") }
+                            ?.let { Text(it) }
+                        val nasCounts = state.nasCounts
+                        val nasHeaders = listOf(
+                            "歌单", "收藏", "本地",
+                            "NAS曲库", "下载记录")
+                        val nasValues = listOf(
+                            nasCounts?.playlistCount,
+                            nasCounts?.favoriteCount,
+                            nasCounts?.localListCount,
+                            nasCounts?.nasTrackCount,
+                            nasCounts?.downloadRecordCount)
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            nasHeaders.forEach { header ->
+                                Text(
+                                    header,
+                                    fontSize = tokens.captionSize,
+                                    color = tokens.onSurfaceMuted,
+                                    fontWeight = FontWeight.Medium,
+                                    textAlign = androidx.compose.ui
+                                        .text.style.TextAlign.Center,
+                                    modifier = Modifier.weight(1f)
+                                        .border(
+                                            1.dp,
+                                            tokens.onBackground
+                                                .copy(alpha = 0.22f),
+                                        )
+                                        .padding(vertical = 4.dp),
+                                )
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            nasValues.forEach { value ->
+                                Text(
+                                    value?.toString() ?: "—",
+                                    fontSize = tokens.bodySize,
+                                    textAlign = androidx.compose.ui
+                                        .text.style.TextAlign.Center,
+                                    modifier = Modifier.weight(1f)
+                                        .border(
+                                            1.dp,
+                                            tokens.onBackground
+                                                .copy(alpha = 0.22f),
+                                        )
+                                        .padding(vertical = 4.dp),
+                                )
+                            }
+                        }
                         Row {
                             TextButton(onClick = onSyncNow) { Text("立即同步全部") }
                             TextButton(onClick = onDisconnectServer) { Text("断开连接") }
@@ -2980,8 +3072,13 @@ fun MineScreen(
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
-                    Row(
+                    // fix256 小修 识曲胶囊错行：四胶囊一行挤不下
+                    // Shazam（实验）被挤三行撑高错位，改
+                    // FlowRow 自动换行、文字单行不换行
+                    FlowRow(
                         horizontalArrangement =
+                            Arrangement.spacedBy(tokens.chipSpacing),
+                        verticalArrangement =
                             Arrangement.spacedBy(tokens.chipSpacing),
                     ) {
                         listOf(
@@ -2996,7 +3093,11 @@ fun MineScreen(
                                 onClick = {
                                     onRecognitionProviderChange(id)
                                 },
-                                label = { Text(label) },
+                                label = {
+                                    Text(
+                                        label, maxLines = 1,
+                                        softWrap = false)
+                                },
                             )
                         }
                     }
@@ -4017,8 +4118,12 @@ private fun RecommendedThemes(
 ) {
     val tokens = LocalMusicFusionTokens.current
     Column(verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
-        // fix252 全自动搭配第一、仅播放页自动第二（同排在最前）；
-        // 选中态由两开关派生：仅播放页自动时原型推荐卡同时选中
+        // fix252 全自动搭配第一、仅播放页自动第二（同排在最前）
+        // fix256 小修 主题单选描边：自动预设选中时普通主题/
+        // 我的主题不再同时描边，全屏只一张卡选中不迷惑
+        val autoSelected = CoverThemePreset.entries.any {
+            it.isSelected(coverFollowGlobal, coverFollowPlayer)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
             CoverThemePreset.entries.forEach { preset ->
                 val preview = tokensFor(
@@ -4085,7 +4190,8 @@ private fun RecommendedThemes(
                     val preview = tokensFor(
                         preset.style, preset.mode == ThemeMode.DARK,
                     )
-                    val selected = customAccent == null &&
+                    val selected = !autoSelected &&
+                        customAccent == null &&
                         preset.style == selectedStyle &&
                         preset.mode == selectedMode
                     Card(
@@ -4147,7 +4253,8 @@ private fun RecommendedThemes(
         Card(
             onClick = onPickCustom,
             modifier = Modifier.fillMaxWidth().height(64.dp).then(
-                if (customAccent != null) Modifier.border(
+                if (!autoSelected && customAccent != null)
+                    Modifier.border(
                     2.dp, tokens.primary, RoundedCornerShape(20.dp),
                 ) else Modifier,
             ),

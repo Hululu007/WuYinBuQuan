@@ -225,7 +225,9 @@ class AppContainer(context: Context) {
 
     // 服务端连接同步层：配置存 app_settings（密码不落盘，只存 token）
     val serverConfigStore = ServerConfigStore(database.settings())
-    val syncManager = SyncManager(database, serverConfigStore)
+    val syncManager = SyncManager(
+        database, serverConfigStore,
+        clientVersionName = appVersionName)
 
     // fix76 Jellyfin/Navidrome 只读适配器（一套协议，只存 token）
     val jellyfinManager = JellyfinManager(database.settings(), appScope)

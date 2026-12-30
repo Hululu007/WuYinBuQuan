@@ -4,11 +4,11 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.75"') && b.includes('?: 575000'), 'version 0.5.75');
-ok(s.includes('"0.5.75"') && s.includes('"fix255"'), 'server fix254');
+ok(b.includes('?: "0.5.76"') && b.includes('?: 576000'), 'version 0.5.76');
+ok(s.includes('"0.5.76"') && s.includes('"fix256"'), 'server fix254');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 43') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 33, 107)'),
+ok(mile.includes('TOTAL_DONE = 44') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 34, 107)'),
    'counts 42/175 32/107');
 // 1 收藏同步一致：服务端全量下行+按用户+引用补齐，客户端墓碑
 const server = r('server/src/index.ts');

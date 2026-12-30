@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures
     .detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
@@ -3855,11 +3856,15 @@ internal fun PlayerTopBar(
                 TextButton(
                     onClick = { onPlayModeSelected(mode) },
                     enabled = enabled,
+                    // fix256 页签一行不换行（同 K歌顶栏）
+                    contentPadding = PaddingValues(
+                        horizontal = 10.dp, vertical = 8.dp),
                 ) {
                     Text(
                         if (mode == PlayMode.MV &&
                             state.mvState.mode == MvMode.MV_LOADING) "MV加载中"
                         else mode.label,
+                        maxLines = 1, softWrap = false,
                         fontSize = tokens.bodySize,
                         fontWeight = if (mode == currentMode)
                             FontWeight.Bold else FontWeight.Normal,
@@ -5175,7 +5180,15 @@ fun MiniPlayerBar(
                 vertical = tokens.chipSpacing,
             )
             .background(
-                color = capsuleBg.copy(alpha = 0.94f),
+                color = capsuleBg.copy(alpha = 0.97f),
+                shape = RoundedCornerShape(tokens.miniPlayerRadius),
+            )
+            // fix256 胶囊边框轮廓：跟随取色后底色与背景
+            // 同色相近明度、无描边轮廓模糊；前景色描边
+            // 随主题明暗自动反差
+            .border(
+                width = 1.dp,
+                color = capsuleInk.copy(alpha = 0.38f),
                 shape = RoundedCornerShape(tokens.miniPlayerRadius),
             )
             .padding(horizontal = tokens.cardPadding),
@@ -5252,7 +5265,9 @@ fun MiniPlayerBar(
             color = capsuleInk,
             modifier = Modifier
                 .background(
-                    capsuleBg.copy(alpha = 0.94f),
+                    capsuleBg.copy(alpha = 0.97f),
+                    RoundedCornerShape(8.dp))
+                .border(1.dp, capsuleInk.copy(alpha = 0.38f),
                     RoundedCornerShape(8.dp))
                 .padding(horizontal = 10.dp, vertical = 4.dp),
         )

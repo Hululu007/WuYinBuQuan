@@ -537,6 +537,11 @@ fun MusicFusionTheme(
         onSurfaceMuted = mutedColor,
         navigationUnselected = mutedColor,
     )
+    // fix256 小修 设置胶囊细分边界：Material outline 改前景色
+    // 38% 细描边（原型 outline 仅 9% 白，设置胶囊边界几乎
+    // 看不见），outlineVariant 22% 作分隔线；随明暗自动反差
+    val chipOutline = tokens.onBackground.copy(alpha = 0.38f)
+    val dividerOutline = tokens.onBackground.copy(alpha = 0.22f)
     val colorScheme = if (tokens.isDark) {
         darkColorScheme(
             primary = tokens.primary,
@@ -547,7 +552,7 @@ fun MusicFusionTheme(
             surface = tokens.surface,
             onSurface = tokens.onSurface,
             onSurfaceVariant = tokens.onSurfaceMuted,
-            outline = tokens.outline,
+            outline = chipOutline,
             // fix56 全面统一：补全 Material 槽位，搜索框/chips/弹窗/
             // 开关/菜单等默认组件不再回落 Material 紫灰默认色，
             // 与六菜单页 tokens 同色（搜索/详情/设置子页一致）。
@@ -564,7 +569,7 @@ fun MusicFusionTheme(
             inverseSurface = tokens.onBackground,
             inverseOnSurface = tokens.background,
             inversePrimary = tokens.primary,
-            outlineVariant = tokens.outline,
+            outlineVariant = dividerOutline,
             scrim = Color.Black,
             surfaceBright = tokens.dialogSurface,
             surfaceDim = tokens.background,
@@ -584,7 +589,7 @@ fun MusicFusionTheme(
             surface = tokens.surface,
             onSurface = tokens.onSurface,
             onSurfaceVariant = tokens.onSurfaceMuted,
-            outline = tokens.outline,
+            outline = chipOutline,
             // fix56 全面统一：补全 Material 槽位，搜索框/chips/弹窗/
             // 开关/菜单等默认组件不再回落 Material 紫灰默认色，
             // 与六菜单页 tokens 同色（搜索/详情/设置子页一致）。
@@ -601,7 +606,7 @@ fun MusicFusionTheme(
             inverseSurface = tokens.onBackground,
             inverseOnSurface = tokens.background,
             inversePrimary = tokens.primary,
-            outlineVariant = tokens.outline,
+            outlineVariant = dividerOutline,
             scrim = Color.Black,
             surfaceBright = tokens.dialogSurface,
             surfaceDim = tokens.background,
@@ -707,8 +712,8 @@ fun MusicFusionTheme(
  * fix252 全自动主题预设（排主题列表第一/第二）：
  * 选中态由封面跟随两开关派生、不新增存储——全局+播放页都开
  * = 全自动搭配；全局关+播放页开 = 仅播放页自动（其他页面
- * 绑定原型推荐，基底卡同时选中双选中）；其余组合两项都不选。
- * 点选任一自动预设都以原型推荐为基底（风格/模式），只差开关。
+ * 其余组合两项都不选。fix256 自动预设独立不绑原型：
+ * 点选只切跟随开关，基底主题保持当前选定，不强制原型推荐。
  */
 enum class CoverThemePreset(
     val label: String,
@@ -718,7 +723,7 @@ enum class CoverThemePreset(
 ) {
     AUTO_ALL("全自动搭配", "全部页面随封面变色", true, true),
     AUTO_PLAYER_ONLY(
-        "仅播放页自动", "播放页随封面 · 其他页原型推荐",
+        "仅播放页自动", "播放页随封面 · 其他页保持当前主题",
         false, true,
     ),
     ;
@@ -729,7 +734,7 @@ enum class CoverThemePreset(
             this.followPlayer == followPlayer
 
     companion object {
-        /** 自动预设基底：原型推荐（与仅播放页自动绑定口径一致）。 */
+        /** 自动预设卡预览底色（仅预览，不绑基底主题）。 */
         val BASE_STYLE = ThemeStyle.PROTOTYPE
         val BASE_MODE = ThemeMode.DARK
     }

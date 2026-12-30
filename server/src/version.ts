@@ -5,7 +5,12 @@
  * 环境变量 SERVER_COMMIT、SERVER_BUILD_TIME），未注入时如实 unknown，
  * 不手写假提交号。
  */
-export const SERVER_VERSION = process.env.SERVER_VERSION || "0.5.75";
-export const SERVER_FIX = process.env.SERVER_FIX || "fix255";
+export const SERVER_VERSION = process.env.SERVER_VERSION || "0.5.76";
+export const SERVER_FIX = process.env.SERVER_FIX || "fix256";
+// fix256 小修 最低支持客户端版本号：health 自报，客户端据此
+// 显示是否支持本版本客户端；协议向后兼容，门槛只随不兼容
+// 变更上调
+export const MIN_CLIENT_VERSION =
+  process.env.MIN_CLIENT_VERSION || "0.5.0";
 export const SERVER_COMMIT = process.env.SERVER_COMMIT || "unknown";
 export const SERVER_BUILD_TIME = process.env.SERVER_BUILD_TIME || "unknown";

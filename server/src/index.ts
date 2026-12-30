@@ -151,7 +151,7 @@ import {
   postKaraokeSignal,
 } from "./signaling.ts";
 import { KARAOKE_JOIN_HTML } from "./karaoke-join-page.ts";
-import { SERVER_BUILD_TIME, SERVER_COMMIT, SERVER_FIX, SERVER_VERSION } from "./version.ts";
+import { MIN_CLIENT_VERSION, SERVER_BUILD_TIME, SERVER_COMMIT, SERVER_FIX, SERVER_VERSION } from "./version.ts";
 import { KARAOKE_MIC_HTML } from "./karaoke-mic-page.ts";
 import { MINI_PLAYER_HTML } from "./mini-player-page.ts";
 import {
@@ -4831,7 +4831,7 @@ const server = createServer((req, res) => {
       const method = req.method ?? "GET";
 
       if (path === "/health" && (method === "GET" || method === "HEAD")) {
-        sendJson(res, 200, { ok: true, service: "music-fusion-server", version: SERVER_VERSION, fix: SERVER_FIX, commit: SERVER_COMMIT, buildTime: SERVER_BUILD_TIME, trackCount: trackCount() });
+        sendJson(res, 200, { ok: true, service: "music-fusion-server", version: SERVER_VERSION, fix: SERVER_FIX, minClientVersion: MIN_CLIENT_VERSION, commit: SERVER_COMMIT, buildTime: SERVER_BUILD_TIME, trackCount: trackCount() });
         return;
       }
 
