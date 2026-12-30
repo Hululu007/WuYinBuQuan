@@ -3,11 +3,11 @@ const r = p => fs.readFileSync(p, 'utf8');
 let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 
-// 版本 v0.5.66/fix243 全仓一致
+// 版本 v0.5.67/fix243 全仓一致
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.66"') && b.includes('?: 566000'), 'version 0.5.66');
-ok(s.includes('"0.5.66"') && s.includes('"fix246"'), 'server version fix243');
+ok(b.includes('?: "0.5.67"') && b.includes('?: 567000'), 'version 0.5.67');
+ok(s.includes('"0.5.67"') && s.includes('"fix247"'), 'server version fix243');
 
 const mine = r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');
 const wizard = r('android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt');
@@ -83,15 +83,15 @@ ok(!mine.includes('expandPluginSources'), 'no plugin sources gate');
 // 8) 可视化全透明+预留加大，路线图文案与计数
 const viz = r('android/app/src/main/java/com/musicfusion/app/ui/VisualizerView.kt');
 ok(viz.includes('alpha = 0.35f'), 'visualizer fill translucent');
-ok((player.match(/\(vizHeight \+ 24\)\.dp/g) || []).length === 2,
-   'lyric reserve vizHeight+24 both layouts');
+ok(!player.includes('(vizHeight + 24).dp'),
+   'lyric reserve removed lyrics show through visualizer');
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
 ok(mp.includes('v0.1 主骨架与界面原型') &&
    mp.includes('v0.2 发现页与播放外观') &&
    mp.includes('v0.3 NAS曲库与设备连接') &&
    mp.includes('v0.4 插件取链与下载音质'), 'roadmap wording');
-ok(mp.includes('TOTAL_DONE = 34') &&
-   mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 24, 107)'),
+ok(mp.includes('TOTAL_DONE = 35') &&
+   mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 25, 107)'),
    'counts 32/175 22/107');
 ok((32 * 100 / 175).toFixed(1) === '18.3' &&
    (22 * 100 / 107).toFixed(1) === '20.6', '18.3 and 20.6');

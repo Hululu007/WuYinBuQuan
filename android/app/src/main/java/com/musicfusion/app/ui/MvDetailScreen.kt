@@ -9,8 +9,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +52,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.musicfusion.app.R
 import com.musicfusion.app.player.MvLyricCalibration
 import com.musicfusion.app.player.MvPlayer
@@ -69,7 +68,7 @@ import com.musicfusion.app.ui.theme.themeGlowBackground
  * MV影院纯净全屏（只从本页全屏按钮进，退出回本页）。
  * 顶部 16:9 视频区固定不随滚，控制层叠加自动隐藏、点视频唤出；
  * 下方滚动：标题+作者+来源印戳、播放量/日期（插件给了才显示）、
- * 动作行 画质（多清晰度才出现）/倍速/下载MV/收藏、简介展开收起、
+ * 动作行上行画质/倍速/桌面歌词/歌词校准、下行收藏/下载/分享、简介展开收起、
  * 来源信息一行、「作者的更多MV」横滑、「相关推荐」点卡本页切换。
  * 取不到的区块整段隐藏不留空壳，不编数据。
  */
@@ -109,6 +108,9 @@ data class MvDetailUiState(
     val loading: Boolean = false,
     /** fix225 当前 MV 播放直链（分享复制链接用）。 */
     val shareUrl: String? = null,
+    /** fix247 MV 队列位置（发现推荐/MV页搜索推荐入队序）。 */
+    val queueIndex: Int = -1,
+    val queueSize: Int = 0,
 )
 
 private fun formatMs(ms: Long): String {
@@ -140,6 +142,12 @@ fun MvDetailScreen(
     /** fix239 MV 歌词校准：点按即保存，延后为负、提前为正。 */
     onMvLyricOffsetAdjust: (Long) -> Unit = {},
     onMvLyricOffsetReset: () -> Unit = {},
+    /** fix247 桌面歌词开关（与播放胶囊 LRC 同状态源）。 */
+    desktopLyricOn: Boolean = false,
+    onToggleDesktopLyric: () -> Unit = {},
+    /** fix247 MV 队列上一支/下一支（进度控制行播放键两侧）。 */
+    onPlayPreviousMv: () -> Unit = {},
+    onPlayNextMv: () -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     var authorPageOpen by remember { mutableStateOf(false) }
@@ -207,6 +215,10 @@ fun MvDetailScreen(
             state = state, mvPlayer = mvPlayer,
             onTogglePlay = onTogglePlay, onSeek = onSeek,
             onEnterTheatre = onEnterTheatre,
+            queueIndex = detail.queueIndex,
+            queueSize = detail.queueSize,
+            onPlayPreviousMv = onPlayPreviousMv,
+            onPlayNextMv = onPlayNextMv,
         )
         if (detail.loading) {
             Text(
@@ -269,6 +281,8 @@ fun MvDetailScreen(
                 onToggleFavorite = onToggleFavorite,
                 onMvLyricOffsetAdjust = onMvLyricOffsetAdjust,
                 onMvLyricOffsetReset = onMvLyricOffsetReset,
+                desktopLyricOn = desktopLyricOn,
+                onToggleDesktopLyric = onToggleDesktopLyric,
             )
             detail.message?.let { message ->
                 Text(
@@ -401,6 +415,10 @@ private fun MvDetailVideoArea(
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
     onEnterTheatre: () -> Unit,
+    queueIndex: Int = -1,
+    queueSize: Int = 0,
+    onPlayPreviousMv: () -> Unit = {},
+    onPlayNextMv: () -> Unit = {},
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     LaunchedEffect(controlsVisible, state.isPlaying) {
@@ -430,6 +448,21 @@ private fun MvDetailVideoArea(
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // fix247 上一支/下一支放播放暂停前后（进度
+                // 控制行），队列到头置灰，不放爱心行
+                IconButton(
+                    onClick = onPlayPreviousMv,
+                    enabled = queueIndex > 0,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_player_prev),
+                        contentDescription = "上一支 MV",
+                        tint = Color.White.copy(
+                            alpha = if (queueIndex > 0) 1f
+                                else 0.35f),
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
                 IconButton(onClick = onTogglePlay) {
                     Icon(
                         painterResource(
@@ -439,6 +472,21 @@ private fun MvDetailVideoArea(
                             if (state.isPlaying) "暂停" else "播放",
                         tint = Color.White,
                         modifier = Modifier.size(26.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onPlayNextMv,
+                    enabled = queueIndex >= 0 &&
+                        queueIndex < queueSize - 1,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_player_next),
+                        contentDescription = "下一支 MV",
+                        tint = Color.White.copy(
+                            alpha = if (queueIndex >= 0 &&
+                                queueIndex < queueSize - 1) 1f
+                                else 0.35f),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
                 Text(
@@ -479,8 +527,11 @@ private fun MvDetailVideoArea(
     }
 }
 
-/** 动作行：画质（多清晰度才出现）/倍速/下载MV/歌词校准/分享/收藏。 */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * fix247 MV 详情动作区两行：上行画质/倍速/桌面歌词/歌词校准，
+ * 下行收藏爱心/下载/分享（图标，下载不再占文字位）。
+ * 动作行按钮一次出齐，单画质/不可下载/不可收藏置灰不后补。
+ */
 @Composable
 private fun MvDetailActionRow(
     state: PlayerUiState,
@@ -491,105 +542,87 @@ private fun MvDetailActionRow(
     onToggleFavorite: () -> Unit,
     onMvLyricOffsetAdjust: (Long) -> Unit = {},
     onMvLyricOffsetReset: () -> Unit = {},
+    desktopLyricOn: Boolean = false,
+    onToggleDesktopLyric: () -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
     var qualityMenuOpen by remember { mutableStateOf(false) }
     var downloadMenuOpen by remember { mutableStateOf(false) }
     var calibrationOpen by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
-    // fix239 FlowRow：画质+倍速+下载+校准+分享+收藏同行时
-    // 窄屏自动折行，不挤压文字溢出
-    FlowRow(
+    // 上行：画质/倍速/桌面歌词/歌词校准
+    Row(
         modifier = Modifier.fillMaxWidth()
-            .padding(vertical = tokens.itemSpacing),
+            .padding(top = tokens.itemSpacing),
         horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // fix246 动作行按钮一次出齐：画质首帧即在，
-        // 单画质/未取到时置灰，不后补出现致跳版
-        run {
-            Box(modifier = Modifier.align(Alignment.CenterVertically)) {
-                TextButton(
-                    onClick = { qualityMenuOpen = true },
-                    enabled = detail.qualities.size > 1 &&
-                        !detail.switchingQuality,
-                ) {
-                    Text(
-                        if (detail.switchingQuality) "切换中"
-                        else "画质 ${detail.currentQuality ?: detail.qualities.firstOrNull() ?: ""}".trim(),
-                        fontSize = tokens.bodySize,
-                        color = if (detail.qualities.size > 1)
-                            tokens.onSurface
-                        else tokens.onSurfaceMuted,
+        // fix246 画质首帧即在，单画质/未取到时置灰
+        Box {
+            TextButton(
+                onClick = { qualityMenuOpen = true },
+                enabled = detail.qualities.size > 1 &&
+                    !detail.switchingQuality,
+            ) {
+                Text(
+                    if (detail.switchingQuality) "切换中"
+                    else "画质 ${detail.currentQuality ?: detail.qualities.firstOrNull() ?: ""}".trim(),
+                    fontSize = tokens.bodySize,
+                    color = if (detail.qualities.size > 1)
+                        tokens.onSurface
+                    else tokens.onSurfaceMuted,
+                )
+            }
+            DropdownMenu(
+                expanded = qualityMenuOpen,
+                onDismissRequest = { qualityMenuOpen = false },
+            ) {
+                detail.qualities.forEach { quality ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (quality == detail.currentQuality)
+                                    "$quality（当前）" else quality)
+                        },
+                        onClick = {
+                            qualityMenuOpen = false
+                            onSelectQuality(quality)
+                        },
                     )
-                }
-                DropdownMenu(
-                    expanded = qualityMenuOpen,
-                    onDismissRequest = { qualityMenuOpen = false },
-                ) {
-                    detail.qualities.forEach { quality ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    if (quality == detail.currentQuality)
-                                        "$quality（当前）" else quality)
-                            },
-                            onClick = {
-                                qualityMenuOpen = false
-                                onSelectQuality(quality)
-                            },
-                        )
-                    }
                 }
             }
         }
-        TextButton(
-            onClick = onCycleSpeed,
-            modifier = Modifier.align(Alignment.CenterVertically),
-        ) {
+        TextButton(onClick = onCycleSpeed) {
             Text(
                 "倍速 ${detail.speed}x".replace(".0x", "x"),
                 fontSize = tokens.bodySize, color = tokens.onSurface,
             )
         }
-        run {
-            Box(modifier = Modifier.align(Alignment.CenterVertically)) {
-                TextButton(
-                    onClick = { downloadMenuOpen = true },
-                    enabled = detail.canDownload,
-                ) {
-                    Text(
-                        "下载 MV",
-                        fontSize = tokens.bodySize,
-                        color = if (detail.canDownload)
-                            tokens.onSurface
+        // fix247 桌面歌词开关：同播放胶囊 LRC 图标口径
+        // （开主色无删除线；关灰色加水平删除线），同状态源
+        IconButton(onClick = onToggleDesktopLyric) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    "LRC",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp,
+                    color = if (desktopLyricOn) tokens.primary
                         else tokens.onSurfaceMuted,
-                    )
-                }
-                DropdownMenu(
-                    expanded = downloadMenuOpen,
-                    onDismissRequest = { downloadMenuOpen = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("下载到本地（离线）") },
-                        onClick = {
-                            downloadMenuOpen = false
-                            onDownloadMv(true)
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("下载到 NAS 服务器") },
-                        onClick = {
-                            downloadMenuOpen = false
-                            onDownloadMv(false)
-                        },
+                )
+                if (!desktopLyricOn) {
+                    Box(
+                        Modifier.width(30.dp)
+                            .height(1.5.dp)
+                            .align(Alignment.Center)
+                            .background(tokens.onSurfaceMuted),
                     )
                 }
             }
         }
-        // fix239 歌词校准入口：与倍速/下载 MV 同行同风格
+        // fix239 歌词校准入口
         TextButton(
             onClick = { calibrationOpen = !calibrationOpen },
-            modifier = Modifier.align(Alignment.CenterVertically),
             contentPadding = PaddingValues(horizontal = 8.dp),
         ) {
             Text(
@@ -600,12 +633,68 @@ private fun MvDetailActionRow(
                 maxLines = 1,
             )
         }
+    }
+    // 下行图标：收藏爱心/下载/分享
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .padding(bottom = tokens.itemSpacing),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = onToggleFavorite,
+            enabled = detail.canFavorite,
+        ) {
+            Icon(
+                painterResource(
+                    if (state.favorite)
+                        R.drawable.ic_player_favorite_filled
+                    else R.drawable.ic_player_favorite),
+                contentDescription = "收藏",
+                tint = if (state.favorite) tokens.primary
+                    else tokens.onSurface,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        // fix247 下载 MV 改下载图标，下拉选去向口径不变
+        Box {
+            IconButton(
+                onClick = { downloadMenuOpen = true },
+                enabled = detail.canDownload,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_player_download),
+                    contentDescription = "下载 MV",
+                    tint = if (detail.canDownload)
+                        tokens.onSurface
+                    else tokens.onSurfaceMuted,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            DropdownMenu(
+                expanded = downloadMenuOpen,
+                onDismissRequest = { downloadMenuOpen = false },
+            ) {
+                DropdownMenuItem(
+                    text = { Text("下载到本地（离线）") },
+                    onClick = {
+                        downloadMenuOpen = false
+                        onDownloadMv(true)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("下载到 NAS 服务器") },
+                    onClick = {
+                        downloadMenuOpen = false
+                        onDownloadMv(false)
+                    },
+                )
+            }
+        }
         // fix192 分享按钮：系统分享面板发歌名/歌手/来源
         val shareContext = androidx.compose.ui.platform
             .LocalContext.current
-        IconButton(
-            modifier = Modifier.align(Alignment.CenterVertically),
-            onClick = {
+        IconButton(onClick = {
             val text = listOf(
                 detail.title.ifBlank { state.title },
                 detail.artistText,
@@ -632,24 +721,6 @@ private fun MvDetailActionRow(
                 tint = tokens.onSurface,
                 modifier = Modifier.size(24.dp),
             )
-        }
-        run {
-            IconButton(
-                onClick = onToggleFavorite,
-                enabled = detail.canFavorite,
-                modifier = Modifier.align(Alignment.CenterVertically),
-            ) {
-                Icon(
-                    painterResource(
-                        if (state.favorite)
-                            R.drawable.ic_player_favorite_filled
-                        else R.drawable.ic_player_favorite),
-                    contentDescription = "收藏",
-                    tint = if (state.favorite) tokens.primary
-                        else tokens.onSurface,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
         }
     }
     if (calibrationOpen) {

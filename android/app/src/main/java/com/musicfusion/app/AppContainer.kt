@@ -472,6 +472,10 @@ class AppContainer(context: Context) {
             if (::playerViewModel.isInitialized)
                 playerViewModel.onMvPlayerError(message)
         },
+        onEnded = {
+            if (::playerViewModel.isInitialized)
+                playerViewModel.onMvEnded()
+        },
     )
 
     init {

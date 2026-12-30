@@ -87,11 +87,13 @@ private fun TheatreButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     emphasized: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val tokens = LocalMusicFusionTokens.current
     var focused by remember { mutableStateOf(false) }
     TextButton(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier
             .onFocusChanged { focused = it.isFocused }
             .background(
@@ -105,7 +107,8 @@ private fun TheatreButton(
             else tokens.bodySize,
             fontWeight = if (emphasized || focused) FontWeight.Bold
             else FontWeight.Normal,
-            color = if (focused) Color.Black else Color.White,
+            color = if (focused) Color.Black
+            else Color.White.copy(alpha = if (enabled) 1f else 0.35f),
             maxLines = 1,
         )
     }
@@ -120,8 +123,11 @@ fun MvTheatreScreen(
     onExitTheatre: () -> Unit,
     onSeek: (Long) -> Unit,
     onTogglePlay: () -> Unit,
-    onNext: () -> Unit,
-    onPrevious: () -> Unit,
+    /** fix247 全屏上下支只切 MV 队列，不切听歌模式/歌曲队列。 */
+    onNextMv: () -> Unit = {},
+    onPreviousMv: () -> Unit = {},
+    queueIndex: Int = -1,
+    queueSize: Int = 0,
 ) {
     val tokens = LocalMusicFusionTokens.current
     val playFocus = remember { FocusRequester() }
@@ -227,14 +233,17 @@ fun MvTheatreScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TheatreButton("上一首", onClick = onPrevious)
+                TheatreButton("上一支", onClick = onPreviousMv,
+                    enabled = queueIndex > 0)
                 TheatreButton(
                     if (state.isPlaying) "暂停" else "播放",
                     onClick = onTogglePlay,
                     modifier = Modifier.focusRequester(playFocus),
                     emphasized = true,
                 )
-                TheatreButton("下一首", onClick = onNext)
+                TheatreButton("下一支", onClick = onNextMv,
+                    enabled = queueIndex >= 0 &&
+                        queueIndex < queueSize - 1)
             }
         }
         }

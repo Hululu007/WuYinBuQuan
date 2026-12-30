@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.66"') && b.includes('?: 566000'), 'version 0.5.66');
-ok(s.includes('"0.5.66"') && s.includes('"fix246"'), 'server fix245');
+ok(b.includes('?: "0.5.67"') && b.includes('?: 567000'), 'version 0.5.67');
+ok(s.includes('"0.5.67"') && s.includes('"fix247"'), 'server fix245');
 
 // 1 常用优先去重
 const mine = r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');
@@ -48,11 +48,11 @@ const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgre
 ok(mile.includes('v0.2 发现页与播放外观') &&
    mile.includes('v0.3 NAS曲库与设备连接') &&
    mile.includes('v0.4 插件取链与下载音质'), 'roadmap wording');
-ok(mile.includes('TOTAL_DONE = 34'), 'total done 33');
+ok(mile.includes('TOTAL_DONE = 35'), 'total done 33');
 
 // 5 歌词窗口
 const player = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
-ok(player.includes('if (expanded) 7 else 2'), 'detail next two lines');
+ok(player.includes('if (expanded) 7 else 6'), 'detail next six lines');
 ok(player.includes('lyricCurrentSize.value + 4'), 'current enlarged');
 
 // 6 进度间距

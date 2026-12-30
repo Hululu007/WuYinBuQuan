@@ -5,12 +5,12 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.66"') && b.includes('?: 566000'), 'version 0.5.66');
-ok(s.includes('"0.5.66"') && s.includes('"fix246"'), 'server fix246');
+ok(b.includes('?: "0.5.67"') && b.includes('?: 567000'), 'version 0.5.67');
+ok(s.includes('"0.5.67"') && s.includes('"fix247"'), 'server fix247');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 34') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 24, 107)'),
-   'counts 34/175 24/107');
+ok(mile.includes('TOTAL_DONE = 35') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 25, 107)'),
+   'counts 35/175 25/107');
 
 const player = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
 // 1 歌词全屏从这句播
@@ -128,14 +128,14 @@ ok(player.includes('PointerEventPass.Initial') &&
 
 ok(player.includes('实际音质纯文本（不可点') &&
    player.includes('state.actualQuality?.let') &&
-   player.includes('音质自定义选择移控制区') &&
-   player.includes('prefix = "音质 "') &&
+   player.includes('播放行五钮') &&
+   player.includes('prefix = ""') &&
    player.includes('actualFirst = false') &&
-   player.includes('音质胶囊与睡眠定时同排'),
+   player.includes('快捷行不再重复放音质胶囊'),
    'top actual quality plain, selector capsule in controls');
 const titleBlock = player.slice(player.indexOf('private fun PlayerTitleBlock'),
   player.indexOf('private fun FullscreenLyricPlayer'));
 ok(!titleBlock.includes('QualityDropdown('),
    'title block no quality dropdown');
 
-console.log(`fix246-verify ${n} ok`);
+console.log(`fix247-verify ${n} ok`);

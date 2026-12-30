@@ -158,7 +158,8 @@ fun MvChannelScreen(
     onSelectArtist: (String?) -> Unit,
     onRefreshNas: () -> Unit,
     onPlayNas: (NasMvRecording) -> Unit,
-    onPlayCandidate: (MvCandidateUi) -> Unit,
+    /** fix247 点选带所在列表序入 MV 队列（搜索/推荐同口径）。 */
+    onPlayCandidate: (MvCandidateUi, List<MvCandidateUi>) -> Unit,
     onDownloadLocal: (MvCandidateUi) -> Unit,
     onDownloadNas: (MvCandidateUi) -> Unit,
     onPlayLocal: (LocalMvUi) -> Unit = {},
@@ -213,7 +214,7 @@ fun MvChannelScreen(
                         candidate,
                         serverConnected = state.serverConnected,
                         downloading = candidate.key in state.downloadingKeys,
-                        onPlay = { onPlayCandidate(candidate) },
+                        onPlay = { onPlayCandidate(candidate, state.candidates) },
                         onDownloadLocal = { onDownloadLocal(candidate) },
                         onDownloadNas = { onDownloadNas(candidate) },
                     )
@@ -245,7 +246,7 @@ fun MvChannelScreen(
                         candidate,
                         serverConnected = state.serverConnected,
                         downloading = candidate.key in state.downloadingKeys,
-                        onPlay = { onPlayCandidate(candidate) },
+                        onPlay = { onPlayCandidate(candidate, state.recommended) },
                         onDownloadLocal = { onDownloadLocal(candidate) },
                         onDownloadNas = { onDownloadNas(candidate) },
                     )

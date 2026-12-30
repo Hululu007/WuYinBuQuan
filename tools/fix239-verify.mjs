@@ -5,13 +5,13 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.66"') && b.includes('?: 566000'), 'version 0.5.66');
-ok(s.includes('"0.5.66"') && s.includes('"fix246"'), 'server version fix239');
+ok(b.includes('?: "0.5.67"') && b.includes('?: 567000'), 'version 0.5.67');
+ok(s.includes('"0.5.67"') && s.includes('"fix247"'), 'server version fix239');
 
 // 百分比计数分母同步进度表实数 30/175、20/107（fix240 更新）
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mp.includes('TOTAL_DONE = 34') && mp.includes('TOTAL_TASKS = 175'), 'total 32/175');
-ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 24, 107)'), 'v0.5 22/107');
+ok(mp.includes('TOTAL_DONE = 35') && mp.includes('TOTAL_TASKS = 175'), 'total 32/175');
+ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 25, 107)'), 'v0.5 22/107');
 // fix240 百分比一位小数：30/175→16.0、20/107→16.8（整数 tenths 四舍五入）
 ok(mp.includes('(done * 1000 + total / 2) / total'), 'percent tenths rounds half up');
 ok(mp.includes('percentTextOf(TOTAL_DONE, TOTAL_TASKS)'), 'totalPercentText from counts');
@@ -47,7 +47,8 @@ ok(ac.includes('startsWith("mv:")') && ac.includes('60_000L else 30_000L'), 'sto
 // 界面：动作行入口、实底面板、四按钮+重置、触控 48dp、FlowRow 防溢出
 const detail = r('android/app/src/main/java/com/musicfusion/app/ui/MvDetailScreen.kt');
 ok(detail.includes('"歌词校准"'), 'entry in action row');
-ok(detail.includes('FlowRow('), 'action row wraps');
+ok(detail.includes('上行：画质/倍速/桌面歌词/歌词校准') &&
+   detail.includes('下行图标：收藏爱心/下载/分享'), 'action row two rows fix247');
 for (const label of ['延后5秒', '延后1秒', '提前1秒', '提前5秒', '重置']) {
   ok(detail.includes(`"${label}"`) || detail.includes(`to "${label}"`), `button ${label}`);
 }

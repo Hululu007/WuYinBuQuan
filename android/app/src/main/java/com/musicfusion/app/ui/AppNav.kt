@@ -15,6 +15,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.res.painterResource
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1844,6 +1849,17 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
         )
         return
     }
+    // fix247 桌面歌词开关单一状态源：播放胶囊与 MV 详情
+    // 图标共用同一 toggle（电视端提示、开时补匹配 MV 歌词）
+    val toggleDesktopLyric: () -> Unit = {
+        if (isTv) {
+            mineMessage = "电视端请用环境模式大字歌词"
+        } else {
+            desktopLyricOn = !desktopLyricOn
+            if (desktopLyricOn)
+                container.playerViewModel.ensureMvDesktopLyric()
+        }
+    }
     if (playerExpanded) {
         PlayerScreen(
             state = playerState,
@@ -2005,6 +2021,16 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
             onPlayQualityChange = { tier ->
                 container.playerViewModel.setTemporaryQuality(tier)
             },
+            // fix247 播放倍速下拉（下一首右侧，真实变速）
+            playbackSpeed = playerState.playbackSpeed,
+            onPlaybackSpeedChange = { rate ->
+                container.playerViewModel.setPlaybackSpeed(rate)
+            },
+            desktopLyricOn = desktopLyricOn,
+            onToggleDesktopLyric = toggleDesktopLyric,
+            onPlayPreviousMv =
+                container.playerViewModel::playPreviousMv,
+            onPlayNextMv = container.playerViewModel::playNextMv,
         )
 
         // fix138 播放列表：队列曲目点选跳播，当前曲高亮
@@ -2013,7 +2039,110 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 container.playerViewModel.queueSnapshot()
             AlertDialog(
                 onDismissRequest = { queueOpen = false },
-                title = { Text("播放列表（${queueTracks.size} 首）") },
+                title = {
+                    // fix247 标题行最右：播放方式第二个快捷入口
+                    // + 睡眠定时（与详情/全屏同口径同状态源）
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "播放列表（${queueTracks.size} 首）",
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = {
+                            container.playerViewModel.cyclePlayOrder()
+                        }) {
+                            Icon(
+                                painterResource(
+                                    when (playerState.playOrderLabel) {
+                                        "列表循环" ->
+                                            com.musicfusion.app.R
+                                                .drawable
+                                                .ic_player_repeat_list
+                                        "随机播放" ->
+                                            com.musicfusion.app.R
+                                                .drawable
+                                                .ic_player_shuffle
+                                        "单曲循环" ->
+                                            com.musicfusion.app.R
+                                                .drawable
+                                                .ic_player_repeat_one
+                                        else ->
+                                            com.musicfusion.app.R
+                                                .drawable
+                                                .ic_player_repeat
+                                    }),
+                                contentDescription =
+                                    playerState.playOrderLabel,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        Box {
+                            var queueSleepOpen by remember {
+                                mutableStateOf(false)
+                            }
+                            TextButton(onClick = {
+                                queueSleepOpen = true
+                            }) {
+                                Icon(
+                                    painterResource(
+                                        com.musicfusion.app.R
+                                            .drawable.ic_sleep_alarm),
+                                    contentDescription = "睡眠定时",
+                                    modifier = Modifier.size(24.dp),
+                                )
+                                Text(
+                                    sleepTimer?.remainingMinutes
+                                        ?.let { " ${it}分" } ?: "",
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = queueSleepOpen,
+                                onDismissRequest = {
+                                    queueSleepOpen = false
+                                },
+                            ) {
+                                listOf(15, 30, 45, 60, 90)
+                                    .forEach { minutes ->
+                                        val selected =
+                                            sleepTimer?.minutes ==
+                                                minutes
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    (if (selected)
+                                                        "✓ " else "") +
+                                                        "$minutes 分",
+                                                )
+                                            },
+                                            onClick = {
+                                                queueSleepOpen = false
+                                                container
+                                                    .playerViewModel
+                                                    .setSleepTimer(minutes)
+                                                container.radioPlayer
+                                                    .setSleepTimer(null)
+                                            },
+                                        )
+                                    }
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            (if (sleepTimer == null)
+                                                "✓ " else "") + "取消",
+                                        )
+                                    },
+                                    onClick = {
+                                        queueSleepOpen = false
+                                        container.playerViewModel
+                                            .setSleepTimer(null)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
                 text = {
                     if (queueTracks.isEmpty()) {
                         Text("队列为空，先点一首歌播放")
@@ -2214,19 +2343,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                 }
             },
             desktopLyricOn = desktopLyricOn,
-            onToggleDesktopLyric = {
-                // 电视端无悬浮窗体系，环境模式大字歌词替代
-                if (isTv) {
-                    mineMessage = "电视端请用环境模式大字歌词"
-                } else {
-                    desktopLyricOn = !desktopLyricOn
-                    // fix232 开桌面歌词时 MV 歌词未匹配到
-                    // 立即补匹配，不只显歌名
-                    if (desktopLyricOn)
-                        container.playerViewModel
-                            .ensureMvDesktopLyric()
-                }
-            },
+            onToggleDesktopLyric = toggleDesktopLyric,
             transparentBackground = transparent,
         )
     }
@@ -2519,6 +2636,10 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     .failMvDetailLoading(msg)
                             } else {
                                 val (mvPlugin, candidate, result) = resolved
+                                // fix247 发现 MV推荐以该序入队
+                                container.playerViewModel.setMvQueue(
+                                    container.discoverViewModel
+                                        .mvQueueSources(), index)
                                 container.playerViewModel.playMvDirect(
                                     title = candidate.title,
                                     artistText = candidate.artists
@@ -2549,6 +2670,7 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                             plugin = mvPlugin,
                                             candidate = candidate,
                                         ),
+                                    keepMvQueue = true,
                                 )
                                 playerExpanded = true
                             }
@@ -3179,9 +3301,9 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             }
                         ) playerExpanded = true
                     },
-                    onPlayCandidate = { candidate ->
+                    onPlayCandidate = { candidate, queueList ->
                         playMvCandidate(
-                            container, candidate,
+                            container, candidate, queueList,
                             onMessage = {
                                 container.mvChannelViewModel.showMessage(it)
                             },
@@ -4923,6 +5045,7 @@ private fun playNasMv(
 private fun playMvCandidate(
     container: AppContainer,
     candidateUi: MvCandidateUi,
+    queueList: List<MvCandidateUi> = listOf(candidateUi),
     onMessage: (String) -> Unit,
     onStarted: () -> Unit = {},
 ) {
@@ -4941,6 +5064,17 @@ private fun playMvCandidate(
             onMessage("MV 取链失败：${candidateUi.title}")
             return@launch
         }
+        // fix247 MV 页搜索/推荐以所在列表序入队
+        val queueEntries = queueList.mapNotNull {
+            container.mvChannelViewModel.candidateOf(it)
+        }
+        container.playerViewModel.setMvQueue(
+            queueEntries,
+            queueEntries.indexOfFirst {
+                it.first.manifest.id + ":" +
+                    it.second.platformMvId == candidateUi.key
+            },
+        )
         container.playerViewModel.playMvDirect(
             title = candidateUi.title,
             artistText = candidateUi.artistText,
@@ -4955,6 +5089,7 @@ private fun playMvCandidate(
                     ?: candidate.qualities.firstOrNull(),
                 plugin = plugin, candidate = candidate,
             ),
+            keepMvQueue = true,
         )
         onStarted()
     }

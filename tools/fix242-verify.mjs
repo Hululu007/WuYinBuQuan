@@ -3,22 +3,21 @@ const r = p => fs.readFileSync(p, 'utf8');
 let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 
-// 版本 v0.5.66/fix242 全仓一致
+// 版本 v0.5.67/fix242 全仓一致
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.66"') && b.includes('?: 566000'), 'version 0.5.66');
-ok(s.includes('"0.5.66"') && s.includes('"fix246"'), 'server version fix242');
+ok(b.includes('?: "0.5.67"') && b.includes('?: 567000'), 'version 0.5.67');
+ok(s.includes('"0.5.67"') && s.includes('"fix247"'), 'server version fix242');
 
 // 1) 可视化下移：歌词区底部预留波形带（经典+舞台两处），
 //    关可视化/矮屏不预留；效果本体不动
 const player = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
-ok((player.match(/fix243 歌词区底部预留波形带加大|fix243 同经典：底部预留波形带加大/g) || []).length === 2,
-   'lyric bottom reserve both layouts');
-ok((player.match(/\(vizHeight \+ 24\)\.dp/g) || []).length === 2,
-   'reserve vizHeight+24 (fix243)');
-ok(player.includes('visualizerEnabled && vizHeight > 0') &&
-   player.includes('else 0.dp'),
-   'no reserve when disabled');
+ok((player.match(/取消波形带底部预留|取消波形带预留/g) || []).length === 3,
+   'lyric no reserve lyrics under visualizer both layouts');
+ok(!player.includes('(vizHeight + 24).dp'),
+   'no reserve lyrics through visualizer (fix247)');
+ok(player.includes('关可视化照常多行不空白'),
+   'lyrics multi-line when visualizer off');
 
 // 2) 插件与音源三段可折叠胶囊：默认展开第一段，状态持久记住
 const mine = r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');
@@ -46,9 +45,9 @@ const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress
 ok(mp.includes('RoadmapEntry("v0.1 主骨架与界面原型")') &&
    mp.includes('RoadmapEntry("v0.4 插件取链与下载音质")'),
    'roadmap small version nodes (fix243 wording)');
-ok(mp.includes('TOTAL_DONE = 34') && mp.includes('TOTAL_TASKS = 175'),
+ok(mp.includes('TOTAL_DONE = 35') && mp.includes('TOTAL_TASKS = 175'),
    'total 32/175');
-ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 24, 107)'),
+ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 25, 107)'),
    'v0.5 22/107');
 ok((32 * 100 / 175).toFixed(1) === '18.3' &&
    (22 * 100 / 107).toFixed(1) === '20.6', '18.3 and 20.6');

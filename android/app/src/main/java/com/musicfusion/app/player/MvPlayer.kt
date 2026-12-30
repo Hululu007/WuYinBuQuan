@@ -39,6 +39,8 @@ class MvPlayer(
     private val hasSongClock: () -> Boolean = { true },
     private val onError: (String) -> Unit = {},
     private val onReady: () -> Unit = {},
+    /** fix247 MV 播完（队列自动下一支由宿主判定）。 */
+    private val onEnded: () -> Unit = {},
 ) {
     private val httpFactory = DefaultHttpDataSource.Factory()
     val player: ExoPlayer = ExoPlayer.Builder(context)
@@ -90,6 +92,7 @@ class MvPlayer(
 
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) onReady()
+                if (state == Player.STATE_ENDED) onEnded()
             }
         })
     }

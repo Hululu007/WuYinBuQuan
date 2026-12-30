@@ -89,6 +89,11 @@ data class MvDetailSeed(
     val candidate: MvCandidate? = null,
 )
 
+/** fix247 MV 队列目标下标（纯函数）：越界返回 null 不绕回。 */
+internal fun mvQueueTargetIndex(
+    size: Int, index: Int, delta: Int,
+): Int? = (index + delta).takeIf { it in 0 until size }
+
 class PlayerViewModel(
     private val queue: PlaybackQueue,
     private val pluginManager: PluginManager,
@@ -757,6 +762,16 @@ class PlayerViewModel(
     /** fix189 MV直播（发现/频道/相关推荐直达）无当前歌曲上下文：
      * current 是上一首或 null，切听歌/K歌不得按旧歌处理。 */
     private var mvDirect = false
+    /**
+     * fix247 MV 队列：发现 MV推荐/MV 页搜索/推荐（榜单同口径）
+     * 点入时以该列表序入队，上一支/下一支/播完自动下一支
+     * 按序取链播放；退出 MV 或改播队列外 MV 时清空。
+     */
+    private var mvQueue: List<Pair<LoadedPlugin, MvCandidate>> =
+        emptyList()
+    private var mvQueueIndex: Int = -1
+    private var mvQueueGeneration = 0
+    private var mvQueueJob: Job? = null
     private var mvSwitchJob: Job? = null
     private var pendingSeekTitle: String? = null
     private var pendingSeekMs = 0L
@@ -1279,6 +1294,8 @@ class PlayerViewModel(
             sectionsApplicable = sectionsKey != null,
             loadingSections = sectionsKey != null &&
                 cachedSections == null,
+            queueIndex = mvQueueIndex,
+            queueSize = mvQueue.size,
         )
         // fix239 进 MV 加载该支已保存歌词校准偏移并生效；
         // 每支 MV 各自一份，未校准为 0 不动已匹配的 MV
@@ -1308,11 +1325,156 @@ class PlayerViewModel(
     }
 
     /**
+     * fix247 设置 MV 队列（入口列表同序入队）：去重保序，
+     * 下标按选中支键校准；条目为空/下标无效则无队列单播。
+     */
+    fun setMvQueue(
+        entries: List<Pair<LoadedPlugin, MvCandidate>>,
+        index: Int,
+    ) {
+        val selectedKey = entries.getOrNull(index)?.let {
+            it.first.manifest.id + ":" + it.second.platformMvId
+        }
+        val distinct = entries.distinctBy {
+            it.first.manifest.id + ":" + it.second.platformMvId
+        }
+        mvQueue = distinct
+        mvQueueIndex = distinct.indexOfFirst {
+            it.first.manifest.id + ":" +
+                it.second.platformMvId == selectedKey
+        }
+        if (mvQueueIndex < 0) mvQueue = emptyList()
+        _mvDetail.update {
+            it.copy(queueIndex = mvQueueIndex,
+                queueSize = mvQueue.size)
+        }
+    }
+
+    private fun clearMvQueue() {
+        mvQueue = emptyList()
+        mvQueueIndex = -1
+        mvQueueGeneration++
+        mvQueueJob?.cancel()
+        mvQueueJob = null
+    }
+
+    fun playPreviousMv() {
+        mvQueueTargetIndex(mvQueue.size, mvQueueIndex, -1)
+            ?.let { playMvQueueAt(it, autoSkip = false) }
+    }
+
+    fun playNextMv() {
+        mvQueueTargetIndex(mvQueue.size, mvQueueIndex, 1)
+            ?.let { playMvQueueAt(it, autoSkip = false) }
+    }
+
+    /** fix247 MV 播完自动按队列顺序下一支，队尾停并明示。 */
+    fun onMvEnded() {
+        if (!mvDirect || mvQueue.isEmpty()) return
+        if (_state.value.mvState.mode != MvMode.MV_DETAIL &&
+            _state.value.mvState.mode != MvMode.MV_THEATRE) return
+        if (mvQueueJob?.isActive == true) return
+        val next = mvQueueTargetIndex(
+            mvQueue.size, mvQueueIndex, 1)
+        if (next == null) {
+            _state.update { it.copy(isPlaying = false) }
+            _mvDetail.update {
+                it.copy(message = "MV 队列已播完")
+            }
+            return
+        }
+        playMvQueueAt(next, autoSkip = true)
+    }
+
+    /**
+     * fix247 队列内切支：详情骨架先行、现取链播放；
+     * 自动连播取链失败跳下一支，手动切失败留在该支明示
+     * （上下首仍可继续切），不静默停住。
+     */
+    private fun playMvQueueAt(index: Int, autoSkip: Boolean) {
+        val (plugin, candidate) = mvQueue.getOrNull(index)
+            ?: return
+        mvQueueIndex = index
+        // fix247 全屏切支保持全屏，不落详情/听歌模式
+        val wasTheatre =
+            _state.value.mvState.mode == MvMode.MV_THEATRE
+        val generation = ++mvQueueGeneration
+        val title = candidate.title
+        val artistText = candidate.artists.joinToString(" / ")
+        beginMvDetailLoading(
+            title, artistText,
+            MvDetailSeed(
+                pluginName = plugin.manifest.name,
+                coverUrl = candidate.coverUrl,
+                plugin = plugin, candidate = candidate,
+            ),
+            keepMvQueue = true,
+        )
+        preloadMvSections(title, artistText, plugin, candidate)
+        mvQueueJob?.cancel()
+        mvQueueJob = viewModelScope.launch {
+            val result = withTimeoutOrNull(MV_SEARCH_TIMEOUT_MS) {
+                runCatching { plugin.mvUrl(candidate) }.getOrNull()
+            }
+            if (generation != mvQueueGeneration) return@launch
+            if (result == null) {
+                val next = mvQueueTargetIndex(
+                    mvQueue.size, index, 1)
+                if (autoSkip && next != null) {
+                    _mvDetail.update {
+                        it.copy(message =
+                            "「$title」取链失败，自动播下一支")
+                    }
+                    playMvQueueAt(next, autoSkip = true)
+                } else {
+                    failMvDetailLoading(
+                        "这个 MV 没取到播放地址：可能是插件不支持 MV 取链，或上游失效/需登录，可切上一支/下一支")
+                }
+                return@launch
+            }
+            playMvDirect(
+                title = title,
+                artistText = artistText,
+                url = result.url,
+                headers = result.headers,
+                offsetMs = result.offsetMs ?: 0,
+                hasAudioTrack = result.hasAudioTrack,
+                alignConfidence = result.alignConfidence,
+                sourceKey = plugin.manifest.id + ":" +
+                    candidate.platformMvId,
+                seed = MvDetailSeed(
+                    playCount = candidate.playCount,
+                    publishDate = candidate.publishDate,
+                    description = candidate.description,
+                    qualities = candidate.qualities,
+                    currentQuality = result.quality
+                        ?: candidate.qualities.firstOrNull(),
+                    format = candidate.format,
+                    coverUrl = candidate.coverUrl,
+                    plugin = plugin, candidate = candidate,
+                ),
+                keepMvQueue = true,
+            )
+            if (wasTheatre &&
+                _state.value.mvState.mode == MvMode.MV_DETAIL) {
+                applyMvEvent(MvEvent.ToggleTheatre)
+            }
+        }
+    }
+
+    /**
      * fix94 相关推荐/作者更多点卡本页切换：同插件 mvUrl 取链，
      * 新 MV 以 MV 出声为准（与当前歌曲无关，歌曲暂停，退出 MV
      * 按位置接回）；取链失败留在当前详情明示，不跳空白页。
      */
     fun playMvDetailCandidate(candidateUi: MvCandidateUi) {
+        // fix247 点队列内支同步下标，队列外支改播清队列
+        val queueAt = mvQueue.indexOfFirst {
+            it.first.manifest.id + ":" +
+                it.second.platformMvId == candidateUi.key
+        }
+        if (queueAt >= 0) mvQueueIndex = queueAt
+        else clearMvQueue()
         mvDirect = true // fix189 相关/更多切换后与当前曲无关
         val player = mvPlayer ?: return
         val (plugin, candidate) = detailCandidateIndex[candidateUi.key]
@@ -1413,6 +1575,16 @@ class PlayerViewModel(
                 )
             }
         }
+    }
+
+    /**
+     * fix247 听歌倍速（详情/全屏播放行下拉）：真实变速，
+     * 状态进 PlayerUiState 切歌保持（ExoPlayer 倍速跨曲保留，
+     * 起播处再应用一次防 MV 复位串扰）。
+     */
+    fun setPlaybackSpeed(rate: Float) {
+        queue.setSpeed(rate)
+        _state.update { it.copy(playbackSpeed = rate) }
     }
 
     /** fix94 倍速循环：歌曲与视频同速，退出 MV 复位 1x。 */
@@ -1604,6 +1776,7 @@ class PlayerViewModel(
      * 失败弹层保留并回显错误，可换候选或重搜，歌曲音频继续播。
      */
     fun playMvCandidate(candidateUi: MvCandidateUi) {
+        clearMvQueue() // 听歌候选 MV 无队列上下文
         val track = current ?: return
         val player = mvPlayer ?: return
         if (_state.value.mvState.mode != MvMode.AUDIO) return
@@ -1702,13 +1875,16 @@ class PlayerViewModel(
     /** fix190 点击即进MV详情骨架：暂停听歌不阻塞跳转，后台取链。 */
     fun beginMvDetailLoading(
         title: String, artistText: String, seed: MvDetailSeed,
+        keepMvQueue: Boolean = false,
     ) {
+        if (!keepMvQueue) clearMvQueue()
         mvDirect = true
         clearLyricForMvDirect()
         queue.pause()
         // fix235 exitMv 会清 mvDirect，直播接管须恢复，
         // 否则歌词匹配/桌面歌词补匹配全被 !mvDirect 判死
-        if (_state.value.mvState.mode != MvMode.AUDIO) exitMv()
+        if (_state.value.mvState.mode != MvMode.AUDIO)
+            exitMv(keepMvQueue = keepMvQueue)
         mvDirect = true
         applyMvEvent(MvEvent.EnterMv("loading:" + title, 0))
         _state.update {
@@ -1742,7 +1918,10 @@ class PlayerViewModel(
         sourceKey: String = url,
         /** fix94 MV详情种子（发现推荐/频道带插件候选，NAS/本地只带来源名）。 */
         seed: MvDetailSeed = MvDetailSeed(),
+        /** fix247 队列内切支/入口已入队时保留 MV 队列。 */
+        keepMvQueue: Boolean = false,
     ) {
+        if (!keepMvQueue) clearMvQueue()
         val player = mvPlayer ?: return
         // fix219 直播 MV 接管先停旧音频：旧口径 hasAudioTrack=false
         // 判 SONG_AUDIO，上一首继续出声、MV 静音被卡住
@@ -1766,7 +1945,8 @@ class PlayerViewModel(
         }
         if (_state.value.mvState.mode != MvMode.AUDIO)
             exitMv(keepMvLyric =
-                mvLyricKey == title + "|" + artistText)
+                mvLyricKey == title + "|" + artistText,
+                keepMvQueue = keepMvQueue)
         // fix235 同上：exitMv 清掉的 mvDirect 必须恢复，
         // 这是 MV 桌面歌词只显歌名的根因（fix232 补匹配
         // 入口 ensureMvDesktopLyric 也被 !mvDirect 挡住）
@@ -1806,9 +1986,14 @@ class PlayerViewModel(
     }
 
     /** 退出 MV 平滑接回：接管形态按 MV 位置反算歌曲进度 seek 后恢复音频。 */
-    fun exitMv(resumeSong: Boolean = true, keepMvLyric: Boolean = false) {
+    fun exitMv(
+        resumeSong: Boolean = true,
+        keepMvLyric: Boolean = false,
+        keepMvQueue: Boolean = false,
+    ) {
         val mvState = _state.value.mvState
         if (mvState.mode == MvMode.AUDIO) return
+        if (!keepMvQueue) clearMvQueue()
         // fix189 直播退出不恢复上一首；无歌曲上下文时清播放态不假播
         if (resumeSong && !mvDirect &&
             shouldPauseSongAudio(mvState) && current != null) {
@@ -1845,7 +2030,8 @@ class PlayerViewModel(
         if (!resumeSong || mvDirect) queue.pause()
         if (mvDirect) _state.update { it.copy(isPlaying = false) }
         mvDirect = false
-        queue.setSpeed(1f)
+        // fix247 退出 MV 恢复用户听歌倍速，不串 MV 倍速
+        queue.setSpeed(_state.value.playbackSpeed)
         detailSectionsKey = null
         detailPlugin = null
         detailCandidate = null

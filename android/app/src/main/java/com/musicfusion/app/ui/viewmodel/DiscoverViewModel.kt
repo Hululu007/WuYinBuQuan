@@ -1435,6 +1435,14 @@ class DiscoverViewModel(
         } ?: "",
     )
 
+    /**
+     * fix247 发现 MV推荐队列源（与卡片同序）：点卡进详情时
+     * 以此序入 MV 队列，上一支/下一支/播完自动下一支。
+     * 缓存卡先显时可能为空，此时无队列只播单支。
+     */
+    fun mvQueueSources(): List<Pair<LoadedPlugin,
+        com.musicfusion.app.plugin.MvCandidate>> = mvSources
+
     /** MV 推荐卡取链（与 MV 页共用 mvUrl 通道）；失败返回 null。 */
     suspend fun resolveMvCard(
         index: Int,

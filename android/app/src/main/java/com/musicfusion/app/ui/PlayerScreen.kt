@@ -207,6 +207,8 @@ data class PlayerUiState(
     val playbackError: String? = null,
     /** fix226 换源提示：停留 5 秒后自动淡出，不常驻占歌词区。 */
     val sourceFallbackNotice: String? = null,
+    /** fix247 听歌播放倍速（真实变速，切歌保持）。 */
+    val playbackSpeed: Float = 1f,
     /** fix138 播放方式文案（顺序播放/列表循环/随机播放/单曲循环）。 */
     val playOrderLabel: String = "顺序播放",
     /** fix225 当前播放直链（分享复制链接用，本地为空）。 */
@@ -296,6 +298,12 @@ fun PlayerScreen(
     /** fix239 MV 歌词校准（详情动作行入口，点按即保存）。 */
     onMvLyricOffsetAdjust: (Long) -> Unit = {},
     onMvLyricOffsetReset: () -> Unit = {},
+    /** fix247 MV 详情桌面歌词开关（与播放胶囊 LRC 同状态源）。 */
+    desktopLyricOn: Boolean = false,
+    onToggleDesktopLyric: () -> Unit = {},
+    /** fix247 MV 队列上一支/下一支。 */
+    onPlayPreviousMv: () -> Unit = {},
+    onPlayNextMv: () -> Unit = {},
     /** fix94 动态背景是听歌详情的背景开关，不跳 MV、不叠加详情。 */
     dynamicBackgroundEnabled: Boolean = false,
     onDynamicBackgroundChange: (Boolean) -> Unit = {},
@@ -330,6 +338,9 @@ fun PlayerScreen(
         com.musicfusion.app.plugin.QualityTier.STANDARD,
     onPlayQualityChange:
         (com.musicfusion.app.plugin.QualityTier) -> Unit = {},
+    /** fix247 播放倍速下拉（下一首右侧，真实变速）。 */
+    playbackSpeed: Float = 1f,
+    onPlaybackSpeedChange: (Float) -> Unit = {},
     /** fix138 播放方式切换（顺序/列表循环/随机/单曲循环）。 */
     onCyclePlayOrder: () -> Unit = {},
     /** fix152 添加到歌单（收藏与顺序之间）。 */
@@ -356,7 +367,13 @@ fun PlayerScreen(
                 state = state, mvState = state.mvState, mvPlayer = mvPlayer,
                 onExitTheatre = onExitTheatre,
                 onSeek = onSeek,
-                onTogglePlay = onTogglePlay, onNext = onNext, onPrevious = onPrevious,
+                onTogglePlay = onTogglePlay,
+                // fix247 全屏上下支只切 MV 队列，不传歌曲
+                // 上下首（旧接线切到听歌模式 Bug）
+                onNextMv = onPlayNextMv,
+                onPreviousMv = onPlayPreviousMv,
+                queueIndex = mvDetail.queueIndex,
+                queueSize = mvDetail.queueSize,
             )
             return@MusicFusionTheme
         }
@@ -379,6 +396,10 @@ fun PlayerScreen(
                     onPlayCandidate = onPlayMvCandidate,
                     onMvLyricOffsetAdjust = onMvLyricOffsetAdjust,
                     onMvLyricOffsetReset = onMvLyricOffsetReset,
+                    desktopLyricOn = desktopLyricOn,
+                    onToggleDesktopLyric = onToggleDesktopLyric,
+                    onPlayPreviousMv = onPlayPreviousMv,
+                    onPlayNextMv = onPlayNextMv,
                 )
             }
             return@MusicFusionTheme
@@ -407,6 +428,8 @@ fun PlayerScreen(
                     onLyricOffsetSave = onLyricOffsetSave,
                     playQuality = playQuality,
                     onPlayQualityChange = onPlayQualityChange,
+                    playbackSpeed = playbackSpeed,
+                    onPlaybackSpeedChange = onPlaybackSpeedChange,
                     onCyclePlayOrder = onCyclePlayOrder,
             onAddToPlaylist = onAddToPlaylist,
                 )
@@ -430,6 +453,8 @@ fun PlayerScreen(
                     onOpenCoverSearch = onOpenCoverSearch,
                     playQuality = playQuality,
                     onPlayQualityChange = onPlayQualityChange,
+                    playbackSpeed = playbackSpeed,
+                    onPlaybackSpeedChange = onPlaybackSpeedChange,
                     onCyclePlayOrder = onCyclePlayOrder,
             onAddToPlaylist = onAddToPlaylist,
                     coverPalette = coverPalette,
@@ -451,6 +476,8 @@ fun PlayerScreen(
                     onOpenCoverSearch = onOpenCoverSearch,
                     playQuality = playQuality,
                     onPlayQualityChange = onPlayQualityChange,
+                    playbackSpeed = playbackSpeed,
+                    onPlaybackSpeedChange = onPlaybackSpeedChange,
                     onCyclePlayOrder = onCyclePlayOrder,
             onAddToPlaylist = onAddToPlaylist,
                 )
@@ -518,6 +545,8 @@ private fun ClassicPlayer(
         com.musicfusion.app.plugin.QualityTier.STANDARD,
     onPlayQualityChange:
         (com.musicfusion.app.plugin.QualityTier) -> Unit = {},
+    playbackSpeed: Float = 1f,
+    onPlaybackSpeedChange: (Float) -> Unit = {},
     onCyclePlayOrder: () -> Unit = {},
     /** fix152 添加到歌单（收藏与顺序之间）。 */
     onAddToPlaylist: () -> Unit = {},
@@ -588,15 +617,12 @@ private fun ClassicPlayer(
                 .heightIn(min = 96.dp)
                 .clipToBounds().clickable { onOpenLyrics() },
         ) {
-            // fix243 歌词区底部预留波形带加大（+24dp）：
-            // 真机 fix242 预留仍压当前行下沿；波形全透明
-            // 背景透见歌词，落在预留带内、进度条上方。
-            // 可视化关/矮屏不预留，歌词区恢复原样。
+            // fix247 取消波形带底部预留：波形全透明，
+            // 当前句下几句延伸到波形下方透出展示；
+            // 关可视化照常多行不空白
             LyricBlock(state, tokens, centered = true,
                 lyricEffect = appearance.lyricEffect,
-                modifier = Modifier.fillMaxSize().padding(
-                    bottom = if (visualizerEnabled && vizHeight > 0)
-                        (vizHeight + 24).dp else 0.dp))
+                modifier = Modifier.fillMaxSize())
             // fix157 可视化背景全透明叠在歌词区下部，歌词透出
             PlayerVisualizerOverlay(
                 visualizerEnabled, vizHeight, visualizerFrameSource,
@@ -615,6 +641,8 @@ private fun ClassicPlayer(
             onAddToPlaylist = onAddToPlaylist,
             playQuality = playQuality,
             onPlayQualityChange = onPlayQualityChange,
+            playbackSpeed = playbackSpeed,
+            onPlaybackSpeedChange = onPlaybackSpeedChange,
         )
     }
     // fix98 可视化面板改独立浮层（底部抽屉）：不顶动详情内容、
@@ -670,6 +698,8 @@ private fun StagePlayer(
         com.musicfusion.app.plugin.QualityTier.STANDARD,
     onPlayQualityChange:
         (com.musicfusion.app.plugin.QualityTier) -> Unit = {},
+    playbackSpeed: Float = 1f,
+    onPlaybackSpeedChange: (Float) -> Unit = {},
     onCyclePlayOrder: () -> Unit = {},
     /** fix152 添加到歌单（收藏与顺序之间）。 */
     onAddToPlaylist: () -> Unit = {},
@@ -764,11 +794,8 @@ private fun StagePlayer(
                     lyricInactive = gradient?.lyricInactive,
                     muted = gradient?.muted,
                     lyricEffect = appearance.lyricEffect,
-                    // fix243 同经典：底部预留波形带加大不盖歌词
-                    modifier = Modifier.fillMaxSize().padding(
-                        bottom = if (visualizerEnabled &&
-                            vizHeight > 0) (vizHeight + 24).dp
-                        else 0.dp),
+                    // fix247 同经典：取消波形带预留，歌词透出
+                    modifier = Modifier.fillMaxSize(),
                 )
                 // fix157 可视化背景全透明叠在歌词区下部，歌词透出
                 PlayerVisualizerOverlay(
@@ -789,6 +816,8 @@ private fun StagePlayer(
             onAddToPlaylist = onAddToPlaylist,
                 playQuality = playQuality,
                 onPlayQualityChange = onPlayQualityChange,
+                playbackSpeed = playbackSpeed,
+                onPlaybackSpeedChange = onPlaybackSpeedChange,
                 )
         }
         // fix98 同经典布局：独立浮层，不与详情/歌词混排
@@ -996,6 +1025,8 @@ private fun FullscreenLyricPlayer(
         com.musicfusion.app.plugin.QualityTier.STANDARD,
     onPlayQualityChange:
         (com.musicfusion.app.plugin.QualityTier) -> Unit = {},
+    playbackSpeed: Float = 1f,
+    onPlaybackSpeedChange: (Float) -> Unit = {},
     onCyclePlayOrder: () -> Unit = {},
     /** fix152 添加到歌单（收藏与顺序之间）。 */
     onAddToPlaylist: () -> Unit = {},
@@ -1150,15 +1181,8 @@ private fun FullscreenLyricPlayer(
                     )
                 }
             }
-            // fix246 音质胶囊与睡眠定时同排（歌词全屏快捷行）
-            if (state.qualityAdjustable) QualityDropdown(
-                selected = playQuality,
-                available = state.availableQualities,
-                actual = state.actualQuality,
-                onSelect = onPlayQualityChange,
-                prefix = "音质 ",
-                actualFirst = false,
-            )
+            // fix247 音质移到播放行上一首左侧（与详情五钮一致），
+            // 快捷行不再重复放音质胶囊
             IconButton(onClick = {
                 val target = state.positionMs + 10_000
                 onSeek(
@@ -1185,6 +1209,10 @@ private fun FullscreenLyricPlayer(
             showActions = false,
             onCyclePlayOrder = onCyclePlayOrder,
             onAddToPlaylist = onAddToPlaylist,
+            playQuality = playQuality,
+            onPlayQualityChange = onPlayQualityChange,
+            playbackSpeed = playbackSpeed,
+            onPlaybackSpeedChange = onPlaybackSpeedChange,
         )
     }
     }
@@ -3104,6 +3132,86 @@ internal fun lyricCountdownFraction(
     else (remainingMs.toFloat() / totalMs).coerceIn(0f, 1f)
 
 /**
+ * fix247 伪逐字封顶结束时刻：行时长/下一句间隔再长，扫光
+ * 最多按每字约 400ms（钳制 1.2–8 秒）走完。普通行歌词
+ * endMs 常被修复成下一句 startMs，间奏空档判定也用这个
+ * 封顶时刻，否则空档永远等不到 endMs、预告永不出现。
+ */
+internal fun pseudoLyricEndMs(
+    line: LyricLineUi,
+    nextStartMs: Long?,
+    charCount: Int = line.text.codePointCount(
+        0, line.text.length),
+): Long {
+    val rawEnd = when {
+        line.endMs > line.startMs -> line.endMs
+        nextStartMs != null && nextStartMs > line.startMs ->
+            nextStartMs
+        else -> line.startMs + 5_000
+    }
+    return minOf(
+        rawEnd,
+        line.startMs + (charCount * 400L).coerceIn(1_200L, 8_000L),
+    ).coerceAtLeast(line.startMs + 1)
+}
+
+/**
+ * fix247 渲染层伪逐字：行歌词无逐字词时按行时长均分到
+ * 每字供扫光（真逐字优先，调用方 words 非空不走这里）。
+ * 间奏长时封顶每字约 400ms，避免整行摊到几十秒扫光失真；
+ * 不依赖 ViewModel 数据路径，扫光不再因某路没生成而消失。
+ */
+internal fun pseudoLyricWords(
+    line: LyricLineUi,
+    nextStartMs: Long?,
+): List<LyricWordUi> {
+    if (line.words.isNotEmpty()) return line.words
+    if (line.text.isEmpty()) return emptyList()
+    val chars = mutableListOf<String>()
+    var offset = 0
+    while (offset < line.text.length) {
+        val cp = Character.codePointAt(line.text, offset)
+        val count = Character.charCount(cp)
+        chars += line.text.substring(offset, offset + count)
+        offset += count
+    }
+    val cappedEnd = pseudoLyricEndMs(line, nextStartMs, chars.size)
+    val step = (cappedEnd - line.startMs).toDouble() / chars.size
+    return chars.mapIndexed { i, ch ->
+        LyricWordUi(
+            text = ch,
+            startMs = line.startMs + (step * i).toLong(),
+            endMs = line.startMs + (step * (i + 1)).toLong(),
+        )
+    }
+}
+
+/**
+ * fix247 歌词空档判定（纯函数）：当前句唱完、下一句未到
+ * 即间奏空档——显示上一句+预告+下一句，不再空白。
+ * 唱完时刻：真逐字用末字结束；endMs 早于下一句（真结束）
+ * 用 endMs；普通行 endMs 被修复成下一句 startMs 时改用
+ * 伪逐字封顶时刻判定，否则空档永不触发。首句未到
+ * currentIndex<0 由调用方单独预告。
+ */
+internal fun lyricInGap(
+    lines: List<LyricLineUi>,
+    currentIndex: Int,
+    posMs: Long,
+): Boolean {
+    val current = lines.getOrNull(currentIndex) ?: return false
+    val next = lines.getOrNull(currentIndex + 1) ?: return false
+    val sungEndMs = when {
+        current.words.isNotEmpty() ->
+            current.words.maxOf { it.endMs }
+        current.endMs > current.startMs &&
+            current.endMs < next.startMs -> current.endMs
+        else -> pseudoLyricEndMs(current, next.startMs)
+    }
+    return posMs >= sungEndMs && posMs < next.startMs
+}
+
+/**
  * 歌词块：上一行弱化、当前行逐字高亮（已唱 lyricActive 加粗、
  * 未唱 lyricInactive）、译文小字、后续两行弱化。
  * 无逐字行已由 ViewModel 生成伪逐字，渲染路径一致；
@@ -3273,7 +3381,9 @@ private fun LyricBlock(
         horizontalAlignment = if (centered)
             Alignment.CenterHorizontally else Alignment.Start,
     ) {
-        if (state.lyricLines.isEmpty()) {
+        // fix247 空白文本行不占当前句（间奏空行曾致整块空白）
+        val lines = state.lyricLines.filter { it.text.isNotBlank() }
+        if (lines.isEmpty()) {
             Text(
                 when (state.lyricStatus) {
                     LyricStatus.LOADING -> "歌词加载中…"
@@ -3288,18 +3398,18 @@ private fun LyricBlock(
             )
             return@Column
         }
-        val currentIndex = state.lyricLines
+        val currentIndex = lines
             .indexOfLast { it.startMs <= posMs }
         // fix243 手动滑动窗口中心（钳制在歌词范围内）
         val displayIndex = if (expanded)
             (currentIndex + manualShift).coerceIn(
-                0, maxOf(0, state.lyricLines.lastIndex))
+                0, maxOf(0, lines.lastIndex))
         else currentIndex
-        // fix245 详情只排上一句/当前/下两句，保证当前+
-        // 下一句落在波形带上方完整显示；全屏保持多行
+        // fix247 详情排上一句/当前/下六句：取消波形带预留后
+        // 下几句延伸到透明波形下方透出；全屏保持多行
         val prevStart = maxOf(
             0, displayIndex - if (expanded) 3 else 1)
-        state.lyricLines
+        lines
             .subList(prevStart, maxOf(0, displayIndex))
             .forEachIndexed { offset, line ->
                 // fix246 当前句始终高亮：滑开后落在前后行
@@ -3319,7 +3429,11 @@ private fun LyricBlock(
                 )
             }
         // 手动滑动时中心行只描边不冒充当前句，当前行仍高亮
-        val current = state.lyricLines.getOrNull(displayIndex)
+        val current = lines.getOrNull(displayIndex)
+        // fix247 空档/首句未到预告（手动滑动时不插预告）
+        val inGap = manualShift == 0 &&
+            lyricInGap(lines, currentIndex, posMs)
+        val beforeFirst = manualShift == 0 && currentIndex < 0
         val manualCenter = expanded && manualShift != 0 &&
             displayIndex != currentIndex && current != null
         if (current != null) {
@@ -3337,18 +3451,23 @@ private fun LyricBlock(
             ) {
             Box(modifier = Modifier.weight(1f)) {
             Column {
-            if (current.words.isEmpty() ||
+            // fix247 无逐字词生成伪逐字，当前句放大逐字扫光恢复
+            val effectiveWords = pseudoLyricWords(
+                current, lines.getOrNull(displayIndex + 1)?.startMs)
+            if (effectiveWords.isEmpty() || inGap ||
                 lyricEffect == LyricEffect.PLAIN ||
                 lyricEffect == LyricEffect.LINE ||
                 displayIndex != currentIndex
             ) {
-                // 纯净：整行常色不扫光；整行高亮：到行整行亮起
+                // 纯净：整行常色不扫光；整行高亮：到行整行亮起；
+                // 空档当前句已唱完按上一句弱化显示
                 Text(
                     current.text,
-                    fontSize = currentSize,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = if (inGap) nextSize else currentSize,
+                    fontWeight = if (inGap) FontWeight.Normal
+                        else FontWeight.Bold,
                     color = if (lyricEffect == LyricEffect.PLAIN ||
-                        displayIndex != currentIndex)
+                        displayIndex != currentIndex || inGap)
                         inactiveColor else activeColor.copy(
                         alpha = if (lyricEffect == LyricEffect.GLOW &&
                             state.isPlaying) lyricPulse else 1f),
@@ -3360,7 +3479,7 @@ private fun LyricBlock(
             } else {
                 Text(
                     buildAnnotatedString {
-                        current.words.forEach { word ->
+                        effectiveWords.forEach { word ->
                             // 字内部分扫光：按该字时间窗进度在未唱/已唱
                             // 色间插值（长词/拖长音不再整字瞬间跳色）；
                             // 全行统一 Bold，避免逐字加粗引起行宽变化、
@@ -3427,9 +3546,22 @@ private fun LyricBlock(
             }
             }
         }
-        state.lyricLines
+        // fix247 空档预告：上一句之后明示间奏与下一句，
+        // 首句未到同样预告，歌词区不再空白
+        if (inGap || beforeFirst) {
+            Text(
+                if (inGap) "♪ 间奏 · 下一句即将开始"
+                else "♪ 下一句即将开始",
+                fontSize = nextSize,
+                color = mutedColor,
+                textAlign = align,
+                maxLines = 1,
+                modifier = lineModifier,
+            )
+        }
+        lines
             .drop(displayIndex + 1)
-            .take(if (expanded) 7 else 2)
+            .take(if (expanded) 7 else 6)
             .forEachIndexed { offset, line ->
                 val isCurrent =
                     displayIndex + 1 + offset == currentIndex
@@ -3540,6 +3672,68 @@ private fun BoxScope.ControlHintOverlay(
     }
 }
 
+/** fix247 听歌倍速档位与文案（纯函数，单测锁口径）。 */
+internal val PLAYBACK_SPEEDS =
+    listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
+internal fun playbackSpeedLabel(speed: Float): String =
+    if (speed == speed.toInt().toFloat()) "${speed.toInt()}x"
+    else "${speed}x"
+
+/** fix247 倍速下拉胶囊（下一首右侧，与音质胶囊同样式）。 */
+@Composable
+private fun SpeedDropdown(
+    speed: Float,
+    onSelect: (Float) -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(99.dp))
+                .background(tokens.card)
+                .border(1.dp, tokens.outline, RoundedCornerShape(99.dp))
+                .clickable { expanded = true }
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                playbackSpeedLabel(speed),
+                fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                color = tokens.onSurface,
+                maxLines = 1, softWrap = false,
+            )
+            Text(
+                " ▾", fontSize = 13.sp, color = tokens.primary,
+                maxLines = 1, softWrap = false,
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            PLAYBACK_SPEEDS.forEach { option ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            playbackSpeedLabel(option) +
+                                if (option == speed) "（当前）" else "",
+                            fontSize = 14.sp,
+                            color = if (option == speed)
+                                tokens.primary else tokens.onSurface,
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        if (option != speed) onSelect(option)
+                    },
+                )
+            }
+        }
+    }
+}
+
 /** 进度（可拖动 seek）+ 时间 + 播放控件 + 操作行；舞台以 controlAlpha 弱化。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -3569,6 +3763,8 @@ private fun PlayerControls(
         com.musicfusion.app.plugin.QualityTier.STANDARD,
     onPlayQualityChange:
         (com.musicfusion.app.plugin.QualityTier) -> Unit = {},
+    playbackSpeed: Float = 1f,
+    onPlaybackSpeedChange: (Float) -> Unit = {},
 ) {
     val content = tokens.onBackground.copy(alpha = tokens.controlAlpha)
     val accentColor = accent ?: tokens.primary
@@ -3839,23 +4035,8 @@ private fun PlayerControls(
         // 图标形态+强调色辨当前模式）。原 fix82 纯图标行（原型位置：播放行
         // 上方一行，不再文字行挤在最下面溢出屏外）；点按短暂
         // 文字提示3秒（与播放控制提示统一），已收藏实心+强调色
-        // fix246 音质自定义选择移控制区：胶囊样式与睡眠定时/
-        // 倍速同排口径，在线来源才显示；选定档为主文案，
-        // 实际档不同小字注明（顶部只显实际音质不可点）
-        if (showActions && state.qualityAdjustable) Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            QualityDropdown(
-                selected = playQuality,
-                available = state.availableQualities,
-                actual = state.actualQuality,
-                onSelect = onPlayQualityChange,
-                prefix = "音质 ",
-                actualFirst = false,
-            )
-        }
+        // fix247 中间居中音质胶囊去掉（错误位置）：
+        // 音质去前缀移到播放行上一首左侧，倍速在下一首右侧
         if (showActions) Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -3964,15 +4145,37 @@ private fun PlayerControls(
         }
         // fix131 收藏↔播放间距与进度↔收藏同 controlRowGap
         if (showActions) Spacer(Modifier.height(controlRowGap))
+        // fix247 播放行五钮：音质/上一首/播放/下一首/倍速
+        // （详情与歌词全屏共用同一行，保持一致）。两端胶囊
+        // 盒 weight 等宽收窄、上一首/下一首等宽，播放键
+        // 严格居中（原 118/82 不等宽致播放偏心）。
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = {
-                showControlHint("prev", "上一首")
-                onPrevious()
-            }) {
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (state.qualityAdjustable) QualityDropdown(
+                    selected = playQuality,
+                    available = state.availableQualities,
+                    actual = state.actualQuality,
+                    onSelect = onPlayQualityChange,
+                    prefix = "",
+                    actualFirst = false,
+                    // 胶囊去实际小字：实际档顶部来源行已明示
+                    showActualNote = false,
+                    compact = true,
+                )
+            }
+            IconButton(
+                onClick = {
+                    showControlHint("prev", "上一首")
+                    onPrevious()
+                },
+                modifier = Modifier.size(44.dp),
+            ) {
                 Icon(
                     painterResource(R.drawable.ic_player_prev),
                     contentDescription = "上一首",
@@ -3999,15 +4202,27 @@ private fun PlayerControls(
                     modifier = Modifier.size(40.dp),
                 )
             }
-            IconButton(onClick = {
-                showControlHint("next", "下一首")
-                onNext()
-            }) {
+            IconButton(
+                onClick = {
+                    showControlHint("next", "下一首")
+                    onNext()
+                },
+                modifier = Modifier.size(44.dp),
+            ) {
                 Icon(
                     painterResource(R.drawable.ic_player_next),
                     contentDescription = "下一首",
                     tint = content,
                     modifier = Modifier.size(32.dp),
+                )
+            }
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                SpeedDropdown(
+                    speed = playbackSpeed,
+                    onSelect = onPlaybackSpeedChange,
                 )
             }
         }

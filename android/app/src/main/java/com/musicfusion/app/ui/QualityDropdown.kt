@@ -48,6 +48,10 @@ fun QualityDropdown(
     prefix: String = "",
     /** true 主文案显实际档；false 显选定档、实际不同小字注明。 */
     actualFirst: Boolean = true,
+    /** fix247 五钮行胶囊去实际小字（实际档顶部来源行已明示）。 */
+    showActualNote: Boolean = true,
+    /** fix247 五钮行窄盒内收紧横向内边距防胶囊溢出。 */
+    compact: Boolean = false,
 ) {
     val tokens = LocalMusicFusionTokens.current
     var expanded by remember { mutableStateOf(false) }
@@ -59,7 +63,8 @@ fun QualityDropdown(
                 .background(tokens.card)
                 .border(1.dp, tokens.outline, RoundedCornerShape(99.dp))
                 .clickable(enabled = enabled) { expanded = true }
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = if (compact) 8.dp else 12.dp,
+                    vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // fix167 胶囊文字横向单行绝不折行竖排，长来源名
@@ -78,7 +83,8 @@ fun QualityDropdown(
                 " ▾", fontSize = 13.sp, color = tokens.primary,
                 maxLines = 1, softWrap = false,
             )
-            if (actual != null && actual != selected) Text(
+            if (showActualNote && actual != null &&
+                actual != selected) Text(
                 if (actualFirst)
                     "（选定 ${QualityLogic.label(selected)}）"
                 else "（实际 ${QualityLogic.label(actual)}）",

@@ -1,7 +1,7 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.66"')&&read("android/app/build.gradle.kts").includes("?: 566000"),"v0.5.17/548000");
-ok(read("server/src/version.ts").includes('"0.5.66"')&&read("server/src/version.ts").includes('"fix246"'),"期望服务器 v0.5.17");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.67"')&&read("android/app/build.gradle.kts").includes("?: 567000"),"v0.5.17/548000");
+ok(read("server/src/version.ts").includes('"0.5.67"')&&read("server/src/version.ts").includes('"fix247"'),"期望服务器 v0.5.17");
 ok(read("docs/decisions.md").includes("fix196（v0.5.16"),"decisions 记录");
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 // 标题改名：面板标题 + 顶栏图标 contentDescription 同步，旧名在代码中清零
