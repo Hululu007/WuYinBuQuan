@@ -12,7 +12,7 @@ class MilestoneProgressTest {
         assertEquals("22.3", MilestoneRoadmap.totalPercentText)
         val v05 = MilestoneRoadmap.currentFor("0.5.66")
         assertEquals("v0.5", v05.version)
-        assertEquals(28, v05.done)
+        assertEquals(29, v05.done)
         assertEquals(107, v05.total)
         assertEquals("27.1", v05.percentText)
         assertEquals(39, MilestoneRoadmap.TOTAL_DONE)
