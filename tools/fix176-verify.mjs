@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.67"')&&read("android/app/build.gradle.kts").includes("?: 567000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.68"')&&read("android/app/build.gradle.kts").includes("?: 568000"),"version 0.5.6/548000");
 const sync=read("android/app/src/main/java/com/musicfusion/app/sync/SyncManager.kt");
 ok(sync.includes("服务器版本较旧，还不支持删除"),"删除旧服通俗提示");
 ok(sync.includes('msg.contains("no route")'),"no route映射");
@@ -22,7 +22,7 @@ ok(read("server/src/index.ts").includes("body.sourceLabel")&&read("server/src/in
 ok(sync.includes("sameSource")&&sync.includes("sourceLabel = badge.label")===false,"客户端判重来源维度");
 ok(nav.includes("sourceLabel = badge.label"),"下载入口传子分类");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/LibraryScreen.kt").includes("trackSourceLabels"),"疑似重复按来源区分");
-ok(read("android/app/src/main/java/com/musicfusion/app/ui/RecognitionLogic.kt").includes("rmsGain"),"fix244录音RMS归一化");
+ok(!read("android/app/src/main/java/com/musicfusion/app/ui/RecognitionLogic.kt").includes("rmsGain"),"fix248录音无增益原始幅度");
 ok(read("server/tools/shazam-recognize.py").includes("loudnorm")&&read("server/tools/shazam-recognize.py").includes("silenceremove"),"Shazam包装预处理入仓");
 ok(read("server/Dockerfile").includes("shazamio")&&read("server/Dockerfile").includes("chromaprint"),"Docker正式装识曲依赖");
 ok(read("server/src/recognition.ts").includes("rmsDb"),"服务端识曲日志RMS");

@@ -5,16 +5,16 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.67"') && b.includes('?: 567000'), 'version 0.5.67');
-ok(s.includes('"0.5.67"') && s.includes('"fix247"'), 'server fix244');
+ok(b.includes('?: "0.5.68"') && b.includes('?: 568000'), 'version 0.5.68');
+ok(s.includes('"0.5.68"') && s.includes('"fix248"'), 'server fix244');
 
 const logic = r('android/app/src/main/java/com/musicfusion/app/ui/RecognitionLogic.kt');
 ok(logic.includes('SAMPLE_RATE = 16_000') &&
    logic.includes('ROUND_SECONDS = 5') &&
    logic.includes('MAX_ROUNDS = 4'), '5s rounds 16k');
-ok(logic.includes('QUIET_RMS_DB') && logic.includes('quiet ='),
+ok(logic.includes('QUIET_PEAK = 0.02') && logic.includes('quiet = peakLinear < QUIET_PEAK'),
    'quiet gate');
-ok(logic.includes('fun rmsGain'), 'rms gain');
+ok(!logic.includes('fun rmsGain'), 'fix248 no rms gain');
 
 const screen = r('android/app/src/main/java/com/musicfusion/app/ui/RecognitionScreen.kt');
 ok(screen.includes('recordPcmClip') && screen.includes('AudioRecord'),
@@ -37,8 +37,8 @@ ok(netease.includes('highpass=f=80'), 'highpass');
 ok(netease.includes('rmsDb') && netease.includes('fingerprintBytes='),
    'diag log');
 ok(netease.includes('noMatchReason'), 'noMatchReason logged');
-ok(netease.includes('sort((a, b) => b.energy - a.energy)'),
-   'energy window order');
+ok(netease.includes('takeLast3Seconds8k') && netease.includes('boxDownsample16kTo8k'),
+   'fix248 last3s box downsample');
 ok(netease.includes('interface.music.163.com/api/music/audio/match'),
    'same netease endpoint');
 
@@ -48,8 +48,8 @@ ok(rec.includes('clientRmsDb=') && rec.includes('round='),
 ok(rec.includes('createChainRecognitionEngine'), 'fallback chain kept');
 
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mp.includes('TOTAL_DONE = 35') &&
-   mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 25, 107)'),
+ok(mp.includes('TOTAL_DONE = 36') &&
+   mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 26, 107)'),
    'counts 32/22');
 ok((32 * 100 / 175).toFixed(1) === '18.3' &&
    (22 * 100 / 107).toFixed(1) === '20.6', '18.3 and 20.6');

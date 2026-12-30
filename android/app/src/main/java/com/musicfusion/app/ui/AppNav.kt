@@ -2676,6 +2676,77 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                             }
                         }
                     },
+                    // fix248 搜索五页签接线
+                    onSearchTabChange =
+                        container.discoverViewModel::onSearchTabChange,
+                    onOpenSearchAlbum =
+                        container.discoverViewModel::onOpenSearchAlbum,
+                    onOpenSearchArtist =
+                        container.discoverViewModel::onOpenSearchArtist,
+                    onOpenSearchPlaylist =
+                        container.discoverViewModel::onOpenSearchPlaylist,
+                    onPlaySearchMv = { index ->
+                        val card = container.discoverViewModel
+                            .state.value.searchMvResults
+                            .getOrNull(index)
+                        if (card != null) {
+                            container.playerViewModel
+                                .beginMvDetailLoading(
+                                    card.title, card.artistText,
+                                    com.musicfusion.app.ui.viewmodel
+                                        .MvDetailSeed(
+                                            pluginName = card.pluginName,
+                                            coverUrl = card.coverUrl,
+                                        ),
+                                )
+                            playerExpanded = true
+                        }
+                        scope.launch {
+                            val resolved = container.discoverViewModel
+                                .resolveSearchMv(index)
+                            if (resolved == null) {
+                                val msg = "这个 MV 没取到播放地址：可能是插件不支持 MV 取链，或上游失效/需登录，换一个试试"
+                                discoverDownloadMessage = msg
+                                container.playerViewModel
+                                    .failMvDetailLoading(msg)
+                            } else {
+                                val (mvPlugin, candidate, result) = resolved
+                                container.playerViewModel.setMvQueue(
+                                    container.discoverViewModel
+                                        .searchMvQueueSources(), index)
+                                container.playerViewModel.playMvDirect(
+                                    title = candidate.title,
+                                    artistText = candidate.artists
+                                        .joinToString(" / "),
+                                    url = result.url,
+                                    headers = result.headers,
+                                    offsetMs = result.offsetMs ?: 0,
+                                    hasAudioTrack = result.hasAudioTrack,
+                                    alignConfidence =
+                                        result.alignConfidence,
+                                    sourceKey = candidate.platformMvId,
+                                    seed = com.musicfusion.app.ui.viewmodel
+                                        .MvDetailSeed(
+                                            playCount = candidate.playCount,
+                                            publishDate =
+                                                candidate.publishDate,
+                                            description =
+                                                candidate.description,
+                                            qualities = candidate.qualities,
+                                            currentQuality = result.quality
+                                                ?: candidate.qualities
+                                                    .firstOrNull(),
+                                            format = candidate.format,
+                                            coverUrl = candidate.coverUrl,
+                                            plugin = mvPlugin,
+                                            candidate = candidate,
+                                        ),
+                                    keepMvQueue = true,
+                                )
+                                playerExpanded = true
+                            }
+                        }
+                    },
                     onCloseDetail =
                         container.discoverViewModel::onCloseDetail,
                     onLoadMoreDetail =
@@ -3165,6 +3236,25 @@ private fun AppNavContent(container: AppContainer, themeSettings: ThemeSettings)
                                     libraryMessage =
                                         "已清理 $n 条已完成下载记录" +
                                             "（文件保留）"
+                                }
+                            },
+                            onPauseDownload = { task ->
+                                scope.launch {
+                                    libraryMessage = if (
+                                        container.downloader
+                                            .pause(task.id))
+                                        "已暂停下载：${task.title}" +
+                                            "（继续时重新下载）"
+                                    else "暂停失败：任务状态已变化"
+                                }
+                            },
+                            onPurgeDownload = { task ->
+                                scope.launch {
+                                    libraryMessage = if (
+                                        container.downloader
+                                            .purge(task.id))
+                                        "已彻底删除任务记录：${task.title}"
+                                    else "彻底删除失败：任务状态已变化"
                                 }
                             },
                             onOpenPlaylist = { playlist ->

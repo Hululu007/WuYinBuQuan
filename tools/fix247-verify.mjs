@@ -5,12 +5,12 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.67"') && b.includes('?: 567000'), 'version 0.5.67');
-ok(s.includes('"0.5.67"') && s.includes('"fix247"'), 'server fix247');
+ok(b.includes('?: "0.5.68"') && b.includes('?: 568000'), 'version 0.5.68');
+ok(s.includes('"0.5.68"') && s.includes('"fix248"'), 'server fix248');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 35') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 25, 107)'),
-   'counts 35/175 25/107');
+ok(mile.includes('TOTAL_DONE = 36') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 26, 107)'),
+   'counts 36/175 26/107');
 
 const player = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
 // 1 音质去前缀上一首左侧、倍速下一首右侧、中间胶囊去掉

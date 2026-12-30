@@ -7,8 +7,8 @@ const dv=r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverV
 const ds=r('android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt');
 const b=r('android/app/build.gradle.kts'); const s=r('server/src/version.ts');
 let n=0; const ok=(c,m)=>{n++; if(!c){console.error('FAIL',m);process.exit(1)}};
-ok(b.includes('?: "0.5.67"')&&b.includes('?: 567000'),'version');
-ok(s.includes('"0.5.67"')&&s.includes('"fix247"'),'server version');
+ok(b.includes('?: "0.5.68"')&&b.includes('?: 568000'),'version');
+ok(s.includes('"0.5.68"')&&s.includes('"fix248"'),'server version');
 ok(!nav.includes('detail.tracks.shuffled()'),'no shuffled queue');
 ok(nav.includes('PlayOrder.SHUFFLE')&&nav.includes('PlayOrder.SEQUENTIAL'),'buttons set order');
 ok(vm.includes('order: PlayOrder? = null')&&vm.includes('queue.setPlayOrder(order)'),'vm passes order');

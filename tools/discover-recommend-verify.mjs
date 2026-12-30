@@ -194,7 +194,7 @@ check("fix42删插件子分类chips行", !discover.includes("items(state.sourceN
   discover.includes("DiscoverScopeChips(state, onScopeChange)"));
 check("fix43搜索结果全屏覆盖页眉", discover.includes(
   "搜索结果全屏单独页（fix43）") &&
-  discover.indexOf("if (state.searchPageOpen)") >
+  discover.indexOf("if (state.searchPageOpen && state.detail == null)") >
     discover.indexOf("PageHeader(") &&
   (discover.match(/SearchResultsPage\(/g) || []).length === 2);
 check("fix45插件加载中不误报无插件", discover.includes("pluginsLoading") &&
@@ -215,7 +215,7 @@ check("fix46详情全屏覆盖页眉", discover.includes(
   discover.indexOf("state.detail?.let") >
     discover.indexOf("PageHeader(") &&
   discover.indexOf("state.detail?.let") <
-    discover.indexOf("if (state.searchPageOpen)") &&
+    discover.indexOf("if (state.searchPageOpen && state.detail == null)") &&
   detail.includes("全屏单独页渲染（fix46"));
 check("fix46全部榜单全屏", discover.includes(
   "全部榜单全屏单独页（fix46）") &&

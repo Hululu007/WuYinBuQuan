@@ -419,7 +419,7 @@ class LocalDownloader(
         if (row.target in setOf("nas", "mv")) return false
         // fix243 暂停任务继续下载同重试路（重新取链整文件下，
         // 一期无断点续传，暂停明示不冒充续传）
-        if (row.status !in setOf("failed", "paused") ||
+        if (row.status !in setOf("failed", "paused", "deleted") ||
             row.url.isBlank()) return false
         val reset = row.copy(
             status = "pending", error = null, progress = 0f,
@@ -456,7 +456,35 @@ class LocalDownloader(
             sourceDao?.markLocalFileUnavailable(
                 locator = path, now = Instant.now().toString())
         }
+        // fix248 已删除任务保留记录进「已删除」类，可彻底删除
+        dao.update(row.copy(
+            status = "deleted", progress = 0f,
+            updatedAt = Instant.now().toString(),
+        ))
+        return true
+    }
+
+    /** fix248 彻底删除已删除任务记录。 */
+    suspend fun purge(taskId: String): Boolean {
+        val row = dao.byId(taskId) ?: return true
+        if (row.status != "deleted") return false
         dao.delete(taskId)
+        return true
+    }
+
+    /** fix248 单任务暂停（本机进行中，继续整文件重下）。 */
+    suspend fun pause(taskId: String): Boolean {
+        val task = dao.byId(taskId) ?: return false
+        if (task.target in setOf("nas", "mv")) return false
+        if (task.status !in ACTIVE_STATUSES) return false
+        jobs[task.id]?.cancelAndJoin()
+        activeFiles.remove(task.id)?.let { partial ->
+            withContext(Dispatchers.IO) { partial.delete() }
+        }
+        dao.update(task.copy(
+            status = "paused", error = null,
+            updatedAt = Instant.now().toString(),
+        ))
         return true
     }
 
@@ -500,7 +528,11 @@ class LocalDownloader(
         var count = 0
         for (task in dao.listAll()) {
             if (task.status == "done") {
-                dao.delete(task.id)
+                // fix248 清理进「已删除」类保留记录，文件保留
+                dao.update(task.copy(
+                    status = "deleted",
+                    updatedAt = Instant.now().toString(),
+                ))
                 count++
             }
         }

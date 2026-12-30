@@ -355,6 +355,9 @@ fun MineScreen(
         "fix211-expandAboutVersion", defaultExpanded = true)
     var expandLicenseCard by rememberPersistedExpand(
         "fix211-expandLicenseCard", defaultExpanded = true)
+    // fix248 软件发布与更新可伸缩、默认展开（新键）
+    var expandAboutRelease by rememberPersistedExpand(
+        "fix248-expandAboutRelease", defaultExpanded = true)
     // fix245 插件卡拖序状态（常用卡长按拖柄）
     var dragPluginName by remember { mutableStateOf<String?>(null) }
     var dragPluginOffset by remember { mutableStateOf(0f) }
@@ -3258,55 +3261,101 @@ fun MineScreen(
             }
         }
         item {
-            // fix211 GitHub 仓库地址单独一项（版本说明下面）：
-            // 点击系统跳转，装有 GitHub App 进已登录页，
-            // 未装/未登录进浏览器登录页
+            // fix248 软件发布与更新：可伸缩默认展开；内含
+            // GitHub项目仓库（标题缩小）与安装包与更新下载
+            // 两行直链，点击系统跳转（装有 GitHub App 进
+            // 已登录页，未装/未登录进浏览器登录页）
             val repoContext =
                 androidx.compose.ui.platform.LocalContext.current
+            fun openAboutUrl(url: String) {
+                runCatching {
+                    repoContext.startActivity(
+                        android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(url),
+                        ),
+                    )
+                }
+            }
             Card(
-                onClick = {
-                    runCatching {
-                        repoContext.startActivity(
-                            android.content.Intent(
-                                android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse(
-                                    "https://github.com/" +
-                                        "shanmuxin86/WuYinBuQuan"),
-                            ),
-                        )
-                    }
-                },
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape, colors = cardColors,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .padding(tokens.cardPadding),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment =
-                        androidx.compose.ui.Alignment.CenterVertically,
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    CollapsibleTitle(
+                        "软件发布与更新", expandAboutRelease,
+                    ) { expandAboutRelease = !expandAboutRelease }
+                    if (expandAboutRelease) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable {
+                                openAboutUrl(
+                                    "https://github.com/" +
+                                        "shanmuxin86/WuYinBuQuan")
+                            },
+                        horizontalArrangement =
+                            Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment
+                                .CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "GitHub项目仓库",
+                                fontSize = tokens.bodySize,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                "github.com/shanmuxin86/" +
+                                    "WuYinBuQuan",
+                                fontSize = tokens.captionSize,
+                                color = tokens.primary,
+                            )
+                        }
                         Text(
-                            "软件发布与更新",
+                            "›",
                             fontSize = tokens.sectionTitleSize,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "GitHub 仓库",
-                            fontSize = tokens.sectionTitleSize,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "github.com/shanmuxin86/WuYinBuQuan",
-                            fontSize = tokens.captionSize,
-                            color = tokens.primary,
+                            color = tokens.onSurfaceMuted,
                         )
                     }
-                    Text(
-                        "›", fontSize = tokens.sectionTitleSize,
-                        color = tokens.onSurfaceMuted,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable {
+                                openAboutUrl(
+                                    "https://github.com/" +
+                                        "shanmuxin86/WuYinBuQuan" +
+                                        "/releases")
+                            },
+                        horizontalArrangement =
+                            Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment
+                                .CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "安装包与更新下载",
+                                fontSize = tokens.bodySize,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                "github.com/shanmuxin86/" +
+                                    "WuYinBuQuan/releases",
+                                fontSize = tokens.captionSize,
+                                color = tokens.primary,
+                            )
+                        }
+                        Text(
+                            "›",
+                            fontSize = tokens.sectionTitleSize,
+                            color = tokens.onSurfaceMuted,
+                        )
+                    }
+                    }
                 }
             }
         }

@@ -23,32 +23,83 @@ import kotlinx.coroutines.launch
  * 特效决定封面外围律动，两者独立选择、独立绑定。
  */
 
-/** fix246 封面样式（name 即落盘值勿改名）。 */
+/**
+ * fix246 封面样式（name 即落盘值勿改名；fix248 只增不减：
+ * 「黑胶」改回「黑胶旋转」，新增 CD光盘/磁带，原六样式全保留）。
+ * 枚举顺序即面板顺序（播放页/设置页共用 entries）：黑胶旋转、
+ * 唱片机依次在前，新增样式追加其后；用户原话「纯歌词、方形
+ * 和圆形、全屏背景倒序排在最后」——最后四项顺序为
+ * 全屏背景→圆形→方形→纯歌词。
+ */
 enum class CoverStyle(val label: String) {
-    CIRCLE("圆形"),
-    VINYL("黑胶"),
+    VINYL("黑胶旋转"),
     TURNTABLE("唱片机"),
-    SQUARE("方图"),
+    CD("CD光盘"),
+    CASSETTE("磁带"),
     FULLSCREEN("全屏背景"),
+    CIRCLE("圆形"),
+    SQUARE("方形"),
     LYRICS_ONLY("纯歌词"),
 }
 
-/** fix246 封面特效（name 即落盘值勿改名；SPEAKER 为旧音响振动保留）。 */
+/**
+ * fix246 封面特效（name 即落盘值勿改名；SPEAKER 为旧音响振动
+ * 保留）。fix248 只增不减、不限 6 个：原无/光晕/水波粼粼/
+ * 频谱条/粒子/音响振动全保留，追加海浪翻滚共 7 个。
+ * 顺序：音响振动优先在前（黑胶旋转/唱片机为样式，已在样式表
+ * 前两位），其余保留原相对序，海浪翻滚追加末尾。
+ * 样式决定封面形状、特效叠外围，两维独立不冲突；纯歌词/
+ * 全屏背景无封面本体不绘特效，但特效选择保留不清除。
+ */
 enum class CoverFx(val label: String) {
+    SPEAKER("音响振动"),
     NONE("无"),
     GLOW("光晕"),
-    RIPPLE("水波"),
+    RIPPLE("水波粼粼"),
     SPECTRUM("频谱条"),
     PARTICLES("粒子"),
-    SPEAKER("音响振动"),
+    WAVE("海浪翻滚"),
+}
+
+/**
+ * fix248 唱片机长针几何（占封面边长比例，纯逻辑可单测）：
+ * 唱片盘面直径 0.86（半径 0.43）、中心封面标签直径 0.40
+ * （半径 0.20），针尖落点须在纹路区（半径 0.20..0.43）。
+ * 旧播放角 0.62/臂长 0.62 的针尖距盘心仅约 0.145，落在
+ * 中心标签上而非盘面纹路；改播放角 0.27/臂长 0.60 后针尖
+ * 约 (0.282, 0.300)，距盘心约 0.296，真正落在盘面上。
+ */
+object TurntableGeometry {
+    const val PIVOT_X = 0.86f
+    const val PIVOT_Y = 0.14f
+    const val RECORD_RADIUS = 0.43f
+    const val LABEL_RADIUS = 0.20f
+    const val ARM_LENGTH = 0.60f
+    const val PARKED_ANGLE = -0.35f
+    const val PLAYING_ANGLE = 0.27f
+
+    /** 针尖位置（比例坐标）；lift 为抬针缩短投影比例。 */
+    fun tip(angle: Float, lift: Float = 0f): Pair<Float, Float> {
+        val len = ARM_LENGTH * (1f - lift)
+        return (PIVOT_X - kotlin.math.cos(angle) * len) to
+            (PIVOT_Y + kotlin.math.sin(angle) * len)
+    }
+
+    /** 播放落针时针尖距盘心距离（比例），应在纹路区内。 */
+    fun playingTipRadiusFromCenter(): Float {
+        val (x, y) = tip(PLAYING_ANGLE)
+        val dx = x - 0.5f
+        val dy = y - 0.5f
+        return kotlin.math.sqrt(dx * dx + dy * dy)
+    }
 }
 
 /**
  * fix246 旧封面效果落盘值迁移（纯函数）：旧选择升级不丢。
- * ORIGINAL 原图方形→方图+无；VINYL 黑胶旋转→黑胶+无；
- * GLOW 光晕封面→方图+光晕；SPEAKER 音响振动→圆形+音响振动
+ * ORIGINAL 原图方形→方形+无；VINYL 黑胶旋转→黑胶旋转+无；
+ * GLOW 光晕封面→方形+光晕；SPEAKER 音响振动→圆形+音响振动
  * （旧呈现即圆形封面+声波圈）；HIDDEN 隐藏→纯歌词+无。
- * 未知/空值回落方图+无，不崩。
+ * 未知/空值回落方形+无，不崩。
  */
 fun migrateLegacyCoverEffect(
     legacyName: String?,
@@ -177,7 +228,7 @@ class PlayerAppearanceSettingsStore(
             )
         }.filterValues { it != ThemeAppearanceBinding() }
         // fix246 当前选择迁移：新键缺失时按旧 KEY_COVER 值迁移，
-        // 旧选择（黑胶/光晕/音响振动/隐藏）升级不丢
+        // 旧选择（黑胶旋转/光晕/音响振动/隐藏）升级不丢
         val migratedCurrent = migrateLegacyCoverEffect(dao.get(KEY_COVER))
         val loaded = PlayerAppearanceSettings(
             coverStyle = CoverStyle.entries.firstOrNull {

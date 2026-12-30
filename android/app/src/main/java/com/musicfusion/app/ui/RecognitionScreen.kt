@@ -620,26 +620,11 @@ private suspend fun recordPcmClip(
     check(segment.size() > 0 || !shouldStop()) { "没录到声音" }
 }
 
-/** 段统计 + RMS 归一 + WAV 封装（调用方在 Default 异步跑）。 */
+/** 段统计 + WAV 封装（调用方在 Default 异步跑）。fix248 原始幅度上传，无增益归一/限幅。 */
 private fun buildRecognitionClip(raw: ByteArray): RecognitionClip {
     val sampleRate = RecognitionLogic.SAMPLE_RATE
     val stats = RecognitionLogic.levelStats(raw)
-    val gain = RecognitionLogic.rmsGain(stats.rmsDb)
-    val data = if (gain == 1.0) raw else {
-        val scaled = ByteArray(raw.size)
-        var j = 0
-        while (j + 1 < raw.size) {
-            val v = (raw[j].toInt() and 0xFF) or
-                (raw[j + 1].toInt() shl 8)
-            val sample = if (v >= 32768) v - 65536 else v
-            val outSample = (sample * gain).toInt()
-                .coerceIn(-32768, 32767)
-            scaled[j] = (outSample and 0xFF).toByte()
-            scaled[j + 1] = ((outSample shr 8) and 0xFF).toByte()
-            j += 2
-        }
-        scaled
-    }
+    val data = raw
     val out = ByteArrayOutputStream()
     fun str(t: String) = out.write(t.toByteArray(Charsets.US_ASCII))
     fun int32(v: Int) { repeat(4) { out.write(v shr (it * 8) and 0xFF) } }

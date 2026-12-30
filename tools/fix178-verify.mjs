@@ -1,9 +1,9 @@
 import assert from "node:assert";import{readFileSync,existsSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.67"')&&read("android/app/build.gradle.kts").includes("?: 567000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.68"')&&read("android/app/build.gradle.kts").includes("?: 568000"),"version 0.5.6/548000");
 const ne=read("server/src/recognition-netease.ts");
 ok(ne.includes("interface.music.163.com/api/music/audio/match")&&ne.includes("shazam_v2"),"网易云audio/match接口");
-ok(ne.includes("WINDOW_OFFSETS_MS = [0, 1500, 3000]"),"多窗口0/1.5/3秒");
+ok(ne.includes("takeLast3Seconds8k"),"fix248最后3秒单窗");
 ok(ne.includes("parseNeteaseMatchResponse")&&ne.includes('provider: "netease"'),"结果解析标注来源");
 ok(existsSync(join(r,"server/tools/vendor/afp.js"))&&existsSync(join(r,"server/tools/vendor/afp-wasm.js")),"AFP vendor在仓");
 ok(read("server/tools/vendor/afp.js").includes("MIT")&&read("server/tools/vendor/afp.js").includes("LGPL"),"vendor许可标注保留");

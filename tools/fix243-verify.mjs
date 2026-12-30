@@ -3,11 +3,11 @@ const r = p => fs.readFileSync(p, 'utf8');
 let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 
-// 版本 v0.5.67/fix243 全仓一致
+// 版本 v0.5.68/fix243 全仓一致
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.67"') && b.includes('?: 567000'), 'version 0.5.67');
-ok(s.includes('"0.5.67"') && s.includes('"fix247"'), 'server version fix243');
+ok(b.includes('?: "0.5.68"') && b.includes('?: 568000'), 'version 0.5.68');
+ok(s.includes('"0.5.68"') && s.includes('"fix248"'), 'server version fix243');
 
 const mine = r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');
 const wizard = r('android/app/src/main/java/com/musicfusion/app/ui/OnboardingWizard.kt');
@@ -90,8 +90,8 @@ ok(mp.includes('v0.1 主骨架与界面原型') &&
    mp.includes('v0.2 发现页与播放外观') &&
    mp.includes('v0.3 NAS曲库与设备连接') &&
    mp.includes('v0.4 插件取链与下载音质'), 'roadmap wording');
-ok(mp.includes('TOTAL_DONE = 35') &&
-   mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 25, 107)'),
+ok(mp.includes('TOTAL_DONE = 36') &&
+   mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 26, 107)'),
    'counts 32/175 22/107');
 ok((32 * 100 / 175).toFixed(1) === '18.3' &&
    (22 * 100 / 107).toFixed(1) === '20.6', '18.3 and 20.6');

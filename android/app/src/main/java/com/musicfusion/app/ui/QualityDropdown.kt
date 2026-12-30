@@ -71,8 +71,13 @@ fun QualityDropdown(
             // 由来源文字省略让位（PlayerTitleBlock 权重）
             // fix243 动态显示实际成功音质（actual 非空时以
             // 实际档为胶囊主文案，选定档不同时小字注明）
+            // fix248 音质胶囊（compact）只显短名流畅/标准/
+            // 高品质/超清，下拉选项保留全称
             Text(
-                prefix + QualityLogic.label(
+                prefix + if (compact) QualityLogic.name(
+                    if (actualFirst) actual ?: selected
+                    else selected)
+                else QualityLogic.label(
                     if (actualFirst) actual ?: selected
                     else selected),
                 fontSize = 13.sp, fontWeight = FontWeight.Medium,

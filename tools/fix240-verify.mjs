@@ -3,11 +3,11 @@ const r = p => fs.readFileSync(p, 'utf8');
 let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 
-// 版本 v0.5.67/fix241 全仓一致（fix241 同步）
+// 版本 v0.5.68/fix241 全仓一致（fix241 同步）
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.67"') && b.includes('?: 567000'), 'version 0.5.67');
-ok(s.includes('"0.5.67"') && s.includes('"fix247"'), 'server version fix241');
+ok(b.includes('?: "0.5.68"') && b.includes('?: 568000'), 'version 0.5.68');
+ok(s.includes('"0.5.68"') && s.includes('"fix248"'), 'server version fix241');
 
 // 1) 本地扫描权限：纯逻辑按 SDK 选权限、结果分类不静默报 0
 const logic = r('android/app/src/main/java/com/musicfusion/app/library/LocalScanLogic.kt');
@@ -82,8 +82,8 @@ ok(nav.includes('正在自动连接NAS服务器并同步…'), 'auto sync messag
 
 // 3) 关于页百分比：分母 30/175、20/107，一位小数 17.1%/18.7%
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mp.includes('TOTAL_DONE = 35') && mp.includes('TOTAL_TASKS = 175'), 'total 32/175');
-ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 25, 107)'), 'v0.5 22/107');
+ok(mp.includes('TOTAL_DONE = 36') && mp.includes('TOTAL_TASKS = 175'), 'total 32/175');
+ok(mp.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 26, 107)'), 'v0.5 22/107');
 ok(mp.includes('(done * 1000 + total / 2) / total'), 'percent tenths rounds half up');
 ok(mp.includes('val totalPercentText') && mp.includes('val percentText'),
    'one decimal percent text');
@@ -94,6 +94,6 @@ ok(mine.includes('总进度 ${MilestoneRoadmap.totalPercentText}%'), 'about tota
 ok(mine.includes('${milestone.percentText}%'), 'about milestone one decimal');
 const mpTest = r('android/app/src/test/java/com/musicfusion/app/ui/MilestoneProgressTest.kt');
 ok(mpTest.includes('总进度与v05内进度一位小数可区分'), 'unit test one decimal');
-ok(mpTest.includes('"20.0"') && mpTest.includes('"23.4"'), 'unit test values');
+ok(mpTest.includes('"20.6"') && mpTest.includes('"24.3"'), 'unit test values');
 
 console.log('fix240-verify', n, 'ok');

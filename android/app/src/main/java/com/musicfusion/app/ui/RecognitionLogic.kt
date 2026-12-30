@@ -3,7 +3,7 @@ package com.musicfusion.app.ui
 import kotlin.math.log10
 import kotlin.math.sqrt
 
-/** fix244 识曲采集纯逻辑：5 秒一轮、安静门、电平统计。 */
+/** fix244 识曲采集纯逻辑：5 秒一轮、安静门、电平统计。fix248 安静门改峰值单条件、去增益。 */
 object RecognitionLogic {
     const val SAMPLE_RATE = 16_000
     const val ROUND_SECONDS = 5
@@ -13,12 +13,14 @@ object RecognitionLogic {
     const val MAX_TOTAL_ROUNDS = 8
     /** 服务端 auto 链总预算 25 秒，客户端轮询上限 35 秒留余量。 */
     const val CLIENT_POLL_LIMIT_SECONDS = 35
-    const val QUIET_RMS_DB = -42.0
-    const val QUIET_PEAK_DB = -30.0
+    /** fix248 安静门：峰值（线性幅度）< 0.02 判安静，单条件。 */
+    const val QUIET_PEAK = 0.02
 
     data class LevelStats(
         val rmsDb: Double,
         val peakDb: Double,
+        /** 峰值线性幅度（0..1），安静门判据。 */
+        val peak: Double,
         val quiet: Boolean,
     )
 
@@ -39,22 +41,15 @@ object RecognitionLogic {
             i += 2
         }
         if (count == 0 || peak == 0) {
-            return LevelStats(-120.0, -120.0, quiet = true)
+            return LevelStats(-120.0, -120.0, peak = 0.0, quiet = true)
         }
         val rms = sqrt(sumSquares / count)
-        val rmsDb = 20 * log10(rms)
-        val peakDb = 20 * log10(peak / 32768.0)
+        val peakLinear = peak / 32768.0
         return LevelStats(
-            rmsDb = rmsDb,
-            peakDb = peakDb,
-            quiet = rmsDb < QUIET_RMS_DB || peakDb < QUIET_PEAK_DB,
+            rmsDb = 20 * log10(rms),
+            peakDb = 20 * log10(peakLinear),
+            peak = peakLinear,
+            quiet = peakLinear < QUIET_PEAK,
         )
-    }
-
-    /** RMS 归一增益：目标 -20dBFS，封顶 8 倍防噪声爆音。 */
-    fun rmsGain(rmsDb: Double): Double {
-        if (rmsDb <= -119.0) return 1.0
-        val gain = Math.pow(10.0, (-20.0 - rmsDb) / 20.0)
-        return gain.coerceIn(1.0, 8.0)
     }
 }

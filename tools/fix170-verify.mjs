@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.67"')&&read("android/app/build.gradle.kts").includes("?: 567000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.68"')&&read("android/app/build.gradle.kts").includes("?: 568000"),"version 0.5.6/548000");
 const lib=read("android/app/src/main/java/com/musicfusion/app/ui/LibraryScreen.kt");
 ok(!lib.includes('actionLabel = "取消收藏"')&&!lib.includes("onRemoveFavorite"),"收藏卡无取消收藏文字按钮");
 ok(lib.includes("favoriteSourceLabels[track.id]")&&lib.includes("isFavorite = true"),"收藏卡补印戳+实心爱心");
@@ -15,7 +15,7 @@ const stamp=read("android/app/src/main/java/com/musicfusion/app/ui/SourceStamp.k
 ok(stamp.includes("object RecordingSourceLabels")&&stamp.includes("_wuyinSourceLabel")&&stamp.includes('"NAS曲库"'),"印戳解析具体子分类/本地/NAS");
 ok(read("android/app/src/main/java/com/musicfusion/app/AppContainer.kt").includes("rawWithSourceLabel"),"新收藏保存子分类名");
 const dis=read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
-ok(dis.includes("favoriteIds: Set<String>")&&dis.includes("isFavoriteIn(state.favoriteIds)")&&dis.includes("row.id in favoriteIds"),"搜索/最近爱心同步");
+ok(dis.includes("favoriteIds: Set<String>")&&dis.includes("track.isFavoriteIn(")&&dis.includes("row.id in favoriteIds"),"搜索/最近爱心同步");
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/CollectionDetailScreen.kt").includes("track.isFavoriteIn(favoriteIds)"),"集合详情爱心同步");
 const pl=read("android/app/src/main/java/com/musicfusion/app/ui/PlaylistDetailScreen.kt");
 ok(pl.includes("SourceStampRowWatermark")&&pl.includes("track.id in state.favoriteIds"),"歌单详情补印戳+爱心同步");

@@ -2468,6 +2468,11 @@ function ensureClientDownloadRecords(): void {
     recording_id TEXT, requested_quality TEXT, actual_quality TEXT,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, id))`);
+  // fix248 下载记录墓碑落服务端：清理后服务器任务记录
+  // 不再下行复活、计数同口径排除
+  db.exec(`CREATE TABLE IF NOT EXISTS client_download_tombstones (
+    user_id TEXT NOT NULL, id TEXT NOT NULL,
+    PRIMARY KEY (user_id, id))`);
 }
 
 function applySyncPush(body: JsonRecord, userId: string): { pendingMatches: number } {
@@ -2956,6 +2961,10 @@ function applySyncPush(body: JsonRecord, userId: string): { pendingMatches: numb
       db.prepare(
         "DELETE FROM client_download_records WHERE user_id = ? AND id = ?",
       ).run(userId, tombId);
+      db.prepare(
+        "INSERT OR IGNORE INTO client_download_tombstones " +
+        "(user_id, id) VALUES (?, ?)",
+      ).run(userId, tombId);
     }
     db.prepare(
       "DELETE FROM client_download_records WHERE user_id = ? AND id LIKE 'sync:%'",
@@ -2967,6 +2976,10 @@ function applySyncPush(body: JsonRecord, userId: string): { pendingMatches: numb
       if (!recordId || !title) { pendingMatches++; continue; }
       // 他机镜像行绝不再入库，防 sync:sync: 增殖
       if (recordId.startsWith("sync:")) continue;
+      db.prepare(
+        "DELETE FROM client_download_tombstones " +
+        "WHERE user_id = ? AND id = ?",
+      ).run(userId, recordId);
       const updatedAt = isoOr(raw.updatedAt, nowIso());
       const existing = db
         .prepare("SELECT updated_at FROM client_download_records WHERE user_id = ? AND id = ?")
@@ -3074,6 +3087,36 @@ function syncPull(cursor: number, pendingMatches: number, userId?: string): Json
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   }));
+  // fix248 服务器下载任务同为下载记录下行落行（此前计数
+  // 含任务、下行不含，同步后仍不一致）；墓碑排除，
+  // 与客户端记录同 id 去重，只记录不下载文件
+  if (userId) {
+    const seen = new Set(downloadRecords.map((r) => r.id));
+    const tombstoned = new Set(
+      (db.prepare(
+        "SELECT id FROM client_download_tombstones WHERE user_id = ?",
+      ).all(userId) as Row[]).map((r) => String(r.id)),
+    );
+    for (const row of db.prepare(
+      "SELECT * FROM download_tasks ORDER BY created_at, id",
+    ).all() as Row[]) {
+      const taskId = String(row.id);
+      if (seen.has(taskId) || tombstoned.has(taskId)) continue;
+      downloadRecords.push({
+        id: taskId,
+        title: String(row.title),
+        artists: strArray(JSON.parse(String(row.artists_json ?? "[]")) as unknown),
+        album: row.album == null ? undefined : String(row.album),
+        coverUrl: row.cover_url == null ? undefined : String(row.cover_url),
+        status: String(row.status) === "done" ? "done" : "failed",
+        target: String(row.target),
+        recordingId: row.recording_id == null ? undefined : String(row.recording_id),
+        actualQuality: row.quality == null ? undefined : String(row.quality),
+        createdAt: String(row.created_at),
+        updatedAt: String(row.updated_at),
+      });
+    }
+  }
   return {
     recordings,
     sources,
@@ -6133,7 +6176,10 @@ const server = createServer((req, res) => {
           downloadRecordCount:
             cnt("SELECT COUNT(*) AS n FROM client_download_records " +
               "WHERE user_id = ?", countsUserId) +
-            cnt("SELECT COUNT(*) AS n FROM download_tasks"),
+            cnt("SELECT COUNT(*) AS n FROM download_tasks " +
+              "WHERE id NOT IN (SELECT id FROM " +
+              "client_download_tombstones WHERE user_id = ?)",
+              countsUserId),
         });
         return;
       }

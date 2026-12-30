@@ -634,6 +634,12 @@ class DiscoverViewModel(
         com.musicfusion.app.plugin.PluginChart>> = emptyList()
     private var mvSources: List<Pair<LoadedPlugin,
         com.musicfusion.app.plugin.MvCandidate>> = emptyList()
+    /** fix248 MV 页签搜索来源索引（与 searchMvResults 下标对齐）。 */
+    private var searchMvSources: List<Pair<LoadedPlugin,
+        com.musicfusion.app.plugin.MvCandidate>> = emptyList()
+    private var searchMvJob: Job? = null
+    /** fix248 MV 页签已加载关键词（同词不重复搜，换词重搜）。 */
+    private var searchMvLoadedKeyword: String = ""
 
     /** 详情分页上下文（在线歌单/榜单）；本地集合为 null。 */
     private var detailLoader: (suspend (Int) ->
@@ -1834,9 +1840,11 @@ class DiscoverViewModel(
     fun yieldToPlayback() {
         onlineJob?.cancel(); onlineJob = null; onlineKey = null
         searchJob?.cancel(); searchJob = null
+        searchMvJob?.cancel(); searchMvJob = null
         _state.update {
             it.copy(searching = false, playlistsLoading = false,
-                chartsLoading = false, mvsLoading = false)
+                chartsLoading = false, mvsLoading = false,
+                searchMvLoading = false)
         }
     }
 
@@ -1844,12 +1852,21 @@ class DiscoverViewModel(
     fun clearSearch() {
         searchJob?.cancel()
         searchJob = null
+        searchMvJob?.cancel()
+        searchMvJob = null
+        searchMvSources = emptyList()
+        searchMvLoadedKeyword = ""
         _state.update {
             it.copy(
                 keyword = "", results = emptyList(), searching = false,
                 hasSearched = false, searchMessage = null,
                 searchPageOpen = false, searchHasMore = false,
                 searchLoadingMore = false, searchPluginFilter = null,
+                searchTab = com.musicfusion.app.ui
+                    .SearchResultTab.TRACKS,
+                searchMvResults = emptyList(),
+                searchMvLoading = false, searchMvMessage = null,
+                searchDeclaredTypeCounts = emptyMap(),
             )
         }
     }
@@ -1876,12 +1893,337 @@ class DiscoverViewModel(
         // 本地/NAS 没有就该显示真实空。未打开结果页只改范围不搜。
         if (scope != before.scope && before.searchPageOpen &&
             before.hasSearched && before.keyword.isNotBlank()
-        ) onSearch()
+        ) onSearchInternal(preserveTab = true)
     }
 
     /** 搜索结果在线插件子分类点选（null = 全部插件）。 */
     fun onSearchPluginFilterChange(name: String?) =
         _state.update { it.copy(searchPluginFilter = name) }
+
+    /**
+     * fix248 五页签切换：单曲/专辑/作者/歌单用已上屏真实
+     * 结果聚合（界面明示），MV 页签首次切入懒加载真
+     * mvSearch（内部 search video/mv），同词不重复搜。
+     */
+    fun onSearchTabChange(
+        tab: com.musicfusion.app.ui.SearchResultTab,
+    ) {
+        _state.update { it.copy(searchTab = tab) }
+        val st = _state.value
+        if (tab != com.musicfusion.app.ui.SearchResultTab.MV) return
+        if (st.scope != com.musicfusion.app.ui.DiscoverScope.ALL &&
+            st.scope != com.musicfusion.app.ui.DiscoverScope.ONLINE
+        ) return
+        val keyword = st.keyword.trim()
+        if (keyword.isEmpty() || st.searchMvLoading) return
+        if (keyword == searchMvLoadedKeyword) return
+        loadSearchMvs(keyword)
+    }
+
+    /**
+     * fix248 MV 页签聚合：只搜 MV 能力插件（声明 mv/video
+     * 搜索类型、mvUrl 取链、MV 推荐或音悦台本体，口径同
+     * PluginManager.mvPlugins + 音悦台），无能力插件不搜、
+     * 不拿单曲充数并明示。按 MV 板块常用序、并发 4 路、
+     * 单插件 15s 封顶，逐插件上屏。
+     */
+    private fun loadSearchMvs(keyword: String) {
+        searchMvJob?.cancel()
+        // 全部范围但设置隐藏在线音乐时不偷偷搜在线 MV
+        if (_state.value.scope ==
+            com.musicfusion.app.ui.DiscoverScope.ALL &&
+            !sourceSettings.showOnline
+        ) {
+            searchMvLoadedKeyword = keyword
+            searchMvSources = emptyList()
+            _state.update {
+                it.copy(
+                    searchMvResults = emptyList(),
+                    searchMvLoading = false,
+                    searchMvMessage = "在线音乐已在设置中隐藏，" +
+                        "MV 页签共 0 条；切「在线音乐」范围看 MV",
+                )
+            }
+            return
+        }
+        val selected = _state.value.selectedSources
+        val capable = pluginManager.mvPlugins()
+            .filter { it.manifest.name in selected } +
+            pluginManager.searchPlugins().filter {
+                it.manifest.name in selected &&
+                    com.musicfusion.app.plugin
+                        .isMvMusicPlatform(it.manifest.name)
+            }
+        val order = sectionOrdered(
+            com.musicfusion.app.settings.DiscoverSection.MV,
+            capable)
+        val plugins = capable.distinctBy { it.manifest.id }
+            .sortedBy { order.indexOf(it.manifest.name) }
+        if (plugins.isEmpty()) {
+            searchMvLoadedKeyword = keyword
+            searchMvSources = emptyList()
+            _state.update {
+                it.copy(
+                    searchMvResults = emptyList(),
+                    searchMvLoading = false,
+                    searchMvMessage = "已勾选插件均未声明 MV/video " +
+                        "搜索类型、也无 MV 取链能力，MV 页签共 " +
+                        "0 条（不拿单曲充数）",
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(searchMvLoading = true, searchMvMessage = null,
+                searchMvResults = emptyList())
+        }
+        searchMvSources = emptyList()
+        searchMvJob = viewModelScope.launch {
+            val accumulated = mutableListOf<Pair<LoadedPlugin,
+                com.musicfusion.app.plugin.MvCandidate>>()
+            var remaining = plugins.size
+            var failed = 0
+            fun publish() {
+                val seen = HashSet<String>()
+                val deduped = accumulated.filter { (plugin, mv) ->
+                    seen.add(plugin.manifest.id + "|" +
+                        mv.platformMvId.ifBlank {
+                            normalize(mv.title)
+                        })
+                }
+                searchMvSources = deduped
+                val done = remaining == 0
+                if (done) searchMvLoadedKeyword = keyword
+                _state.update { state ->
+                    // 换词/清搜索后迟到结果不回填
+                    if (state.keyword.trim() != keyword) state
+                    else state.copy(
+                        searchMvLoading = !done,
+                        searchMvResults = deduped.mapIndexed {
+                            i, (p, mv) -> mvCardUi(i, p, mv)
+                        },
+                        searchMvMessage = if (!done) null
+                        else when {
+                            deduped.isEmpty() ->
+                                "${plugins.size} 个 MV 能力插件" +
+                                    "均未搜到「$keyword」MV" +
+                                    if (failed > 0)
+                                        "（$failed 个失败/超时）"
+                                    else ""
+                            failed > 0 ->
+                                "有 $failed 个 MV 来源搜索" +
+                                    "失败/超时，结果可能不全"
+                            else -> null
+                        },
+                    )
+                }
+            }
+            val gate = Semaphore(4)
+            coroutineScope {
+                plugins.forEach { plugin ->
+                    launch {
+                        gate.withPermit {
+                            val synthetic = PluginTrack(
+                                platformSongId = "",
+                                title = keyword,
+                                artists = emptyList(),
+                            )
+                            val found = withTimeoutOrNull(15_000) {
+                                runCatching {
+                                    plugin.mvSearch(
+                                        synthetic, keyword)
+                                }.getOrNull()
+                            }
+                            if (found == null) failed++
+                            accumulated += found.orEmpty()
+                                .take(20).map { plugin to it }
+                            remaining--
+                            publish()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** fix248 MV 页签队列源（与卡片同序，点卡入 MV 队列）。 */
+    fun searchMvQueueSources(): List<Pair<LoadedPlugin,
+        com.musicfusion.app.plugin.MvCandidate>> = searchMvSources
+
+    /**
+     * fix248 MV 页签卡取链（与 MV 推荐卡同口径）：本插件
+     * mvUrl 失败再跨 MV 插件按标题搜候选逐个取链。
+     */
+    suspend fun resolveSearchMv(
+        index: Int,
+    ): Triple<LoadedPlugin, com.musicfusion.app.plugin.MvCandidate,
+        com.musicfusion.app.plugin.MvUrlResult>? {
+        val card = _state.value.searchMvResults.getOrNull(index)
+        val direct = searchMvSources.getOrNull(index)
+            ?.takeIf { card == null || it.second.title == card.title }
+        if (direct != null) {
+            val result = withTimeoutOrNull(30_000) {
+                runCatching {
+                    direct.first.mvUrl(direct.second)
+                }.getOrNull()
+            }
+            if (result != null)
+                return Triple(direct.first, direct.second, result)
+        }
+        val title = card?.title ?: direct?.second?.title
+            ?: return null
+        val synthetic = PluginTrack(
+            platformSongId = "", title = title,
+            artists = listOfNotNull(card?.artistText
+                ?.takeIf { it.isNotBlank() }),
+            coverUrl = card?.coverUrl,
+        )
+        for (plugin in pluginManager.mvPlugins()) {
+            if (plugin == direct?.first) continue
+            val found = withTimeoutOrNull(20_000) {
+                runCatching { plugin.mvSearch(synthetic, title) }
+                    .getOrNull()
+            }.orEmpty()
+            for (candidate in found.take(3)) {
+                val result = withTimeoutOrNull(30_000) {
+                    runCatching { plugin.mvUrl(candidate) }
+                        .getOrNull()
+                }
+                if (result != null)
+                    return Triple(plugin, candidate, result)
+            }
+        }
+        return null
+    }
+
+    /** fix248 歌单页签卡点开（复用推荐歌单详情链路）。 */
+    fun onOpenSearchPlaylist(sourceIndex: Int) =
+        onOpenPlaylist(sourceIndex)
+
+    /**
+     * fix248 专辑卡点开进曲目列表：在线向来源插件按
+     * 「专辑 作者」再搜并只留同专辑曲目（宿主无 album
+     * 类型搜索/专辑详情通道，不冒充专辑全量，详情明示）；
+     * 本地/NAS 用本次结果同专辑曲目。
+     */
+    fun onOpenSearchAlbum(
+        card: com.musicfusion.app.ui.SearchAlbumCardUi,
+    ) {
+        val plugin = card.pluginName?.let { name ->
+            pluginManager.searchPlugins()
+                .firstOrNull { it.manifest.name == name }
+        }
+        if (plugin == null) {
+            openLocalSearchDetail(
+                title = card.album, coverUrl = card.coverUrl,
+                sourceLabel = card.sourceLabel,
+                description = "专辑 · ${card.artistText}",
+            ) { track ->
+                normalize(track.album.orEmpty()) ==
+                    normalize(card.album) &&
+                    track.sources.any {
+                        it.label == card.sourceLabel
+                    }
+            }
+            return
+        }
+        openOnlineDetail(
+            title = card.album, coverUrl = card.coverUrl,
+            sourceLabel = plugin.manifest.name,
+            description = "专辑 · ${card.artistText}（按专辑名" +
+                "向该插件搜索的同专辑曲目，插件未开放专辑" +
+                "详情通道，可能不全）",
+            plugin = plugin,
+        ) { page ->
+            if (page > 1) {
+                com.musicfusion.app.plugin.PluginPage(
+                    emptyList(), page, isEnd = true)
+            } else {
+                val found = plugin.search(
+                    (card.album + " " + card.artistText).trim(), 1)
+                val sameAlbum = found.tracks.filter {
+                    normalize(it.album.orEmpty()) ==
+                        normalize(card.album)
+                }
+                com.musicfusion.app.plugin.PluginPage(
+                    sameAlbum, page, isEnd = true)
+            }
+        }
+    }
+
+    /**
+     * fix248 作者卡点开进其单曲列表：在线向来源插件按
+     * 作者名再搜并只留该作者曲目；本地/NAS 用本次结果。
+     * 作者专辑切回搜索页「专辑」页签看（明示文案已说明）。
+     */
+    fun onOpenSearchArtist(
+        card: com.musicfusion.app.ui.SearchArtistCardUi,
+    ) {
+        val plugin = card.pluginName?.let { name ->
+            pluginManager.searchPlugins()
+                .firstOrNull { it.manifest.name == name }
+        }
+        if (plugin == null) {
+            openLocalSearchDetail(
+                title = card.artist, coverUrl = card.coverUrl,
+                sourceLabel = card.sourceLabel,
+                description = "作者单曲",
+            ) { track ->
+                track.artists.any {
+                    normalize(it) == normalize(card.artist)
+                } && track.sources.any {
+                    it.label == card.sourceLabel
+                }
+            }
+            return
+        }
+        openOnlineDetail(
+            title = card.artist, coverUrl = card.coverUrl,
+            sourceLabel = plugin.manifest.name,
+            description = "作者单曲（按作者名向该插件搜索，" +
+                "插件未开放作者详情通道；专辑回搜索页" +
+                "「专辑」页签看）",
+            plugin = plugin,
+        ) { page ->
+            val found = plugin.search(card.artist, page)
+            val own = found.tracks.filter { track ->
+                track.artists.any {
+                    normalize(it).contains(
+                        normalize(card.artist)) ||
+                        normalize(card.artist).contains(
+                            normalize(it))
+                }
+            }
+            com.musicfusion.app.plugin.PluginPage(
+                own, page, isEnd = !found.hasMore)
+        }
+    }
+
+    /** fix248 本地/NAS 专辑/作者详情：本次结果过滤组装。 */
+    private fun openLocalSearchDetail(
+        title: String,
+        coverUrl: String?,
+        sourceLabel: String,
+        description: String,
+        filter: (MergedTrackUi) -> Boolean,
+    ) {
+        detailGeneration++
+        detailLoader = null
+        detailPlugin = null
+        val tracks = _state.value.results.filter(filter)
+        _state.update {
+            it.copy(
+                detail = com.musicfusion.app.ui.CollectionDetailUi(
+                    title = title, coverUrl = coverUrl,
+                    sourceLabel = sourceLabel,
+                    description = description,
+                    tracks = tracks, loading = false,
+                    message = if (tracks.isEmpty())
+                        "本次结果中暂无曲目" else null,
+                ),
+            )
+        }
+    }
 
     /** 设置页来源勾选同步：隐藏当前范围时自动回落到首个可见范围。 */
     fun onSourceSettingsChange(
@@ -1918,7 +2260,13 @@ class DiscoverViewModel(
         }
     }
 
-    fun onSearch() {
+    fun onSearch() = onSearchInternal(preserveTab = false)
+
+    /**
+     * fix248 preserveTab：切范围胶囊重搜保留当前页签；
+     * 新关键词搜索回单曲页签。
+     */
+    private fun onSearchInternal(preserveTab: Boolean) {
         // 搜索范围：全部 = 本地音乐 + NAS 曲库（已连接时）+ 在线音乐；
         // 本地/NAS 只查本地库（NAS 曲目同步后 sources kind=nas_file），
         // 在线只查勾选插件。无插件时本地/NAS 范围仍可搜。
@@ -1946,10 +2294,20 @@ class DiscoverViewModel(
             plugins.isEmpty()
         ) {
             val linkOnly = _state.value.linkOnlySourceNames
+            searchMvJob?.cancel(); searchMvJob = null
+            searchMvSources = emptyList()
+            searchMvLoadedKeyword = ""
             _state.update {
                 it.copy(
                     searching = false, results = emptyList(), hasSearched = true,
                     searchPageOpen = true, searchHasMore = false,
+                    searchTab = if (preserveTab) it.searchTab
+                        else com.musicfusion.app.ui
+                            .SearchResultTab.TRACKS,
+                    searchSession = it.searchSession + 1,
+                    searchMvResults = emptyList(),
+                    searchMvLoading = false, searchMvMessage = null,
+                    searchDeclaredTypeCounts = emptyMap(),
                     searchMessage = when {
                         searchable.isNotEmpty() ->
                             "在线音乐都被取消勾选了，请至少勾选一个"
@@ -1965,13 +2323,34 @@ class DiscoverViewModel(
             }
             return
         }
+        // fix248 新搜索清 MV 页签旧结果并统计插件声明的
+        // supportedSearchType（专辑/作者/歌单明示能力边界）
+        searchMvJob?.cancel(); searchMvJob = null
+        searchMvSources = emptyList()
+        searchMvLoadedKeyword = ""
+        val declaredTypeCounts = plugins
+            .flatMap { it.manifest.supportedSearchTypes }
+            .groupingBy { it }.eachCount()
         _state.update {
             it.copy(
                 searching = true, searchMessage = null, hasSearched = true,
                 searchPageOpen = true, searchHasMore = false,
                 searchPluginFilter = null,
+                searchTab = if (preserveTab) it.searchTab
+                    else com.musicfusion.app.ui
+                        .SearchResultTab.TRACKS,
+                searchSession = it.searchSession + 1,
+                searchMvResults = emptyList(),
+                searchMvLoading = false, searchMvMessage = null,
+                searchDeclaredTypeCounts = declaredTypeCounts,
             )
         }
+        // fix248 切范围保留 MV 页签时按新范围重搜 MV
+        if (preserveTab && _state.value.searchTab ==
+            com.musicfusion.app.ui.SearchResultTab.MV &&
+            (scope == com.musicfusion.app.ui.DiscoverScope.ALL ||
+                scope == com.musicfusion.app.ui.DiscoverScope.ONLINE)
+        ) loadSearchMvs(keyword)
         // fix106 搜索同样抢占后台聚合
         onlineJob?.cancel(); onlineJob = null; onlineKey = null
         searchKeyword = keyword

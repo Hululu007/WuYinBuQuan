@@ -121,6 +121,7 @@ import com.musicfusion.app.settings.QualityLogic
 import com.musicfusion.app.settings.ProgressDynamic
 import com.musicfusion.app.settings.CoverFx
 import com.musicfusion.app.settings.CoverStyle
+import com.musicfusion.app.settings.TurntableGeometry
 import com.musicfusion.app.settings.LyricEffect
 import com.musicfusion.app.player.VisualizerEffect
 import com.musicfusion.app.settings.PlayerAppearanceSettings
@@ -1349,11 +1350,14 @@ private fun PlayerVisualizerOverlay(
 }
 
 /**
- * fix246 封面样式+特效（原位呈现）：样式 圆形/黑胶/唱片机/
- * 方图（全屏背景/纯歌词在宿主层处理，无封面本体）；特效
- * 无/光晕/水波/频谱条/粒子/音响振动画在封面外围，复用
- * VisualizerFrameSource 帧数据，无帧呼吸兜底不崩。
- * 原黑胶旋转保留不变（黑圆+中心封面旋转）；长针只在唱片机款。
+ * fix246 封面样式+特效（原位呈现）；fix248 只增不减：样式
+ * 黑胶旋转/唱片机/CD光盘/磁带/全屏背景/圆形/方形/纯歌词
+ * （全屏背景/纯歌词在宿主层处理，无封面本体、不绘特效但
+ * 保留特效选择）；特效音响振动/无/光晕/水波粼粼/频谱条/
+ * 粒子/海浪翻滚叠在封面外围，复用 VisualizerFrameSource
+ * 帧数据，无帧呼吸兜底不崩。样式决定形状、特效叠外围，
+ * 两维独立不冲突。原黑胶旋转保留不变（黑圆+中心封面
+ * 旋转）；长针只在唱片机款，针尖落盘面纹路区。
  */
 @Composable
 private fun CoverStyleView(
@@ -1436,7 +1440,7 @@ private fun CoverStyleView(
             CoverFx.NONE -> Unit
             CoverFx.GLOW -> {
                 // fix246 光晕加浓：多层径向光晕+封面缩小，
-                // 主色突出，与方图明显区别
+                // 主色突出，与方形明显区别
                 Box(
                     Modifier.size(size).background(
                         Brush.radialGradient(
@@ -1561,6 +1565,9 @@ private fun CoverStyleView(
                     }
                 }
             }
+            // 海浪翻滚画在本体下缘前景（见本体后 WaveFxOverlay），
+            // 外围层不重复绘制
+            CoverFx.WAVE -> Unit
         }
         // ---- 封面本体 ----
         when (style) {
@@ -1613,7 +1620,262 @@ private fun CoverStyleView(
                 state = state, tokens = tokens, size = bodySize,
                 onOpenCoverSearch = onOpenCoverSearch,
             )
+            CoverStyle.CD -> CdCover(
+                state = state, tokens = tokens, size = bodySize,
+                spin = spin,
+                pulseScale = if (fx == CoverFx.SPEAKER)
+                    1f + level * 0.08f else 1f,
+                onOpenCoverSearch = onOpenCoverSearch,
+            )
+            CoverStyle.CASSETTE -> CassetteCover(
+                state = state, tokens = tokens, size = bodySize,
+                spin = spin,
+                pulseScale = if (fx == CoverFx.SPEAKER)
+                    1f + level * 0.08f else 1f,
+                onOpenCoverSearch = onOpenCoverSearch,
+            )
             CoverStyle.FULLSCREEN, CoverStyle.LYRICS_ONLY -> Unit
+        }
+        // fix248 海浪翻滚：三层波浪在封面下缘翻滚（前景半透明，
+        // 不遮中心）；纯歌词/全屏背景已在入口返回不绘
+        if (fx == CoverFx.WAVE) {
+            WaveFxOverlay(
+                size = size, color = glowColor, baseColor = glowBase,
+                breath = breath, level = level,
+                isPlaying = state.isPlaying,
+            )
+        }
+    }
+}
+
+/**
+ * fix248 CD光盘样式：银色盘面+彩虹扫掠反光随盘转动，
+ * 中心封面作盘面印刷标签，透明内圈+中心孔。
+ */
+@Composable
+private fun CdCover(
+    state: PlayerUiState,
+    tokens: MusicFusionTokens,
+    size: Dp,
+    spin: Float,
+    pulseScale: Float,
+    onOpenCoverSearch: () -> Unit,
+) {
+    Box(
+        Modifier.size(size * 0.94f)
+            .graphicsLayer {
+                rotationZ = spin
+                scaleX = pulseScale; scaleY = pulseScale
+            }
+            .background(
+                Brush.sweepGradient(
+                    listOf(
+                        Color(0xFFE8ECF2), Color(0xFFF6C6E3),
+                        Color(0xFFB8E6F5), Color(0xFFF9E7A8),
+                        Color(0xFFC9F2D8), Color(0xFFE8ECF2),
+                        Color(0xFFD9C8F5), Color(0xFFE8ECF2),
+                    ),
+                ),
+                CircleShape,
+            )
+            .border(1.dp, tokens.outline, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(size * 0.94f)) {
+            // 盘面同心刻纹+一道高光弧（随盘转动显反光流动）
+            var r = this.size.minDimension * 0.24f
+            while (r < this.size.minDimension * 0.49f) {
+                drawCircle(
+                    Color.White.copy(alpha = 0.35f),
+                    radius = r, center = center,
+                    style = Stroke(width = 1.2f),
+                )
+                r += this.size.minDimension * 0.04f
+            }
+            drawArc(
+                Color.White.copy(alpha = 0.55f),
+                startAngle = -40f, sweepAngle = 70f,
+                useCenter = false,
+                topLeft = Offset(
+                    center.x - this.size.minDimension * 0.44f,
+                    center.y - this.size.minDimension * 0.44f),
+                size = androidx.compose.ui.geometry.Size(
+                    this.size.minDimension * 0.88f,
+                    this.size.minDimension * 0.88f),
+                style = Stroke(width = 6f),
+            )
+        }
+        CoverImage(
+            state.coverSource, state.title, size * 0.44f,
+            modifier = Modifier.size(size * 0.44f).clip(CircleShape),
+            corner = size * 0.22f,
+            onPlaceholderClick = onOpenCoverSearch,
+        )
+        // 透明内圈+中心孔
+        Box(
+            Modifier.size(size * 0.16f)
+                .background(
+                    Color.White.copy(alpha = 0.45f), CircleShape)
+                .border(1.dp, tokens.outline, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(size * 0.07f)
+                    .background(tokens.card, CircleShape)
+                    .border(1.dp, tokens.outline, CircleShape),
+            )
+        }
+    }
+}
+
+/**
+ * fix248 磁带样式：横式带盒，上部封面作标签，下部窗口
+ * 双轮（供带/收带轮）同向转动，轮间磁带线相连。
+ */
+@Composable
+private fun CassetteCover(
+    state: PlayerUiState,
+    tokens: MusicFusionTokens,
+    size: Dp,
+    spin: Float,
+    pulseScale: Float,
+    onOpenCoverSearch: () -> Unit,
+) {
+    Box(
+        Modifier.size(width = size, height = size * 0.66f)
+            .graphicsLayer {
+                scaleX = pulseScale; scaleY = pulseScale
+            }
+            .background(Color(0xFF1B1D24), RoundedCornerShape(14.dp))
+            .border(1.dp, tokens.outline, RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        // 标签区封面（铺满标签框裁切）
+        Box(
+            Modifier.align(Alignment.TopCenter)
+                .padding(top = size * 0.05f)
+                .size(width = size * 0.90f, height = size * 0.30f)
+                .clip(RoundedCornerShape(8.dp)),
+        ) {
+            CoverImage(
+                state.coverSource, state.title, size * 0.90f,
+                corner = 8.dp,
+                onPlaceholderClick = onOpenCoverSearch,
+                fillParent = true,
+            )
+        }
+        // 双轮窗口：两轮辐条随播放转动（暂停 spin 归零静止，
+        // 与黑胶旋转同口径），磁带线连接两轮下缘
+        Canvas(
+            Modifier.align(Alignment.BottomCenter)
+                .padding(bottom = size * 0.04f)
+                .size(width = size * 0.90f, height = size * 0.26f),
+        ) {
+            val reelR = this.size.height * 0.42f
+            val left = Offset(this.size.width * 0.26f, center.y)
+            val right = Offset(this.size.width * 0.74f, center.y)
+            // 窗口底+磁带包（左右带量不同）
+            drawRoundRect(
+                Color.Black.copy(alpha = 0.45f),
+                topLeft = Offset(0f, 0f), size = this.size,
+                cornerRadius = androidx.compose.ui.geometry
+                    .CornerRadius(12f, 12f),
+            )
+            drawCircle(
+                Color(0xFF3A2E22), reelR * 1.25f, left)
+            drawCircle(
+                Color(0xFF3A2E22), reelR * 0.95f, right)
+            drawLine(
+                Color(0xFF3A2E22),
+                Offset(left.x, left.y + reelR * 1.1f),
+                Offset(right.x, right.y + reelR * 0.85f),
+                strokeWidth = 5f,
+            )
+            for (reel in listOf(left, right)) {
+                drawCircle(Color(0xFFF2F3F7), reelR, reel)
+                // 六辐条随 spin 转动
+                for (i in 0 until 6) {
+                    val angle = (spin + i * 60f) * 3.14159f / 180f
+                    drawLine(
+                        Color(0xFF1B1D24),
+                        Offset(
+                            reel.x + kotlin.math.cos(angle) *
+                                reelR * 0.30f,
+                            reel.y + kotlin.math.sin(angle) *
+                                reelR * 0.30f),
+                        Offset(
+                            reel.x + kotlin.math.cos(angle) *
+                                reelR * 0.92f,
+                            reel.y + kotlin.math.sin(angle) *
+                                reelR * 0.92f),
+                        strokeWidth = reelR * 0.28f,
+                        cap = androidx.compose.ui.graphics
+                            .StrokeCap.Round,
+                    )
+                }
+                drawCircle(Color(0xFF1B1D24), reelR * 0.22f, reel)
+            }
+        }
+        // 四角螺丝
+        Canvas(Modifier.size(width = size, height = size * 0.66f)) {
+            for ((fx, fy) in listOf(
+                0.04f to 0.08f, 0.96f to 0.08f,
+                0.04f to 0.92f, 0.96f to 0.92f)) {
+                drawCircle(
+                    tokens.onSurfaceMuted,
+                    radius = 3.5f,
+                    center = Offset(
+                        this.size.width * fx, this.size.height * fy),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * fix248 海浪翻滚特效：三层正弦波浪在封面下缘滚动，
+ * 相位随呼吸推进、振幅随电平（播放更汹涌），浪尖白沫线。
+ */
+@Composable
+private fun WaveFxOverlay(
+    size: Dp,
+    color: Color,
+    baseColor: Color,
+    breath: Float,
+    level: Float,
+    isPlaying: Boolean,
+) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val ampBase = h * (0.025f + level * 0.045f) *
+            (if (isPlaying) 1f else 0.5f)
+        val layers = listOf(
+            Triple(0.80f, baseColor.copy(alpha = 0.45f), 0f),
+            Triple(0.86f, color.copy(alpha = 0.55f), 2.1f),
+            Triple(0.92f, color.copy(alpha = 0.75f), 4.2f),
+        )
+        for ((baseY, layerColor, phaseOff) in layers) {
+            val path = androidx.compose.ui.graphics.Path()
+            val foam = androidx.compose.ui.graphics.Path()
+            val steps = 48
+            for (i in 0..steps) {
+                val x = w * i / steps
+                val y = h * baseY + kotlin.math.sin(
+                    i.toFloat() / steps * 6.28318f * 2f +
+                        breath * 6.28318f + phaseOff) * ampBase
+                if (i == 0) {
+                    path.moveTo(x, y); foam.moveTo(x, y)
+                } else {
+                    path.lineTo(x, y); foam.lineTo(x, y)
+                }
+            }
+            path.lineTo(w, h); path.lineTo(0f, h); path.close()
+            drawPath(path, layerColor)
+            drawPath(
+                foam, Color.White.copy(alpha = 0.65f),
+                style = Stroke(width = 2.5f),
+            )
         }
     }
 }
@@ -1721,23 +1983,23 @@ private fun TurntableCover(
         // 长针（只唱片机款）：右上支点，停靠位→摆下→落针；
         // 暂停抬起回摆
         Canvas(Modifier.size(size)) {
+            // fix248 几何统一走 TurntableGeometry（可单测）：
+            // 播放落针针尖距盘心约 0.296，落在盘面纹路区
+            // （标签半径 0.20 < 0.296 < 盘面半径 0.43），
+            // 不再落在中心标签上
             val pivot = Offset(
-                this.size.width * 0.86f, this.size.height * 0.14f)
-            // 停靠角（针尖在唱片外右上）→播放角（针尖落唱片纹路区）
-            val parkedAngle = -0.35f
-            val playingAngle = 0.62f
+                this.size.width * TurntableGeometry.PIVOT_X,
+                this.size.height * TurntableGeometry.PIVOT_Y)
             val liftBack = armLift * 0.22f
-            val angle = parkedAngle +
-                (playingAngle - parkedAngle) * armSwing - liftBack
-            val armLen = this.size.minDimension * 0.62f
+            val angle = TurntableGeometry.PARKED_ANGLE +
+                (TurntableGeometry.PLAYING_ANGLE -
+                    TurntableGeometry.PARKED_ANGLE) * armSwing -
+                liftBack
             // 落针前针尖略抬（缩短投影+淡），落下后实落
             val lift = (1f - needleDrop) * 0.06f + armLift * 0.05f
+            val (tipFx, tipFy) = TurntableGeometry.tip(angle, lift)
             val tip = Offset(
-                pivot.x - kotlin.math.cos(angle) * armLen *
-                    (1f - lift),
-                pivot.y + kotlin.math.sin(angle) * armLen *
-                    (1f - lift),
-            )
+                this.size.width * tipFx, this.size.height * tipFy)
             // 针影（抬起时偏移显高）
             drawLine(
                 Color.Black.copy(alpha = 0.25f),
@@ -2392,7 +2654,7 @@ private fun CustomizePanel(
             ) {
                 OutlinedButton(
                     onClick = {
-                        // 恢复本面板全部默认：动态背景关/方图+无特效/
+                        // 恢复本面板全部默认：动态背景关/方形+无特效/
                         // 逐字扫光/可视化开频谱柱/简洁细线/静止/圆点
                         if (dynamicOn) onDynamicBackgroundChange(false)
                         onCoverStyleChange(CoverStyle.SQUARE)
@@ -2525,13 +2787,81 @@ private fun CoverStylePreview(tokens: MusicFusionTokens, style: CoverStyle) {
                         center, style = Stroke(width = 1.5f))
                 }
                 drawCircle(tokens.primary, w * 0.13f, center)
-                val pivot = Offset(w * 0.86f, h * 0.14f)
-                val tip = Offset(w * 0.58f, h * 0.42f)
+                // fix248 预览针尖同本体几何：落盘面纹路区
+                val pivot = Offset(
+                    w * TurntableGeometry.PIVOT_X,
+                    h * TurntableGeometry.PIVOT_Y)
+                val (tipFx, tipFy) = TurntableGeometry.tip(
+                    TurntableGeometry.PLAYING_ANGLE)
+                val tip = Offset(w * tipFx, h * tipFy)
                 drawLine(tokens.onSurface, pivot, tip,
                     strokeWidth = 3.5f,
                     cap = androidx.compose.ui.graphics.StrokeCap.Round)
                 drawCircle(tokens.primary, 4f, tip)
                 drawCircle(tokens.onSurfaceMuted, 6f, pivot)
+            }
+            CoverStyle.CD -> {
+                // 银盘+彩虹反光+中心标签+孔（预览同本体口径）
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        listOf(
+                            Color(0xFFE8ECF2), Color(0xFFF6C6E3),
+                            Color(0xFFB8E6F5), Color(0xFFF9E7A8),
+                            Color(0xFFC9F2D8), Color(0xFFE8ECF2),
+                        ),
+                    ),
+                    radius = w * 0.42f, center = center,
+                )
+                drawCircle(tokens.outline, w * 0.42f, center,
+                    style = Stroke(width = 2f))
+                drawCircle(tokens.primary, w * 0.17f, center)
+                drawCircle(Color.White.copy(alpha = 0.6f),
+                    w * 0.08f, center)
+                drawCircle(tokens.card, w * 0.04f, center)
+            }
+            CoverStyle.CASSETTE -> {
+                // 横式带盒+标签+双轮（预览同本体口径）
+                drawRoundRect(
+                    color = Color(0xFF1B1D24),
+                    topLeft = Offset(w * 0.03f, h * 0.20f),
+                    size = androidx.compose.ui.geometry.Size(
+                        w * 0.94f, h * 0.60f),
+                    cornerRadius = androidx.compose.ui.geometry
+                        .CornerRadius(8f, 8f),
+                )
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        listOf(tokens.primary, tokens.secondary)),
+                    topLeft = Offset(w * 0.10f, h * 0.26f),
+                    size = androidx.compose.ui.geometry.Size(
+                        w * 0.80f, h * 0.22f),
+                    cornerRadius = androidx.compose.ui.geometry
+                        .CornerRadius(6f, 6f),
+                )
+                for (cx in listOf(0.30f, 0.70f)) {
+                    val reel = Offset(w * cx, h * 0.64f)
+                    drawCircle(Color(0xFFF2F3F7), w * 0.11f, reel)
+                    for (i in 0 until 6) {
+                        val angle = i * 3.14159f / 3f
+                        drawLine(
+                            Color(0xFF1B1D24),
+                            Offset(
+                                reel.x + kotlin.math.cos(angle) *
+                                    w * 0.035f,
+                                reel.y + kotlin.math.sin(angle) *
+                                    w * 0.035f),
+                            Offset(
+                                reel.x + kotlin.math.cos(angle) *
+                                    w * 0.095f,
+                                reel.y + kotlin.math.sin(angle) *
+                                    w * 0.095f),
+                            strokeWidth = 3.5f,
+                            cap = androidx.compose.ui.graphics
+                                .StrokeCap.Round,
+                        )
+                    }
+                    drawCircle(Color(0xFF1B1D24), w * 0.03f, reel)
+                }
             }
             CoverStyle.SQUARE -> drawRoundRect(
                 brush = Brush.linearGradient(
@@ -2668,6 +2998,35 @@ private fun CoverFxPreview(tokens: MusicFusionTokens, fx: CoverFx) {
                     )
                 }
                 body()
+            }
+            CoverFx.WAVE -> {
+                body()
+                // 三层波浪压下缘+白沫线（预览同本体口径）
+                for ((baseY, alpha, phaseOff) in listOf(
+                    Triple(0.74f, 0.45f, 0f),
+                    Triple(0.82f, 0.60f, 2.1f),
+                    Triple(0.90f, 0.80f, 4.2f))) {
+                    val path = androidx.compose.ui.graphics.Path()
+                    val foam = androidx.compose.ui.graphics.Path()
+                    for (i in 0..32) {
+                        val x = w * i / 32f
+                        val y = h * baseY + kotlin.math.sin(
+                            i / 32f * 6.28318f * 2f + phaseOff) *
+                            h * 0.035f
+                        if (i == 0) {
+                            path.moveTo(x, y); foam.moveTo(x, y)
+                        } else {
+                            path.lineTo(x, y); foam.lineTo(x, y)
+                        }
+                    }
+                    path.lineTo(w, h); path.lineTo(0f, h)
+                    path.close()
+                    drawPath(
+                        path, tokens.primary.copy(alpha = alpha))
+                    drawPath(
+                        foam, Color.White.copy(alpha = 0.65f),
+                        style = Stroke(width = 2f))
+                }
             }
         }
     }

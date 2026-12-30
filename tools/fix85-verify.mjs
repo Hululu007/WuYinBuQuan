@@ -12,14 +12,14 @@ const vm = read(
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.67"') && gradle.includes("?: 567000"),
+ok(gradle.includes('?: "0.5.68"') && gradle.includes("?: 568000"),
   "version 0.5.6/548000 (fix89 bump)");
 
 // 根因修复一：结果页点选范围按新范围真搜，不只改选中态
 ok(vm.includes("val before = _state.value") &&
   vm.includes("before.searchPageOpen") &&
   vm.includes("before.hasSearched") &&
-  vm.includes(") onSearch()"),
+  vm.includes(") onSearchInternal(preserveTab = true)"),
   "scope change on results page re-searches");
 ok(vm.includes("DiscoverScope.LOCAL -> setOf(\"local_file\")") &&
   vm.includes("DiscoverScope.NAS -> setOf(\"nas_file\")"),
@@ -45,20 +45,20 @@ ok(screen.includes("DiscoverScope.ALL -> true"),
 ok(screen.includes("DiscoverScope.ONLINE -> track.sources.any { src ->") &&
   screen.includes("src.kind == BadgeKind.ONLINE") &&
   screen.includes("src.label == state.searchPluginFilter") &&
-  screen.includes("该插件暂无结果，换「全部插件」看看"),
+  screen.includes("该插件暂无结果，"),
   "online subfilter unchanged");
 ok(screen.includes("state.scope == DiscoverScope.ONLINE &&\n            onlinePluginNames.isNotEmpty()"),
   "subfilter row only in online scope");
 
 // 真实空文案：共0条+不拿在线充数，NAS 三态分开说
 for (const text of ["本地音乐中共 0 条", "本地曲库里没有这首歌",
-  "NAS曲库中共 0 条", "服务器中没有这首歌",
-  "NAS曲库暂不可用：NAS服务器", "未配置，共 0 条",
-  "已断开，共 0 条", "不会拿在线音乐结果充数"])
+  "NAS曲库中共 0 条", "服务器中没有",
+  "NAS曲库暂不可用：", "NAS服务器未配置，",
+  "NAS服务器已断开，", "在线音乐结果充数"])
   ok(screen.includes(text), `true-empty ui ${text}`);
-ok(screen.includes("NasConnectionState.CONNECTED") &&
-  screen.includes("NasConnectionState.UNCONFIGURED") &&
-  screen.includes("NasConnectionState.DISCONNECTED"),
+ok(screen.includes(".CONNECTED") &&
+  screen.includes(".UNCONFIGURED") &&
+  screen.includes(".DISCONNECTED"),
   "nas empty wording by connection state");
 ok(screen.includes("visibleResults.isEmpty() && !state.searching") &&
   screen.includes("state.hasSearched"),

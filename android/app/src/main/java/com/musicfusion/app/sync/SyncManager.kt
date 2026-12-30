@@ -532,7 +532,11 @@ class SyncManager(
 
     /** 移除 NAS 下载本地记录（服务端无取消/删除接口，不删 NAS 文件）。 */
     suspend fun removeNasDownloadRecord(row: DownloadTaskRow) {
-        database.downloadTasks().delete(row.id)
+        // fix248 进「已删除」类保留记录，不删 NAS 文件
+        database.downloadTasks().update(row.copy(
+            status = "deleted",
+            updatedAt = Instant.now().toString(),
+        ))
     }
 
     /** NAS 下载任务提交（未连接返回 null，UI 侧 NAS 入口已置灰）。 */
@@ -618,7 +622,8 @@ class SyncManager(
                 .filter { it.kind == "nas_file" }
                 .map { it.recordingId }.distinct().size,
             downloadRecords =
-                database.downloadTasks().listAll().size,
+                database.downloadTasks().listAll()
+                .count { it.status != "deleted" },
         )
     }
 
@@ -663,11 +668,13 @@ class SyncManager(
         allDownloadRows.filter { it.id.startsWith("sync:sync:") }
             .forEach { database.downloadTasks().delete(it.id) }
         val downloadRecords = allDownloadRows
-            .filter { !isNasMirror(it) && !it.id.startsWith("sync:") }
+            .filter { !isNasMirror(it) && !it.id.startsWith("sync:") &&
+                it.status != "deleted" }
         val presentRecordIds = downloadRecords.map { it.id }.toSet() +
             allDownloadRows.filter {
                 it.id.startsWith("sync:") &&
-                    !it.id.startsWith("sync:sync:")
+                    !it.id.startsWith("sync:sync:") &&
+                    it.status != "deleted"
             }.map { it.id.removePrefix("sync:") }.toSet()
         val tombstones = loadIdSet(KEY_DOWNLOAD_TOMBSTONES)
         val knownRecordIds = loadIdSet(KEY_DOWNLOAD_KNOWN)
@@ -1022,7 +1029,8 @@ class SyncManager(
         val rowsAfter = database.downloadTasks().listAll()
         saveIdSet(
             KEY_DOWNLOAD_KNOWN,
-            rowsAfter.filter { !isNasMirror(it) }
+            rowsAfter.filter { !isNasMirror(it) &&
+                it.status != "deleted" }
                 .map { it.id.removePrefix("sync:") }
                 .filter { !it.startsWith("sync:") }.toSet(),
         )

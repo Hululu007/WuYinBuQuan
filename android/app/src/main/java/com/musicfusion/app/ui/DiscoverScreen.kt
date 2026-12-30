@@ -99,6 +99,21 @@ enum class DiscoverScope(val label: String) {
     ALL("全部"), LOCAL("本地音乐"), NAS("NAS曲库"), ONLINE("在线音乐"),
 }
 
+/**
+ * fix248 搜索结果五页签。能力边界（已 grep 插件层核实）：
+ * 宿主 LoadedPlugin 只开放 search(music) 与 mvSearch
+ * （内部走 search video/mv），无 album/artist/sheet 类型
+ * 搜索与 getAlbumInfo/getArtistWorks 通道（插件层不在本
+ * 批改动范围）。故专辑/作者由真实单曲结果按来源聚合、
+ * 歌单用已加载推荐歌单标题匹配，界面明示不冒充类型
+ * 搜索全量；MV 为真 mvSearch 聚合。插件声明的
+ * supportedSearchType 计数由 VM 填入明示文案。
+ */
+enum class SearchResultTab(val label: String) {
+    TRACKS("单曲"), ALBUMS("专辑"), ARTISTS("作者"),
+    PLAYLISTS("歌单"), MV("MV"),
+}
+
 data class DiscoverUiState(
     val keyword: String = "",
     /** 搜索范围（默认全部，NAS 未连接时置灰标注）。 */
@@ -138,6 +153,21 @@ data class DiscoverUiState(
     val searchLoadingMore: Boolean = false,
     /** 搜索结果在线插件子分类过滤（null = 全部插件，仅在线音乐范围显示）。 */
     val searchPluginFilter: String? = null,
+    /** fix248 搜索结果当前页签（VM 持有，切 MV 页签懒加载）。 */
+    val searchTab: SearchResultTab = SearchResultTab.TRACKS,
+    /** fix248 每次发起搜索递增，页签本地态随新搜索回单曲。 */
+    val searchSession: Int = 0,
+    /** fix248 MV 页签真 mvSearch 聚合结果（点卡进 MV 详情）。 */
+    val searchMvResults: List<MvCardUi> = emptyList(),
+    val searchMvLoading: Boolean = false,
+    /** fix248 MV 页签能力/空结果明示，null = 无提示。 */
+    val searchMvMessage: String? = null,
+    /**
+     * fix248 本次搜索插件声明的 supportedSearchType 计数
+     * （album/artist/sheet/playlist/mv/video 等小写键），
+     * 专辑/作者/歌单页签明示能力边界用，不造假。
+     */
+    val searchDeclaredTypeCounts: Map<String, Int> = emptyMap(),
     /** 全部榜单单独页是否打开（fix41，单平台超过六个时）。 */
     val allChartsOpen: Boolean = false,
     val serverConnected: Boolean = false,
@@ -261,6 +291,190 @@ data class PlaylistCardUi(
     val playCountText: String?,
 )
 
+/** fix248 专辑页签卡：单曲结果按专辑+作者+来源聚合（不跨源合并）。 */
+data class SearchAlbumCardUi(
+    val album: String,
+    val artistText: String,
+    /** 来源印戳名（在线=插件名，本地/NAS=范围名）。 */
+    val sourceLabel: String,
+    /** 在线插件名（点开按专辑名向该插件再搜）；本地/NAS 为 null。 */
+    val pluginName: String?,
+    val coverUrl: String?,
+    /** 本次结果中该专辑已搜到的曲目数（非专辑总曲目数）。 */
+    val foundTrackCount: Int,
+)
+
+/** fix248 作者页签卡：单曲结果按作者+来源聚合（不跨源合并）。 */
+data class SearchArtistCardUi(
+    val artist: String,
+    val sourceLabel: String,
+    val pluginName: String?,
+    val coverUrl: String?,
+    val foundTrackCount: Int,
+    val albumCount: Int,
+)
+
+/**
+ * fix248 五页签纯逻辑（单测覆盖）：专辑/作者聚合、歌单
+ * 标题匹配、能力明示文案。聚合只用真实单曲结果，按来源
+ * 分条不合并，与单曲页签口径一致；无专辑名的曲目不进
+ * 专辑页签、不编造。
+ */
+object SearchTabLogic {
+
+    private fun norm(s: String): String =
+        s.lowercase().replace(Regex("[\\s\\p{Punct}]+"), "")
+
+    /** 专辑聚合：同专辑同作者同来源一条，曲目数多者靠前。 */
+    fun deriveAlbums(
+        tracks: List<MergedTrackUi>,
+    ): List<SearchAlbumCardUi> {
+        data class Acc(
+            val album: String, val artistText: String,
+            val sourceLabel: String, val pluginName: String?,
+            var coverUrl: String?, val titles: MutableSet<String>,
+        )
+        val map = LinkedHashMap<String, Acc>()
+        for (track in tracks) {
+            val album = track.album?.trim().orEmpty()
+            if (album.isEmpty()) continue
+            for (src in track.sources) {
+                val key = norm(album) + "|" +
+                    norm(track.artistText) + "|" + src.label
+                val acc = map.getOrPut(key) {
+                    Acc(
+                        album, track.artistText, src.label,
+                        if (src.kind == BadgeKind.ONLINE) src.label
+                        else null,
+                        track.coverUrl, mutableSetOf(),
+                    )
+                }
+                if (acc.coverUrl.isNullOrBlank())
+                    acc.coverUrl = track.coverUrl
+                acc.titles += norm(track.title)
+            }
+        }
+        return map.values.map {
+            SearchAlbumCardUi(
+                album = it.album, artistText = it.artistText,
+                sourceLabel = it.sourceLabel,
+                pluginName = it.pluginName,
+                coverUrl = it.coverUrl,
+                foundTrackCount = it.titles.size,
+            )
+        }.sortedByDescending { it.foundTrackCount }
+    }
+
+    /** 作者聚合：每位作者每来源一条，曲目数多者靠前。 */
+    fun deriveArtists(
+        tracks: List<MergedTrackUi>,
+    ): List<SearchArtistCardUi> {
+        data class Acc(
+            val artist: String, val sourceLabel: String,
+            val pluginName: String?, var coverUrl: String?,
+            val titles: MutableSet<String>,
+            val albums: MutableSet<String>,
+        )
+        val map = LinkedHashMap<String, Acc>()
+        for (track in tracks) {
+            for (artist in track.artists) {
+                val name = artist.trim()
+                if (name.isEmpty()) continue
+                for (src in track.sources) {
+                    val key = norm(name) + "|" + src.label
+                    val acc = map.getOrPut(key) {
+                        Acc(
+                            name, src.label,
+                            if (src.kind == BadgeKind.ONLINE)
+                                src.label else null,
+                            track.coverUrl, mutableSetOf(),
+                            mutableSetOf(),
+                        )
+                    }
+                    if (acc.coverUrl.isNullOrBlank())
+                        acc.coverUrl = track.coverUrl
+                    acc.titles += norm(track.title)
+                    track.album?.trim()?.takeIf { it.isNotEmpty() }
+                        ?.let { acc.albums += norm(it) }
+                }
+            }
+        }
+        return map.values.map {
+            SearchArtistCardUi(
+                artist = it.artist, sourceLabel = it.sourceLabel,
+                pluginName = it.pluginName,
+                coverUrl = it.coverUrl,
+                foundTrackCount = it.titles.size,
+                albumCount = it.albums.size,
+            )
+        }.sortedByDescending { it.foundTrackCount }
+    }
+
+    /**
+     * 歌单页签：已加载推荐歌单中标题/插件名匹配关键词的
+     * 真实歌单（宿主无 sheet 类型搜索通道，明示见
+     * [capabilityNote]，不冒充全量歌单搜索）。
+     */
+    fun matchPlaylists(
+        playlists: List<PlaylistCardUi>, keyword: String,
+    ): List<PlaylistCardUi> {
+        val kw = norm(keyword)
+        if (kw.isEmpty()) return emptyList()
+        return playlists.filter {
+            norm(it.title).contains(kw) ||
+                norm(it.pluginName).contains(kw)
+        }
+    }
+
+    /** PlaylistCardUi.key 首段为 playlistSources 下标。 */
+    fun playlistSourceIndex(card: PlaylistCardUi): Int =
+        card.key.substringBefore(':').toIntOrNull() ?: -1
+
+    /**
+     * 专辑/作者/歌单页签能力明示：声明了对应搜索类型的
+     * 插件数如实报，但宿主暂未开放该类型搜索通道，结果
+     * 来源如实说明，不拿聚合结果冒充类型搜索全量。
+     */
+    fun capabilityNote(
+        tab: SearchResultTab,
+        declaredTypeCounts: Map<String, Int>,
+        keyword: String,
+    ): String? = when (tab) {
+        SearchResultTab.TRACKS, SearchResultTab.MV -> null
+        SearchResultTab.ALBUMS -> {
+            val declared = declaredTypeCounts["album"] ?: 0
+            "以下专辑由本次单曲搜索结果按来源聚合" +
+                if (declared > 0)
+                    "（$declared 个插件声明了 album 搜索类型，" +
+                        "宿主暂未开放该通道，点开按专辑名向" +
+                        "来源插件再搜曲目）"
+                else "（本次搜索插件均未声明 album 搜索类型，" +
+                    "点开按专辑名向来源插件再搜曲目）"
+        }
+        SearchResultTab.ARTISTS -> {
+            val declared = declaredTypeCounts["artist"] ?: 0
+            "以下作者由本次单曲搜索结果按来源聚合" +
+                if (declared > 0)
+                    "（$declared 个插件声明了 artist 搜索类型，" +
+                        "宿主暂未开放该通道，点开看该来源下" +
+                        "作者的单曲，专辑切「专辑」页签看）"
+                else "（本次搜索插件均未声明 artist 搜索类型，" +
+                    "点开看该来源下作者的单曲，专辑切" +
+                    "「专辑」页签看）"
+        }
+        SearchResultTab.PLAYLISTS -> {
+            val declared = (declaredTypeCounts["sheet"] ?: 0) +
+                (declaredTypeCounts["playlist"] ?: 0)
+            "宿主暂未开放插件歌单（sheet）搜索类型" +
+                if (declared > 0)
+                    "（$declared 个插件声明了该类型）" else "" +
+                "，以下为已加载推荐歌单中标题匹配「" +
+                keyword.trim() + "」的真实歌单，" +
+                "不冒充全量歌单搜索"
+        }
+    }
+}
+
 /**
  * 发现页下载防重复键：同一首歌同一目标只允许一个在途提交
  * （歌曲本地与 MV 本地等不同目标可并行）。歌曲身份优先用来源
@@ -370,6 +584,16 @@ fun DiscoverScreen(
     onScopeChange: (DiscoverScope) -> Unit = {},
     /** 搜索结果在线插件子分类点选（null = 全部插件）。 */
     onSearchPluginFilterChange: (String?) -> Unit = {},
+    /** fix248 五页签切换（VM 持有态，切 MV 页签懒加载真搜索）。 */
+    onSearchTabChange: (SearchResultTab) -> Unit = {},
+    /** fix248 专辑卡点开进曲目列表（复用集合详情）。 */
+    onOpenSearchAlbum: (SearchAlbumCardUi) -> Unit = {},
+    /** fix248 作者卡点开进其单曲列表（复用集合详情）。 */
+    onOpenSearchArtist: (SearchArtistCardUi) -> Unit = {},
+    /** fix248 歌单卡点开进曲目列表（下标=playlistSources）。 */
+    onOpenSearchPlaylist: (Int) -> Unit = {},
+    /** fix248 MV 页签卡点开进 MV 详情（下标=searchMvResults）。 */
+    onPlaySearchMv: (Int) -> Unit = {},
     onPlay: (MergedTrackUi, Int) -> Unit,
     onDownload: (MergedTrackUi, DownloadTarget) -> Unit,
     /** 无可搜索插件时引导去「设置」导入 MusicFree 插件。 */
@@ -1156,7 +1380,9 @@ fun DiscoverScreen(
     }
     // 搜索结果全屏单独页（fix43）：覆盖整个内容区含页眉位置，
     // 只留一套搜索框+范围chips；返回清搜索，发现页滚动保留
-    if (state.searchPageOpen) {
+    // fix248 详情（专辑/作者/歌单曲目）打开时搜索页让位，
+    // 关详情后搜索页原样回来（页签/结果不丢）
+    if (state.searchPageOpen && state.detail == null) {
         SearchResultsPage(
             state = state,
             onNasStatusClick = onNasStatusClick,
@@ -1165,6 +1391,11 @@ fun DiscoverScreen(
             onSearch = onSearch,
             onScopeChange = onScopeChange,
             onSearchPluginFilterChange = onSearchPluginFilterChange,
+            onSearchTabChange = onSearchTabChange,
+            onOpenSearchAlbum = onOpenSearchAlbum,
+            onOpenSearchArtist = onOpenSearchArtist,
+            onOpenSearchPlaylist = onOpenSearchPlaylist,
+            onPlaySearchMv = onPlaySearchMv,
             onToggleSource = onToggleSource,
             onLoadMore = onLoadMoreSearch,
             onPlay = onPlay,
@@ -2053,6 +2284,11 @@ private fun SearchResultsPage(
     onSearch: () -> Unit,
     onScopeChange: (DiscoverScope) -> Unit,
     onSearchPluginFilterChange: (String?) -> Unit,
+    onSearchTabChange: (SearchResultTab) -> Unit = {},
+    onOpenSearchAlbum: (SearchAlbumCardUi) -> Unit = {},
+    onOpenSearchArtist: (SearchArtistCardUi) -> Unit = {},
+    onOpenSearchPlaylist: (Int) -> Unit = {},
+    onPlaySearchMv: (Int) -> Unit = {},
     onToggleSource: (String) -> Unit,
     onLoadMore: () -> Unit,
     onPlay: (MergedTrackUi, Int) -> Unit,
@@ -2112,6 +2348,74 @@ private fun SearchResultsPage(
             },
         )
         DiscoverScopeChips(state, onScopeChange)
+        // fix248 五页签：单曲保持按来源分条不合并+印戳；
+        // 专辑/作者由当前范围可见单曲结果按来源聚合；
+        // 歌单为已加载推荐歌单标题匹配（明示）；MV 切页签
+        // 时 VM 懒加载真 mvSearch。范围胶囊口径不变，
+        // 本地/NAS 范围下歌单/MV 明示在线资源不充数。
+        // fix85 范围过滤口径不变（原 LazyColumn 内计算上提，
+        // 五页签共用同一可见集，保留原下标传 onPlay）。
+        val visibleResults = state.results.withIndex().filter {
+            (_, track) ->
+            when (state.scope) {
+                DiscoverScope.ALL -> true
+                DiscoverScope.LOCAL -> track.sources.any {
+                    it.kind == BadgeKind.LOCAL_FILE
+                }
+                DiscoverScope.NAS -> track.sources.any {
+                    it.kind == BadgeKind.NAS_FILE
+                }
+                DiscoverScope.ONLINE -> track.sources.any { src ->
+                    src.kind == BadgeKind.ONLINE &&
+                        (state.searchPluginFilter == null ||
+                            src.label == state.searchPluginFilter)
+                }
+            }
+        }
+        val visibleTracks = visibleResults.map { it.value }
+        val albumCards = SearchTabLogic.deriveAlbums(visibleTracks)
+        val artistCards = SearchTabLogic.deriveArtists(visibleTracks)
+        val onlineScope = state.scope == DiscoverScope.ALL ||
+            state.scope == DiscoverScope.ONLINE
+        val playlistCards = if (onlineScope)
+            SearchTabLogic.matchPlaylists(
+                state.recommendedPlaylists, state.keyword)
+        else emptyList()
+        // 页签本地态随新搜索回 VM 态（新词回单曲、切范围
+        // VM 保留当前页签），点选同步通知 VM（MV 懒加载）
+        var tab by remember(state.searchSession) {
+            mutableStateOf(state.searchTab)
+        }
+        LazyRow(
+            horizontalArrangement =
+                Arrangement.spacedBy(tokens.chipSpacing),
+            modifier = Modifier.padding(bottom = tokens.itemSpacing),
+        ) {
+            items(SearchResultTab.entries) { entry ->
+                val count = when (entry) {
+                    SearchResultTab.TRACKS -> visibleResults.size
+                    SearchResultTab.ALBUMS -> albumCards.size
+                    SearchResultTab.ARTISTS -> artistCards.size
+                    SearchResultTab.PLAYLISTS -> playlistCards.size
+                    SearchResultTab.MV -> state.searchMvResults.size
+                }
+                FilterChip(
+                    selected = tab == entry,
+                    onClick = {
+                        tab = entry
+                        onSearchTabChange(entry)
+                    },
+                    label = {
+                        Text(
+                            if (count > 0)
+                                "${entry.label} $count"
+                            else entry.label,
+                            fontSize = tokens.bodySize,
+                        )
+                    },
+                )
+            }
+        }
         // 在线插件子分类（fix109 改参照发现页三处下拉设计）：
         // 仅选中「在线音乐」时显示（全部不显示口径不变），
         // 「全部 ▾」下拉+搜索快速定位+只列有结果的插件+单击选中，
@@ -2121,7 +2425,9 @@ private fun SearchResultsPage(
             .filter { it.kind == BadgeKind.ONLINE }
             .map { it.label }.distinct()
         if (state.scope == DiscoverScope.ONLINE &&
-            onlinePluginNames.isNotEmpty()
+            onlinePluginNames.isNotEmpty() &&
+            tab != SearchResultTab.MV &&
+            tab != SearchResultTab.PLAYLISTS
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -2163,99 +2469,345 @@ private fun SearchResultsPage(
             contentPadding = PaddingValues(bottom = if (miniPlayerVisible) 76.dp else tokens.screenPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
         ) {
-            // fix85 按范围只列该来源真实结果：本地只列本地来源、
-            // NAS 只列 NAS 来源（含 Jellyfin 的 NAS_FILE），没有就
-            // 共 0 条真实空，绝不拿在线结果充数（截图搜「奔跑」
-            // 点本地/NAS 仍整列网易云即此 bug）。在线范围+插件
-            // 子分类口径不变（用户确认有效，不动）。
-            // 保留原列表下标传 onPlay，队列定位不串歌。
-            val visibleResults = state.results.withIndex().filter {
-                (_, track) ->
-                when (state.scope) {
-                    DiscoverScope.ALL -> true
-                    DiscoverScope.LOCAL -> track.sources.any {
-                        it.kind == BadgeKind.LOCAL_FILE
-                    }
-                    DiscoverScope.NAS -> track.sources.any {
-                        it.kind == BadgeKind.NAS_FILE
-                    }
-                    DiscoverScope.ONLINE -> track.sources.any { src ->
-                        src.kind == BadgeKind.ONLINE &&
-                            (state.searchPluginFilter == null ||
-                                src.label == state.searchPluginFilter)
-                    }
-                }
-            }
-            if (visibleResults.isEmpty() && !state.searching &&
-                state.hasSearched
-            ) {
+            // fix248 能力明示（专辑/作者/歌单）：结果来源
+            // 如实说明，不冒充插件类型搜索全量
+            SearchTabLogic.capabilityNote(
+                tab, state.searchDeclaredTypeCounts, state.keyword,
+            )?.let { note ->
                 item {
                     Text(
-                        when (state.scope) {
-                            DiscoverScope.LOCAL ->
-                                "本地音乐中共 0 条「" +
-                                    state.keyword.trim() +
-                                    "」：本地曲库里没有这首歌，" +
-                                    "不会拿在线音乐结果充数"
-                            DiscoverScope.NAS -> when (state.nasState) {
-                                com.musicfusion.app.sync
-                                    .NasConnectionState.CONNECTED ->
-                                    "NAS曲库中共 0 条「" +
-                                        state.keyword.trim() +
-                                        "」：服务器中没有这首歌，" +
-                                        "不会拿在线音乐结果充数"
-                                com.musicfusion.app.sync
-                                    .NasConnectionState.UNCONFIGURED ->
-                                    "NAS曲库暂不可用：NAS服务器" +
-                                        "未配置，共 0 条，不会拿" +
-                                        "在线音乐结果充数"
-                                com.musicfusion.app.sync
-                                    .NasConnectionState.DISCONNECTED ->
-                                    "NAS曲库暂不可用：NAS服务器" +
-                                        "已断开，共 0 条，不会拿" +
-                                        "在线音乐结果充数"
-                            }
-                            DiscoverScope.ONLINE ->
-                                if (state.results.isNotEmpty())
-                                    "该插件暂无结果，换「全部插件」看看"
-                                else ""
-                            DiscoverScope.ALL -> ""
-                        },
-                        fontSize = tokens.bodySize,
+                        note, fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
                 }
             }
-            items(visibleResults) { (index, track) ->
-                DiscoverTrackCard(
-                    track = track,
-                    isFavorite = track.isFavoriteIn(state.favoriteIds),
-                    serverConnected = state.serverConnected,
-                    downloadingKeys = state.downloadingKeys,
-                    onPlay = { onPlay(track, index) },
-                    onPlayMv = { onPlayMv(track, index) },
-                    onKaraoke = { onKaraoke(track) },
-                    onPerform = { onPerform(track) },
-                    onDownload = { target -> onDownload(track, target) },
-                    onEnqueue = { onEnqueue(track) },
-                    onFavorite = { onFavorite(track) },
-                    onAddToPlaylist = { onAddToPlaylist(track) },
-                )
-            }
-            if (state.searchHasMore && state.results.isNotEmpty()) {
-                item {
-                    TextButton(
-                        onClick = onLoadMore,
-                        enabled = !state.searchLoadingMore,
-                        modifier = Modifier.fillMaxWidth(),
+            when (tab) {
+                SearchResultTab.TRACKS -> {
+                    // fix85 按范围只列该来源真实结果，口径不变：
+                    // 本地/NAS 没有就共 0 条真实空，不拿在线充数
+                    if (visibleResults.isEmpty() && !state.searching &&
+                        state.hasSearched
                     ) {
-                        Text(
-                            if (state.searchLoadingMore) "加载中…"
-                            else "加载更多结果",
+                        item {
+                            Text(
+                                when (state.scope) {
+                                    DiscoverScope.LOCAL ->
+                                        "本地音乐中共 0 条「" +
+                                            state.keyword.trim() +
+                                            "」：本地曲库里没有这首歌，" +
+                                            "不会拿在线音乐结果充数"
+                                    DiscoverScope.NAS ->
+                                        when (state.nasState) {
+                                            com.musicfusion.app.sync
+                                                .NasConnectionState
+                                                .CONNECTED ->
+                                                "NAS曲库中共 0 条「" +
+                                                    state.keyword
+                                                        .trim() +
+                                                    "」：服务器中没有" +
+                                                    "这首歌，不会拿" +
+                                                    "在线音乐结果充数"
+                                            com.musicfusion.app.sync
+                                                .NasConnectionState
+                                                .UNCONFIGURED ->
+                                                "NAS曲库暂不可用：" +
+                                                    "NAS服务器未配置，" +
+                                                    "共 0 条，不会拿" +
+                                                    "在线音乐结果充数"
+                                            com.musicfusion.app.sync
+                                                .NasConnectionState
+                                                .DISCONNECTED ->
+                                                "NAS曲库暂不可用：" +
+                                                    "NAS服务器已断开，" +
+                                                    "共 0 条，不会拿" +
+                                                    "在线音乐结果充数"
+                                        }
+                                    DiscoverScope.ONLINE ->
+                                        if (state.results
+                                                .isNotEmpty())
+                                            "该插件暂无结果，" +
+                                                "换「全部插件」看看"
+                                        else ""
+                                    DiscoverScope.ALL -> ""
+                                },
+                                fontSize = tokens.bodySize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                    }
+                    items(visibleResults) { (index, track) ->
+                        DiscoverTrackCard(
+                            track = track,
+                            isFavorite = track.isFavoriteIn(
+                                state.favoriteIds),
+                            serverConnected = state.serverConnected,
+                            downloadingKeys = state.downloadingKeys,
+                            onPlay = { onPlay(track, index) },
+                            onPlayMv = { onPlayMv(track, index) },
+                            onKaraoke = { onKaraoke(track) },
+                            onPerform = { onPerform(track) },
+                            onDownload = { target ->
+                                onDownload(track, target)
+                            },
+                            onEnqueue = { onEnqueue(track) },
+                            onFavorite = { onFavorite(track) },
+                            onAddToPlaylist = {
+                                onAddToPlaylist(track)
+                            },
+                        )
+                    }
+                    if (state.searchHasMore &&
+                        state.results.isNotEmpty()
+                    ) {
+                        item {
+                            TextButton(
+                                onClick = onLoadMore,
+                                enabled = !state.searchLoadingMore,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    if (state.searchLoadingMore)
+                                        "加载中…"
+                                    else "加载更多结果",
+                                )
+                            }
+                        }
+                    }
+                }
+                SearchResultTab.ALBUMS -> {
+                    if (albumCards.isEmpty() && !state.searching) {
+                        item {
+                            Text(
+                                "本次结果中没有带专辑名的曲目，" +
+                                    "专辑页签共 0 条（不编造专辑）",
+                                fontSize = tokens.bodySize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                    }
+                    items(albumCards) { card ->
+                        SearchCollectionCard(
+                            title = card.album,
+                            subtitle = listOf(
+                                card.artistText,
+                                "已搜到 ${card.foundTrackCount} 首",
+                            ).filter { it.isNotBlank() }
+                                .joinToString(" · "),
+                            coverUrl = card.coverUrl,
+                            sourceLabel = card.sourceLabel,
+                            onClick = { onOpenSearchAlbum(card) },
                         )
                     }
                 }
+                SearchResultTab.ARTISTS -> {
+                    if (artistCards.isEmpty() && !state.searching) {
+                        item {
+                            Text(
+                                "本次结果中没有作者信息，" +
+                                    "作者页签共 0 条",
+                                fontSize = tokens.bodySize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                    }
+                    items(artistCards) { card ->
+                        SearchCollectionCard(
+                            title = card.artist,
+                            subtitle = "已搜到 " +
+                                "${card.foundTrackCount} 首" +
+                                if (card.albumCount > 0)
+                                    " · ${card.albumCount} 张专辑"
+                                else "",
+                            coverUrl = card.coverUrl,
+                            sourceLabel = card.sourceLabel,
+                            onClick = { onOpenSearchArtist(card) },
+                        )
+                    }
+                }
+                SearchResultTab.PLAYLISTS -> {
+                    if (!onlineScope) {
+                        item {
+                            Text(
+                                "歌单为在线音乐资源，当前" +
+                                    state.scope.label +
+                                    "范围共 0 条，不拿本地/NAS " +
+                                    "结果充数；切「全部」或" +
+                                    "「在线音乐」看歌单",
+                                fontSize = tokens.bodySize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                    } else if (playlistCards.isEmpty()) {
+                        item {
+                            Text(
+                                if (state.recommendedPlaylists
+                                        .isEmpty())
+                                    "推荐歌单尚未加载完成，" +
+                                        "暂无可匹配的歌单；" +
+                                        "回发现页加载后再搜"
+                                else "已加载推荐歌单中没有标题" +
+                                    "匹配「" +
+                                    state.keyword.trim() +
+                                    "」的歌单，共 0 条",
+                                fontSize = tokens.bodySize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                    }
+                    items(playlistCards) { card ->
+                        SearchCollectionCard(
+                            title = card.title,
+                            subtitle = card.playCountText.orEmpty(),
+                            coverUrl = card.coverUrl,
+                            sourceLabel = card.pluginName,
+                            onClick = {
+                                onOpenSearchPlaylist(
+                                    SearchTabLogic
+                                        .playlistSourceIndex(card))
+                            },
+                        )
+                    }
+                }
+                SearchResultTab.MV -> {
+                    if (!onlineScope) {
+                        item {
+                            Text(
+                                "MV 为在线音乐资源，当前" +
+                                    state.scope.label +
+                                    "范围共 0 条，不拿单曲充数；" +
+                                    "切「全部」或「在线音乐」" +
+                                    "看 MV",
+                                fontSize = tokens.bodySize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                    } else {
+                        if (state.searchMvLoading) {
+                            item {
+                                Text(
+                                    "正在向 MV 能力插件搜索「" +
+                                        state.keyword.trim() +
+                                        "」MV…",
+                                    fontSize = tokens.bodySize,
+                                    color = tokens.onSurfaceMuted,
+                                )
+                            }
+                        }
+                        state.searchMvMessage?.let { message ->
+                            item {
+                                Text(
+                                    message,
+                                    fontSize = tokens.bodySize,
+                                    color = tokens.onSurfaceMuted,
+                                )
+                            }
+                        }
+                        if (!state.searchMvLoading &&
+                            state.searchMvMessage == null &&
+                            state.searchMvResults.isEmpty()
+                        ) {
+                            item {
+                                Text(
+                                    "正在准备 MV 搜索…",
+                                    fontSize = tokens.bodySize,
+                                    color = tokens.onSurfaceMuted,
+                                )
+                            }
+                        }
+                    }
+                    if (onlineScope) {
+                        itemsIndexed(state.searchMvResults) {
+                            index, card ->
+                            SearchCollectionCard(
+                                title = card.title,
+                                subtitle = listOf(
+                                    card.artistText,
+                                    card.durationText,
+                                    card.playCountText,
+                                ).filter { it.isNotBlank() }
+                                    .joinToString(" · "),
+                                coverUrl = card.coverUrl,
+                                sourceLabel = card.pluginName,
+                                onClick = { onPlaySearchMv(index) },
+                            )
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+/**
+ * fix248 专辑/作者/歌单/MV 页签行卡：封面+标题+副题+
+ * 右上角来源印戳（与榜单卡同版式），点按进详情。
+ */
+@Composable
+private fun SearchCollectionCard(
+    title: String,
+    subtitle: String,
+    coverUrl: String?,
+    sourceLabel: String,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalMusicFusionTokens.current
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+        shape = RoundedCornerShape(tokens.cardRadius),
+        colors = CardDefaults.cardColors(containerColor = tokens.card),
+    ) {
+        Box(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.padding(tokens.cardPadding),
+                horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!coverUrl.isNullOrBlank()) {
+                    CoverImage(
+                        CoverSource(coverUrl), title, 52.dp,
+                        corner = tokens.cardRadius,
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.size(52.dp)
+                            .background(
+                                tokens.primary.copy(alpha = 0.22f),
+                                RoundedCornerShape(tokens.cardRadius),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            title.take(2),
+                            fontSize = tokens.captionSize,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.primary, maxLines = 1,
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f)
+                        .padding(end = sourceStampReserve(sourceLabel)),
+                ) {
+                    Text(
+                        title, fontSize = tokens.itemTitleSize,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (subtitle.isNotBlank()) Text(
+                        subtitle, fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            SourceStampCard(
+                sourceLabel,
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .padding(4.dp),
+            )
         }
     }
 }

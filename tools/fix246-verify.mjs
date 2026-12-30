@@ -5,12 +5,12 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.67"') && b.includes('?: 567000'), 'version 0.5.67');
-ok(s.includes('"0.5.67"') && s.includes('"fix247"'), 'server fix247');
+ok(b.includes('?: "0.5.68"') && b.includes('?: 568000'), 'version 0.5.68');
+ok(s.includes('"0.5.68"') && s.includes('"fix248"'), 'server fix248');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
-ok(mile.includes('TOTAL_DONE = 35') &&
-   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 25, 107)'),
-   'counts 35/175 25/107');
+ok(mile.includes('TOTAL_DONE = 36') &&
+   mile.includes('MilestoneProgress("v0.5", "模块化+发现听歌", 26, 107)'),
+   'counts 36/175 26/107');
 
 const player = r('android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt');
 // 1 歌词全屏从这句播
@@ -30,10 +30,10 @@ ok(player.includes('lyricSeekTargetMs(') &&
    'seek and resume when paused');
 // 2 封面样式与特效
 const store = r('android/app/src/main/java/com/musicfusion/app/settings/PlayerAppearanceSettingsStore.kt');
-for (const t of ['enum class CoverStyle', 'CIRCLE("圆形")', 'VINYL("黑胶")',
-  'TURNTABLE("唱片机")', 'SQUARE("方图")', 'FULLSCREEN("全屏背景")',
+for (const t of ['enum class CoverStyle', 'CIRCLE("圆形")', 'VINYL("黑胶旋转")',
+  'TURNTABLE("唱片机")', 'SQUARE("方形")', 'FULLSCREEN("全屏背景")',
   'LYRICS_ONLY("纯歌词")', 'enum class CoverFx', 'GLOW("光晕")',
-  'RIPPLE("水波")', 'SPECTRUM("频谱条")', 'PARTICLES("粒子")',
+  'RIPPLE("水波粼粼")', 'SPECTRUM("频谱条")', 'PARTICLES("粒子")',
   'SPEAKER("音响振动")', 'migrateLegacyCoverEffect',
   'KEY_COVER_STYLE', 'KEY_COVER_FX']) {
   ok(store.includes(t), 'cover store ' + t);

@@ -30,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -145,6 +144,9 @@ fun LibraryScreen(
     onPauseAllDownloads: () -> Unit = {},
     onResumeAllDownloads: () -> Unit = {},
     onClearCompletedDownloads: () -> Unit = {},
+    /** fix248 单任务暂停/彻底删除已删除任务。 */
+    onPauseDownload: (DownloadTaskRow) -> Unit = {},
+    onPurgeDownload: (DownloadTaskRow) -> Unit = {},
     /** 继续听卡直达选项卡请求（nonce 变化时切到该页）。 */
     tabRequest: LibraryTab? = null,
     tabRequestNonce: Int = 0,
@@ -755,24 +757,80 @@ fun LibraryScreen(
                                 )
                             }
                         }
-                        items(visibleDownloads, key = { it.id }) { task ->
-                            DownloadCard(
-                                task = task,
-                                onRetry = { onRetryDownload(task) },
-                                onDeleteMenu = {
-                                    if (task.status == "done" &&
-                                        task.target !in setOf("nas", "mv"))
-                                        pendingDeleteDownload = task
-                                    else onRemoveDownload(task)
-                                },
-                                onRemove = {
-                                    // NAS 完成只移除记录，不删 NAS 文件
-                                    if (task.status == "done" &&
-                                        task.target !in setOf("nas", "mv"))
-                                        pendingDeleteDownload = task
-                                    else onRemoveDownload(task)
-                                },
-                            )
+                        // fix248 下载三类：进行中/已完成/已删除
+                        val downloadGroups = listOf(
+                            "进行中" to visibleDownloads.filter {
+                                it.status in setOf(
+                                    "pending", "downloading",
+                                    "tagging", "paused", "failed")
+                            },
+                            "已完成" to visibleDownloads.filter {
+                                it.status == "done"
+                            },
+                            "已删除任务" to visibleDownloads.filter {
+                                it.status == "deleted"
+                            },
+                        )
+                        downloadGroups.forEach { (groupLabel, group) ->
+                            item(key = "dl-group-$groupLabel") {
+                                SectionTitle(
+                                    "$groupLabel（${group.size}）")
+                            }
+                            if (group.isEmpty()) {
+                                item(key = "dl-empty-$groupLabel") {
+                                    EmptyHint("暂无$groupLabel")
+                                }
+                            }
+                            items(group, key = { it.id }) { task ->
+                                DownloadCard(
+                                    task = task,
+                                    onRetry = { onRetryDownload(task) },
+                                    onPause = {
+                                        onPauseDownload(task)
+                                    },
+                                    onPurge = {
+                                        onPurgeDownload(task)
+                                    },
+                                    onOpenCompleted = {
+                                        // 已完成点跳本地/NAS
+                                        // 列表并播放对应曲目
+                                        val toNas = task.target in
+                                            setOf("nas", "mv")
+                                        val pool = if (toNas)
+                                            state.nasTracks
+                                        else state.localTracks
+                                        val track = pool.firstOrNull {
+                                            it.id == task.recordingId
+                                        } ?: pool.firstOrNull {
+                                            it.title == task.title
+                                        }
+                                        scope.launch {
+                                            pagerState
+                                                .animateScrollToPage(
+                                                    if (toNas)
+                                                        LibraryTab.NAS
+                                                            .ordinal
+                                                    else LibraryTab.LOCAL
+                                                        .ordinal)
+                                        }
+                                        track?.let { onPlayLocal(it) }
+                                    },
+                                    onDeleteMenu = {
+                                        if (task.status == "done" &&
+                                            task.target !in
+                                            setOf("nas", "mv"))
+                                            pendingDeleteDownload = task
+                                        else onRemoveDownload(task)
+                                    },
+                                    onRemove = {
+                                        if (task.status == "done" &&
+                                            task.target !in
+                                            setOf("nas", "mv"))
+                                            pendingDeleteDownload = task
+                                        else onRemoveDownload(task)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -1031,7 +1089,8 @@ private fun NasHintCard(
                         favoriteLocal = state.favorites.size,
                         localFileLocal = state.localTracks.size,
                         nasMirrorLocal = state.nasTracks.size,
-                        downloadLocal = state.downloads.size,
+                        downloadLocal = state.downloads.count {
+                                it.status != "deleted" },
                         server = state.serverCounts,
                     )
                 NasCompareTable(columns)
@@ -1073,15 +1132,15 @@ private fun NasCompareTable(
 ) {
     val tokens = LocalMusicFusionTokens.current
     val rowLabels = listOf("本机", "服务器端", "是否一致", "原因")
+    // fix248 表格适配屏宽等分列，不横滑、左列不被裁
     Column(
-        modifier = Modifier.fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 "", fontSize = tokens.captionSize,
-                modifier = Modifier.width(64.dp),
+                modifier = Modifier.width(52.dp),
             )
             columns.forEach { column ->
                 Text(
@@ -1089,18 +1148,18 @@ private fun NasCompareTable(
                     fontSize = tokens.captionSize,
                     fontWeight = FontWeight.Bold,
                     color = tokens.onSurface,
-                    modifier = Modifier.width(120.dp),
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
         rowLabels.forEachIndexed { rowIndex, rowLabel ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     rowLabel,
                     fontSize = tokens.captionSize,
                     fontWeight = FontWeight.Medium,
                     color = tokens.onSurfaceMuted,
-                    modifier = Modifier.width(64.dp),
+                    modifier = Modifier.width(52.dp),
                 )
                 columns.forEach { column ->
                     val cell = when (rowIndex) {
@@ -1123,7 +1182,7 @@ private fun NasCompareTable(
                                 androidx.compose.ui.graphics.Color(0xFFD64545)
                             else -> tokens.onSurface
                         },
-                        modifier = Modifier.width(120.dp),
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -1190,6 +1249,9 @@ private fun DownloadCard(
     task: DownloadTaskRow,
     onRetry: () -> Unit,
     onRemove: () -> Unit,
+    onPause: () -> Unit = {},
+    onPurge: () -> Unit = {},
+    onOpenCompleted: () -> Unit = {},
     /** fix170 下载卡更多下拉删除（与行内按钮同口径确认）。 */
     onDeleteMenu: () -> Unit = {},
 ) {
@@ -1269,10 +1331,34 @@ private fun DownloadCard(
                 }
             }
             Row {
+                if (task.status in setOf(
+                        "pending", "downloading", "tagging") &&
+                    task.target !in setOf("nas", "mv"))
+                    TextButton(onClick = onPause) { Text("暂停") }
+                if (task.status == "paused")
+                    TextButton(onClick = onRetry) { Text("继续") }
+                if (task.status == "done")
+                    TextButton(onClick = onOpenCompleted) {
+                        Text(
+                            if (task.target in setOf("nas", "mv"))
+                                "去 NAS 列表播放"
+                            else "去本地列表播放")
+                    }
+                if (task.status == "deleted") {
+                    if (task.url.isNotBlank() &&
+                        task.target !in setOf("nas", "mv"))
+                        TextButton(onClick = onRetry) {
+                            Text("重新下载")
+                        }
+                    TextButton(onClick = onPurge) {
+                        Text("彻底删除")
+                    }
+                }
                 if (task.status == "failed")
                     TextButton(onClick = onRetry) { Text("重试") }
                 // 进行中=取消下载；已完成=删本机文件（确认后删）；
                 // 失败/其他=移除记录
+                if (task.status != "deleted")
                 TextButton(onClick = onRemove) {
                     Text(when {
                         // 服务端无取消/删除接口：NAS 只移除本地记录
@@ -1433,6 +1519,7 @@ private fun downloadStatusText(task: DownloadTaskRow): String = when (task.statu
         else -> "已下载到本机"
     }
     "failed" -> "失败：${task.error ?: "未知错误"}"
+    "deleted" -> "已删除任务（记录保留，可彻底删除）"
     else -> task.status
 }
 
