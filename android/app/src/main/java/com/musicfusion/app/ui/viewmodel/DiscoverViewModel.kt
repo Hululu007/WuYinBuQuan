@@ -1161,8 +1161,7 @@ class DiscoverViewModel(
                                             .filter { (pl, _) ->
                                                 pl.manifest.name !in
                                                     chartFavs &&
-                                                    acc[pl.manifest.id]
-                                                        == null
+                                                    acc[pl.manifest.id] == null
                                             })
                                             .distinctBy {
                                                 it.first.manifest.id
