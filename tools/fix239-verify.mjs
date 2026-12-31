@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.81"') && b.includes('?: 581000'), 'version 0.5.71');
-ok(s.includes('"0.5.81"') && s.includes('"fix261"'), 'server version fix239');
+ok(b.includes('?: "0.5.82"') && b.includes('?: 582000'), 'version 0.5.71');
+ok(s.includes('"0.5.82"') && s.includes('"fix262"'), 'server version fix239');
 
 // 百分比计数分母同步进度表实数 30/175、20/107（fix240 更新）
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');

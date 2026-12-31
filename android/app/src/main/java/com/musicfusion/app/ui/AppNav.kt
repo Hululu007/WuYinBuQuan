@@ -381,6 +381,22 @@ private fun AppNavContent(
     // 保留搜索结果，不回听歌、不清搜索
     var karaokeReturnToSearch by rememberSaveable {
         mutableStateOf(false) }
+    // fix262 返回路线记忆栈：听歌/MV 互切时压入来源面，
+    // 返回逐级弹栈（发现→MV详情→切听歌→返回回MV详情
+    // →再返回回发现；听歌进详情切MV同理逐级回）。
+    // K歌链路为样板不破坏：K歌返回仍走
+    // karaokeReturnToMv/Search，栈在 K歌期间原样保留，
+    // 回到听歌/MV 后继续逐级弹。逗号拼接落盘防旋转丢栈
+    var playerRouteStack by rememberSaveable {
+        mutableStateOf("")
+    }
+    fun pushPlayerRoute(route: String) {
+        val stack = com.musicfusion.app.player
+            .ModeReturnLogic.pushRoute(
+                playerRouteStack.split(",")
+                    .filter { it.isNotBlank() }, route)
+        playerRouteStack = stack.joinToString(",")
+    }
     // fix148 K歌开唱返回听歌后，下次切底部K歌页清空搜歌内容
     var clearKaraokeSearchOnTabEnter by rememberSaveable {
         mutableStateOf(false)
@@ -2133,7 +2149,27 @@ private fun AppNavContent(
                     pendingAddTrack = track
                 }
             },
-            onCollapse = { playerExpanded = false },
+            onCollapse = {
+                // fix262 逐级返回：栈顶是来源面先回来源面
+                // （MV 用保留详情恢复、听歌保留 MV 待命），
+                // 栈空才收起播放页回发现/原页签
+                val stack = playerRouteStack.split(",")
+                    .filter { it.isNotBlank() }
+                val (target, rest) = com.musicfusion.app
+                    .player.ModeReturnLogic.popRoute(stack)
+                playerRouteStack = rest.joinToString(",")
+                when (target) {
+                    com.musicfusion.app.player
+                        .ModeReturnLogic.Route.MV ->
+                        container.playerViewModel
+                            .onMvModeSelected()
+                    com.musicfusion.app.player
+                        .ModeReturnLogic.Route.MUSIC ->
+                        container.playerViewModel
+                            .onMusicModeSelected()
+                    null -> playerExpanded = false
+                }
+            },
             lyricPicker = lyricPickerState,
             onOpenLyricSearch = { container.playerViewModel.openLyricSearch() },
             onLyricSearch = { container.playerViewModel.searchLyrics(it) },
@@ -2232,12 +2268,36 @@ private fun AppNavContent(
                 container.themeStore::setCoverFollowPlayer,
             onPlayModeSelected = { mode ->
                 when (mode) {
-                    com.musicfusion.app.ui.PlayMode.MV ->
+                    com.musicfusion.app.ui.PlayMode.MV -> {
+                        // fix262 从听歌详情切 MV：压听歌面，
+                        // 返回先回听歌详情再回发现；已在
+                        // MV 面（详情/影院/背景）不重复压栈
+                        if (playerState.mvState.mode ==
+                            com.musicfusion.app.player
+                                .MvMode.AUDIO) {
+                            pushPlayerRoute("MUSIC")
+                        }
                         // 动态背景态点 MV 回纯净剧院，纯听歌态开候选弹层
                         container.playerViewModel.onMvModeSelected()
-                    com.musicfusion.app.ui.PlayMode.MUSIC ->
+                    }
+                    com.musicfusion.app.ui.PlayMode.MUSIC -> {
+                        // fix262 从 MV详情/影院切听歌：压 MV
+                        // 面，返回先回 MV详情再回发现；
+                        // 背景态本就在听歌面不压栈
+                        if (playerState.mvState.mode ==
+                            com.musicfusion.app.player
+                                .MvMode.MV_DETAIL ||
+                            playerState.mvState.mode ==
+                            com.musicfusion.app.player
+                                .MvMode.MV_THEATRE ||
+                            playerState.mvState.mode ==
+                            com.musicfusion.app.player
+                                .MvMode.MV_LOADING) {
+                            pushPlayerRoute("MV")
+                        }
                         // fix94 动态背景开着切回听歌作背景，否则退 MV
                         container.playerViewModel.onMusicModeSelected()
+                    }
                     com.musicfusion.app.ui.PlayMode.KARAOKE -> {
                         karaokeReturnToMv =
                             playerState.mvState.mode ==
@@ -2982,6 +3042,20 @@ private fun AppNavContent(
                         discoverSourceSettings.mvPreviewEnabled,
                     bannerAnchor =
                         discoverSourceSettings.bannerAnchor,
+                    // fix262 专题 banner 点开进详情页歌曲
+                    // 列表，不进搜索结果
+                    onOpenTopic =
+                        container.discoverViewModel::onOpenTopic,
+                    cardWidthContinue =
+                        discoverSourceSettings.cardWidthContinue,
+                    cardWidthPlaylist =
+                        discoverSourceSettings.cardWidthPlaylist,
+                    cardWidthMv =
+                        discoverSourceSettings.cardWidthMv,
+                    cardWidthChart =
+                        discoverSourceSettings.cardWidthChart,
+                    cardWidthBanner =
+                        discoverSourceSettings.cardWidthBanner,
                     // 行内 MV 快捷：乐观切到该曲（current 同步更新）
                     // 后进 MV 候选/剧院，与播放页 MV 入口同链路
                     onPlayMv = { _, index ->

@@ -26,6 +26,33 @@ object ModeReturnLogic {
         else -> KaraokeReturnTarget.DISCOVER
     }
 
+    /**
+     * fix262 返回路线记忆栈（纯逻辑）：听歌/MV 互切压入
+     * 来源面，返回逐级弹栈——发现→MV详情→切听歌→返回
+     * 回 MV详情→再返回回发现；听歌进详情切 MV 同理。
+     * K歌链路为样板不入栈（K歌返回走 karaokeReturnTarget
+     * 分流，栈原样保留，回来后继续逐级弹）。
+     * 连续同面不重复压栈；栈深上限 8，超限丢最旧，
+     * 防来回切换无限增长。栈空弹栈回 null=收起回发现。
+     */
+    enum class Route { MUSIC, MV }
+
+    fun pushRoute(stack: List<String>, route: String):
+        List<String> {
+        if (route !in setOf("MUSIC", "MV")) return stack
+        if (stack.lastOrNull() == route) return stack
+        return (stack + route).takeLast(8)
+    }
+
+    fun popRoute(stack: List<String>):
+        Pair<Route?, List<String>> {
+        val top = stack.lastOrNull() ?: return null to stack
+        val route = Route.entries.firstOrNull {
+            it.name == top
+        } ?: return null to emptyList()
+        return route to stack.dropLast(1)
+    }
+
     /** 保留 MV 可否直接恢复：同歌名（归一后）才恢复。 */
     fun canRestoreRetainedMv(
         retainedTitle: String?,

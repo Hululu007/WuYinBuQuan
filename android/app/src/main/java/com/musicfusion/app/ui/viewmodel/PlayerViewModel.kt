@@ -3200,7 +3200,16 @@ class PlayerViewModel(
     fun openLyricSearch() {
         // fix249 MV 直播未匹配时手动搜索绑定当前 MV，
         // 不绑上一首听歌当前曲
-        if (mvDirect && _state.value.title.isNotBlank()) {
+        // fix262 串路由修复：只在真 MV 面（详情/影院/
+        // 加载）才绑 MV；听歌详情点歌词直达歌词全屏，
+        // 详情内搜索歌词绑当前歌曲，不因 mvDirect 残留
+        // 串到 MV 搜索
+        val inMvSurface = _state.value.mvState.mode ==
+            MvMode.MV_DETAIL ||
+            _state.value.mvState.mode == MvMode.MV_THEATRE ||
+            _state.value.mvState.mode == MvMode.MV_LOADING
+        if (inMvSurface && mvDirect &&
+            _state.value.title.isNotBlank()) {
             lyricPickerMvTitle = _state.value.title
             lyricPickerMvArtist = _state.value.artistText
         } else {

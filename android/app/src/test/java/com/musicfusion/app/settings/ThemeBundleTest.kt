@@ -152,15 +152,19 @@ class ThemeBundleTest {
             Seek10DisplayStyle.TEXT_10S,
             ThemeBundleSnapshot.decode(old)?.seek10DisplayStyle)
     }
-    @Test fun timeLabelPositionRoundTripOldDefaultBelow() {
+    @Test fun timeLabelPositionRoundTripDefaultAlignedFirst() {
         val bundle = THEME_BUNDLE_PRESETS[3].bundle.copy(
             timeLabelPosition =
                 TimeLabelPosition.SAME_ROW_AS_SEEK10)
         assertEquals(bundle, ThemeBundleSnapshot.decode(bundle.encode()))
         val old = bundle.encode().split("|").take(27)
             .joinToString("|")
+        // fix262 对齐档排第一且为默认，旧包无此字段回落对齐档
         assertEquals(
-            TimeLabelPosition.BELOW_PROGRESS,
+            TimeLabelPosition.BELOW_ALIGNED_SEEK10,
+            TimeLabelPosition.entries.first())
+        assertEquals(
+            TimeLabelPosition.BELOW_ALIGNED_SEEK10,
             ThemeBundleSnapshot.decode(old)?.timeLabelPosition)
     }
     @Test fun defaultScopeIsFull() {

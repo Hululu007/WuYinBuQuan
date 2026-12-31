@@ -15,13 +15,27 @@ import kotlinx.coroutines.launch
  * 「全部」聚合搜索自动绑定勾选的来源：取消勾选的来源
  * 不仅隐藏 chip，也不参与全部聚合。至少保留一项显示。
  */
-/** fix261 NAS 专题 banner 锚点位置（默认 MV推荐下、榜单上）。 */
+/** fix261 NAS 专题 banner 锚点位置五选；fix262 默认改继续听上
+ * （真机看榜单上太矮没层次，继续听上最好看），位置设置保留可改。 */
 enum class DiscoverBannerAnchor(val label: String) {
     BEFORE_CONTINUE("继续听上"),
     BEFORE_PLAYLIST("推荐歌单上"),
     BEFORE_MV("MV推荐上"),
     BEFORE_CHART("榜单上"),
     BEFORE_RECENT("最近播放上"),
+}
+
+/**
+ * fix262 发现页每段卡片宽度模式：方卡/横卡/全幅三选，
+ * 各段独立设置、落盘保留。默认新递进（继续听横卡小卡→
+ * 推荐歌单方卡→MV横卡→榜单两列方卡→专题全幅），旧尺寸
+ * 均保留为选项可切回：MV 方卡=原一次显两个半的方卡宽，
+ * 榜单方卡=两列（默认），继续听横卡=原 132x76 小卡。
+ */
+enum class DiscoverCardWidthMode(val label: String) {
+    SQUARE("方卡"),
+    WIDE("横卡"),
+    FULL("全幅"),
 }
 
 data class DiscoverSourceSettings(
@@ -54,9 +68,20 @@ data class DiscoverSourceSettings(
     val mvSectionCustom: Boolean = false,
     val mvSectionPlugins: List<String> = emptyList(),
     val chartSectionCustom: Boolean = false,
-    /** fix261 专题 banner 位置锚点。 */
+    /** fix262 专题 banner 位置锚点，默认继续听上。 */
     val bannerAnchor: DiscoverBannerAnchor =
-        DiscoverBannerAnchor.BEFORE_CHART,
+        DiscoverBannerAnchor.BEFORE_CONTINUE,
+    /** fix262 每段卡片宽度模式（默认新递进，旧尺寸可切回）。 */
+    val cardWidthContinue: DiscoverCardWidthMode =
+        DiscoverCardWidthMode.WIDE,
+    val cardWidthPlaylist: DiscoverCardWidthMode =
+        DiscoverCardWidthMode.SQUARE,
+    val cardWidthMv: DiscoverCardWidthMode =
+        DiscoverCardWidthMode.WIDE,
+    val cardWidthChart: DiscoverCardWidthMode =
+        DiscoverCardWidthMode.SQUARE,
+    val cardWidthBanner: DiscoverCardWidthMode =
+        DiscoverCardWidthMode.FULL,
 ) {
     val anyVisible: Boolean
         get() = showAll || showLocal || showNas || showOnline
@@ -74,6 +99,11 @@ class DiscoverSourceSettingsStore(
     init {
         scope.launch { load() }
     }
+
+    private fun cardWidthOf(
+        stored: String?, fallback: DiscoverCardWidthMode,
+    ): DiscoverCardWidthMode = DiscoverCardWidthMode.entries
+        .firstOrNull { it.name == stored } ?: fallback
 
     suspend fun load() {
         val loaded = DiscoverSourceSettings(
@@ -112,9 +142,30 @@ class DiscoverSourceSettingsStore(
             chartSectionCustom =
                 dao.get(KEY_CHART_SECTION_CUSTOM)?.let { it == "true" }
                     ?: (dao.get(KEY_CHART_FAVORITES_CUSTOM) == "true"),
-            bannerAnchor = DiscoverBannerAnchor.entries
-                .firstOrNull { it.name == dao.get(KEY_BANNER_ANCHOR) }
-                ?: DiscoverBannerAnchor.BEFORE_CHART,
+            // fix262 一次性迁移：旧默认榜单上已被整表落盘，
+            // 只改默认值真机看不到新默认；无迁移标记时强制
+            // 继续听上并落标记，之后用户改的位置照常保留
+            bannerAnchor = if (dao.get(KEY_BANNER_ANCHOR_FIX262)
+                    == "true")
+                DiscoverBannerAnchor.entries.firstOrNull {
+                    it.name == dao.get(KEY_BANNER_ANCHOR)
+                } ?: DiscoverBannerAnchor.BEFORE_CONTINUE
+            else DiscoverBannerAnchor.BEFORE_CONTINUE,
+            cardWidthContinue = cardWidthOf(
+                dao.get(KEY_CARD_WIDTH_CONTINUE),
+                DiscoverCardWidthMode.WIDE),
+            cardWidthPlaylist = cardWidthOf(
+                dao.get(KEY_CARD_WIDTH_PLAYLIST),
+                DiscoverCardWidthMode.SQUARE),
+            cardWidthMv = cardWidthOf(
+                dao.get(KEY_CARD_WIDTH_MV),
+                DiscoverCardWidthMode.WIDE),
+            cardWidthChart = cardWidthOf(
+                dao.get(KEY_CARD_WIDTH_CHART),
+                DiscoverCardWidthMode.SQUARE),
+            cardWidthBanner = cardWidthOf(
+                dao.get(KEY_CARD_WIDTH_BANNER),
+                DiscoverCardWidthMode.FULL),
             order = dao.get(KEY_ORDER)?.split(",")
                 ?.filter { it in setOf("LOCAL", "NAS", "ONLINE") }
                 ?.distinct()
@@ -124,6 +175,14 @@ class DiscoverSourceSettingsStore(
         // fix232 榜单卡片常用与全局常用独立设置（下拉列全部
         // 有效子分类、卡片默认 4 个可勾选增删无上限），
         // 不再互相覆盖同步；各自保存各自生效。
+        if (dao.get(KEY_BANNER_ANCHOR_FIX262) != "true") {
+            runCatching {
+                dao.put(AppSettingRow(KEY_BANNER_ANCHOR,
+                    DiscoverBannerAnchor.BEFORE_CONTINUE.name))
+                dao.put(AppSettingRow(
+                    KEY_BANNER_ANCHOR_FIX262, "true"))
+            }
+        }
         val unified = loaded
         if (!userChanged) {
             _state.value = if (unified.anyVisible) unified
@@ -174,6 +233,18 @@ class DiscoverSourceSettingsStore(
                     safe.chartSectionCustom.toString()))
                 dao.put(AppSettingRow(
                     KEY_BANNER_ANCHOR, safe.bannerAnchor.name))
+                dao.put(AppSettingRow(
+                    KEY_BANNER_ANCHOR_FIX262, "true"))
+                dao.put(AppSettingRow(KEY_CARD_WIDTH_CONTINUE,
+                    safe.cardWidthContinue.name))
+                dao.put(AppSettingRow(KEY_CARD_WIDTH_PLAYLIST,
+                    safe.cardWidthPlaylist.name))
+                dao.put(AppSettingRow(KEY_CARD_WIDTH_MV,
+                    safe.cardWidthMv.name))
+                dao.put(AppSettingRow(KEY_CARD_WIDTH_CHART,
+                    safe.cardWidthChart.name))
+                dao.put(AppSettingRow(KEY_CARD_WIDTH_BANNER,
+                    safe.cardWidthBanner.name))
                 dao.put(AppSettingRow(KEY_ORDER, safe.order.joinToString(",")))
             }
         }
@@ -204,5 +275,16 @@ class DiscoverSourceSettingsStore(
         const val KEY_CHART_SECTION_CUSTOM =
             "discover.section_chart_custom"
         const val KEY_BANNER_ANCHOR = "discover.banner_anchor"
+        const val KEY_BANNER_ANCHOR_FIX262 =
+            "discover.banner_anchor_fix262"
+        const val KEY_CARD_WIDTH_CONTINUE =
+            "discover.card_width_continue"
+        const val KEY_CARD_WIDTH_PLAYLIST =
+            "discover.card_width_playlist"
+        const val KEY_CARD_WIDTH_MV = "discover.card_width_mv"
+        const val KEY_CARD_WIDTH_CHART =
+            "discover.card_width_chart"
+        const val KEY_CARD_WIDTH_BANNER =
+            "discover.card_width_banner"
     }
 }

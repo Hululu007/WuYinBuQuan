@@ -13,6 +13,8 @@ import androidx.compose.foundation.gestures
     .detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -862,7 +864,8 @@ private fun ClassicPlayer(
         }
         // fix77 歌词顶部锚定：紧贴封面下方固定间距，不随行数漂移
         Spacer(Modifier.height(6.dp)) // fix249 小修 封面-歌词间距缩小
-        // 点歌词进入独立全屏歌词页（与带封面详情页区分）
+        // fix262 点播放详情歌词直达歌词全屏（不串 MV
+        // 搜索路由；搜索歌词只在下方兜底行显式点按）
         // fix99 歌词区弹性占满剩余高度并内部裁切：长行换行只在
         // 区内增高，下方功能框/可视化/控制行固定底部不被挤出
         // fix195 歌词区最小预留96dp：当前行+前后行/加载暂无
@@ -870,7 +873,11 @@ private fun ClassicPlayer(
         Box(
             modifier = Modifier.fillMaxWidth().weight(1f)
                 .heightIn(min = 96.dp)
-                .clipToBounds().clickable { onOpenLyrics() },
+                .clipToBounds()
+                .semantics {
+                    contentDescription = "点歌词进歌词全屏"
+                }
+                .clickable { onOpenLyrics() },
         ) {
             // fix247 取消波形带底部预留：波形全透明，
             // 当前句下几句延伸到波形下方透出展示；
@@ -1077,7 +1084,11 @@ private fun StagePlayer(
             Box(
                 modifier = Modifier.fillMaxWidth().weight(1f)
                     .heightIn(min = 96.dp)
-                    .clipToBounds().clickable { onOpenLyrics() },
+                    .clipToBounds()
+                .semantics {
+                    contentDescription = "点歌词进歌词全屏"
+                }
+                .clickable { onOpenLyrics() },
             ) {
                 LyricBlock(
                     state, tokens, centered = true,
@@ -1364,11 +1375,16 @@ private fun FullscreenLyricPlayer(
     onCoverFollowPlayerChange: (Boolean) -> Unit = {},
 ) {
     // fix261 歌词全屏设置补全：显示开关→设置图标特效→
-    // 歌词样式特效→音频可视化→进度条→计时与±10s→
+    // 歌词展现特效→音频可视化→进度条→计时与±10s→
     // 背景特效，全部歌词独立份（lyric. 前缀），与播放
     // 详情完全独立不关联同步
     var lyricSettingsOpen by rememberSaveable { mutableStateOf(false) }
     var lyricPaceOpen by rememberSaveable { mutableStateOf(false) }
+    // fix262 步调面板打开时返回先关面板恢复双图标，
+    // 不直接退歌词全屏
+    BackHandler(enabled = lyricPaceOpen) {
+        lyricPaceOpen = false
+    }
     if (lyricSettingsOpen) {
         BackHandler { lyricSettingsOpen = false }
         Column(
@@ -1495,8 +1511,10 @@ private fun FullscreenLyricPlayer(
         // 正常高度可视化，歌词行数不减
         Spacer(Modifier.height(12.dp))
         // fix261 睡眠/步调贴两端停靠成栏，歌词区让出
-        // 两栏不被图标遮挡；步调面板打开时隐藏睡眠图标，
-        // 左歌词右调整，退出面板恢复两端停靠
+        // 两栏不被图标遮挡；fix262 图标贴左右屏幕边缘
+        // （抵消页边距偏移，歌词区宽度不变），步调面板
+        // 打开时双图标都隐藏（睡眠+步调），关闭/保存
+        // 后恢复原位
         Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
             if (appearance.showLyricSleepButton &&
                 !lyricPaceOpen) {
@@ -1504,7 +1522,8 @@ private fun FullscreenLyricPlayer(
                     modifier = Modifier.width(
                         if (sleepTimerRemainingMinutes != null)
                             76.dp else 48.dp)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .offset(x = -tokens.screenPadding),
                     contentAlignment = Alignment.Center,
                 ) {
                     SleepTimerButton(
@@ -1540,13 +1559,18 @@ private fun FullscreenLyricPlayer(
                         onAdjust = onLyricOffsetAdjust,
                         onReset = onLyricOffsetReset,
                         onSave = onLyricOffsetSave,
+                        // fix262 保存/关闭后面板收起，
+                        // 双图标恢复贴边原位
+                        onClose = { lyricPaceOpen = false },
                     )
                 }
             }
-            if (appearance.showLyricPaceButton) {
+            if (appearance.showLyricPaceButton &&
+                !lyricPaceOpen) {
                 Box(
                     modifier = Modifier.width(48.dp)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .offset(x = tokens.screenPadding),
                     contentAlignment = Alignment.Center,
                 ) {
                     IconButton(
@@ -1629,6 +1653,8 @@ private fun LyricOffsetPanel(
     onAdjust: (Long) -> Unit,
     onReset: () -> Unit,
     onSave: () -> Unit,
+    /** fix262 关闭面板（双图标恢复原位）；保存也走关闭。 */
+    onClose: () -> Unit = {},
 ) {
     // fix129 右侧竖排栏（宽148dp）：后退上/前进下与歌词进度
     // 自上而下方向一致；实底 dialogSurface 与其他弹窗统一
@@ -1798,10 +1824,15 @@ private fun LyricOffsetPanel(
                 iconRes = R.drawable.ic_lyric_save,
                 description = "保存生效",
                 tipText = if (dirty) "保存生效" else "已保存",
-                onClick = onSave,
+                // fix262 保存后关面板，双图标恢复原位；
+                // 无改动时保存钮置灰，用下方关闭退出
+                onClick = { onSave(); onClose() },
                 enabled = hasLyric && dirty,
                 tint = tokens.primary,
             )
+        }
+        TextButton(onClick = onClose) {
+            Text("关闭", color = tokens.primary)
         }
     }
 }
@@ -4441,10 +4472,12 @@ private fun PlayerControls(
         }
         }
         // fix258 计时小字在进度条下方，左右内缩按钮宽
-        // 44dp 与进度起止对齐；fix261 第三档不内缩，
-        // 计时落在 ±10s 正下方与之垂直对齐（两端对齐）；
-        // 关时间标签则整行不占高。详情/歌词全屏各管各
-        // （controlSettings 由宿主按界面传各自一份）。
+        // 44dp 与进度起止对齐；fix262 对齐档真垂直居中
+        // 对齐：计时各放进与 ±10s 按钮同宽 44dp 盒内
+        // 居中，计时数字中心与 ±10s 中心同一垂直线
+        // （旧两端对齐只是文字边缘贴行边、中心偏外）；
+        // 关时间标签则整行不占高。详情/歌词全屏同套
+        // 选项各管各（controlSettings 宿主按界面传）。
         if (controlSettings.showTimeLabels &&
             (controlSettings.timeLabelPosition ==
                 TimeLabelPosition.BELOW_PROGRESS ||
@@ -4460,16 +4493,47 @@ private fun PlayerControls(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                formatMs(dragMs?.toLong() ?: state.positionMs),
-                fontSize = tokens.captionSize, color = mutedColor,
-                lineHeight = 14.sp, maxLines = 1,
-            )
-            Text(
-                formatMs(state.durationMs),
-                fontSize = tokens.captionSize, color = mutedColor,
-                lineHeight = 14.sp, maxLines = 1,
-            )
+            if (controlSettings.timeLabelPosition ==
+                TimeLabelPosition.BELOW_ALIGNED_SEEK10) {
+                Box(
+                    modifier = Modifier.width(44.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        formatMs(
+                            dragMs?.toLong() ?: state.positionMs),
+                        fontSize = tokens.captionSize,
+                        color = mutedColor,
+                        lineHeight = 14.sp, maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                Box(
+                    modifier = Modifier.width(44.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        formatMs(state.durationMs),
+                        fontSize = tokens.captionSize,
+                        color = mutedColor,
+                        lineHeight = 14.sp, maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            } else {
+                Text(
+                    formatMs(dragMs?.toLong() ?: state.positionMs),
+                    fontSize = tokens.captionSize,
+                    color = mutedColor,
+                    lineHeight = 14.sp, maxLines = 1,
+                )
+                Text(
+                    formatMs(state.durationMs),
+                    fontSize = tokens.captionSize,
+                    color = mutedColor,
+                    lineHeight = 14.sp, maxLines = 1,
+                )
+            }
         }
         // fix131 进度条与收藏行间距=收藏行与播放行间距
         // （同为 controlRowGap）；提示改浮层上移叠在进度条
@@ -4865,8 +4929,11 @@ fun MiniPlayerBar(
             Text(
                 listOf(capsuleTitle, capsuleSubtitle)
                     .filter { it.isNotBlank() }.joinToString(" · ") +
-                    (session?.badge?.takeIf { it.isNotBlank() }
-                        ?.let { " · $it" } ?: ""),
+                    // fix262 听歌模式胶囊加「听歌」标注，
+                    // 与 MV/K歌等模式标注一致（session 空
+                    // 即听歌会话）
+                    " · " + (session?.badge
+                        ?.takeIf { it.isNotBlank() } ?: "听歌"),
                 fontSize = tokens.bodySize,
                 fontWeight = FontWeight.Medium,
                 color = capsuleInk,

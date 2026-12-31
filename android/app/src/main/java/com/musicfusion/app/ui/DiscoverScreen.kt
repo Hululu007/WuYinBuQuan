@@ -483,22 +483,57 @@ object SearchSuggestLogic {
     }
 }
 
-/** fix261 NAS 专题 banner 数据：标题词+文案。 */
-data class DiscoverBanner(val word: String, val copy: String)
+/**
+ * fix262 专题模板数据结构（NAS 自定义专题参考模板，
+ * 可扩展）：id 稳定标识、word 标题、copy 文案、coverUrl
+ * 封面（null 时渐变+标题首字兜底，详情加载后用首曲
+ * 封面）、searchKeyword 取歌关键词（NAS 自定义专题
+ * 后续可换服务端曲目清单，结构不变）、kind 列表形态
+ * （歌曲列表/歌手→其热门歌分组）、custom 是否 NAS
+ * 自定义。点 banner 进专题详情页（封面+文案+歌曲
+ * 列表），不进搜索结果。
+ */
+enum class DiscoverTopicKind { SONGS, ARTISTS }
+
+data class DiscoverBanner(
+    val word: String,
+    val copy: String,
+    val id: String = word,
+    val coverUrl: String? = null,
+    val searchKeyword: String = word,
+    val kind: DiscoverTopicKind = DiscoverTopicKind.SONGS,
+    val custom: Boolean = false,
+)
 
 object DiscoverBannerLogic {
-    /** 无自定义专题时的默认模板（带文案）。 */
+    /** fix262 六个默认专题模板：封面+文案+歌曲列表齐全。 */
     val DEFAULT_BANNERS = listOf(
-        DiscoverBanner("新歌", "刚上架的新歌，先听为快"),
-        DiscoverBanner("热门", "大家都在听的热门歌曲"),
-        DiscoverBanner("抖音热歌", "短视频里火起来的歌"),
-        DiscoverBanner("经典老歌", "经得起时间考验的老歌"),
+        DiscoverBanner(
+            "每日推荐", "为你挑的今日歌单，每天更新",
+            id = "daily", searchKeyword = "每日推荐"),
+        DiscoverBanner(
+            "新歌速递", "刚上架的新歌，先听为快",
+            id = "new", searchKeyword = "新歌"),
+        DiscoverBanner(
+            "热门歌曲", "大家都在听的热门歌曲",
+            id = "hot", searchKeyword = "热门歌曲"),
+        DiscoverBanner(
+            "热门歌手", "当红歌手和他们的热门歌",
+            id = "artists", searchKeyword = "热门歌手",
+            kind = DiscoverTopicKind.ARTISTS),
+        DiscoverBanner(
+            "抖音热歌", "短视频里火起来的歌",
+            id = "douyin", searchKeyword = "抖音热歌"),
+        DiscoverBanner(
+            "经典老歌", "经得起时间考验的老歌",
+            id = "classic", searchKeyword = "经典老歌"),
     )
 
     /**
-     * fix261 自定义专题优先：NAS 自定义推荐词清洗去前缀
-     * 后作 banner（文案明示专题入口）；无自定义用默认模板。
-     * 搜索栏下关键词行已去掉合并进 banner，不再两处重复。
+     * fix261/fix262 自定义专题优先：NAS 自定义推荐词清洗
+     * 去前缀后套同一专题模板（文案明示 NAS 专题，点开
+     * 进详情页歌曲列表）；无自定义用六模板。搜索栏下
+     * 关键词行已去掉合并进 banner，不再两处重复。
      */
     fun banners(customWords: List<String>): List<DiscoverBanner> {
         val custom = customWords.map { word ->
@@ -512,21 +547,48 @@ object DiscoverBannerLogic {
         }.filter { it.isNotEmpty() }.distinct()
         if (custom.isEmpty()) return DEFAULT_BANNERS
         return custom.map {
-            DiscoverBanner(it, "NAS 专题 · 点开查看专题歌曲")
+            DiscoverBanner(
+                it, "NAS 专题 · 点开查看专题歌曲",
+                id = "nas:$it", searchKeyword = it,
+                custom = true)
         }
+    }
+
+    /**
+     * fix262 热门歌手列表形态：按歌手分组（歌手出现
+     * 次数多者在前、组内保持原序），详情列表即
+     * 「歌手→其热门歌」相邻排列；纯逻辑单测覆盖。
+     */
+    fun <T> groupByArtist(
+        items: List<T>, artistOf: (T) -> String,
+    ): List<T> {
+        val counts = items.groupingBy {
+            artistOf(it).trim()
+        }.eachCount()
+        return items.withIndex().sortedWith(
+            compareByDescending<IndexedValue<T>> {
+                counts[artistOf(it.value).trim()] ?: 0
+            }.thenBy { artistOf(it.value).trim() }
+                .thenBy { it.index },
+        ).map { it.value }
     }
 }
 
 /**
- * fix261 NAS 专题全幅 banner：横向分页自动滚动
+ * fix261/fix262 NAS 专题 banner：横向分页自动滚动
  * （3.5 秒一页循环），手指按住/滑动时暂停、松开恢复；
- * 点 banner 进专题搜索（歌单页签同口径匹配）。
- * 宽度全幅，与歌单方卡 132dp、MV 卡 240dp 递进。
+ * 点 banner 进专题详情页（封面+文案+歌曲列表），
+ * 不进搜索结果。宽度模式方卡/横卡/全幅可选，
+ * 默认全幅，与歌单方卡、MV 横卡递进。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DiscoverTopicBanner(
-    state: DiscoverUiState, onPick: (String) -> Unit,
+    state: DiscoverUiState,
+    widthMode: com.musicfusion.app.settings
+        .DiscoverCardWidthMode =
+        com.musicfusion.app.settings.DiscoverCardWidthMode.FULL,
+    onPick: (DiscoverBanner) -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
     val banners = DiscoverBannerLogic.banners(
@@ -554,12 +616,30 @@ private fun DiscoverTopicBanner(
         Color(0xFF1E6E5C) to Color(0xFF0F3A30),
         Color(0xFF6E4A8A) to Color(0xFF37224D),
         Color(0xFF8A5A2B) to Color(0xFF4A2E12),
+        Color(0xFF7A2E4D) to Color(0xFF3F1628),
+        Color(0xFF2E5A7A) to Color(0xFF16303F),
     )
+    // fix262 banner 宽度模式：方卡约半幅/横卡四分之三/
+    // 全幅（默认）；高度随模式，方卡更高近方形
+    val widthFraction = when (widthMode) {
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.SQUARE -> 0.48f
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.WIDE -> 0.76f
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.FULL -> 1f
+    }
+    val bannerHeight = when (widthMode) {
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.SQUARE -> 132.dp
+        else -> 96.dp
+    }
     Column(verticalArrangement =
         Arrangement.spacedBy(tokens.chipSpacing)) {
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier.fillMaxWidth().height(96.dp),
+            modifier = Modifier.fillMaxWidth(widthFraction)
+                .height(bannerHeight),
         ) { page ->
             val banner = banners[page]
             val gradient = gradients[page % gradients.size]
@@ -573,11 +653,39 @@ private fun DiscoverTopicBanner(
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
-                    ) { onPick(banner.word) }
+                    ) { onPick(banner) }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
+                // fix262 专题封面：有封面图用图，无图渐变底+
+                // 标题首字色块兜底（详情页同口径）
+                if (!banner.coverUrl.isNullOrBlank()) {
+                    CoverImage(
+                        CoverSource(banner.coverUrl), banner.word,
+                        56.dp, corner = tokens.cardRadius,
+                        modifier = Modifier.align(
+                            Alignment.CenterStart),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.size(56.dp)
+                            .align(Alignment.CenterStart)
+                            .background(
+                                Color.White.copy(alpha = 0.18f),
+                                RoundedCornerShape(
+                                    tokens.cardRadius)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            banner.word.take(1),
+                            fontSize = tokens.sectionTitleSize,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                        )
+                    }
+                }
                 Column(
-                    modifier = Modifier.align(Alignment.CenterStart),
+                    modifier = Modifier.align(Alignment.CenterStart)
+                        .padding(start = 68.dp, end = 56.dp),
                     verticalArrangement =
                         Arrangement.spacedBy(4.dp),
                 ) {
@@ -1477,11 +1585,29 @@ fun DiscoverScreen(
     onOpenRecognition: () -> Unit = {},
     /** MV预览开关（设置›界面与导航›发现页，关则隐藏 MV推荐）。 */
     mvPreviewEnabled: Boolean = true,
-    /** fix261 专题 banner 锚点（设置›发现页，默认榜单上）。 */
+    /** fix262 专题 banner 锚点（设置›发现页，默认继续听上）。 */
     bannerAnchor: com.musicfusion.app.settings
         .DiscoverBannerAnchor =
         com.musicfusion.app.settings.DiscoverBannerAnchor
-            .BEFORE_CHART,
+            .BEFORE_CONTINUE,
+    /** fix262 点专题 banner 进详情页（不进搜索结果）。 */
+    onOpenTopic: (DiscoverBanner) -> Unit = {},
+    /** fix262 每段卡片宽度模式（设置›发现页，默认新递进）。 */
+    cardWidthContinue: com.musicfusion.app.settings
+        .DiscoverCardWidthMode =
+        com.musicfusion.app.settings.DiscoverCardWidthMode.WIDE,
+    cardWidthPlaylist: com.musicfusion.app.settings
+        .DiscoverCardWidthMode =
+        com.musicfusion.app.settings.DiscoverCardWidthMode.SQUARE,
+    cardWidthMv: com.musicfusion.app.settings
+        .DiscoverCardWidthMode =
+        com.musicfusion.app.settings.DiscoverCardWidthMode.WIDE,
+    cardWidthChart: com.musicfusion.app.settings
+        .DiscoverCardWidthMode =
+        com.musicfusion.app.settings.DiscoverCardWidthMode.SQUARE,
+    cardWidthBanner: com.musicfusion.app.settings
+        .DiscoverCardWidthMode =
+        com.musicfusion.app.settings.DiscoverCardWidthMode.FULL,
     /** 页眉 NAS 三态点按：跳设置曲库与存储配置位置并高亮。 */
     onNasStatusClick: () -> Unit = {},
     /** 行内 MV 快捷：播放该曲并进 MV（无 MV 音源时按钮置灰不触发）。 */
@@ -1640,6 +1766,13 @@ fun DiscoverScreen(
             state.localTracks.isNotEmpty(),
             state.playlistCount > 0,
         ).count { it }
+        // fix262 榜单列数随宽度模式（方卡两列/横卡全幅一列）
+        val chartColumnCount = if (cardWidthChart ==
+            com.musicfusion.app.settings
+                .DiscoverCardWidthMode.SQUARE) 2 else 1
+        val chartRowCount =
+            (visibleChartCards.size + chartColumnCount - 1) /
+                chartColumnCount
         // 最近播放卡点击滚动到页底标题：按各分区 item 数算索引
         val recentSectionIndex = 1 + // fix259 页眉首项
             1 + // fix261 banner 恒在最近播放之前，占一个 item
@@ -1651,15 +1784,21 @@ fun DiscoverScreen(
                     state.mvRecommendations.isNotEmpty()) 1 else 0) +
                 (if (visibleChartCards.isNotEmpty() ||
                     state.chartCards.isNotEmpty())
-                    1 + (visibleChartCards.size + 1) / 2 +
+                    1 + chartRowCount +
                         (if (showAllChartsButton ||
-                            showMoreChartsButton) 1 else 0) else 0)
+                            showMoreChartsButton) 1 else 0)
+                else 0)
         // fix211 下拉刷新：列表在顶部继续下拉累计距离，
         // 松手过阈值绕缓存更新推荐歌单/MV/榜单，顶部指示
+        // fix262 下拉拉不动修复：阈值行程 64dp 缩短到
+        // 36dp 短拉触发；onPreScroll 在顶部先截下拉位移
+        // （旧 onPostScroll 只拿到 LazyColumn 消费后剩余，
+        // 顶部 overscroll 被吃掉大半、行程又长，感觉
+        // 拉不动只能拉很短），位移跟手放大 1.6 倍显示
         var pullDistance by remember { mutableStateOf(0f) }
         val pullThresholdPx = with(
             androidx.compose.ui.platform.LocalDensity.current) {
-            64.dp.toPx()
+            36.dp.toPx()
         }
         val refreshingNow = androidx.compose.runtime
             .rememberUpdatedState(state.discoverRefreshing)
@@ -1668,6 +1807,36 @@ fun DiscoverScreen(
         val pullConnection = remember {
             object : androidx.compose.ui.input.nestedscroll
                 .NestedScrollConnection {
+                // fix262 顶部下拉先截：列表在顶且向下拉时
+                // 位移全进 pullDistance 并消费，不让列表
+                // overscroll 吃掉；已拉开时上推先收回
+                override fun onPreScroll(
+                    available: androidx.compose.ui.geometry.Offset,
+                    source: androidx.compose.ui.input.nestedscroll
+                        .NestedScrollSource,
+                ): androidx.compose.ui.geometry.Offset {
+                    val atTop =
+                        listState.firstVisibleItemIndex == 0 &&
+                            listState
+                                .firstVisibleItemScrollOffset == 0
+                    if (atTop && available.y > 0f) {
+                        pullDistance = (pullDistance +
+                            available.y).coerceAtMost(
+                            pullThresholdPx * 2.4f)
+                        return androidx.compose.ui.geometry
+                            .Offset(0f, available.y)
+                    }
+                    if (pullDistance > 0f && available.y < 0f) {
+                        val consumed = maxOf(
+                            available.y, -pullDistance)
+                        pullDistance = (pullDistance + consumed)
+                            .coerceAtLeast(0f)
+                        return androidx.compose.ui.geometry
+                            .Offset(0f, consumed)
+                    }
+                    return androidx.compose.ui.geometry.Offset.Zero
+                }
+
                 override fun onPostScroll(
                     consumed: androidx.compose.ui.geometry.Offset,
                     available: androidx.compose.ui.geometry.Offset,
@@ -1756,9 +1925,12 @@ fun DiscoverScreen(
             modifier = Modifier.fillMaxSize()
                 // fix217 内容跟随手指下拉明显距离（旧版只出指示
                 // 胶囊、列表不动，用户感觉拉不动只能拉很短）
+                // fix262 位移跟手放大 1.6 倍（上限 120dp），
+                // 短拉也有明显跟手感
                 .offset(y = with(
                     androidx.compose.ui.platform.LocalDensity.current) {
-                    pullDistance.toDp()
+                    (pullDistance * 1.6f).toDp()
+                        .coerceAtMost(120.dp)
                 })
                 .nestedScroll(pullConnection),
             // 底部留出透明播放条高度，末尾内容可滚动到播放条上方完整点按
@@ -1910,9 +2082,8 @@ fun DiscoverScreen(
                 if (bannerAnchor == com.musicfusion.app.settings
                         .DiscoverBannerAnchor.BEFORE_CONTINUE) {
                     item(key = "discover-banner") {
-                        DiscoverTopicBanner(state) { word ->
-                            onKeywordChange(word); onSearch()
-                        }
+                        DiscoverTopicBanner(
+                            state, cardWidthBanner, onOpenTopic)
                     }
                 }
                 if (continueEntryCount > 0) {
@@ -1972,6 +2143,7 @@ fun DiscoverScreen(
                                 RecommendCard(
                                     entry = entry,
                                     tintIndex = index,
+                                    widthMode = cardWidthContinue,
                                 )
                             }
                         }
@@ -1980,9 +2152,8 @@ fun DiscoverScreen(
                 if (bannerAnchor == com.musicfusion.app.settings
                         .DiscoverBannerAnchor.BEFORE_PLAYLIST) {
                     item(key = "discover-banner") {
-                        DiscoverTopicBanner(state) { word ->
-                            onKeywordChange(word); onSearch()
-                        }
+                        DiscoverTopicBanner(
+                            state, cardWidthBanner, onOpenTopic)
                     }
                 }
                 if (state.recommendedPlaylists.isNotEmpty() ||
@@ -2051,6 +2222,8 @@ fun DiscoverScreen(
                                         PlaylistCard(
                                             card = card,
                                             loading = false,
+                                            widthMode =
+                                                cardWidthPlaylist,
                                             onClick = {
                                                 onOpenPlaylist(index)
                                             },
@@ -2083,9 +2256,8 @@ fun DiscoverScreen(
                 if (bannerAnchor == com.musicfusion.app.settings
                         .DiscoverBannerAnchor.BEFORE_MV) {
                     item(key = "discover-banner") {
-                        DiscoverTopicBanner(state) { word ->
-                            onKeywordChange(word); onSearch()
-                        }
+                        DiscoverTopicBanner(
+                            state, cardWidthBanner, onOpenTopic)
                     }
                 }
                 if (mvPreviewEnabled &&
@@ -2132,6 +2304,7 @@ fun DiscoverScreen(
                                     val card = iv.value
                                     MvRecommendCard(
                                         card = card,
+                                        widthMode = cardWidthMv,
                                         onClick = { onPlayMvCard(index) },
                                     )
                                 }
@@ -2143,9 +2316,8 @@ fun DiscoverScreen(
                 if (bannerAnchor == com.musicfusion.app.settings
                         .DiscoverBannerAnchor.BEFORE_CHART) {
                     item(key = "discover-banner") {
-                        DiscoverTopicBanner(state) { word ->
-                            onKeywordChange(word); onSearch()
-                        }
+                        DiscoverTopicBanner(
+                            state, cardWidthBanner, onOpenTopic)
                     }
                 }
                 if (state.chartCards.isNotEmpty() ||
@@ -2191,8 +2363,11 @@ fun DiscoverScreen(
                         }
                     }
                     // 榜单卡片墙：点卡进集合详情页，发现页不展开歌曲
+                    // fix262 宽度模式：方卡两列（默认旧尺寸）/
+                    // 横卡一列横卡/全幅一列大卡
                     itemsIndexed(
-                        visibleChartIndexed.chunked(2),
+                        visibleChartIndexed.chunked(
+                            chartColumnCount),
                         key = { _, pair -> pair.first().value.key },
                     ) { _, pair ->
                         Row(
@@ -2203,6 +2378,7 @@ fun DiscoverScreen(
                                 ChartCard(
                                     card = iv.value,
                                     selected = false,
+                                    widthMode = cardWidthChart,
                                     onClick = {
                                         onOpenChart(iv.index)
                                     },
@@ -2215,7 +2391,7 @@ fun DiscoverScreen(
                     if (chartPlaceholderCount > 0) {
                         itemsIndexed(
                             List(chartPlaceholderCount) { it }
-                                .chunked(2)) { _, pair ->
+                                .chunked(chartColumnCount)) { _, pair ->
                             Row(
                                 horizontalArrangement =
                                     Arrangement.spacedBy(
@@ -2333,9 +2509,8 @@ fun DiscoverScreen(
                 if (bannerAnchor == com.musicfusion.app.settings
                         .DiscoverBannerAnchor.BEFORE_RECENT) {
                     item(key = "discover-banner") {
-                        DiscoverTopicBanner(state) { word ->
-                            onKeywordChange(word); onSearch()
-                        }
+                        DiscoverTopicBanner(
+                            state, cardWidthBanner, onOpenTopic)
                     }
                 }
                 recommendationSection(
@@ -2720,6 +2895,17 @@ private fun DiscoverSectionHeader(
     }
 }
 
+/** fix262 全幅卡宽：屏宽减左右页边距（横滑一行一张）。 */
+@Composable
+private fun discoverFullCardWidth(): androidx.compose.ui.unit.Dp {
+    val tokens = LocalMusicFusionTokens.current
+    val screenWidth =
+        androidx.compose.ui.platform.LocalConfiguration.current
+            .screenWidthDp.dp
+    return (screenWidth - tokens.screenPadding * 2)
+        .coerceAtLeast(240.dp)
+}
+
 /**
  * 继续听小卡（fix40：一行四卡横滑，132x76dp、圆角 16dp、
  * 图标+标题+首数、右上角来源印戳、四色渐变保留）；
@@ -2730,6 +2916,9 @@ private fun RecommendCard(
     entry: RecommendEntry,
     tintIndex: Int,
     modifier: Modifier = Modifier,
+    widthMode: com.musicfusion.app.settings
+        .DiscoverCardWidthMode =
+        com.musicfusion.app.settings.DiscoverCardWidthMode.WIDE,
 ) {
     val tokens = LocalMusicFusionTokens.current
     val tints = listOf(tokens.primary, tokens.secondary)
@@ -2742,9 +2931,21 @@ private fun RecommendCard(
         Color(0xFF8A5A2B) to Color(0xFF4A2E12),
     )
     val gradient = prototypeGradients[tintIndex % prototypeGradients.size]
+    // fix262 继续听宽度：方卡132x132/横卡132x76（旧尺寸
+    // 默认）/全幅整行
+    val cardWidth = when (widthMode) {
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.FULL -> discoverFullCardWidth()
+        else -> 132.dp
+    }
+    val cardHeight = when (widthMode) {
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.SQUARE -> 132.dp
+        else -> 76.dp
+    }
     Card(
         onClick = entry.onClick,
-        modifier = modifier.width(132.dp).height(76.dp),
+        modifier = modifier.width(cardWidth).height(cardHeight),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isPrototype) Color.Transparent
@@ -2809,10 +3010,23 @@ private fun PlaylistCard(
     card: PlaylistCardUi,
     loading: Boolean,
     onClick: () -> Unit,
+    widthMode: com.musicfusion.app.settings
+        .DiscoverCardWidthMode =
+        com.musicfusion.app.settings.DiscoverCardWidthMode.SQUARE,
 ) {
     val tokens = LocalMusicFusionTokens.current
+    // fix262 推荐歌单宽度：方卡132（旧尺寸默认）/横卡240
+    // 封面16:9/全幅整行封面宽幅
+    val cardWidth = when (widthMode) {
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.SQUARE -> 132.dp
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.WIDE -> 240.dp
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.FULL -> discoverFullCardWidth()
+    }
     Column(
-        modifier = Modifier.width(132.dp)
+        modifier = Modifier.width(cardWidth)
             .background(tokens.songCardBackground,
                 RoundedCornerShape(tokens.cardRadius))
             .border(1.dp, tokens.songCardBorderColor,
@@ -2821,10 +3035,27 @@ private fun PlaylistCard(
             .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box {
+        Box(
+            modifier = if (widthMode ==
+                com.musicfusion.app.settings
+                    .DiscoverCardWidthMode.SQUARE)
+                Modifier else Modifier.fillMaxWidth()
+                    .aspectRatio(
+                        if (widthMode ==
+                            com.musicfusion.app.settings
+                                .DiscoverCardWidthMode.FULL)
+                            2.4f else 16f / 9f),
+        ) {
             CoverImage(
-                CoverSource(card.coverUrl), card.title, 132.dp,
+                CoverSource(card.coverUrl), card.title,
+                if (widthMode ==
+                    com.musicfusion.app.settings
+                        .DiscoverCardWidthMode.SQUARE)
+                    132.dp else cardWidth,
                 corner = tokens.cardRadius,
+                fillParent = widthMode !=
+                    com.musicfusion.app.settings
+                        .DiscoverCardWidthMode.SQUARE,
             )
             // 卡片印戳回正水平（fix37）：插件名压封面右上角
             SourceStampCard(
@@ -2848,10 +3079,25 @@ private fun PlaylistCard(
  * 与歌单方卡 132dp、专题 banner 全幅宽度递进。
  */
 @Composable
-private fun MvRecommendCard(card: MvCardUi, onClick: () -> Unit) {
+private fun MvRecommendCard(
+    card: MvCardUi, onClick: () -> Unit,
+    widthMode: com.musicfusion.app.settings
+        .DiscoverCardWidthMode =
+        com.musicfusion.app.settings.DiscoverCardWidthMode.WIDE,
+) {
     val tokens = LocalMusicFusionTokens.current
+    // fix262 MV宽度：方卡132（原一次显两个半的旧尺寸，
+    // 保留可切回）/横卡240封面16:9（默认）/全幅整行
+    val cardWidth = when (widthMode) {
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.SQUARE -> 132.dp
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.WIDE -> 240.dp
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.FULL -> discoverFullCardWidth()
+    }
     Column(
-        modifier = Modifier.width(240.dp)
+        modifier = Modifier.width(cardWidth)
             .background(tokens.songCardBackground,
                 RoundedCornerShape(tokens.cardRadius))
             .border(1.dp, tokens.songCardBorderColor,
@@ -2864,7 +3110,8 @@ private fun MvRecommendCard(card: MvCardUi, onClick: () -> Unit) {
                 .aspectRatio(16f / 9f),
         ) {
             CoverImage(
-                CoverSource(card.coverUrl), card.title, 228.dp,
+                CoverSource(card.coverUrl), card.title,
+                cardWidth - 12.dp,
                 corner = tokens.cardRadius,
                 fillParent = true,
             )
@@ -2912,7 +3159,20 @@ private fun ChartCard(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    widthMode: com.musicfusion.app.settings
+        .DiscoverCardWidthMode =
+        com.musicfusion.app.settings.DiscoverCardWidthMode.SQUARE,
 ) {
+    // fix262 榜单宽度：方卡两列封面52（默认旧尺寸）/
+    // 横卡一列封面64/全幅一列封面80，列数在宿主切换
+    val chartCoverSize = when (widthMode) {
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.SQUARE -> 52.dp
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.WIDE -> 64.dp
+        com.musicfusion.app.settings
+            .DiscoverCardWidthMode.FULL -> 80.dp
+    }
     val tokens = LocalMusicFusionTokens.current
     Card(
         modifier = modifier.clickable { onClick() }
@@ -2937,12 +3197,13 @@ private fun ChartCard(
                 // 左侧色块封面：有封面图用图，无图用榜名首字色块
                 if (!card.coverUrl.isNullOrBlank()) {
                     CoverImage(
-                        CoverSource(card.coverUrl), card.chartTitle, 52.dp,
+                        CoverSource(card.coverUrl), card.chartTitle,
+                        chartCoverSize,
                         corner = tokens.cardRadius,
                     )
                 } else {
                     Box(
-                        modifier = Modifier.size(52.dp)
+                        modifier = Modifier.size(chartCoverSize)
                             .background(
                                 tokens.primary.copy(alpha = 0.22f),
                                 RoundedCornerShape(tokens.cardRadius),

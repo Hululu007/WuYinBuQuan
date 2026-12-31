@@ -154,4 +154,45 @@ class DiscoverBatchTest {
             playlistPool = 2, mvPool = 2, chartPool = 2,
             chartWindow = 4, batch = 0))
     }
+
+    @Test fun topicTemplatesSixWithCopyAndKind() {
+        // fix262 六专题模板：标题/文案/取歌词齐全，
+        // 热门歌手为歌手分组形态，其余歌曲列表
+        val banners = DiscoverBannerLogic.DEFAULT_BANNERS
+        assertEquals(
+            listOf("每日推荐", "新歌速递", "热门歌曲",
+                "热门歌手", "抖音热歌", "经典老歌"),
+            banners.map { it.word })
+        assertTrue(banners.all {
+            it.copy.isNotBlank() &&
+                it.searchKeyword.isNotBlank() &&
+                it.id.isNotBlank()
+        })
+        assertEquals(
+            DiscoverTopicKind.ARTISTS,
+            banners.first { it.word == "热门歌手" }.kind)
+        assertTrue(banners.filter { it.word != "热门歌手" }
+            .all { it.kind == DiscoverTopicKind.SONGS })
+        // NAS 自定义套同一模板：custom 标记+详情取歌词
+        val custom = DiscoverBannerLogic.banners(
+            listOf("专题·粤语金曲", "专题·粤语金曲"))
+        assertEquals(1, custom.size)
+        assertTrue(custom[0].custom)
+        assertEquals("粤语金曲", custom[0].searchKeyword)
+        // 无自定义回六模板
+        assertEquals(banners, DiscoverBannerLogic.banners(
+            emptyList()))
+    }
+
+    @Test fun topicArtistsGroupedSingerThenHotSongs() {
+        // 热门歌手：歌手→其热门歌相邻，出现多者在前
+        val songs = listOf(
+            "甲-1", "乙-1", "甲-2", "丙-1", "乙-2", "甲-3")
+        val grouped = DiscoverBannerLogic.groupByArtist(
+            songs) { it.substringBefore("-") }
+        assertEquals(
+            listOf("甲-1", "甲-2", "甲-3",
+                "乙-1", "乙-2", "丙-1"),
+            grouped)
+    }
 }

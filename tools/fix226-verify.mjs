@@ -16,6 +16,6 @@ ok(vm.includes('isCompleteLyric')&&vm.includes('lines.size >= 4'),'lyric complet
 ok(vm.includes('截断歌词只显示不落盘')&&vm.includes('预取截断歌词不入缓存'),'truncated not cached');
 ok(vm.includes('lyricAutoRetryCount < 5')&&vm.includes('切后台再回前台歌词没了自愈'),'foreground lyric retry');
 ok(ad.includes('wsStart - end >= 1_200'),'words grouped into lines');
-ok(b.includes('?: "0.5.81"')&&b.includes('?: 581000'),'version');
-ok(s.includes('"0.5.81"')&&s.includes('"fix261"'),'server version');
+ok(b.includes('?: "0.5.82"')&&b.includes('?: 582000'),'version');
+ok(s.includes('"0.5.82"')&&s.includes('"fix262"'),'server version');
 console.log('fix226-verify',n,'ok');

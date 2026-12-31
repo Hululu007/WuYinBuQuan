@@ -2,14 +2,17 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.81"') &&
-  read("android/app/build.gradle.kts").includes("?: 581000"), "version 0.5.48/548000");
-ok(read("server/src/version.ts").includes('"0.5.81"') &&
-  read("server/src/version.ts").includes('"fix261"'), "期望服务器 v0.5.48/fix217");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.82"') &&
+  read("android/app/build.gradle.kts").includes("?: 582000"), "version 0.5.48/548000");
+ok(read("server/src/version.ts").includes('"0.5.82"') &&
+  read("server/src/version.ts").includes('"fix262"'), "期望服务器 v0.5.48/fix217");
 const screen = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
-ok(screen.includes("pullDistance.toDp()") && screen.includes(".offset(y ="),
+// fix262 下拉位移跟手放大1.6倍、阈值行程缩短36dp短拉触发
+ok(screen.includes("(pullDistance * 1.6f).toDp()") &&
+  screen.includes(".offset(y ="),
   "下拉内容跟随手指移动");
-ok(screen.includes("64.dp.toPx()") && screen.includes("pullThresholdPx * 2.4f"),
+ok(screen.includes("36.dp.toPx()") && screen.includes("pullThresholdPx * 2.4f") &&
+  screen.includes("onPreScroll"),
   "下拉阈值与可拉距离");
 ok(screen.includes("discoverRefreshMessage"), "刷新完成提示显示");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");

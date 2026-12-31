@@ -1715,6 +1715,120 @@ class DiscoverViewModel(
         ) { page -> plugin.playlistTracks(sheet, page) }
     }
 
+    /**
+     * fix262 专题详情页：点 banner 进详情（封面+文案+
+     * 歌曲列表），不进搜索结果。六模板与 NAS 自定义
+     * 专题同结构：常用插件并发按专题关键词取歌渐进
+     * 上屏（单插件 15s 隔离），热门歌手按歌手分组
+     * 「歌手→其热门歌」；封面取首曲封面，文案作简介。
+     * NAS 自定义专题后续可换服务端曲目清单，详情
+     * 结构不变。加载失败/无插件如实明示不假装有歌。
+     */
+    fun onOpenTopic(
+        banner: com.musicfusion.app.ui.DiscoverBanner,
+    ) {
+        onlineJob?.cancel(); onlineJob = null; onlineKey = null
+        val generation = ++detailGeneration
+        detailLoader = null
+        detailPlugin = null
+        detailPage = 1
+        _state.update {
+            it.copy(
+                detail = com.musicfusion.app.ui
+                    .CollectionDetailUi(
+                        title = banner.word,
+                        coverUrl = banner.coverUrl,
+                        sourceLabel = if (banner.custom)
+                            "NAS专题" else "专题",
+                        description = banner.copy,
+                        metaText = if (banner.kind ==
+                            com.musicfusion.app.ui
+                                .DiscoverTopicKind.ARTISTS)
+                            "按歌手分组 · 歌手 → 其热门歌"
+                        else null,
+                        tracks = emptyList(),
+                        loading = true, collectable = true,
+                    ),
+            )
+        }
+        val searchable = pluginManager.searchPlugins()
+        val order = sectionOrdered(
+            com.musicfusion.app.settings.DiscoverSection.SEARCH,
+            searchable)
+        val plugins = searchable
+            .sortedBy { order.indexOf(it.manifest.name) }
+            .take(8)
+        if (plugins.isEmpty()) {
+            _state.update { state ->
+                val d = state.detail ?: return@update state
+                state.copy(detail = d.copy(
+                    loading = false, failed = true,
+                    message = "还没有可搜索的插件，专题歌曲" +
+                        "暂时加载不了。到「设置」导入 " +
+                        "MusicFree 插件后再试。"))
+            }
+            return
+        }
+        viewModelScope.launch {
+            val accumulated =
+                mutableListOf<Pair<LoadedPlugin, PluginTrack>>()
+            var failed = 0
+            var remaining = plugins.size
+            fun publish() {
+                if (generation != detailGeneration) return
+                var tracks = merge(accumulated)
+                if (banner.kind == com.musicfusion.app.ui
+                        .DiscoverTopicKind.ARTISTS) {
+                    tracks = com.musicfusion.app.ui
+                        .DiscoverBannerLogic.groupByArtist(
+                            tracks) {
+                            it.artists.firstOrNull().orEmpty()
+                        }
+                }
+                val done = remaining == 0
+                _state.update { state ->
+                    val d = state.detail ?: return@update state
+                    state.copy(detail = d.copy(
+                        tracks = tracks,
+                        coverUrl = d.coverUrl
+                            ?: tracks.firstOrNull()?.coverUrl,
+                        loading = !done,
+                        failed = done && tracks.isEmpty(),
+                        message = when {
+                            done && tracks.isEmpty() ->
+                                "专题歌曲加载失败/超时，" +
+                                    "可返回后重新点开重试"
+                            done && failed > 0 ->
+                                "有 $failed 个来源加载失败，" +
+                                    "专题歌曲可能不全"
+                            else -> null
+                        },
+                    ))
+                }
+            }
+            val gate = Semaphore(6)
+            coroutineScope {
+                plugins.map { plugin ->
+                    async {
+                        gate.withPermit {
+                            val page = withTimeoutOrNull(15_000) {
+                                runCatching {
+                                    plugin.search(
+                                        banner.searchKeyword)
+                                }.getOrNull()
+                            }
+                            if (page == null) failed++
+                            accumulated += page?.tracks.orEmpty()
+                                .map { plugin to it }
+                            remaining--
+                            publish()
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+    }
+
     fun onOpenChart(index: Int) {
         val (plugin, chart) = chartSources.getOrNull(index) ?: return
         openOnlineDetail(

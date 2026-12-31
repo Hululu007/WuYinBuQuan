@@ -41,15 +41,17 @@ enum class Seek10DisplayStyle(val label: String) {
 }
 
 /**
- * fix260/fix261 计时数字位置三档：与 ±10s 同行对齐 /
- * 进度条下方（与进度起止对齐）/ 进度条下方与 ±10s
- * 垂直对齐（计时落在 ±10s 正下方两端）。
- * 播放详情与歌词全屏各存一份（player./lyric. 前缀）。
+ * fix260/fix261 计时数字位置三档；fix262 对齐档排第一
+ * 且设默认：进度条下方与 ±10s 垂直对齐（计时数字中心
+ * 与 ±10s 中心同一垂直线，真居中对齐）/ 与 ±10s 同行
+ * 对齐 / 进度条下方（与进度起止对齐）。
+ * 播放详情与歌词全屏同套选项但各存一份（player./lyric.
+ * 前缀），完全独立不关联。
  */
 enum class TimeLabelPosition(val label: String) {
+    BELOW_ALIGNED_SEEK10("进度条下方与±10s垂直对齐"),
     SAME_ROW_AS_SEEK10("与±10s同行对齐"),
     BELOW_PROGRESS("进度条下方"),
-    BELOW_ALIGNED_SEEK10("进度条下方与±10s垂直对齐"),
 }
 
 /** 进度滑块样式。 */
@@ -72,7 +74,7 @@ data class PlayerControlSettings(
     val seek10DisplayStyle: Seek10DisplayStyle =
         Seek10DisplayStyle.TEXT_10S,
     val timeLabelPosition: TimeLabelPosition =
-        TimeLabelPosition.BELOW_PROGRESS,
+        TimeLabelPosition.BELOW_ALIGNED_SEEK10,
 )
 
 class PlayerControlSettingsStore(
@@ -121,11 +123,25 @@ class PlayerControlSettingsStore(
                 Seek10DisplayStyle.entries.firstOrNull {
                     it.name == stored("seek10_display_style")
                 } ?: Seek10DisplayStyle.TEXT_10S,
+            // fix262 一次性迁移：旧默认进度条下方已被整表
+            // 落盘，只改默认值真机看不到；无迁移标记（每份
+            // 前缀各一份，详情/歌词独立迁移）时强制对齐档
+            // 并落标记，之后用户改的档位照常保留
             timeLabelPosition =
-                TimeLabelPosition.entries.firstOrNull {
-                    it.name == stored("time_label_position")
-                } ?: TimeLabelPosition.BELOW_PROGRESS,
+                if (stored("time_label_position_fix262") == "true")
+                    TimeLabelPosition.entries.firstOrNull {
+                        it.name == stored("time_label_position")
+                    } ?: TimeLabelPosition.BELOW_ALIGNED_SEEK10
+                else TimeLabelPosition.BELOW_ALIGNED_SEEK10,
         )
+        if (stored("time_label_position_fix262") != "true") {
+            runCatching {
+                dao.put(AppSettingRow(key("time_label_position"),
+                    TimeLabelPosition.BELOW_ALIGNED_SEEK10.name))
+                dao.put(AppSettingRow(
+                    key("time_label_position_fix262"), "true"))
+            }
+        }
         if (!userChanged) _state.value = loaded
     }
 
@@ -146,6 +162,7 @@ class PlayerControlSettingsStore(
             settings.seek10DisplayStyle.name)
         persist(key("time_label_position"),
             settings.timeLabelPosition.name)
+        persist(key("time_label_position_fix262"), "true")
     }
 
     private fun persist(key: String, value: String) {

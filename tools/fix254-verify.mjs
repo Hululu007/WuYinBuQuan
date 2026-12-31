@@ -4,8 +4,8 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.81"') && b.includes('?: 581000'), 'version 0.5.81');
-ok(s.includes('"0.5.81"') && s.includes('"fix261"'), 'server fix261');
+ok(b.includes('?: "0.5.82"') && b.includes('?: 582000'), 'version 0.5.82');
+ok(s.includes('"0.5.82"') && s.includes('"fix262"'), 'server fix261');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
 ok(mile.includes('TOTAL_DONE = 46') &&
    mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 36, 107)'),
@@ -61,14 +61,14 @@ ok(mvD.includes('上行：画质/倍速/睡眠/总设置（fix254 倍速总设�
    'mv detail speed settings swap');
 const mvT = r('android/app/src/main/java/com/musicfusion/app/ui/MvTheatreScreen.kt');
 ok(mvT.includes('全屏倍速设置互换：总设置放右上角') &&
-   mvT.includes('全屏倍速设置互换：倍速放±10行左端'),
+   mvT.includes('倍速左端/横竖屏右端'),
    'mv theatre speed settings swap');
 // 6 追加全屏图标右上/退出方向/进度倍速行互换
 ok(mvD.includes('fix254 全屏图标移播放内容区右上角') &&
    mvD.includes('Alignment.TopEnd'), 'fullscreen icon top right');
 const exitIcon = r('android/app/src/main/res/drawable/ic_player_fullscreen_exit.xml');
 ok(exitIcon.includes('四角箭头向中心收拢'), 'exit icon inward');
-const mvTail = mvT.slice(mvT.indexOf('fix254 进度行与倍速行'));
+const mvTail = mvT.slice(mvT.indexOf('±10s 垂直居中贴两端'));
 ok(mvTail.length > 0 &&
    mvTail.indexOf('MvSeek10Button') < mvTail.indexOf('androidx.compose.material3.Slider'),
    'theatre progress speed rows swapped');

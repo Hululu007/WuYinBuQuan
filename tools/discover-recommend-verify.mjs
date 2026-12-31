@@ -77,11 +77,13 @@ check("继续听一行四小卡横滑（fix40）", discover.includes('"继续听
   !discover.includes('"为你推荐"') &&
   !discover.includes("entries.chunked(2)") &&
   discover.includes("itemsIndexed(entries)") &&
-  discover.includes("width(132.dp).height(76.dp)") &&
+  discover.includes("DiscoverCardWidthMode.WIDE") &&
+  discover.includes("132.dp") && discover.includes("76.dp") &&
   discover.includes("SourceStampCard(entry.pill)") &&
   discover.includes("entry.icon"));
 check("榜单只留卡片墙不展开", discover.includes('title = "榜单"') &&
-  discover.includes("visibleChartIndexed.chunked(2)") &&
+  discover.includes("visibleChartIndexed.chunked(") &&
+  discover.includes("chartColumnCount") &&
   !discover.includes("ChartCell") &&
   !discover.includes("state.chartTracks"));
 check("集合详情页共用模板", detail.includes("播放全部") &&

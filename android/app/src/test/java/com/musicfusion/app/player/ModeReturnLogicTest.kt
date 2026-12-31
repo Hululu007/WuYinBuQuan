@@ -29,6 +29,46 @@ class ModeReturnLogicTest {
     }
 
     @Test
+    fun `返回路线逐级弹栈发现MV听歌`() {
+        // 发现→MV详情→切听歌：压 MV，返回回 MV，再返回空栈回发现
+        var stack = ModeReturnLogic.pushRoute(emptyList(), "MV")
+        var (target, rest) = ModeReturnLogic.popRoute(stack)
+        assertEquals(ModeReturnLogic.Route.MV, target)
+        assertEquals(emptyList<String>(), rest)
+        val (none, _) = ModeReturnLogic.popRoute(rest)
+        assertEquals(null, none)
+        // 听歌详情→切MV→切听歌→切MV：逐级回听歌/MV/听歌
+        stack = ModeReturnLogic.pushRoute(emptyList(), "MUSIC")
+        stack = ModeReturnLogic.pushRoute(stack, "MV")
+        stack = ModeReturnLogic.pushRoute(stack, "MUSIC")
+        val targets = mutableListOf<ModeReturnLogic.Route?>()
+        var cur = stack
+        repeat(3) {
+            val (t, r) = ModeReturnLogic.popRoute(cur)
+            targets += t; cur = r
+        }
+        assertEquals(
+            listOf(
+                ModeReturnLogic.Route.MUSIC,
+                ModeReturnLogic.Route.MV,
+                ModeReturnLogic.Route.MUSIC),
+            targets)
+        // 连续同面不重复压栈、非法路线不入栈、栈深封顶
+        assertEquals(
+            listOf("MV"),
+            ModeReturnLogic.pushRoute(listOf("MV"), "MV"))
+        assertEquals(
+            listOf("MV"),
+            ModeReturnLogic.pushRoute(listOf("MV"), "KARAOKE"))
+        var deep = emptyList<String>()
+        repeat(20) { i ->
+            deep = ModeReturnLogic.pushRoute(
+                deep, if (i % 2 == 0) "MV" else "MUSIC")
+        }
+        assertEquals(8, deep.size)
+    }
+
+    @Test
     fun `保留MV同歌名才恢复切新歌不串`() {
         assertTrue(ModeReturnLogic.canRestoreRetainedMv(
             "平安夜", "平安夜"))

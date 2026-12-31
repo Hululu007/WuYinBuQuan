@@ -63,7 +63,7 @@ data class ThemeBundleSnapshot(
         Seek10DisplayStyle.TEXT_10S,
     /** fix260 计时数字位置随主题（旧快照默认进度条下方）。 */
     val timeLabelPosition: TimeLabelPosition =
-        TimeLabelPosition.BELOW_PROGRESS,
+        TimeLabelPosition.BELOW_ALIGNED_SEEK10,
 ) {
     /** 只换颜色时保留当前外观，只取本快照的颜色部分。 */
     fun colorOnlyOver(current: ThemeBundleSnapshot):
@@ -208,7 +208,7 @@ data class ThemeBundleSnapshot(
                 timeLabelPosition = enumOf(
                     TimeLabelPosition.entries,
                     p.getOrNull(27) ?: "",
-                    TimeLabelPosition.BELOW_PROGRESS),
+                    TimeLabelPosition.BELOW_ALIGNED_SEEK10),
             )
         }
     }

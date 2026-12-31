@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 const ui = f => r('android/app/src/main/java/com/musicfusion/app/ui/' + f);
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.81"') && b.includes('?: 581000'), 'version 0.5.81');
-ok(s.includes('"0.5.81"') && s.includes('"fix261"'), 'server fix261');
+ok(b.includes('?: "0.5.82"') && b.includes('?: 582000'), 'version 0.5.82');
+ok(s.includes('"0.5.82"') && s.includes('"fix262"'), 'server fix261');
 const mp = ui('MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 46/175 unchanged');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 36/107 unchanged');
@@ -65,9 +65,11 @@ ok(nav.includes('bannerAnchor =\n                        discoverSourceSettings.
   'banner anchor wired');
 
 // 3 MV卡加宽16:9，宽度递进 132<240<全幅
-ok(ds.includes('Modifier.width(240.dp)') &&
+// fix262 MV/歌单宽度模式化：横卡240封面16:9、方卡132保留
+ok(ds.includes('DiscoverCardWidthMode.WIDE -> 240.dp') &&
   ds.includes('aspectRatio(16f / 9f)'), 'mv card 240dp 16:9');
-ok(ds.includes('Modifier.width(132.dp)'), 'playlist square card 132dp');
+ok(ds.includes('DiscoverCardWidthMode.SQUARE -> 132.dp'),
+  'playlist square card 132dp');
 
 // 4 睡眠/步调两端停靠不遮歌词，面板开隐藏睡眠左歌词右调整
 const player = ui('PlayerScreen.kt');

@@ -262,7 +262,40 @@ fun MvTheatreScreen(
                     onInteraction = resetControlsAutoHide,
                 )
             }
-            Box(modifier = Modifier.weight(1f))
+            // fix262 ±10s 垂直居中贴两端大间距防误触：
+            // 中部区域左右两端各一，中间整段留空，
+            // 不再与倍速/横竖屏挤同一行居中成对
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .align(Alignment.Center)
+                        .padding(horizontal = 32.dp),
+                    horizontalArrangement =
+                        Arrangement.SpaceBetween,
+                    verticalAlignment =
+                        Alignment.CenterVertically,
+                ) {
+                    MvSeek10Button(
+                        forward = false,
+                        onInteraction = resetControlsAutoHide,
+                    ) {
+                        onSeek((state.positionMs - 10_000L)
+                            .coerceAtLeast(0L))
+                    }
+                    MvSeek10Button(
+                        forward = true,
+                        onInteraction = resetControlsAutoHide,
+                    ) {
+                        onSeek(
+                            if (state.durationMs > 0)
+                                (state.positionMs + 10_000L)
+                                    .coerceAtMost(state.durationMs)
+                            else state.positionMs + 10_000L)
+                    }
+                }
+            }
             if (mvState.lastError != null) {
                 Text(
                     mvState.lastError,
@@ -271,69 +304,23 @@ fun MvTheatreScreen(
                     modifier = barModifier.padding(tokens.chipSpacing),
                 )
             }
-            // fix254 进度行与倍速行（±10/总设置/横竖屏）互换：
-            // 倍速行在上、进度行在下
-            // fix257 倍速左端/横竖屏右端，±10 秒居中
+            // fix262 倍速/横竖屏移播放/暂停同一行两端、
+            // 该行图标水平均匀分布；±10s 竖屏垂直居中
+            // 两侧等距大间距（中部两端）；进度条背景与
+            // 播放/暂停控制区合并成一个胶囊背景（进度+
+            // 控制共用一个胶囊底，不再两行各自有底）
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .background(
+                        Color.Black.copy(alpha = 0.45f),
+                        RoundedCornerShape(tokens.cardRadius),
+                    )
+                    .padding(
+                        horizontal = tokens.chipSpacing,
+                        vertical = tokens.chipSpacing),
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // fix257 全屏倍速设置互换：倍速放±10行左端，
-                // 睡眠仍只在总设置面板内
-                MvSpeedButton(
-                    speed = detail.speed,
-                    onSelectSpeed = onSelectSpeed,
-                    onInteraction = resetControlsAutoHide,
-                    onMenuOpenChange = { open ->
-                        speedMenuOpen = open
-                        if (!open) resetControlsAutoHide()
-                    },
-                )
-                Spacer(Modifier.weight(1f))
-                MvSeek10Button(
-                    forward = false,
-                    onInteraction = resetControlsAutoHide,
-                ) {
-                    onSeek((state.positionMs - 10_000L)
-                        .coerceAtLeast(0L))
-                }
-                Spacer(Modifier.size(48.dp))
-                MvSeek10Button(
-                    forward = true,
-                    onInteraction = resetControlsAutoHide,
-                ) {
-                    onSeek(
-                        if (state.durationMs > 0)
-                            (state.positionMs + 10_000L)
-                                .coerceAtMost(state.durationMs)
-                        else state.positionMs + 10_000L)
-                }
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.size(44.dp))
-                // 横屏切换最右图标（不靠重力感应，fix251）
-                ControlIconTipButton(
-                    iconRes = R.drawable.ic_screen_rotation,
-                    description = if (landscape) "切换竖屏" else "切换横屏",
-                    onClick = {
-                        landscape = !landscape
-                        (theatreContext as? Activity)
-                            ?.requestedOrientation =
-                            // fix249 小修 确定方向：不用传感器
-                            // 横屏（无重力感应机型/电视不转、
-                            // 有感应可能翻到反向），直接锁定
-                            // 横屏/竖屏，退出恢复未指定
-                            if (landscape)
-                                ActivityInfo
-                                    .SCREEN_ORIENTATION_LANDSCAPE
-                            else ActivityInfo
-                                .SCREEN_ORIENTATION_PORTRAIT
-                    },
-                    tint = Color.White,
-                    onInteraction = resetControlsAutoHide,
-                )
-            }
-            Row(
-                modifier = barModifier,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -368,12 +355,22 @@ fun MvTheatreScreen(
                     color = Color.White, fontSize = tokens.captionSize,
                 )
             }
-            Spacer(Modifier.height(tokens.itemSpacing))
             Row(
-                modifier = barModifier,
+                // 与进度行共用上方胶囊底，本行不再单独有底；
+                // 倍速左端/横竖屏右端，五钮水平均匀分布
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                MvSpeedButton(
+                    speed = detail.speed,
+                    onSelectSpeed = onSelectSpeed,
+                    onInteraction = resetControlsAutoHide,
+                    onMenuOpenChange = { open ->
+                        speedMenuOpen = open
+                        if (!open) resetControlsAutoHide()
+                    },
+                )
                 // fix251 播放控制全图标+点按上方3秒提示
                 ControlIconTipButton(
                     iconRes = R.drawable.ic_player_prev,
@@ -384,7 +381,6 @@ fun MvTheatreScreen(
                     iconSize = 28.dp,
                     onInteraction = resetControlsAutoHide,
                 )
-                // fix257 倍速在±10行左端，底行只留上下支/播放
                 ControlIconTipButton(
                     iconRes = if (state.isPlaying)
                         R.drawable.ic_player_pause
@@ -407,6 +403,25 @@ fun MvTheatreScreen(
                     iconSize = 28.dp,
                     onInteraction = resetControlsAutoHide,
                 )
+                // fix262 横竖屏切换放控制行右端（不靠
+                // 重力感应，程序设方向，电视同样可用）
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_screen_rotation,
+                    description = if (landscape) "切换竖屏" else "切换横屏",
+                    onClick = {
+                        landscape = !landscape
+                        (theatreContext as? Activity)
+                            ?.requestedOrientation =
+                            if (landscape)
+                                ActivityInfo
+                                    .SCREEN_ORIENTATION_LANDSCAPE
+                            else ActivityInfo
+                                .SCREEN_ORIENTATION_PORTRAIT
+                    },
+                    tint = Color.White,
+                    onInteraction = resetControlsAutoHide,
+                )
+            }
             }
         }
         }

@@ -98,7 +98,7 @@ fun PlayerAppearanceEditor(
     onLyricFullscreenVisualizerChange: (Boolean?) -> Unit = {},
     /**
      * fix261 歌词全屏模式：顺序 显示开关→设置图标特效→
-     * 歌词样式特效→音频可视化→进度条→计时与±10s→
+     * 歌词展现特效→音频可视化→进度条→计时与±10s→
      * 背景特效；调用方传歌词独立份设置/回调。
      * 详情模式保持原顺序不变。
      */
@@ -364,10 +364,9 @@ fun PlayerAppearanceEditor(
                 }
     }
     val sectionCoverLyric: @Composable () -> Unit = {
-                // fix261 歌词样式特效：封面样式/特效+歌词展现
-                if (lyricMode) CustomizeCategoryHeader(
-                    tokens, "歌词样式特效", appearance.lyricEffect.label,
-                )
+                // fix262 删歌词全屏设置中重复的「歌词样式
+                // 特效」标题（与下方「歌词展现特效」同值
+                // 重复），只留歌词展现特效一处
                 // fix246 面板按页面自上而下：背景/封面样式/
                 // 封面特效/歌词展现特效/音频可视化/进度条
                 CustomizeCategoryHeader(
@@ -1552,7 +1551,13 @@ private fun TimeLabelPositionPreview(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Text("-10s", fontSize = 9.sp, color = tokens.primary)
+            Box(
+                modifier = Modifier.width(28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("-10s", fontSize = 9.sp,
+                    color = tokens.primary, softWrap = false)
+            }
             if (pos == TimeLabelPosition.SAME_ROW_AS_SEEK10) {
                 Text("0:12", fontSize = 9.sp,
                     color = tokens.onSurfaceMuted)
@@ -1566,23 +1571,50 @@ private fun TimeLabelPositionPreview(
                 Text("3:45", fontSize = 9.sp,
                     color = tokens.onSurfaceMuted)
             }
-            Text("+10s", fontSize = 9.sp, color = tokens.primary)
+            Box(
+                modifier = Modifier.width(28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("+10s", fontSize = 9.sp,
+                    color = tokens.primary, softWrap = false)
+            }
         }
         if (pos == TimeLabelPosition.BELOW_PROGRESS ||
             pos == TimeLabelPosition.BELOW_ALIGNED_SEEK10) {
             Row(
-                // fix261 第三档预览计时贴两端（±10s 正下方），
-                // 第二档内缩与进度起止对齐
+                // fix262 对齐档预览真居中：计时放进与
+                // ±10s 同宽盒内居中，中心同垂直线；
+                // 进度条下方档内缩与进度起止对齐
                 modifier = Modifier.width(
                     if (pos ==
                         TimeLabelPosition.BELOW_ALIGNED_SEEK10)
-                        72.dp else 44.dp),
+                        92.dp else 44.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("0:12", fontSize = 9.sp,
-                    color = tokens.onSurfaceMuted)
-                Text("3:45", fontSize = 9.sp,
-                    color = tokens.onSurfaceMuted)
+                if (pos ==
+                    TimeLabelPosition.BELOW_ALIGNED_SEEK10) {
+                    Box(
+                        modifier = Modifier.width(28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("0:12", fontSize = 9.sp,
+                            color = tokens.onSurfaceMuted,
+                            softWrap = false)
+                    }
+                    Box(
+                        modifier = Modifier.width(28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("3:45", fontSize = 9.sp,
+                            color = tokens.onSurfaceMuted,
+                            softWrap = false)
+                    }
+                } else {
+                    Text("0:12", fontSize = 9.sp,
+                        color = tokens.onSurfaceMuted)
+                    Text("3:45", fontSize = 9.sp,
+                        color = tokens.onSurfaceMuted)
+                }
             }
         }
     }

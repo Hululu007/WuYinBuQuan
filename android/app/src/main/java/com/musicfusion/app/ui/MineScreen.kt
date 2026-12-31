@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -1390,9 +1391,11 @@ fun MineScreen(
                     // fix261 NAS 专题 banner 位置锚点
                     DiscoverSubTitle("专题横幅")
                     Text(
-                        "NAS 专题全幅横幅自动滚动（按住暂停），" +
-                            "点开进专题搜索；无自定义专题时显示" +
-                            "新歌/热门/抖音热歌/经典老歌模板。",
+                        "NAS 专题横幅自动滚动（按住暂停），" +
+                            "点开进专题详情页（封面+文案+歌曲" +
+                            "列表）；无自定义专题时显示每日推荐/" +
+                            "新歌速递/热门歌曲/热门歌手/抖音" +
+                            "热歌/经典老歌六模板。默认在继续听上。",
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
@@ -1422,6 +1425,91 @@ fun MineScreen(
                                     label = { Text(anchor.label) },
                                 )
                             }
+                    }
+                    // fix262 每段卡片宽度模式：方卡/横卡/
+                    // 全幅各段独立，默认新递进，旧尺寸
+                    // （MV两个半方卡/榜单两列）保留可切回
+                    DiscoverSubTitle("卡片宽度")
+                    Text(
+                        "发现页每段卡片可选方卡/横卡/全幅，" +
+                            "默认递进：继续听横卡、推荐歌单" +
+                            "方卡、MV横卡、榜单两列、专题全幅。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    listOf(
+                        Triple("继续听",
+                            state.discoverSourceSettings
+                                .cardWidthContinue,
+                            { mode: com.musicfusion.app
+                                .settings.DiscoverCardWidthMode ->
+                                state.discoverSourceSettings
+                                    .copy(cardWidthContinue = mode)
+                            }),
+                        Triple("推荐歌单",
+                            state.discoverSourceSettings
+                                .cardWidthPlaylist,
+                            { mode: com.musicfusion.app
+                                .settings.DiscoverCardWidthMode ->
+                                state.discoverSourceSettings
+                                    .copy(cardWidthPlaylist = mode)
+                            }),
+                        Triple("MV推荐",
+                            state.discoverSourceSettings
+                                .cardWidthMv,
+                            { mode: com.musicfusion.app
+                                .settings.DiscoverCardWidthMode ->
+                                state.discoverSourceSettings
+                                    .copy(cardWidthMv = mode)
+                            }),
+                        Triple("榜单",
+                            state.discoverSourceSettings
+                                .cardWidthChart,
+                            { mode: com.musicfusion.app
+                                .settings.DiscoverCardWidthMode ->
+                                state.discoverSourceSettings
+                                    .copy(cardWidthChart = mode)
+                            }),
+                        Triple("专题横幅",
+                            state.discoverSourceSettings
+                                .cardWidthBanner,
+                            { mode: com.musicfusion.app
+                                .settings.DiscoverCardWidthMode ->
+                                state.discoverSourceSettings
+                                    .copy(cardWidthBanner = mode)
+                            }),
+                    ).forEach { (label, selected, apply) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment =
+                                androidx.compose.ui.Alignment
+                                    .CenterVertically,
+                            horizontalArrangement =
+                                Arrangement.spacedBy(
+                                    tokens.chipSpacing),
+                        ) {
+                            Text(
+                                label,
+                                fontSize = tokens.bodySize,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.width(72.dp),
+                            )
+                            com.musicfusion.app.settings
+                                .DiscoverCardWidthMode.entries
+                                .forEach { mode ->
+                                    FilterChip(
+                                        selected =
+                                            selected == mode,
+                                        onClick = {
+                                            onDiscoverSourceSettingsChange(
+                                                apply(mode))
+                                        },
+                                        label = {
+                                            Text(mode.label)
+                                        },
+                                    )
+                                }
+                        }
                     }
                     DiscoverSubTitle("继续听")
                     Text(
