@@ -3289,16 +3289,16 @@ private fun AppNavContent(
                             }
                         }
                     },
-                    onDetailPlayAll = { shuffle ->
-                        val detail = discoverState.detail
-                        if (detail != null &&
-                            detail.tracks.isNotEmpty()) {
+                    // fix263审查建议1 作用域曲目：歌手
+                    // 二级只播该歌手，普通详情全量
+                    onDetailPlayAll = { shuffle, scopedTracks ->
+                        if (scopedTracks.isNotEmpty()) {
                             // fix234 随机播放不再打乱入队：原序
                             // 入队+切随机方式，第一首为列表首曲
                             // （吃首曲预取），之后随机跳转一轮
                             // 不重复；播放全部原序+顺序方式
                             container.playerViewModel.playQueue(
-                                detail.tracks, 0,
+                                scopedTracks, 0,
                                 if (shuffle)
                                     com.musicfusion.app.player
                                         .PlayOrder.SHUFFLE
@@ -3307,29 +3307,25 @@ private fun AppNavContent(
                             playerExpanded = true
                         }
                     },
-                    onDetailEnqueueAll = {
-                        val detail = discoverState.detail
-                        if (detail != null &&
-                            detail.tracks.isNotEmpty()) {
+                    onDetailEnqueueAll = { scopedTracks ->
+                        if (scopedTracks.isNotEmpty()) {
                             container.playerViewModel
-                                .enqueueTracks(detail.tracks)
+                                .enqueueTracks(scopedTracks)
                             container.discoverViewModel.showDetailMessage(
-                                "已加入播放队列 ${detail.tracks.size} 首")
+                                "已加入播放队列 ${scopedTracks.size} 首")
                         }
                     },
-                    onDetailCollect = {
-                        val detail = discoverState.detail
-                        if (detail != null &&
-                            detail.tracks.isNotEmpty()) {
+                    onDetailCollect = { scopedTitle, scopedTracks ->
+                        if (scopedTracks.isNotEmpty()) {
                             scope.launch {
                                 val added = runCatching {
                                     container.collectOnlineCollection(
-                                        detail.title, detail.tracks)
+                                        scopedTitle, scopedTracks)
                                 }.getOrDefault(0)
                                 container.discoverViewModel
                                     .showDetailMessage(
                                         if (added > 0)
-                                            "已收藏为本地歌单「${detail.title}」" +
+                                            "已收藏为本地歌单「$scopedTitle」" +
                                                 "（$added 首），在「我的」查看"
                                         else "收藏失败，请重试")
                             }

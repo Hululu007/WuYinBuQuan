@@ -2122,17 +2122,30 @@ class PlayerViewModel(
     fun setLyricSurfaceActive(active: Boolean) {
         if (lyricSurfaceActive == active) return
         lyricSurfaceActive = active
-        applyDynamicBackgroundDesired()
+        // fix263 点歌词直达歌词全屏根治串 MV 搜索页：
+        // fix262 只修了歌词搜索绑定，真机仍串的根因
+        // 是进歌词面触发动态背景启动、纯听歌无保留
+        // MV 时 startDynamicBackground 调 enterMv()
+        // 打开 MV 候选搜索页盖住歌词全屏。面切换一律
+        // 静默启动（只恢复已加载/保留 MV，不开搜索
+        // 页），且清掉残留候选页；只有用户显式打开
+        // 动态背景开关才允许弹候选搜索。
+        if (active && _mvPicker.value.visible) {
+            closeMvPicker()
+        }
+        applyDynamicBackgroundDesired(allowPicker = false)
     }
 
     /** fix261小修 期望与状态机对齐：该播启动、该停停止。 */
-    private fun applyDynamicBackgroundDesired() {
+    private fun applyDynamicBackgroundDesired(
+        allowPicker: Boolean = true,
+    ) {
         when (DynamicBackgroundLogic.action(
             _state.value.mvState.mode,
             desiredDynamicBackground(),
         )) {
             DynamicBackgroundLogic.Action.START ->
-                startDynamicBackground()
+                startDynamicBackground(allowPicker)
             DynamicBackgroundLogic.Action.STOP ->
                 stopDynamicBackground()
             DynamicBackgroundLogic.Action.NONE -> Unit
@@ -2144,7 +2157,9 @@ class PlayerViewModel(
      * 保留待命同歌直接恢复背景不弹候选；纯听歌自动
      * 搜 MV 候选，选定后 maybeApply 自动进背景。
      */
-    private fun startDynamicBackground() {
+    private fun startDynamicBackground(
+        allowPicker: Boolean = true,
+    ) {
         when (_state.value.mvState.mode) {
             MvMode.MV_DETAIL, MvMode.MV_THEATRE ->
                 toggleMvBackground()
@@ -2157,7 +2172,10 @@ class PlayerViewModel(
                         MvMode.MV_THEATRE) {
                         toggleMvBackground()
                     }
-                } else {
+                } else if (allowPicker) {
+                    // 显式开动态背景才弹 MV 候选搜索；
+                    // 静默启动（进歌词面等）无保留 MV
+                    // 就不启动背景，绝不串 MV 搜索页
                     enterMv()
                 }
             }

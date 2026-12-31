@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 const ui = f => r('android/app/src/main/java/com/musicfusion/app/ui/' + f);
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.82"') && b.includes('?: 582000'), 'version 0.5.82');
-ok(s.includes('"0.5.82"') && s.includes('"fix262"'), 'server fix262');
+ok(b.includes('?: "0.5.83"') && b.includes('?: 583000'), 'version 0.5.83');
+ok(s.includes('"0.5.83"') && s.includes('"fix263"'), 'server fix262');
 const mp = ui('MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 46/175 unchanged');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 36/107 unchanged');
@@ -149,8 +149,8 @@ ok(nav.includes('karaokeReturnToMv') && nav.includes('resumeAfterKaraoke'),
 const modeTest = r('android/app/src/test/java/com/musicfusion/app/player/ModeReturnLogicTest.kt');
 ok(modeTest.includes('返回路线逐级弹栈发现MV听歌'), 'route stack test');
 
-// 8 胶囊听歌标注
-ok(player.includes('听歌模式胶囊加「听歌」标注') &&
+// 8 胶囊听歌标注（fix263 移最左侧竖向）
+ok(player.includes('模式标注移胶囊最左侧竖向') &&
   player.includes('?: "听歌"'), 'capsule music badge');
 
 console.log('fix262-verify', n, 'ok');

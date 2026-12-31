@@ -1688,10 +1688,36 @@ private fun LyricOffsetPanel(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            "歌词同步微调", fontSize = tokens.bodySize,
-            fontWeight = FontWeight.SemiBold, color = tokens.onBackground,
-        )
+        // fix263 步调面板补关闭按钮图标（右上角 ×），
+        // 关闭后睡眠/步调双图标恢复贴边原位；旧口径
+        // 只有底部「关闭」文字钮，易漏看
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "歌词同步微调", fontSize = tokens.bodySize,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.onBackground,
+                // fix263审查建议2 标题防折行：窄面板+
+                // 关闭图标挤压时单行省略不逐字竖排
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_close),
+                    contentDescription = "关闭歌词步调面板",
+                    tint = tokens.onSurfaceMuted,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
         Text(
             if (hasLyric) offsetText else "暂无歌词，加载后可微调",
             fontSize = tokens.captionSize,
@@ -1830,9 +1856,6 @@ private fun LyricOffsetPanel(
                 enabled = hasLyric && dirty,
                 tint = tokens.primary,
             )
-        }
-        TextButton(onClick = onClose) {
-            Text("关闭", color = tokens.primary)
         }
     }
 }
@@ -4925,15 +4948,33 @@ fun MiniPlayerBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // fix263 模式标注移胶囊最左侧竖向（听歌/MV/
+        // K歌/直播/演奏），颜色跟随主题强调色；旧
+        // 口径标注拼在歌名行尾，长歌名省略号先吃掉
+        // 标注。竖向逐字排、定宽不参与省略，长歌名
+        // 只省略歌名本身。
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(end = 2.dp),
+        ) {
+            (session?.badge?.takeIf { it.isNotBlank() }
+                ?: "听歌").forEach { ch ->
+                Text(
+                    ch.toString(),
+                    fontSize = tokens.captionSize,
+                    fontWeight = FontWeight.Bold,
+                    color = capsuleAccent,
+                    maxLines = 1,
+                    softWrap = false,
+                    lineHeight = tokens.captionSize,
+                )
+            }
+        }
         TextButton(onClick = onExpand, modifier = Modifier.weight(1f)) {
             Text(
                 listOf(capsuleTitle, capsuleSubtitle)
-                    .filter { it.isNotBlank() }.joinToString(" · ") +
-                    // fix262 听歌模式胶囊加「听歌」标注，
-                    // 与 MV/K歌等模式标注一致（session 空
-                    // 即听歌会话）
-                    " · " + (session?.badge
-                        ?.takeIf { it.isNotBlank() } ?: "听歌"),
+                    .filter { it.isNotBlank() }.joinToString(" · "),
                 fontSize = tokens.bodySize,
                 fontWeight = FontWeight.Medium,
                 color = capsuleInk,

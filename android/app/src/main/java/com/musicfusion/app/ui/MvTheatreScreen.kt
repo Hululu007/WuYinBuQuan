@@ -7,7 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -194,7 +195,22 @@ fun MvTheatreScreen(
                     ),
                 ),
             )
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(tokens.screenPadding)) {
+        // fix263 顶部歌名胶囊上移：旧口径
+        // statusBarsPadding+screenPadding 双重预留，
+        // 胶囊离顶过远；改读状态栏 insets 高度+4dp
+        // 小间隙，贴状态栏下沿但不与状态栏重叠
+        // （横屏状态栏隐藏时 insets 为 0，只留 4dp）
+        val statusBarTop = with(
+            androidx.compose.ui.platform.LocalDensity.current) {
+            WindowInsets.statusBars.getTop(this).toDp()
+        }
+        Column(modifier = Modifier.fillMaxSize().padding(
+            start = tokens.screenPadding,
+            end = tokens.screenPadding,
+            top = statusBarTop + 4.dp,
+            bottom = if (landscape) tokens.chipSpacing
+                else tokens.screenPadding,
+        )) {
             Row(
                 modifier = barModifier,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -309,6 +325,9 @@ fun MvTheatreScreen(
             // 两侧等距大间距（中部两端）；进度条背景与
             // 播放/暂停控制区合并成一个胶囊背景（进度+
             // 控制共用一个胶囊底，不再两行各自有底）
+            // fix263 横屏控制区+进度条缩矮：横屏高度
+            // 紧张，胶囊纵向内边距/滑杆高/播放钮同步
+            // 收一档，给视频画面让高；竖屏保持原尺寸
             Column(
                 modifier = Modifier.fillMaxWidth()
                     .background(
@@ -317,7 +336,8 @@ fun MvTheatreScreen(
                     )
                     .padding(
                         horizontal = tokens.chipSpacing,
-                        vertical = tokens.chipSpacing),
+                        vertical = if (landscape) 2.dp
+                            else tokens.chipSpacing),
             ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -339,7 +359,10 @@ fun MvTheatreScreen(
                             onSeek((fraction * state.durationMs).toLong())
                     },
                     onValueChangeFinished = resetControlsAutoHide,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f)
+                        .then(if (landscape)
+                            Modifier.height(28.dp)
+                            else Modifier),
                     // fix187 未播放段半透明白，不用默认深色黑段
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
@@ -389,8 +412,8 @@ fun MvTheatreScreen(
                     onClick = onTogglePlay,
                     modifier = Modifier.focusRequester(playFocus),
                     tint = Color.White,
-                    buttonSize = 56.dp,
-                    iconSize = 36.dp,
+                    buttonSize = if (landscape) 44.dp else 56.dp,
+                    iconSize = if (landscape) 28.dp else 36.dp,
                     onInteraction = resetControlsAutoHide,
                 )
                 ControlIconTipButton(
@@ -405,8 +428,16 @@ fun MvTheatreScreen(
                 )
                 // fix262 横竖屏切换放控制行右端（不靠
                 // 重力感应，程序设方向，电视同样可用）
+                // fix263 横竖屏图标随状态变、示意点击
+                // 去向：竖屏显横屏示意（横屏手机强调），
+                // 横屏显竖屏示意（竖屏手机强调，原图
+                // 横屏态正确保留）；竖屏图照横屏图同
+                // 路径交换强调+弧线镜像，不手绘近似
                 ControlIconTipButton(
-                    iconRes = R.drawable.ic_screen_rotation,
+                    iconRes = if (landscape)
+                        R.drawable.ic_screen_rotation
+                    else R.drawable
+                        .ic_screen_rotation_to_landscape,
                     description = if (landscape) "切换竖屏" else "切换横屏",
                     onClick = {
                         landscape = !landscape

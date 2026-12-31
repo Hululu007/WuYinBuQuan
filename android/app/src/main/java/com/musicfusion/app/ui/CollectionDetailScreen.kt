@@ -67,9 +67,13 @@ fun CollectionDetailScreen(
     onBack: () -> Unit,
     onLoadMore: () -> Unit,
     onPlay: (Int) -> Unit,
-    onPlayAll: (shuffle: Boolean) -> Unit,
-    onEnqueueAll: () -> Unit,
-    onCollect: () -> Unit,
+    // fix263审查建议1 作用域曲目随回调下发：热门
+    // 歌手二级只作用该歌手，普通详情全量
+    onPlayAll: (shuffle: Boolean,
+        tracks: List<MergedTrackUi>) -> Unit,
+    onEnqueueAll: (tracks: List<MergedTrackUi>) -> Unit,
+    onCollect: (title: String,
+        tracks: List<MergedTrackUi>) -> Unit,
     onPlayMv: (Int) -> Unit,
     onFavorite: (Int) -> Unit,
     onEnqueueTrack: (Int) -> Unit,
@@ -82,29 +86,69 @@ fun CollectionDetailScreen(
     onVisibleTracks: (List<MergedTrackUi>) -> Unit = {},
 ) {
     val tokens = LocalMusicFusionTokens.current
-    // fix208 滚动可见行预取：详情打开只预取前 20 行，
-    // 榜单切到前十外随机远行仍等取链；现滚动到哪预取
-    // 哪（可见行+下 10 行），与推荐歌单同等覆盖。
+    // fix263 热门歌手两级：先列歌手，点歌手进其
+    // 热门歌列表；返回先回歌手列表再回发现页
+    var selectedArtist by remember(detail.title) {
+        mutableStateOf<String?>(null)
+    }
+    val artistMode = detail.artistGroups.isNotEmpty()
+    // fix263审查建议1 二级作用域：播放全部/随机/
+    // 加入队列/收藏与头部计数只算该歌手曲目；
+    // 一级歌手列表作用域为全量。visibleIndexed
+    // 保留原索引，点播/预取按实际曲目映射。
+    val visibleIndexed = remember(
+        detail.tracks, selectedArtist) {
+        detail.tracks.withIndex()
+            .filter { (_, track) ->
+                selectedArtist == null ||
+                    track.artists.firstOrNull()?.trim() ==
+                        selectedArtist
+            }
+    }
+    val scopedTracks = remember(visibleIndexed) {
+        visibleIndexed.map { it.value }
+    }
+    val scopedTitle = selectedArtist ?: detail.title
+    // fix208 滚动可见行预取：滚动到哪预取哪（可见
+    // 行+下 10 行）；歌手二级按过滤后实际曲目映射，
+    // 一级歌手列表预取可见歌手首曲
     val detailListState = rememberLazyListState()
-    LaunchedEffect(detailListState, detail.tracks) {
+    val prefetchTracks = remember(
+        detail.tracks, detail.artistGroups, selectedArtist,
+        scopedTracks) {
+        if (artistMode && selectedArtist == null) {
+            detail.artistGroups.mapNotNull { group ->
+                detail.tracks.firstOrNull {
+                    it.artists.firstOrNull()?.trim() ==
+                        group.name
+                }
+            }
+        } else scopedTracks
+    }
+    LaunchedEffect(detailListState, prefetchTracks) {
         snapshotFlow {
             detailListState.layoutInfo.visibleItemsInfo
                 .map { it.index }
         }.collect { indices ->
-            // 首项是头图 item，歌曲下标 = index-1
-            val songIndices = indices.map { it - 1 }
-                .filter { it in detail.tracks.indices }
-            if (songIndices.isNotEmpty()) {
-                val from = songIndices.min()
-                val to = minOf(detail.tracks.size,
-                    songIndices.max() + 11)
-                onVisibleTracks(detail.tracks.subList(from, to))
+            // 首项是头图 item，行下标 = index-1
+            val rowIndices = indices.map { it - 1 }
+                .filter { it in prefetchTracks.indices }
+            if (rowIndices.isNotEmpty()) {
+                val from = rowIndices.min()
+                val to = minOf(prefetchTracks.size,
+                    rowIndices.max() + 11)
+                onVisibleTracks(
+                    prefetchTracks.subList(from, to))
             }
         }
     }
-    BackHandler { onBack() }
+    BackHandler {
+        if (artistMode && selectedArtist != null) {
+            selectedArtist = null
+        } else onBack()
+    }
     var descriptionExpanded by remember(detail.title) { mutableStateOf(false) }
-    val totalDurationMs = detail.tracks.sumOf { it.durationMs ?: 0L }
+    val totalDurationMs = scopedTracks.sumOf { it.durationMs ?: 0L }
     val totalText = when {
         totalDurationMs <= 0 -> ""
         totalDurationMs >= 3_600_000 ->
@@ -118,7 +162,11 @@ fun CollectionDetailScreen(
             .padding(horizontal = tokens.screenPadding),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = {
+                if (artistMode && selectedArtist != null) {
+                    selectedArtist = null
+                } else onBack()
+            }) {
                 Icon(
                     painter = painterResource(R.drawable.ic_player_back),
                     contentDescription = "返回",
@@ -142,7 +190,13 @@ fun CollectionDetailScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CoverImage(
-                        CoverSource(detail.coverUrl), detail.title, 104.dp,
+                        CoverSource(
+                            if (selectedArtist != null)
+                                detail.artistGroups.firstOrNull {
+                                    it.name == selectedArtist
+                                }?.coverUrl ?: detail.coverUrl
+                            else detail.coverUrl),
+                        scopedTitle, 104.dp,
                         corner = tokens.cardRadius,
                     )
                     Column(
@@ -150,7 +204,7 @@ fun CollectionDetailScreen(
                             Arrangement.spacedBy(tokens.chipSpacing),
                     ) {
                         Text(
-                            detail.title,
+                            scopedTitle,
                             fontSize = tokens.sectionTitleSize,
                             fontWeight = FontWeight.Bold,
                             color = tokens.onBackground,
@@ -158,13 +212,19 @@ fun CollectionDetailScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            "${detail.tracks.size} 首$totalText" +
-                                if (detail.hasMore) " · 可继续加载" else "",
+                            "${scopedTracks.size} 首$totalText" +
+                                if (detail.hasMore &&
+                                    selectedArtist == null)
+                                    " · 可继续加载" else "",
                             fontSize = tokens.captionSize,
                             color = tokens.onSurfaceMuted,
                         )
                         // fix109 作者/播放量等统计（卡片移来，无数据不占位）
-                        detail.metaText?.takeIf { it.isNotBlank() }
+                        // fix263审查建议1 二级 meta 随歌手
+                        (if (selectedArtist != null)
+                            "热门歌手 · 其热门歌"
+                        else detail.metaText)
+                            ?.takeIf { it.isNotBlank() }
                             ?.let { meta ->
                                 Text(
                                     meta,
@@ -206,8 +266,8 @@ fun CollectionDetailScreen(
                         .padding(top = tokens.itemSpacing),
                 ) {
                     TextButton(
-                        onClick = { onPlayAll(false) },
-                        enabled = detail.tracks.isNotEmpty(),
+                        onClick = { onPlayAll(false, scopedTracks) },
+                        enabled = scopedTracks.isNotEmpty(),
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(
                             horizontal = 0.dp, vertical = 8.dp,
@@ -216,8 +276,8 @@ fun CollectionDetailScreen(
                         Text("▶ 播放全部", maxLines = 1, softWrap = false)
                     }
                     TextButton(
-                        onClick = { onPlayAll(true) },
-                        enabled = detail.tracks.isNotEmpty(),
+                        onClick = { onPlayAll(true, scopedTracks) },
+                        enabled = scopedTracks.isNotEmpty(),
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(
                             horizontal = 0.dp, vertical = 8.dp,
@@ -227,8 +287,10 @@ fun CollectionDetailScreen(
                     }
                     if (detail.collectable) {
                         TextButton(
-                            onClick = onCollect,
-                            enabled = detail.tracks.isNotEmpty(),
+                            onClick = {
+                                onCollect(scopedTitle, scopedTracks)
+                            },
+                            enabled = scopedTracks.isNotEmpty(),
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(
                                 horizontal = 0.dp, vertical = 8.dp,
@@ -241,8 +303,8 @@ fun CollectionDetailScreen(
                         }
                     }
                     TextButton(
-                        onClick = onEnqueueAll,
-                        enabled = detail.tracks.isNotEmpty(),
+                        onClick = { onEnqueueAll(scopedTracks) },
+                        enabled = scopedTracks.isNotEmpty(),
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(
                             horizontal = 0.dp, vertical = 8.dp,
@@ -279,22 +341,99 @@ fun CollectionDetailScreen(
                     }
                 }
             }
-            itemsIndexed(detail.tracks) { index, track ->
-                DetailTrackRow(
-                    rank = index + 1,
-                    track = track,
-                    isFavorite = track.isFavoriteIn(favoriteIds),
-                    serverConnected = serverConnected,
-                    downloadingKeys = downloadingKeys,
-                    onPlay = { onPlay(index) },
-                    onPlayMv = { onPlayMv(index) },
-                    onFavorite = { onFavorite(index) },
-                    onEnqueue = { onEnqueueTrack(index) },
-                    onAddToPlaylist = { onAddToPlaylist(index) },
-                    onKaraoke = { onKaraoke(track) },
-                    onPerform = { onPerform(track) },
-                    onDownload = { target -> onDownload(track, target) },
-                )
+            if (artistMode && selectedArtist == null) {
+                // fix263 一级歌手列表：歌手名+头像（无图
+                // 首字占位）+热门歌数，点进二级列表
+                itemsIndexed(detail.artistGroups) { _, group ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable {
+                                selectedArtist = group.name
+                            },
+                        shape = RoundedCornerShape(
+                            tokens.cardRadius),
+                        colors = CardDefaults.cardColors(
+                            containerColor =
+                                tokens.songCardBackground,
+                            contentColor = tokens.onSurface,
+                        ),
+                        border = androidx.compose.foundation
+                            .BorderStroke(
+                                1.dp, tokens.songCardBorderColor),
+                    ) {
+                        Row(
+                            verticalAlignment =
+                                Alignment.CenterVertically,
+                            modifier = Modifier.padding(
+                                horizontal = tokens.cardPadding,
+                                vertical = 8.dp,
+                            ),
+                        ) {
+                            CoverImage(
+                                CoverSource(group.coverUrl),
+                                group.name, 44.dp,
+                                corner = tokens.cardRadius / 2,
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f)
+                                    .padding(
+                                        start =
+                                            tokens.itemSpacing),
+                            ) {
+                                Text(
+                                    group.name,
+                                    fontSize = tokens.bodySize,
+                                    fontWeight =
+                                        FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow =
+                                        TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "${group.trackCount} 首热门歌",
+                                    fontSize = tokens.captionSize,
+                                    color = tokens.onSurfaceMuted,
+                                    maxLines = 1,
+                                )
+                            }
+                            Text(
+                                "›",
+                                fontSize =
+                                    tokens.sectionTitleSize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                    }
+                }
+            } else {
+                // 二级（歌手热门歌）保留原索引供点播映射，
+                // 名次按歌手内序；普通详情全量原序
+                itemsIndexed(visibleIndexed) { rankIndex, iv ->
+                    val index = iv.index
+                    val track = iv.value
+                    DetailTrackRow(
+                        rank = rankIndex + 1,
+                        track = track,
+                        isFavorite =
+                            track.isFavoriteIn(favoriteIds),
+                        serverConnected = serverConnected,
+                        downloadingKeys = downloadingKeys,
+                        artistOnlySubtitle =
+                            detail.artistOnlySubtitle,
+                        onPlay = { onPlay(index) },
+                        onPlayMv = { onPlayMv(index) },
+                        onFavorite = { onFavorite(index) },
+                        onEnqueue = { onEnqueueTrack(index) },
+                        onAddToPlaylist = {
+                            onAddToPlaylist(index)
+                        },
+                        onKaraoke = { onKaraoke(track) },
+                        onPerform = { onPerform(track) },
+                        onDownload = { target ->
+                            onDownload(track, target)
+                        },
+                    )
+                }
             }
             if (detail.hasMore) {
                 item {
@@ -324,6 +463,8 @@ private fun DetailTrackRow(
     rank: Int,
     track: MergedTrackUi,
     isFavorite: Boolean = false,
+    /** fix263 每日推荐第二行只显歌手。 */
+    artistOnlySubtitle: Boolean = false,
     serverConnected: Boolean,
     downloadingKeys: Set<String>,
     onPlay: () -> Unit,
@@ -390,7 +531,10 @@ private fun DetailTrackRow(
                 )
                 Text(
                     // fix126 来源只留印戳一处，副标题不重复
-                    listOf(
+                    // fix263 每日推荐第二行只歌手（第一行
+                    // 歌名），不带专辑/时长/专题词占位
+                    if (artistOnlySubtitle) track.artistText
+                    else listOf(
                         track.artistText, track.album.orEmpty(),
                         track.durationText,
                     ).filter { it.isNotEmpty() }.joinToString(" · "),

@@ -195,4 +195,125 @@ class DiscoverBatchTest {
                 "乙-1", "乙-2", "丙-1"),
             grouped)
     }
+
+    @Test fun windowBatchCommonRotatesOnlyCommonPool() {
+        // fix263 换批只在常用池内轮换：常用固定排前
+        // 换新面，后面插件只补位永不顶到前排
+        val cards = listOf(
+            "网易云1", "酷狗1", "QQ1", "汽水1",
+            "网易云2", "酷狗2", "冷门1", "冷门2",
+            "冷门3", "冷门4")
+        val common = setOf("网易云", "酷狗", "QQ", "汽水")
+        fun isCommon(c: String) =
+            common.any { c.startsWith(it) }
+        val batch0 = DiscoverBatchLogic.windowBatchCommon(
+            cards, 0, isCommon = ::isCommon)
+            .map { it.value }
+        assertEquals(cards.take(6), batch0)
+        val batch1 = DiscoverBatchLogic.windowBatchCommon(
+            cards, 1, isCommon = ::isCommon)
+            .map { it.value }
+        // 前两张换成常用池下一批，冷门仍只在尾部补位
+        assertEquals(
+            listOf("QQ1", "汽水1", "网易云2", "酷狗2",
+                "网易云1", "酷狗1"),
+            batch1)
+        assertTrue(batch1.none { it.startsWith("冷门") })
+        // 有效池只数常用
+        assertEquals(6, DiscoverBatchLogic
+            .effectivePoolSize(cards, ::isCommon))
+        // 无常用信息回落整池轮换
+        assertEquals(
+            windowBatch(cards, 1).map { it.value },
+            DiscoverBatchLogic.windowBatchCommon(
+                cards, 1, isCommon = { false })
+                .map { it.value })
+        // 常用池≤步进：常用固定排前+后面补位不轮换
+        val few = listOf("网易云1", "冷门1", "冷门2", "冷门3")
+        assertEquals(few, DiscoverBatchLogic
+            .windowBatchCommon(few, 1, isCommon = ::isCommon)
+            .map { it.value })
+    }
+
+    @Test fun topicCoverBackfillAndPlaceholderClean() {
+        // fix263 同曲任一来源有封面即回填；同名不同
+        // 歌手封面不一时不按歌名猜；真无封面保留空
+        data class Row(
+            val title: String, val artist: String,
+            val cover: String?,
+        )
+        val rows = listOf(
+            Row("晴天", "周杰伦", null),
+            Row("晴天", "周杰伦", "cover-qingtian"),
+            Row("同名歌", "甲", null),
+            Row("同名歌", "乙", "cover-yi"),
+            Row("同名歌", "丙", "cover-bing"),
+            Row("无封面歌", "丁", null),
+        )
+        val filled = DiscoverBannerLogic.backfillCovers(
+            rows,
+            titleOf = { it.title },
+            artistOf = { it.artist },
+            coverOf = { it.cover },
+            withCover = { row, cover ->
+                row.copy(cover = cover)
+            },
+        )
+        assertEquals("cover-qingtian", filled[0].cover)
+        assertEquals(null, filled[2].cover)
+        assertEquals(null, filled[5].cover)
+        // 专题词占位判定（每日推荐第二行去占位）
+        assertTrue(DiscoverBannerLogic.isTopicPlaceholder(
+            "每日推荐", "每日推荐", "每日推荐"))
+        assertFalse(DiscoverBannerLogic.isTopicPlaceholder(
+            "周杰伦", "每日推荐", "每日推荐"))
+        assertFalse(DiscoverBannerLogic.isTopicPlaceholder(
+            null, "每日推荐", "每日推荐"))
+    }
+
+    @Test fun topicArtistGroupsTwoLevel() {
+        // fix263 热门歌手一级列表：名+头像+首数，
+        // 首数多者在前，头像取首曲封面
+        data class Row(
+            val artist: String, val cover: String?,
+        )
+        val groups = DiscoverBannerLogic.artistGroups(
+            listOf(
+                Row("周杰伦", null),
+                Row("林俊杰", "cover-lin"),
+                Row("周杰伦", "cover-zhou"),
+                Row("周杰伦", "cover-zhou2"),
+                Row("", "cover-x"),
+            ),
+            artistOf = { it.artist },
+            coverOf = { it.cover },
+        )
+        assertEquals(2, groups.size)
+        assertEquals("周杰伦", groups[0].name)
+        assertEquals(3, groups[0].trackCount)
+        assertEquals("cover-zhou", groups[0].coverUrl)
+        assertEquals("林俊杰", groups[1].name)
+        assertEquals(1, groups[1].trackCount)
+    }
+
+    @Test fun poolExhaustedUsesCommonEffectivePool() {
+        // fix263审查B1 见底判定传常用有效池：全池
+        // 很大但常用池≤步进时已见底（转重拉），
+        // 不拿全池 size 误判未见底
+        val cards = listOf("网易云1", "酷狗1") +
+            (1..20).map { "冷门$it" }
+        fun isCommon(c: String) =
+            c.startsWith("网易云") || c.startsWith("酷狗")
+        val effective = DiscoverBatchLogic
+            .effectivePoolSize(cards, ::isCommon)
+        assertEquals(2, effective)
+        assertTrue(DiscoverBatchLogic.poolExhausted(
+            playlistPool = effective, mvPool = effective,
+            chartPool = effective, chartWindow = 4,
+            batch = 0))
+        assertFalse(DiscoverBatchLogic.poolExhausted(
+            playlistPool = cards.size, mvPool = cards.size,
+            chartPool = cards.size, chartWindow = 4,
+            batch = 0))
+    }
 }

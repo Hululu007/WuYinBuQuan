@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.82"') &&
-  read("android/app/build.gradle.kts").includes("?: 582000"), "version 0.5.48/548000");
-ok(read("server/src/version.ts").includes('"0.5.82"') &&
-  read("server/src/version.ts").includes('"fix262"'), "期望服务器 v0.5.48/fix217");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.83"') &&
+  read("android/app/build.gradle.kts").includes("?: 583000"), "version 0.5.48/548000");
+ok(read("server/src/version.ts").includes('"0.5.83"') &&
+  read("server/src/version.ts").includes('"fix263"'), "期望服务器 v0.5.48/fix217");
 const screen = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 // fix262 下拉位移跟手放大1.6倍、阈值行程缩短36dp短拉触发
 ok(screen.includes("(pullDistance * 1.6f).toDp()") &&

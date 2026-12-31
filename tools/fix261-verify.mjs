@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 const ui = f => r('android/app/src/main/java/com/musicfusion/app/ui/' + f);
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.82"') && b.includes('?: 582000'), 'version 0.5.82');
-ok(s.includes('"0.5.82"') && s.includes('"fix262"'), 'server fix261');
+ok(b.includes('?: "0.5.83"') && b.includes('?: 583000'), 'version 0.5.83');
+ok(s.includes('"0.5.83"') && s.includes('"fix263"'), 'server fix261');
 const mp = ui('MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 46/175 unchanged');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 36/107 unchanged');
@@ -28,7 +28,8 @@ ok(ds.includes('frontIdentities(') &&
   ds.includes('windowBatch(list, batch, STEP)') &&
   !ds.includes('visibleIdentities'),
   'front-two identity counting');
-ok(vm.includes('logic.frontIdentities(') &&
+// fix263 计数改常用池口径 frontIdentitiesCommon
+ok(vm.includes('logic.frontIdentitiesCommon(') &&
   vm.includes('logic.refreshMessage(pools, changed, time)'),
   'vm counts front-two + refresh wording');
 const nav = ui('AppNav.kt');
@@ -108,8 +109,11 @@ ok(player.includes('TimeLabelPosition.BELOW_ALIGNED_SEEK10'),
 ok(editor.includes('BELOW_ALIGNED_SEEK10'), 'editor preview third');
 
 // 7 关键词行去掉后继续听与音源行间距
-ok(ds.includes('bottomPadding = 0.dp') &&
-  ds.includes('音源行下内边距收掉'), 'scope row spacing tightened');
+// fix263 追加：发现页范围行整行去掉（原 bottomPadding
+// 收距口径作废），范围行只留搜索结果页一处
+ok(!ds.includes('bottomPadding') &&
+  (ds.match(/DiscoverScopeChips\(/g) || []).length === 2,
+  'discover scope row removed in fix263');
 
 // 8 fix261小修 I1 歌词动态背景真独立：双开关各管一面，
 // 歌词开关独立启停状态机（详情关歌词开能播、歌词关停

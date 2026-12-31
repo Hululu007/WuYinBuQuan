@@ -9,7 +9,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.82"') && gradle.includes("?: 582000"), "version 0.5.6/548000");
+ok(gradle.includes('?: "0.5.83"') && gradle.includes("?: 583000"), "version 0.5.6/548000");
 const player = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt")+read("android/app/src/main/java/com/musicfusion/app/ui/PlayerAppearanceEditor.kt");
 ok(player.includes("containerColor = tokens.dialogSurface"), "可视化弹窗实底与其他弹窗一致 dialogSurface");
 ok(player.includes("import com.musicfusion.app.ui.theme.dialogSurface"), "dialogSurface 导入");
@@ -23,7 +23,9 @@ ok(nav.includes("vizPermissionAsked") && nav.includes("visualizerPermissionLaunc
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/PlayerViewModel.kt");
 // fix261小修 启动背景统一 startDynamicBackground：纯听歌
 // 无保留待命自动搜 MV 候选（双开关共用）
-ok(vm.includes("fun startDynamicBackground()") && vm.includes("restoreRetainedMv(targetBackground = true)") && vm.includes("enterMv()"), "动态背景纯听歌态打开自动搜 MV");
+// fix263 显式开动态背景仍自动搜 MV；进歌词面静默
+// 启动 allowPicker=false 不串 MV 搜索页
+ok(vm.includes("fun startDynamicBackground(") && vm.includes("restoreRetainedMv(targetBackground = true)") && vm.includes("enterMv()") && vm.includes("allowPicker = false"), "动态背景纯听歌态打开自动搜 MV");
 ok((vm.match(/maybeApplyDynamicBackground\(\)/g) || []).length >= 3, "候选选定自动进背景双路径");
 ok(player.includes("ic_lyric_up") && player.includes("ic_lyric_down"), "歌词偏移右侧竖排后退上前进下");
 ok(player.includes("width(132.dp)"), "歌词偏移右栏宽132");

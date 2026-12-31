@@ -12,7 +12,7 @@ const mine = read(
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.82"') && gradle.includes("?: 582000"),
+ok(gradle.includes('?: "0.5.83"') && gradle.includes("?: 583000"),
   "version 0.5.6/548000");
 
 // 1 输入区与已保存列表分区

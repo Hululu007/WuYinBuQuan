@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.82"') && b.includes('?: 582000'), 'version 0.5.71');
-ok(s.includes('"0.5.82"') && s.includes('"fix262"'), 'server fix261');
+ok(b.includes('?: "0.5.83"') && b.includes('?: 583000'), 'version 0.5.71');
+ok(s.includes('"0.5.83"') && s.includes('"fix263"'), 'server fix261');
 
 // 1 常用优先去重
 const mine = r('android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt');

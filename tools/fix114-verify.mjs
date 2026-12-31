@@ -13,7 +13,7 @@ let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const ui = "android/app/src/main/java/com/musicfusion/app/ui/";
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.82"') && gradle.includes("?: 582000"),
+ok(gradle.includes('?: "0.5.83"') && gradle.includes("?: 583000"),
   "version 0.5.6/548000");
 const stamp = read(ui + "SourceStamp.kt");
 ok(stamp.includes("StampRing") && !stamp.includes(".border("),
@@ -29,7 +29,10 @@ ok(stamp.includes("Modifier.align(Alignment.TopEnd)") &&
   "印戳靠胶囊最右端口径不变");
 for (const f of ["PlayerScreen.kt", "RecognitionScreen.kt",
                  "VisualizerHost.kt", "MvTheatreScreen.kt"]) {
-  ok(read(ui + f).includes("statusBarsPadding()"),
+  // fix263 MV剧院改读状态栏 insets 上移歌名胶囊，
+  // 同为状态栏安全区口径
+  ok(read(ui + f).includes("statusBarsPadding()") ||
+     read(ui + f).includes("WindowInsets.statusBars.getTop"),
     f + " 顶部状态栏安全区");
 }
 ok(read(ui + "MvDetailScreen.kt").includes("PlayerTopBar("),

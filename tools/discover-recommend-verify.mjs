@@ -76,7 +76,7 @@ check("原型页眉标题", discover.includes('"发现音乐"') &&
 check("继续听一行四小卡横滑（fix40）", discover.includes('"继续听"') &&
   !discover.includes('"为你推荐"') &&
   !discover.includes("entries.chunked(2)") &&
-  discover.includes("itemsIndexed(entries)") &&
+  discover.includes("itemsIndexed(\n                                entries,") /* fix263审查建议3 继续听卡宽进key */ &&
   discover.includes("DiscoverCardWidthMode.WIDE") &&
   discover.includes("132.dp") && discover.includes("76.dp") &&
   discover.includes("SourceStampCard(entry.pill)") &&

@@ -542,6 +542,17 @@ class DiscoverViewModel(
                             pl.manifest.name == fav } },
                 mvRecommendations = mvSrc.mapIndexed { i, (pl, m) ->
                     mvCardUi(i, pl, m) },
+                // fix263 缓存套用同样带常用名单，换批
+                // 只在常用池内轮换
+                playlistCommonNames = sectionFavorites(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.PLAYLIST, plugins),
+                mvCommonNames = sectionFavorites(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.MV, plugins),
+                chartCommonNames = sectionFavorites(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.CHART, plugins),
             )
         }
         return true
@@ -713,18 +724,28 @@ class DiscoverViewModel(
         batch: Int,
     ): List<List<String>> {
         val logic = com.musicfusion.app.ui.DiscoverBatchLogic
+        // fix263 与界面同窗：只在常用池内轮换判定
         return listOf(
-            logic.frontIdentities(
-                st.recommendedPlaylists, batch) {
+            logic.frontIdentitiesCommon(
+                st.recommendedPlaylists, batch,
+                isCommon = {
+                    it.pluginName in st.playlistCommonNames
+                }) {
                 "pl:" + it.pluginName + ":" + it.title
             },
-            logic.frontIdentities(
-                st.mvRecommendations, batch) {
+            logic.frontIdentitiesCommon(
+                st.mvRecommendations, batch,
+                isCommon = {
+                    it.pluginName in st.mvCommonNames
+                }) {
                 "mv:" + it.pluginName + ":" + it.title +
                     ":" + it.artistText
             },
-            logic.frontIdentities(
-                st.chartCards, batch) {
+            logic.frontIdentitiesCommon(
+                st.chartCards, batch,
+                isCommon = {
+                    it.pluginName in st.chartCommonNames
+                }) {
                 "ch:" + it.pluginName + ":" + it.chartTitle
             },
         )
@@ -737,15 +758,26 @@ class DiscoverViewModel(
     ): List<String?> {
         val logic = com.musicfusion.app.ui.DiscoverBatchLogic
         return listOf(
-            logic.firstIdentity(st.recommendedPlaylists, batch, 6) {
+            logic.firstIdentityCommon(
+                st.recommendedPlaylists, batch, 6,
+                isCommon = {
+                    it.pluginName in st.playlistCommonNames
+                }) {
                 "pl:" + it.pluginName + ":" + it.title
             },
-            logic.firstIdentity(st.mvRecommendations, batch, 6) {
+            logic.firstIdentityCommon(
+                st.mvRecommendations, batch, 6,
+                isCommon = {
+                    it.pluginName in st.mvCommonNames
+                }) {
                 "mv:" + it.pluginName + ":" + it.title +
                     ":" + it.artistText
             },
-            logic.firstIdentity(
-                st.chartCards, batch, chartWindowOf(st)) {
+            logic.firstIdentityCommon(
+                st.chartCards, batch, chartWindowOf(st),
+                isCommon = {
+                    it.pluginName in st.chartCommonNames
+                }) {
                 "ch:" + it.pluginName + ":" + it.chartTitle
             },
         )
@@ -753,11 +785,22 @@ class DiscoverViewModel(
 
     private fun sectionPoolSizes(
         st: com.musicfusion.app.ui.DiscoverUiState,
-    ): List<Int> = listOf(
-        st.recommendedPlaylists.size,
-        st.mvRecommendations.size,
-        st.chartCards.size,
-    )
+    ): List<Int> {
+        // fix263 有效轮换池只数常用池：常用池见底即
+        // 转重拉，不拿后面插件卡顶替常用凑换批
+        val logic = com.musicfusion.app.ui.DiscoverBatchLogic
+        return listOf(
+            logic.effectivePoolSize(st.recommendedPlaylists) {
+                it.pluginName in st.playlistCommonNames
+            },
+            logic.effectivePoolSize(st.mvRecommendations) {
+                it.pluginName in st.mvCommonNames
+            },
+            logic.effectivePoolSize(st.chartCards) {
+                it.pluginName in st.chartCommonNames
+            },
+        )
+    }
 
     /**
      * fix261 找下一批：从当前批往后逐批试，要求每个
@@ -830,12 +873,16 @@ class DiscoverViewModel(
         val next = findNextBatch(
             st, st.discoverBatch, beforeFirsts, beforeSections,
             maxAdvance)
+        // fix263审查B1 见底判定与换批同口径：传常用
+        // 有效池三值，不传全池 size——全池大而常用池
+        // 已见底时旧口径误判未见底、永不重拉补池
+        val poolSizes = sectionPoolSizes(st)
         if (next != null &&
             st.discoverBatch + maxAdvance > next.first &&
             !logic.poolExhausted(
-                playlistPool = st.recommendedPlaylists.size,
-                mvPool = st.mvRecommendations.size,
-                chartPool = st.chartCards.size,
+                playlistPool = poolSizes[0],
+                mvPool = poolSizes[1],
+                chartPool = poolSizes[2],
                 chartWindow = chartWindowOf(st),
                 batch = st.discoverBatch,
             )) {
@@ -948,8 +995,33 @@ class DiscoverViewModel(
         val chartLaunchOrder = if (commonFirst) plugins.sortedBy {
             chartOrder.indexOf(it.manifest.name)
         } else plugins
+        // fix263 刷新保常用与慢源：快照旧三段来源，
+        // 本轮某插件慢/超时/返回空时保留其旧卡排在
+        // 原常用位置，慢源后台补齐后自然替换；旧口径
+        // 梯队发布用本轮 acc 全量替换，网易云一慢一空
+        // 推荐歌单/榜单整段消失且后续不再发布
+        // fix263审查B3 保旧只保本轮名单内插件：停用/
+        // 卸载插件的旧卡不在本轮 plugins 里，快照时
+        // 过滤掉，否则 MV/榜单旧卡会话内永不消失
+        val currentPluginIds = plugins
+            .map { it.manifest.id }.toSet()
+        val oldPlaylistSources = playlistSources
+            .filter { it.first.manifest.id in currentPluginIds }
+        val oldChartSources = chartSources
+            .filter { it.first.manifest.id in currentPluginIds }
+        val oldMvSources = mvSources
+            .filter { it.first.manifest.id in currentPluginIds }
         _state.update {
             it.copy(
+                playlistCommonNames = sectionFavorites(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.PLAYLIST, plugins),
+                mvCommonNames = sectionFavorites(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.MV, plugins),
+                chartCommonNames = sectionFavorites(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.CHART, plugins),
                 onlinePlugins = priorityPlugins.map { p -> p.manifest.name },
                 // fix232 三处下拉列全部有效子分类（按能力枚举，
                 // 别名归一后探测），与本轮是否有数据、与榜单
@@ -1052,6 +1124,16 @@ class DiscoverViewModel(
                                                     .settings
                                                     .DiscoverSection
                                                     .CHART, plugins)
+                                        // fix263 常用榜单保旧卡：
+                                        // 本轮未到/返回空的常用
+                                        // 平台保留旧榜单卡固定
+                                        // 排前，不被后面平台顶替
+                                        val oldChartByName =
+                                            oldChartSources
+                                                .groupBy {
+                                                    it.first.manifest
+                                                        .name
+                                                }
                                         val favSources = chartFavs
                                             .mapNotNull { favName ->
                                                 ordered.firstOrNull {
@@ -1060,12 +1142,14 @@ class DiscoverViewModel(
                                                 }?.let { (pl, cs) ->
                                                     cs.firstOrNull()
                                                         ?.let { pl to it }
-                                                }
+                                                } ?: oldChartByName[
+                                                    favName]
+                                                    ?.firstOrNull()
                                             }
                                         // 其余平台排在常用后，
                                         // 点「更多」展开；未导入/
                                         // 无资源常用跳过不占位
-                                        val extraSources = ordered
+                                        val extraSources = (ordered
                                             .filter { (pl, _) ->
                                                 pl.manifest.name !in
                                                     chartFavs
@@ -1073,6 +1157,15 @@ class DiscoverViewModel(
                                             .mapNotNull { (pl, cs) ->
                                                 cs.firstOrNull()
                                                     ?.let { pl to it }
+                                            } + oldChartSources
+                                            .filter { (pl, _) ->
+                                                pl.manifest.name !in
+                                                    chartFavs &&
+                                                    acc[pl.manifest.id]
+                                                        == null
+                                            })
+                                            .distinctBy {
+                                                it.first.manifest.id
                                             }
                                         chartSources = if (commonFirst)
                                             favSources + extraSources
@@ -1188,10 +1281,39 @@ class DiscoverViewModel(
                                         else arrival.mapNotNull {
                                             acc[it]
                                         }
-                                        playlistSources = interleave(
+                                        // fix263 推荐歌单保旧卡：
+                                        // 到达为空/未到的插件
+                                        // 保留旧歌单卡（常用
+                                        // 固定排前），慢源补齐
+                                        // 后下轮发布自然替换
+                                        val oldPlaylistByName =
+                                            oldPlaylistSources
+                                                .groupBy {
+                                                    it.first.manifest
+                                                        .name
+                                                }
+                                        val playlistGroups =
                                             ordered.map { (pl, ss) ->
-                                                ss.map { pl to it }
-                                            })
+                                                if (ss.isNotEmpty())
+                                                    ss.map { pl to it }
+                                                else oldPlaylistByName[
+                                                    pl.manifest.name]
+                                                    .orEmpty()
+                                            } + priorityPlugins
+                                                .filter {
+                                                    it.manifest.id !in
+                                                        acc.keys
+                                                }
+                                                .mapNotNull { pl ->
+                                                    oldPlaylistByName[
+                                                        pl.manifest
+                                                            .name]
+                                                        ?.takeIf {
+                                                            it.isNotEmpty()
+                                                        }
+                                                }
+                                        playlistSources = interleave(
+                                            playlistGroups)
                                         val fresh = playlistSources
                                             .mapIndexed { i, (pl, sh) ->
                                                 playlistCardUi(i, pl, sh)
@@ -1246,8 +1368,39 @@ class DiscoverViewModel(
                                         arrival += plugin.manifest.id
                                         if (onlineKey != key)
                                             return@withLock
+                                        // fix263 MV保旧卡：未到/
+                                        // 返回空的插件保留旧
+                                        // MV卡，常用首卡固定
+                                        // 排前不被后面顶替
+                                        val mergedMvAcc =
+                                            acc.toMutableMap()
+                                        for ((_, oldList) in
+                                            oldMvSources.groupBy {
+                                                it.first.manifest
+                                                    .name
+                                            }) {
+                                            val pl =
+                                                oldList.first().first
+                                            val cur = mergedMvAcc[
+                                                pl.manifest.id]
+                                            if (cur == null ||
+                                                cur.second
+                                                    .isEmpty()) {
+                                                mergedMvAcc[
+                                                    pl.manifest.id] =
+                                                    pl to oldList.map {
+                                                        it.second
+                                                    }
+                                            }
+                                        }
                                         mvSources = orderMvSources(
-                                            acc, arrival, mvOrdered)
+                                            mergedMvAcc,
+                                            arrival +
+                                                mergedMvAcc.keys
+                                                    .filter {
+                                                        it !in arrival
+                                                    },
+                                            mvOrdered)
                                         val fresh = mvSources
                                             .mapIndexed { i, (pl, m) ->
                                                 mvCardUi(i, pl, m)
@@ -1744,10 +1897,14 @@ class DiscoverViewModel(
                         metaText = if (banner.kind ==
                             com.musicfusion.app.ui
                                 .DiscoverTopicKind.ARTISTS)
-                            "按歌手分组 · 歌手 → 其热门歌"
+                            "点歌手看其热门歌"
                         else null,
                         tracks = emptyList(),
                         loading = true, collectable = true,
+                        // fix263 每日推荐卡第一行歌名、
+                        // 第二行只歌手
+                        artistOnlySubtitle =
+                            banner.id == "daily",
                     ),
             )
         }
@@ -1770,28 +1927,98 @@ class DiscoverViewModel(
             return
         }
         viewModelScope.launch {
-            val accumulated =
-                mutableListOf<Pair<LoadedPlugin, PluginTrack>>()
+            // fix263 专题取数对齐热门歌曲/抖音热歌正
+            // 确路径：按常用序逐插件分桶交错上屏，
+            // 不再按到达先后整桶拼接——旧口径先到插件
+            // （每日推荐/新歌速递/经典老歌常返回无封
+            // 面条目）整段占满前排，除首曲（专题封面
+            // 同图）外全是首字占位；交错后各插件带封
+            // 面条目均匀分布，再同曲封面回填补齐。
+            val byPlugin = mutableMapOf<String,
+                List<Pair<LoadedPlugin, PluginTrack>>>()
             var failed = 0
             var remaining = plugins.size
             fun publish() {
                 if (generation != detailGeneration) return
-                var tracks = merge(accumulated)
-                if (banner.kind == com.musicfusion.app.ui
-                        .DiscoverTopicKind.ARTISTS) {
-                    tracks = com.musicfusion.app.ui
-                        .DiscoverBannerLogic.groupByArtist(
-                            tracks) {
-                            it.artists.firstOrNull().orEmpty()
-                        }
+                val logic = com.musicfusion.app.ui
+                    .DiscoverBannerLogic
+                val interleaved = interleave(
+                    plugins.mapNotNull {
+                        byPlugin[it.manifest.id]
+                    })
+                var tracks = merge(interleaved)
+                    // fix263 清专题词占位：歌手/专辑等
+                    // 于专题标题或搜索词的是插件塞的
+                    // 占位（如每日推荐第二行），清掉；
+                    // 歌名即专题词且无歌手的是歌单条
+                    // 目冒充歌曲，剔除
+                    .filterNot { track ->
+                        logic.isTopicPlaceholder(
+                            track.title, banner.word,
+                            banner.searchKeyword) &&
+                            track.artists.all {
+                                logic.isTopicPlaceholder(
+                                    it, banner.word,
+                                    banner.searchKeyword)
+                            }
+                    }
+                    .map { track ->
+                        track.copy(
+                            artists = track.artists.filterNot {
+                                logic.isTopicPlaceholder(
+                                    it, banner.word,
+                                    banner.searchKeyword)
+                            },
+                            album = track.album?.takeUnless {
+                                logic.isTopicPlaceholder(
+                                    it, banner.word,
+                                    banner.searchKeyword)
+                            },
+                        )
+                    }
+                // fix263 每首显自己封面：同曲任一来源
+                // 有封面即回填，真无封面才首字占位
+                tracks = logic.backfillCovers(
+                    tracks,
+                    titleOf = { it.title },
+                    artistOf = {
+                        it.artists.firstOrNull().orEmpty()
+                    },
+                    coverOf = { it.coverUrl },
+                    withCover = { track, cover ->
+                        track.copy(coverUrl = cover)
+                    },
+                )
+                val isArtists = banner.kind ==
+                    com.musicfusion.app.ui
+                        .DiscoverTopicKind.ARTISTS
+                if (isArtists) {
+                    tracks = logic.groupByArtist(tracks) {
+                        it.artists.firstOrNull().orEmpty()
+                    }
                 }
+                // fix263 热门歌手两级：一级歌手列表
+                // （名+头像+首数），点歌手进二级热门歌
+                val artistGroups = if (isArtists) {
+                    logic.artistGroups(
+                        tracks,
+                        artistOf = {
+                            it.artists.firstOrNull()
+                                .orEmpty()
+                        },
+                        coverOf = { it.coverUrl },
+                    )
+                } else emptyList()
                 val done = remaining == 0
                 _state.update { state ->
                     val d = state.detail ?: return@update state
                     state.copy(detail = d.copy(
                         tracks = tracks,
+                        artistGroups = artistGroups,
                         coverUrl = d.coverUrl
-                            ?: tracks.firstOrNull()?.coverUrl,
+                            ?: tracks.firstOrNull {
+                                !it.coverUrl.isNullOrBlank()
+                            }?.coverUrl,
                         loading = !done,
                         failed = done && tracks.isEmpty(),
                         message = when {
@@ -1818,8 +2045,9 @@ class DiscoverViewModel(
                                 }.getOrNull()
                             }
                             if (page == null) failed++
-                            accumulated += page?.tracks.orEmpty()
-                                .map { plugin to it }
+                            byPlugin[plugin.manifest.id] =
+                                page?.tracks.orEmpty()
+                                    .map { plugin to it }
                             remaining--
                             publish()
                         }

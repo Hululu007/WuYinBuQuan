@@ -102,7 +102,7 @@ import com.musicfusion.app.ui.theme.ThemeStyle
  * 数据由 ViewModel 提供：多插件并行 search → merge 归并（protocol/src/merge.ts 语义）。
  * 工具页布局两主题共用，间距/圆角/字号/卡片色全读主题令牌。
  */
-/** 发现页搜索范围：全部含本地+NAS+在线；NAS 未连接时置灰。 */
+/** 搜索页搜索范围（fix263 发现页不设范围行）：全部含本地+NAS+在线。 */
 enum class DiscoverScope(val label: String) {
     ALL("全部"), LOCAL("本地音乐"), NAS("NAS曲库"), ONLINE("在线音乐"),
 }
@@ -238,6 +238,12 @@ data class DiscoverUiState(
     val chartCards: List<ChartCardUi> = emptyList(),
     /** fix107 榜单墙默认显示的常用平台数（其余点「更多」展开）。 */
     val chartFavoriteCount: Int = 0,
+    /** fix263 三段常用插件名（换批只在常用池内轮换，
+     * 常用卡固定排前、后面插件只补位不顶替；空=未
+     * 知常用名单，回落整池轮换旧口径）。 */
+    val playlistCommonNames: List<String> = emptyList(),
+    val mvCommonNames: List<String> = emptyList(),
+    val chartCommonNames: List<String> = emptyList(),
     /** 集合详情页（歌单/榜单/收藏/本地/我的歌单共用），null=发现态。 */
     val detail: CollectionDetailUi? = null,
 ) {
@@ -271,6 +277,9 @@ fun <T> windowBatch(
     return (indexed.drop(offset) + indexed.take(offset))
         .take(window)
 }
+
+/** fix263 下拉过阈值后按住时长门槛（防滑一下误触）。 */
+const val PULL_HOLD_MS = 350L
 
 /** fix261 换批池判定：偏移周期走完或池≤步进即见底。 */
 object DiscoverBatchLogic {
@@ -308,6 +317,60 @@ object DiscoverBatchLogic {
         list: List<T>, batch: Int, window: Int,
         identity: (T) -> String,
     ): String? = windowBatch(list, batch, window)
+        .firstOrNull()?.let { identity(it.value) }
+
+    /**
+     * fix263 换批只在常用优先池内轮换：常用卡固定排
+     * 前（池内步进轮换换新面），后面插件卡只在常用
+     * 不足窗口时补位，永不被轮换顶到前排顶替常用；
+     * 常用池≤步进时前排物理换不了（固定常用+补位），
+     * 由上层转重拉。无常用信息（池空）回落整池轮换。
+     * 保留原索引供点卡映射。
+     */
+    fun <T> windowBatchCommon(
+        list: List<T>, batch: Int, window: Int = 6,
+        step: Int = STEP, isCommon: (T) -> Boolean,
+    ): List<IndexedValue<T>> {
+        if (list.isEmpty() || window <= 0) return emptyList()
+        val indexed = list.withIndex().toList()
+        val common = indexed.filter { isCommon(it.value) }
+        if (common.isEmpty()) {
+            return windowBatch(list, batch, window, step)
+        }
+        val rest = indexed.filter { !isCommon(it.value) }
+        if (common.size <= step || step <= 0) {
+            return (common + rest).take(window)
+        }
+        val offset = (batch.mod(period(common.size, step)) *
+            step) % common.size
+        val rotated = common.drop(offset) + common.take(offset)
+        return (rotated + rest).take(window)
+    }
+
+    /** fix263 有效轮换池：有常用信息时只数常用池。 */
+    fun <T> effectivePoolSize(
+        list: List<T>, isCommon: (T) -> Boolean,
+    ): Int {
+        val common = list.count(isCommon)
+        return if (common == 0) list.size else common
+    }
+
+    /** fix263 常用池口径前两张身份（与界面同窗）。 */
+    fun <T> frontIdentitiesCommon(
+        list: List<T>, batch: Int,
+        isCommon: (T) -> Boolean,
+        identity: (T) -> String,
+    ): List<String> = windowBatchCommon(
+        list, batch, STEP, isCommon = isCommon)
+        .map { identity(it.value) }
+
+    /** fix263 常用池口径首卡身份（与界面同窗）。 */
+    fun <T> firstIdentityCommon(
+        list: List<T>, batch: Int, window: Int,
+        isCommon: (T) -> Boolean,
+        identity: (T) -> String,
+    ): String? = windowBatchCommon(
+        list, batch, window, isCommon = isCommon)
         .firstOrNull()?.let { identity(it.value) }
 
     /**
@@ -559,6 +622,96 @@ object DiscoverBannerLogic {
      * 次数多者在前、组内保持原序），详情列表即
      * 「歌手→其热门歌」相邻排列；纯逻辑单测覆盖。
      */
+    /**
+     * fix263 专题占位判定：插件按专题词搜索时把专题
+     * 词本身塞进歌手/专辑字段（如每日推荐卡第二行
+     * 显「歌手 · 每日推荐」），与专题标题/搜索词
+     * 完全相同的值是占位不是真歌手/专辑，展示前
+     * 清掉；歌名行只显歌名、第二行只显歌手。
+     */
+    fun isTopicPlaceholder(
+        value: String?, word: String, keyword: String,
+    ): Boolean {
+        val v = value?.trim().orEmpty()
+        return v.isNotEmpty() &&
+            (v == word.trim() || v == keyword.trim())
+    }
+
+    /**
+     * fix263 专题封面回填：同一首歌（歌名+歌手归一
+     * 相同）在任一插件结果里有封面，就给无封面的
+     * 同曲条目补上自己的封面；真无封面才首字占位。
+     * 热门歌曲/抖音热歌各插件自带封面故正常，每日
+     * 推荐/新歌速递/经典老歌先到插件常返回无封面
+     * 条目、其余插件同曲有封面，旧口径不回填致
+     * 除首曲外全是首字占位。纯逻辑单测覆盖。
+     */
+    fun <T> backfillCovers(
+        items: List<T>,
+        titleOf: (T) -> String,
+        artistOf: (T) -> String,
+        coverOf: (T) -> String?,
+        withCover: (T, String) -> T,
+    ): List<T> {
+        fun norm(v: String) = v.lowercase()
+            .replace(Regex("[\\s\\p{Punct}]+"), "")
+        val bySong = HashMap<String, String>()
+        val byTitle = HashMap<String, String>()
+        for (item in items) {
+            val cover = coverOf(item)
+                ?.takeIf { it.isNotBlank() } ?: continue
+            val title = norm(titleOf(item))
+            if (title.isEmpty()) continue
+            bySong.putIfAbsent(
+                title + "|" + norm(artistOf(item)), cover)
+            // 歌名唯一对应一张封面时才允许按歌名回填，
+            // 同名不同封面（不同歌手）不猜
+            val prev = byTitle[title]
+            if (prev == null) byTitle[title] = cover
+            else if (prev != cover) byTitle[title] = ""
+        }
+        return items.map { item ->
+            if (!coverOf(item).isNullOrBlank()) item
+            else {
+                val title = norm(titleOf(item))
+                val cover = bySong[
+                    title + "|" + norm(artistOf(item))]
+                    ?: byTitle[title]?.takeIf { it.isNotEmpty() }
+                if (cover == null) item
+                else withCover(item, cover)
+            }
+        }
+    }
+
+    /**
+     * fix263 热门歌手两级：一级歌手列表（歌手名+
+     * 头像封面+热门歌数，出现次数多者在前），点
+     * 歌手进二级其热门歌列表；不再歌手与歌曲混排。
+     * 头像取该歌手首曲封面，无封面首字占位。
+     */
+    fun <T> artistGroups(
+        items: List<T>,
+        artistOf: (T) -> String,
+        coverOf: (T) -> String?,
+    ): List<TopicArtistGroupUi> {
+        val order = LinkedHashMap<String, TopicArtistGroupUi>()
+        for (item in items) {
+            val name = artistOf(item).trim()
+            if (name.isEmpty()) continue
+            val prev = order[name]
+            order[name] = TopicArtistGroupUi(
+                name = name,
+                coverUrl = prev?.coverUrl
+                    ?: coverOf(item)?.takeIf { it.isNotBlank() },
+                trackCount = (prev?.trackCount ?: 0) + 1,
+            )
+        }
+        return order.values.sortedWith(
+            compareByDescending<TopicArtistGroupUi> {
+                it.trackCount
+            }.thenBy { it.name })
+    }
+
     fun <T> groupByArtist(
         items: List<T>, artistOf: (T) -> String,
     ): List<T> {
@@ -1239,6 +1392,13 @@ data class MvCardUi(
  * 头图/标题/来源/简介 + 歌曲分页全量；本地集合 rows 保留供
  * playLocal 队列组装，在线集合 rows 为空走 playQueue。
  */
+/** fix263 热门歌手一级列表项（歌手名+头像+热门歌数）。 */
+data class TopicArtistGroupUi(
+    val name: String,
+    val coverUrl: String?,
+    val trackCount: Int,
+)
+
 data class CollectionDetailUi(
     val title: String,
     val coverUrl: String?,
@@ -1255,6 +1415,12 @@ data class CollectionDetailUi(
     val collectable: Boolean = false,
     /** fix106 详情加载失败/超时（明示重试，不静默 0 首）。 */
     val failed: Boolean = false,
+    /** fix263 热门歌手两级：一级歌手列表（空=普通
+     * 歌曲列表详情；非空先列歌手，点歌手看其热门歌）。 */
+    val artistGroups: List<TopicArtistGroupUi> = emptyList(),
+    /** fix263 每日推荐卡第二行只显歌手（不带专辑/
+     * 时长与专题词占位），第一行歌名。 */
+    val artistOnlySubtitle: Boolean = false,
 )
 
 /** 推荐歌单卡（插件名 + 歌单名 + 封面 + 播放量文案）。 */
@@ -1642,9 +1808,12 @@ fun DiscoverScreen(
     onCloseDetail: () -> Unit = {},
     onLoadMoreDetail: () -> Unit = {},
     onDetailPlay: (Int) -> Unit = {},
-    onDetailPlayAll: (Boolean) -> Unit = {},
-    onDetailEnqueueAll: () -> Unit = {},
-    onDetailCollect: () -> Unit = {},
+    // fix263审查建议1 作用域曲目随回调（歌手二级）
+    onDetailPlayAll: (Boolean, List<MergedTrackUi>) -> Unit =
+        { _, _ -> },
+    onDetailEnqueueAll: (List<MergedTrackUi>) -> Unit = {},
+    onDetailCollect: (String, List<MergedTrackUi>) -> Unit =
+        { _, _ -> },
     onDetailPlayMv: (Int) -> Unit = {},
     onDetailFavorite: (Int) -> Unit = {},
     onDetailEnqueueTrack: (Int) -> Unit = {},
@@ -1714,7 +1883,8 @@ fun DiscoverScreen(
     Box(modifier = Modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize().padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding)) {
         // 六页统一页眉（fix37）：问候+NAS三态+标题；发现页搜索框
-        // 带返回/清空两态，下方自行渲染（聚合搜索范围 chips 随其后）
+        // 带返回/清空两态，下方自行渲染（fix263 发现页无范围行，
+        // 范围选择只在搜索独立界面，推荐内容不跟随过滤）
 
         // 发现页（fix41 原型）：继续听 → 推荐歌单 → MV推荐 → 榜单
         // → 最近播放；三处标题右侧插件下拉同步过滤，搜索结果单独页。
@@ -1731,11 +1901,16 @@ fun DiscoverScreen(
             else state.chartFavoriteCount.coerceAtLeast(1)
         // fix260 保留原索引：换批后点卡按池内原序映射，
         // 旧可见序索引会点开错榜单
+        // fix263 榜单换批只在常用池内轮换，常用榜单
+        // 固定排前、后面平台只补位不顶替
         val rotatedCharts = if (chartsExpanded)
             state.chartCards.withIndex().toList()
-            else windowBatch(
+            else DiscoverBatchLogic.windowBatchCommon(
                 state.chartCards, state.discoverBatch,
-                window = chartWindow)
+                window = chartWindow,
+                isCommon = {
+                    it.pluginName in state.chartCommonNames
+                })
         val visibleChartIndexed = when {
             state.selectedOnlinePlugin != null ->
                 rotatedCharts.take(6)
@@ -1800,6 +1975,35 @@ fun DiscoverScreen(
             androidx.compose.ui.platform.LocalDensity.current) {
             36.dp.toPx()
         }
+        // fix263 下拉防误触：跟手距离/1.6 倍放大不变，
+        // 加按住时长门槛——拉过阈值后须按住满
+        // PULL_HOLD_MS 才算数，快速滑一下松手不触发；
+        // 页面底部再下滑（列表可上滚/不在顶部）不
+        // 累计距离、不误触发。pullHoldReady 供指示
+        // 文案区分「按住片刻」与「松手换一批」。
+        var pullThresholdAt by remember {
+            mutableStateOf(0L)
+        }
+        var pullHoldReady by remember {
+            mutableStateOf(false)
+        }
+        // fix263 底部防误触时间窗：列表刚从下方滚到
+        // 顶部（底部再下滑的惯性/同手势余量）250ms
+        // 内不累计下拉，防滚到底再滑直接误触发换批
+        var lastScrolledAt by remember {
+            mutableStateOf(0L)
+        }
+        androidx.compose.runtime.LaunchedEffect(
+            pullThresholdAt) {
+            pullHoldReady = false
+            if (pullThresholdAt > 0L) {
+                kotlinx.coroutines.delay(PULL_HOLD_MS)
+                if (pullThresholdAt > 0L &&
+                    pullDistance >= pullThresholdPx) {
+                    pullHoldReady = true
+                }
+            }
+        }
         val refreshingNow = androidx.compose.runtime
             .rememberUpdatedState(state.discoverRefreshing)
         val onRefreshNow = androidx.compose.runtime
@@ -1819,10 +2023,22 @@ fun DiscoverScreen(
                         listState.firstVisibleItemIndex == 0 &&
                             listState
                                 .firstVisibleItemScrollOffset == 0
-                    if (atTop && available.y > 0f) {
+                    if (!atTop) {
+                        lastScrolledAt =
+                            System.currentTimeMillis()
+                    }
+                    val pullAllowed = atTop &&
+                        System.currentTimeMillis() -
+                            lastScrolledAt >= 250L
+                    if (pullAllowed && available.y > 0f) {
                         pullDistance = (pullDistance +
                             available.y).coerceAtMost(
                             pullThresholdPx * 2.4f)
+                        if (pullDistance >= pullThresholdPx &&
+                            pullThresholdAt == 0L) {
+                            pullThresholdAt =
+                                System.currentTimeMillis()
+                        }
                         return androidx.compose.ui.geometry
                             .Offset(0f, available.y)
                     }
@@ -1831,6 +2047,10 @@ fun DiscoverScreen(
                             available.y, -pullDistance)
                         pullDistance = (pullDistance + consumed)
                             .coerceAtLeast(0f)
+                        if (pullDistance < pullThresholdPx) {
+                            pullThresholdAt = 0L
+                            pullHoldReady = false
+                        }
                         return androidx.compose.ui.geometry
                             .Offset(0f, consumed)
                     }
@@ -1845,12 +2065,28 @@ fun DiscoverScreen(
                 ): androidx.compose.ui.geometry.Offset {
                     val atTop = listState.firstVisibleItemIndex == 0 &&
                         listState.firstVisibleItemScrollOffset == 0
-                    if (atTop && available.y > 0f) {
+                    if (!atTop) {
+                        lastScrolledAt =
+                            System.currentTimeMillis()
+                    }
+                    val pullAllowed = atTop &&
+                        System.currentTimeMillis() -
+                            lastScrolledAt >= 250L
+                    if (pullAllowed && available.y > 0f) {
                         pullDistance = (pullDistance + available.y)
                             .coerceAtMost(pullThresholdPx * 2.4f)
+                        if (pullDistance >= pullThresholdPx &&
+                            pullThresholdAt == 0L) {
+                            pullThresholdAt =
+                                System.currentTimeMillis()
+                        }
                     } else if (available.y < 0f && pullDistance > 0f) {
                         pullDistance = (pullDistance + available.y)
                             .coerceAtLeast(0f)
+                        if (pullDistance < pullThresholdPx) {
+                            pullThresholdAt = 0L
+                            pullHoldReady = false
+                        }
                     }
                     return androidx.compose.ui.geometry.Offset.Zero
                 }
@@ -1858,11 +2094,20 @@ fun DiscoverScreen(
                 override suspend fun onPreFling(
                     available: androidx.compose.ui.unit.Velocity,
                 ): androidx.compose.ui.unit.Velocity {
+                    // fix263 按住时长门槛：过阈值后按住满
+                    // PULL_HOLD_MS 松手才换批，滑一下
+                    // （快速划过阈值即松手）不触发
+                    val heldMs = if (pullThresholdAt > 0L)
+                        System.currentTimeMillis() -
+                            pullThresholdAt else 0L
                     if (pullDistance >= pullThresholdPx &&
+                        heldMs >= PULL_HOLD_MS &&
                         !refreshingNow.value) {
                         onRefreshNow.value()
                     }
                     pullDistance = 0f
+                    pullThresholdAt = 0L
+                    pullHoldReady = false
                     return androidx.compose.ui.unit.Velocity.Zero
                 }
             }
@@ -1912,8 +2157,11 @@ fun DiscoverScreen(
                     color = tokens.primary, strokeWidth = 2.dp)
                 Text(
                     if (state.discoverRefreshing) "正在更新歌单/MV/榜单…"
-                    else if (pullDistance >= pullThresholdPx)
+                    else if (pullDistance >= pullThresholdPx &&
+                        pullHoldReady)
                         "松手换一批"
+                    else if (pullDistance >= pullThresholdPx)
+                        "按住片刻，松手换一批"
                     else "下拉换一批",
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
@@ -2042,8 +2290,9 @@ fun DiscoverScreen(
                     state.downloadMessage,
                     Modifier.padding(top = tokens.itemSpacing))
 
-                DiscoverScopeChips(
-                    state, onScopeChange, bottomPadding = 0.dp)
+                // fix263 追加：发现页搜索框下范围行去掉——
+                // 搜索独立界面已有范围选择，推荐歌单/MV/
+                // 榜单/最近播放不跟着范围过滤
                 }
             }
             if (showRecommendations) {
@@ -2081,7 +2330,8 @@ fun DiscoverScreen(
                 }
                 if (bannerAnchor == com.musicfusion.app.settings
                         .DiscoverBannerAnchor.BEFORE_CONTINUE) {
-                    item(key = "discover-banner") {
+                    item(key = "discover-banner|" +
+                        cardWidthBanner.name) {
                         DiscoverTopicBanner(
                             state, cardWidthBanner, onOpenTopic)
                     }
@@ -2135,11 +2385,20 @@ fun DiscoverScreen(
                     // 继续听一行四小卡横滑（fix40）：132x76dp，
                     // 省出整段给推荐歌单/榜单；无数据卡不显示。
                     item {
+                        // fix263审查建议3 继续听卡宽进 key，
+                        // 首切即重测（同 MV/歌单口径）
+                        key(cardWidthContinue) {
                         LazyRow(
                             horizontalArrangement = Arrangement
                                 .spacedBy(tokens.itemSpacing),
                         ) {
-                            itemsIndexed(entries) { index, entry ->
+                            itemsIndexed(
+                                entries,
+                                key = { index, _ ->
+                                    "$index|" +
+                                        cardWidthContinue.name
+                                },
+                            ) { index, entry ->
                                 RecommendCard(
                                     entry = entry,
                                     tintIndex = index,
@@ -2147,11 +2406,13 @@ fun DiscoverScreen(
                                 )
                             }
                         }
+                        }
                     }
                 }
                 if (bannerAnchor == com.musicfusion.app.settings
                         .DiscoverBannerAnchor.BEFORE_PLAYLIST) {
-                    item(key = "discover-banner") {
+                    item(key = "discover-banner|" +
+                        cardWidthBanner.name) {
                         DiscoverTopicBanner(
                             state, cardWidthBanner, onOpenTopic)
                     }
@@ -2206,16 +2467,30 @@ fun DiscoverScreen(
                             } else {
                                 // fix260 换批横滑回首：旧滚动锚点
                                 // 会让新批首卡不在可见区
-                                key(state.discoverBatch) {
+                                // fix263 卡宽模式进 key：LazyRow
+                                // 按 item key 缓存已测尺寸，宽度
+                                // 模式变化不进 key 时第一次切换
+                                // 复用旧测宽不生效，第二次才变
+                                key(state.discoverBatch,
+                                    cardWidthPlaylist) {
                                 LazyRow(
                                     horizontalArrangement = Arrangement
                                         .spacedBy(tokens.itemSpacing),
                                 ) {
                                     itemsIndexed(
-                                        windowBatch(
+                                        DiscoverBatchLogic
+                                            .windowBatchCommon(
                                             state.recommendedPlaylists,
-                                            state.discoverBatch),
-                                        key = { _, iv -> iv.value.key },
+                                            state.discoverBatch,
+                                            isCommon = {
+                                                it.pluginName in
+                                                    state
+                                                        .playlistCommonNames
+                                            }),
+                                        key = { _, iv ->
+                                            iv.value.key + "|" +
+                                                cardWidthPlaylist.name
+                                        },
                                     ) { _, iv ->
                                         val index = iv.index
                                         val card = iv.value
@@ -2255,7 +2530,8 @@ fun DiscoverScreen(
                 }
                 if (bannerAnchor == com.musicfusion.app.settings
                         .DiscoverBannerAnchor.BEFORE_MV) {
-                    item(key = "discover-banner") {
+                    item(key = "discover-banner|" +
+                        cardWidthBanner.name) {
                         DiscoverTopicBanner(
                             state, cardWidthBanner, onOpenTopic)
                     }
@@ -2287,7 +2563,12 @@ fun DiscoverScreen(
                                     color = tokens.onSurfaceMuted,
                                 )
                             }
-                            key(state.discoverBatch) {
+                            // fix263 MV卡宽首次切换不生效根因：
+                            // LazyRow 按 item key 缓存已测
+                            // 尺寸，卡宽模式未进 key，首切
+                            // 复用旧测宽；模式进 row/item
+                            // key 后第一次切换即重测生效
+                            key(state.discoverBatch, cardWidthMv) {
                             LazyRow(
                                 horizontalArrangement = Arrangement
                                     .spacedBy(tokens.itemSpacing),
@@ -2295,10 +2576,18 @@ fun DiscoverScreen(
                                     top = tokens.chipSpacing),
                             ) {
                                 itemsIndexed(
-                                    windowBatch(
+                                    DiscoverBatchLogic
+                                        .windowBatchCommon(
                                         state.mvRecommendations,
-                                        state.discoverBatch),
-                                    key = { _, iv -> iv.value.key },
+                                        state.discoverBatch,
+                                        isCommon = {
+                                            it.pluginName in
+                                                state.mvCommonNames
+                                        }),
+                                    key = { _, iv ->
+                                        iv.value.key + "|" +
+                                            cardWidthMv.name
+                                    },
                                 ) { _, iv ->
                                     val index = iv.index
                                     val card = iv.value
@@ -2315,7 +2604,8 @@ fun DiscoverScreen(
                 }
                 if (bannerAnchor == com.musicfusion.app.settings
                         .DiscoverBannerAnchor.BEFORE_CHART) {
-                    item(key = "discover-banner") {
+                    item(key = "discover-banner|" +
+                        cardWidthBanner.name) {
                         DiscoverTopicBanner(
                             state, cardWidthBanner, onOpenTopic)
                     }
@@ -2368,7 +2658,13 @@ fun DiscoverScreen(
                     itemsIndexed(
                         visibleChartIndexed.chunked(
                             chartColumnCount),
-                        key = { _, pair -> pair.first().value.key },
+                        // fix263审查建议3 榜单行 key 带
+                        // 卡宽模式+列数，首切即重测重排
+                        key = { _, pair ->
+                            pair.first().value.key + "|" +
+                                cardWidthChart.name + "|" +
+                                chartColumnCount
+                        },
                     ) { _, pair ->
                         Row(
                             horizontalArrangement =
@@ -2508,7 +2804,8 @@ fun DiscoverScreen(
                 }
                 if (bannerAnchor == com.musicfusion.app.settings
                         .DiscoverBannerAnchor.BEFORE_RECENT) {
-                    item(key = "discover-banner") {
+                    item(key = "discover-banner|" +
+                        cardWidthBanner.name) {
                         DiscoverTopicBanner(
                             state, cardWidthBanner, onOpenTopic)
                     }
@@ -3331,22 +3628,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
     }
 }
 
-/** 搜索范围 chips（发现页与搜索结果页共用）：全部固定首位。 */
+/** 搜索范围 chips（仅搜索结果页，fix263）：全部固定首位。 */
 @Composable
 private fun DiscoverScopeChips(
     state: DiscoverUiState,
     onScopeChange: (DiscoverScope) -> Unit,
-    bottomPadding: androidx.compose.ui.unit.Dp? = null,
 ) {
     val tokens = LocalMusicFusionTokens.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
         verticalAlignment = Alignment.CenterVertically,
-        // fix261 关键词行去掉后：音源行下内边距收掉，
-        // 与继续听间距只留 LazyColumn 的 itemSpacing
         modifier = Modifier.padding(
             top = tokens.itemSpacing,
-            bottom = bottomPadding ?: tokens.itemSpacing),
+            bottom = tokens.itemSpacing),
     ) {
         if (DiscoverScope.ALL in state.visibleScopes) {
             FilterChip(

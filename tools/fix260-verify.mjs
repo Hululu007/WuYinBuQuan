@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 const ui = f => r('android/app/src/main/java/com/musicfusion/app/ui/' + f);
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.82"') && b.includes('?: 582000'), 'version 0.5.82');
-ok(s.includes('"0.5.82"') && s.includes('"fix262"'), 'server fix261');
+ok(b.includes('?: "0.5.83"') && b.includes('?: 583000'), 'version 0.5.83');
+ok(s.includes('"0.5.83"') && s.includes('"fix263"'), 'server fix261');
 const mp = ui('MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 46/175 unchanged');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 36/107 unchanged');
@@ -35,7 +35,8 @@ const ds = ui('DiscoverScreen.kt');
 // 窗口6集合计数池3-6恒0已废
 ok(ds.includes('fun changedCount(') && ds.includes('frontIdentities'),
   'changed count logic');
-ok((ds.match(/key\(state\.discoverBatch\)/g) || []).length >= 2,
+// fix263 row key 带卡宽模式，换批回首+首切重测
+ok((ds.match(/key\(state\.discoverBatch,/g) || []).length >= 2,
   'playlist/mv rows reset to first on batch');
 ok(ds.includes('visibleChartIndexed') && ds.includes('onOpenChart(iv.index)'),
   'chart click original index');

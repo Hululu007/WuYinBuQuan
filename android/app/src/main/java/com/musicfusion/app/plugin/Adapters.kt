@@ -82,10 +82,45 @@ internal fun JSONObject.coverUrlOrNull(): String? {
         "album_img", "albumImg", "pic_url", "cover_url",
         "sizable_cover", "big_cover", "large_cover",
     )
-    val raw = aliases.firstNotNullOfOrNull { optStringOrNull(it) }
-        ?: optJSONObject("album")?.let { alb ->
-            aliases.firstNotNullOfOrNull { alb.optStringOrNull(it) }
+    // fix263 封面值形态补齐：部分插件 artwork/cover
+    // 是对象 {url/src/picUrl} 或数组，旧口径
+    // optString 把对象转成 JSON 文本当 URL，Coil
+    // 必失败只剩首字占位（专题详情除首曲外无封面
+    // 的字段映射根因之一）；对象/数组内再找别名，
+    // 字符串值像 JSON 对象文本也拒绝不当 URL。
+    // fix263审查B2 对象内层键加 url/src（封面对象
+    // 常见 {url:...}）；只内层加、顶层 aliases 不加
+    // url，防把取链地址误作封面
+    val innerAliases = listOf("url", "src") + aliases
+    fun coverOf(obj: JSONObject): String? {
+        for (key in aliases) {
+            val v = obj.opt(key) ?: continue
+            when (v) {
+                is String -> v.trim().takeIf {
+                    it.isNotEmpty() && !it.startsWith("{") &&
+                        !it.startsWith("[")
+                }?.let { return it }
+                is JSONObject -> innerAliases
+                    .firstNotNullOfOrNull { inner ->
+                        v.optStringOrNull(inner)
+                    }?.let { return it }
+                is org.json.JSONArray -> {
+                    for (i in 0 until v.length()) {
+                        val e = v.opt(i)
+                        if (e is String &&
+                            e.isNotBlank()) return e
+                        if (e is JSONObject) innerAliases
+                            .firstNotNullOfOrNull { inner ->
+                                e.optStringOrNull(inner)
+                            }?.let { return it }
+                    }
+                }
+            }
         }
+        return null
+    }
+    val raw = coverOf(this)
+        ?: optJSONObject("album")?.let { coverOf(it) }
         ?: optJSONObject("al")?.optStringOrNull("picUrl")
     return normalizeCoverUrl(raw)
 }
@@ -320,16 +355,43 @@ internal fun musicFreeItemToTrack(
     item: JSONObject,
     platform: String? = null,
 ): PluginTrack {
-    val artist = item.optStringOrNull("artist")
+    // fix263 标题/歌手/专辑别名补齐：部分插件用
+    // name/singer/author/artistName、专辑是对象
+    // {name}，旧口径只认 title/artist/album 字符串，
+    // 专题搜索结果歌名/歌手行错位或占位。rawJson
+    // 原样保留，取链回传不受影响。
+    // fix263审查B2 先判对象/数组再字符串：album/
+    // artist 是对象时 optString 返回 JSON 文本非空，
+    // 旧口径对象分支永远走不到、专辑行显 JSON。
+    // 字符串值像 JSON 文本也拒绝。
+    fun nameOf(key: String): String? =
+        when (val v = item.opt(key)) {
+            is String -> v.trim().takeIf {
+                it.isNotEmpty() && !it.startsWith("{") &&
+                    !it.startsWith("[")
+            }
+            is JSONObject -> v.optStringOrNull("name")
+                ?: v.optStringOrNull("title")
+            is org.json.JSONArray -> (0 until v.length())
+                .mapNotNull { i ->
+                    v.optJSONObject(i)?.optStringOrNull("name")
+                        ?: v.optString(i).ifBlank { null }
+                }.joinToString(" / ").ifBlank { null }
+            else -> null
+        }
+    val artist = listOf(
+        "artist", "singer", "author", "artistName",
+        "singerName", "artists",
+    ).firstNotNullOfOrNull { nameOf(it) }
     val qualities = item.optJSONObject("qualities")?.let { q ->
         q.keys().asSequence().toList()
     } ?: emptyList()
     return PluginTrack(
         platformSongId = item.opt("id")?.toString() ?: "",
-        title = item.optString("title"),
+        title = nameOf("title") ?: nameOf("name") ?: "",
         artists = artist?.split(Regex("\\s*[/、&]\\s*"))?.filter { it.isNotBlank() }
             ?: emptyList(),
-        album = item.optStringOrNull("album"),
+        album = nameOf("album") ?: nameOf("albumName"),
         durationMs = if (item.has("duration") && !item.isNull("duration"))
             (item.optDouble("duration") * 1000).toLong() else null,
         coverUrl = item.coverUrlOrNull(),
