@@ -12,7 +12,7 @@ const mvDetail = read("android/app/src/main/java/com/musicfusion/app/ui/MvDetail
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.83"') && gradle.includes("?: 583000"),
+ok(gradle.includes('?: "0.5.84"') && gradle.includes("?: 584000"),
   "version 0.5.6/548000");
 
 // 歌词区三处（经典/舞台/全屏）均为 weight 弹性分区 + 裁切
@@ -51,7 +51,7 @@ ok(player.includes("maxHeight < 520.dp -> 76.dp") &&
   "矮屏/横屏封面与可视化压缩档，两布局一致");
 
 // 歌词设置面板有界滚动，不挤控制行
-ok(player.includes("width(132.dp)") &&
+ok(player.includes("width(160.dp)") &&
   player.includes(".verticalScroll(rememberScrollState())"),
   "歌词同步面板右侧竖排132dp内部滚动 fix251");
 

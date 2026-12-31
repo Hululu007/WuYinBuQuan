@@ -29,6 +29,10 @@ data class NavSettings(
     val radioEnabled: Boolean = true,
     /** 底部菜单顺序（设置固定最后不在内）。 */
     val tabOrder: List<String> = DEFAULT_ORDER,
+    /** fix264 播放胶囊歌名歌手两行（默认）/一行。 */
+    val capsuleTwoLine: Boolean = true,
+    /** fix264 播放胶囊左侧竖向模式标注显示（默认）/隐藏。 */
+    val capsuleBadgeVisible: Boolean = true,
 ) {
     companion object {
         val DEFAULT_ORDER = listOf(
@@ -87,6 +91,9 @@ class NavSettingsStore(
             writeSongEnabled = dao.get(KEY_WRITESONG) != "false",
             radioEnabled = dao.get(KEY_RADIO) != "false",
             tabOrder = order,
+            capsuleTwoLine = dao.get(KEY_CAPSULE_TWO_LINE) != "false",
+            capsuleBadgeVisible =
+                dao.get(KEY_CAPSULE_BADGE) != "false",
         )
         if (!userChanged) _state.value = loaded
     }
@@ -127,6 +134,16 @@ class NavSettingsStore(
     fun setRadioEnabled(enabled: Boolean) =
         update(KEY_RADIO, enabled) { it.copy(radioEnabled = enabled) }
 
+    fun setCapsuleTwoLine(enabled: Boolean) =
+        update(KEY_CAPSULE_TWO_LINE, enabled) {
+            it.copy(capsuleTwoLine = enabled)
+        }
+
+    fun setCapsuleBadgeVisible(enabled: Boolean) =
+        update(KEY_CAPSULE_BADGE, enabled) {
+            it.copy(capsuleBadgeVisible = enabled)
+        }
+
     private fun update(
         key: String,
         enabled: Boolean,
@@ -148,5 +165,7 @@ class NavSettingsStore(
         const val KEY_PERFORMANCE = "nav.performance_enabled"
         const val KEY_WRITESONG = "nav.writesong_enabled"
         const val KEY_RADIO = "nav.radio_enabled"
+        const val KEY_CAPSULE_TWO_LINE = "nav.capsule_two_line"
+        const val KEY_CAPSULE_BADGE = "nav.capsule_badge_visible"
     }
 }

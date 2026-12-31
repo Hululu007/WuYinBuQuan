@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 const ui = f => r('android/app/src/main/java/com/musicfusion/app/ui/' + f);
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.83"') && b.includes('?: 583000'), 'version 0.5.83');
-ok(s.includes('"0.5.83"') && s.includes('"fix263"'), 'server fix263');
+ok(b.includes('?: "0.5.84"') && b.includes('?: 584000'), 'version 0.5.84');
+ok(s.includes('"0.5.84"') && s.includes('"fix264"'), 'server fix263');
 const mp = ui('MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 46/175 unchanged');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 36/107 unchanged');
@@ -75,10 +75,11 @@ const rotPort = r('android/app/src/main/res/drawable/ic_screen_rotation.xml');
 ok(theatre.includes('ic_screen_rotation_to_landscape') &&
   theatre.includes('if (landscape)\n                        R.drawable.ic_screen_rotation'),
   'rotation icon by state indicates target');
-ok(rotLand.includes('M5,11h8.5a1.5,1.5') &&
-  rotPort.includes('M5,11h8.5a1.5,1.5') &&
-  rotLand.includes('android:scaleX="-1"'),
-  'portrait icon reuses landscape paths mirrored');
+ok(rotLand.includes('左手机竖着') &&
+  rotLand.includes('右手机横着') &&
+  rotPort.includes('左手机横着') &&
+  rotPort.includes('右手机竖着'),
+  'rotation icons redrawn left current right target fix264');
 ok(theatre.includes('横屏控制区+进度条缩矮') &&
   theatre.includes('Modifier.height(28.dp)') &&
   theatre.includes('buttonSize = if (landscape) 44.dp else 56.dp'),

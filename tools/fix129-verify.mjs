@@ -9,7 +9,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.83"') && gradle.includes("?: 583000"), "version 0.5.6/548000");
+ok(gradle.includes('?: "0.5.84"') && gradle.includes("?: 584000"), "version 0.5.6/548000");
 const player = read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt")+read("android/app/src/main/java/com/musicfusion/app/ui/PlayerAppearanceEditor.kt");
 ok(player.includes("containerColor = tokens.dialogSurface"), "可视化弹窗实底与其他弹窗一致 dialogSurface");
 ok(player.includes("import com.musicfusion.app.ui.theme.dialogSurface"), "dialogSurface 导入");
@@ -28,6 +28,6 @@ const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/Play
 ok(vm.includes("fun startDynamicBackground(") && vm.includes("restoreRetainedMv(targetBackground = true)") && vm.includes("enterMv()") && vm.includes("allowPicker = false"), "动态背景纯听歌态打开自动搜 MV");
 ok((vm.match(/maybeApplyDynamicBackground\(\)/g) || []).length >= 3, "候选选定自动进背景双路径");
 ok(player.includes("ic_lyric_up") && player.includes("ic_lyric_down"), "歌词偏移右侧竖排后退上前进下");
-ok(player.includes("width(132.dp)"), "歌词偏移右栏宽132");
+ok(player.includes("width(160.dp)"), "歌词偏移右栏宽160(fix264美化)");
 ok((player.match(/tokens\.dialogSurface/g)||[]).length>=2, "自定义抽屉+歌词偏移栏实底统一");
 console.log(`fix129 verify ${n} checks passed`);

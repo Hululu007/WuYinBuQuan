@@ -38,6 +38,34 @@ enum class DiscoverCardWidthMode(val label: String) {
     FULL("全幅"),
 }
 
+/** fix264 专题详情封面三选：自制固定图（默认）/第一首歌
+ * 封面固定/随机歌曲封面动态轮换。 */
+enum class TopicDetailCoverMode(val label: String) {
+    CUSTOM_ART("自制固定图"),
+    FIRST_TRACK("第一首歌"),
+    RANDOM_TRACK("随机歌曲"),
+}
+
+/** fix264 专题横幅封面来源：专题封面图（默认自制图）/
+ * 第一首歌封面（上次打开专题缓存的首曲封面）。 */
+enum class TopicBannerCoverSource(val label: String) {
+    TOPIC_ART("专题封面图"),
+    FIRST_TRACK("第一首歌"),
+}
+
+/** fix264 专题横幅封面展示：标题前方块缩略图（默认）/
+ * 横幅背景图整幅铺。 */
+enum class TopicBannerCoverDisplay(val label: String) {
+    THUMBNAIL("方块缩略图"),
+    BACKGROUND("背景图"),
+}
+
+/** fix264 平台下拉其余插件排序：名称（默认）/导入时间。 */
+enum class PluginDropdownSortMode(val label: String) {
+    NAME("名称"),
+    IMPORT_TIME("导入时间"),
+}
+
 data class DiscoverSourceSettings(
     val showAll: Boolean = true,
     val showLocal: Boolean = true,
@@ -82,6 +110,19 @@ data class DiscoverSourceSettings(
         DiscoverCardWidthMode.SQUARE,
     val cardWidthBanner: DiscoverCardWidthMode =
         DiscoverCardWidthMode.FULL,
+    /** fix264 专题封面自定义（默认自制固定图+专题图+
+     * 方块缩略图，与现状版式一致、栏目可识别）。 */
+    val topicDetailCoverMode: TopicDetailCoverMode =
+        TopicDetailCoverMode.CUSTOM_ART,
+    val topicBannerCoverSource: TopicBannerCoverSource =
+        TopicBannerCoverSource.TOPIC_ART,
+    val topicBannerCoverDisplay: TopicBannerCoverDisplay =
+        TopicBannerCoverDisplay.THUMBNAIL,
+    /** fix264 平台下拉排序：其余插件按名称（默认）/
+     * 导入时间；常用默认不参与重排固定排前。 */
+    val pluginDropdownSortMode: PluginDropdownSortMode =
+        PluginDropdownSortMode.NAME,
+    val pluginDropdownCommonParticipates: Boolean = false,
 ) {
     val anyVisible: Boolean
         get() = showAll || showLocal || showNas || showOnline
@@ -166,6 +207,24 @@ class DiscoverSourceSettingsStore(
             cardWidthBanner = cardWidthOf(
                 dao.get(KEY_CARD_WIDTH_BANNER),
                 DiscoverCardWidthMode.FULL),
+            topicDetailCoverMode = TopicDetailCoverMode.entries
+                .firstOrNull {
+                    it.name == dao.get(KEY_TOPIC_DETAIL_COVER)
+                } ?: TopicDetailCoverMode.CUSTOM_ART,
+            topicBannerCoverSource = TopicBannerCoverSource.entries
+                .firstOrNull {
+                    it.name == dao.get(KEY_TOPIC_BANNER_SOURCE)
+                } ?: TopicBannerCoverSource.TOPIC_ART,
+            topicBannerCoverDisplay =
+                TopicBannerCoverDisplay.entries.firstOrNull {
+                    it.name == dao.get(KEY_TOPIC_BANNER_DISPLAY)
+                } ?: TopicBannerCoverDisplay.THUMBNAIL,
+            pluginDropdownSortMode = PluginDropdownSortMode.entries
+                .firstOrNull {
+                    it.name == dao.get(KEY_PLUGIN_DROPDOWN_SORT)
+                } ?: PluginDropdownSortMode.NAME,
+            pluginDropdownCommonParticipates =
+                dao.get(KEY_PLUGIN_DROPDOWN_COMMON) == "true",
             order = dao.get(KEY_ORDER)?.split(",")
                 ?.filter { it in setOf("LOCAL", "NAS", "ONLINE") }
                 ?.distinct()
@@ -245,6 +304,16 @@ class DiscoverSourceSettingsStore(
                     safe.cardWidthChart.name))
                 dao.put(AppSettingRow(KEY_CARD_WIDTH_BANNER,
                     safe.cardWidthBanner.name))
+                dao.put(AppSettingRow(KEY_TOPIC_DETAIL_COVER,
+                    safe.topicDetailCoverMode.name))
+                dao.put(AppSettingRow(KEY_TOPIC_BANNER_SOURCE,
+                    safe.topicBannerCoverSource.name))
+                dao.put(AppSettingRow(KEY_TOPIC_BANNER_DISPLAY,
+                    safe.topicBannerCoverDisplay.name))
+                dao.put(AppSettingRow(KEY_PLUGIN_DROPDOWN_SORT,
+                    safe.pluginDropdownSortMode.name))
+                dao.put(AppSettingRow(KEY_PLUGIN_DROPDOWN_COMMON,
+                    safe.pluginDropdownCommonParticipates.toString()))
                 dao.put(AppSettingRow(KEY_ORDER, safe.order.joinToString(",")))
             }
         }
@@ -286,5 +355,15 @@ class DiscoverSourceSettingsStore(
             "discover.card_width_chart"
         const val KEY_CARD_WIDTH_BANNER =
             "discover.card_width_banner"
+        const val KEY_TOPIC_DETAIL_COVER =
+            "discover.topic_detail_cover"
+        const val KEY_TOPIC_BANNER_SOURCE =
+            "discover.topic_banner_source"
+        const val KEY_TOPIC_BANNER_DISPLAY =
+            "discover.topic_banner_display"
+        const val KEY_PLUGIN_DROPDOWN_SORT =
+            "discover.plugin_dropdown_sort"
+        const val KEY_PLUGIN_DROPDOWN_COMMON =
+            "discover.plugin_dropdown_common_participates"
     }
 }

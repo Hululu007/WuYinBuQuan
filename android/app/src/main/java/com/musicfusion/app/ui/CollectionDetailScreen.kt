@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +85,11 @@ fun CollectionDetailScreen(
     miniPlayerVisible: Boolean = false,
     /** fix208 可见行滚动预取（榜单/歌单同等）：窗口曲目回调。 */
     onVisibleTracks: (List<MergedTrackUi>) -> Unit = {},
+    /** fix264 专题详情封面模式（仅专题详情生效）。 */
+    topicDetailCoverMode: com.musicfusion.app.settings
+        .TopicDetailCoverMode =
+        com.musicfusion.app.settings.TopicDetailCoverMode
+            .CUSTOM_ART,
 ) {
     val tokens = LocalMusicFusionTokens.current
     // fix263 热门歌手两级：先列歌手，点歌手进其
@@ -189,16 +195,105 @@ fun CollectionDetailScreen(
                         Arrangement.spacedBy(tokens.itemSpacing),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CoverImage(
-                        CoverSource(
-                            if (selectedArtist != null)
-                                detail.artistGroups.firstOrNull {
-                                    it.name == selectedArtist
-                                }?.coverUrl ?: detail.coverUrl
-                            else detail.coverUrl),
-                        scopedTitle, 104.dp,
-                        corner = tokens.cardRadius,
-                    )
+                    // fix264 专题详情封面三选：自制固定图
+                    // （默认，不借首曲）/第一首歌封面首见
+                    // 锁定不变/随机歌曲封面 4 秒轮换；
+                    // 歌手二级仍该歌手头像（冻结），普通
+                    // 详情仍原封面
+                    val topicId = detail.topicId
+                    if (selectedArtist == null &&
+                        topicId != null &&
+                        topicDetailCoverMode ==
+                        com.musicfusion.app.settings
+                            .TopicDetailCoverMode.CUSTOM_ART) {
+                        TopicCoverArt(
+                            topicId, detail.title,
+                            modifier = Modifier.size(104.dp)
+                                .clip(RoundedCornerShape(
+                                    tokens.cardRadius)),
+                        )
+                    } else {
+                        val listCovers = remember(
+                            detail.tracks) {
+                            detail.tracks.mapNotNull {
+                                it.coverUrl?.takeIf { c ->
+                                    c.isNotBlank() }
+                            }.distinct()
+                        }
+                        var lockedFirstCover by remember(
+                            topicId, detail.title) {
+                            mutableStateOf<String?>(null)
+                        }
+                        LaunchedEffect(listCovers) {
+                            if (lockedFirstCover == null &&
+                                listCovers.isNotEmpty()) {
+                                lockedFirstCover =
+                                    listCovers.first()
+                            }
+                        }
+                        var randomCover by remember(
+                            topicId, detail.title) {
+                            mutableStateOf<String?>(null)
+                        }
+                        val randomMode = selectedArtist == null &&
+                            topicId != null &&
+                            topicDetailCoverMode ==
+                            com.musicfusion.app.settings
+                                .TopicDetailCoverMode
+                                .RANDOM_TRACK
+                        // fix264审查建议2 key 只留
+                        // randomMode（名单渐进变化不重启
+                        // 轮换计时），内部读最新名单并
+                        // 避开当前张不连跳同图
+                        val latestCovers = androidx.compose
+                            .runtime.rememberUpdatedState(
+                                listCovers)
+                        LaunchedEffect(randomMode) {
+                            if (randomMode) {
+                                while (true) {
+                                    val covers =
+                                        latestCovers.value
+                                    if (covers.isNotEmpty()) {
+                                        randomCover = covers
+                                            .filter {
+                                                it != randomCover
+                                            }.randomOrNull()
+                                            ?: covers.first()
+                                    }
+                                    kotlinx.coroutines.delay(
+                                        4_000)
+                                }
+                            }
+                        }
+                        CoverImage(
+                            CoverSource(
+                                when {
+                                    selectedArtist != null ->
+                                        detail.artistGroups
+                                            .firstOrNull {
+                                                it.name ==
+                                                    selectedArtist
+                                            }?.coverUrl
+                                            ?: detail.coverUrl
+                                    topicId != null &&
+                                        topicDetailCoverMode ==
+                                        com.musicfusion.app
+                                            .settings
+                                            .TopicDetailCoverMode
+                                            .FIRST_TRACK ->
+                                        lockedFirstCover
+                                            ?: detail.coverUrl
+                                    randomMode ->
+                                        randomCover
+                                            ?: listCovers
+                                                .firstOrNull()
+                                            ?: detail.coverUrl
+                                    else -> detail.coverUrl
+                                }),
+                            scopedTitle, 104.dp,
+                            corner = tokens.cardRadius,
+                        )
+                    }
                     Column(
                         verticalArrangement =
                             Arrangement.spacedBy(tokens.chipSpacing),

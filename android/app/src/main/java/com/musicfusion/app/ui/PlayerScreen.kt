@@ -1553,6 +1553,7 @@ private fun FullscreenLyricPlayer(
                 Box(
                     modifier = Modifier.fillMaxHeight(0.92f)
                         .align(Alignment.CenterVertically),
+                    contentAlignment = Alignment.Center,
                 ) {
                     LyricOffsetPanel(
                         state, tokens,
@@ -1675,16 +1676,21 @@ private fun LyricOffsetPanel(
     // （旧 surface 半透明透页底，步进 chip 对比被吃掉看不清）
     Column(
         // fix260 右端浮层面板定宽，不盖满歌词区
-        modifier = Modifier.width(132.dp).fillMaxHeight()
+        // fix264 美化：132→160dp 标题+关闭×完整不截断，
+        // 内边距 12dp、间距统一 8/12（4 的倍数），
+        // 去竖向滚动依赖按钮区完整可见，面板高随内容
+        // 居中（宿主 fillMaxHeight(0.92f) 内居中对齐）
+        modifier = Modifier.width(160.dp)
             .padding(start = 8.dp)
-            .verticalScroll(rememberScrollState())
             .clip(RoundedCornerShape(16.dp))
             .background(
                 tokens.card.compositeOver(tokens.background),
                 RoundedCornerShape(16.dp))
             .border(1.dp, tokens.outline.copy(alpha = 0.5f),
                 RoundedCornerShape(16.dp))
-            .padding(horizontal = 10.dp, vertical = 12.dp),
+            // 小屏高不够时内部滚动兜底，按钮区不截断
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1699,8 +1705,8 @@ private fun LyricOffsetPanel(
                 "歌词同步微调", fontSize = tokens.bodySize,
                 fontWeight = FontWeight.SemiBold,
                 color = tokens.onBackground,
-                // fix263审查建议2 标题防折行：窄面板+
-                // 关闭图标挤压时单行省略不逐字竖排
+                // fix263审查建议2 标题防折行；fix264
+                // 面板加宽后标题完整显示不截断
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -1708,7 +1714,7 @@ private fun LyricOffsetPanel(
             )
             IconButton(
                 onClick = onClose,
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(40.dp),
             ) {
                 Icon(
                     painterResource(R.drawable.ic_close),
@@ -1721,6 +1727,8 @@ private fun LyricOffsetPanel(
         Text(
             if (hasLyric) offsetText else "暂无歌词，加载后可微调",
             fontSize = tokens.captionSize,
+            textAlign = androidx.compose.ui.text.style
+                .TextAlign.Center,
             color = when {
                 !hasLyric -> tokens.onSurfaceMuted
                 dirty -> tokens.primary
@@ -1731,6 +1739,8 @@ private fun LyricOffsetPanel(
             Text(
                 "未保存：切歌将恢复上次保存值",
                 fontSize = tokens.captionSize, color = tokens.primary,
+                textAlign = androidx.compose.ui.text.style
+                    .TextAlign.Center,
             )
         }
         // fix253 步进自绘胶囊显数字：FilterChip 三等分
@@ -1823,7 +1833,7 @@ private fun LyricOffsetPanel(
             onClick = { onAdjust(-stepMs) },
             enabled = hasLyric,
             tint = tokens.onSurface,
-            buttonSize = 52.dp, iconSize = 28.dp,
+            buttonSize = 48.dp, iconSize = 28.dp,
         )
         ControlIconTipButton(
             iconRes = R.drawable.ic_lyric_down,
@@ -1832,7 +1842,7 @@ private fun LyricOffsetPanel(
             onClick = { onAdjust(stepMs) },
             enabled = hasLyric,
             tint = tokens.onSurface,
-            buttonSize = 52.dp, iconSize = 28.dp,
+            buttonSize = 48.dp, iconSize = 28.dp,
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -4895,6 +4905,10 @@ fun MiniPlayerBar(
      * 下层榜单从两侧/上下透出不被整行遮挡（fix34 澄清）。
      */
     transparentBackground: Boolean = false,
+    /** fix264 歌名歌手两行（默认）/一行，胶囊高度不变。 */
+    twoLine: Boolean = true,
+    /** fix264 左侧竖向模式标注显示（默认）/隐藏。 */
+    badgeVisible: Boolean = true,
 ) {
     if (session == null && state.title.isEmpty()) return
     val capsuleTitle = session?.title ?: state.title
@@ -4953,6 +4967,9 @@ fun MiniPlayerBar(
         // 口径标注拼在歌名行尾，长歌名省略号先吃掉
         // 标注。竖向逐字排、定宽不参与省略，长歌名
         // 只省略歌名本身。
+        // fix264 标注可隐藏（设置›通用›播放胶囊），
+        // 显示时形态冻结：最左侧竖向逐字、强调色
+        if (badgeVisible) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -4971,17 +4988,72 @@ fun MiniPlayerBar(
                 )
             }
         }
-        TextButton(onClick = onExpand, modifier = Modifier.weight(1f)) {
-            Text(
-                listOf(capsuleTitle, capsuleSubtitle)
-                    .filter { it.isNotBlank() }.joinToString(" · "),
-                fontSize = tokens.bodySize,
-                fontWeight = FontWeight.Medium,
-                color = capsuleInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
+        }
+        TextButton(
+            onClick = onExpand,
+            modifier = Modifier.weight(1f),
+            contentPadding = androidx.compose.foundation
+                .layout.PaddingValues(
+                    horizontal = 8.dp, vertical = 0.dp),
+        ) {
+            // fix264 默认两行：歌名一行歌手一行，各单行
+            // 省略但比一行容纳多，字号按长度自适应缩小；
+            // 两行总高小于播放钮行高，胶囊高度不变。
+            // 一行模式保持歌名 · 歌手旧口径
+            // fix264审查建议5 一行模式字号降档同时
+            // 看歌手长（歌名+歌手总长），两行只看歌名
+            val titleFontSize = when {
+                capsuleTitle.length > 26 ||
+                    (!twoLine && capsuleTitle.length +
+                        capsuleSubtitle.length > 34) -> 12.sp
+                capsuleTitle.length > 17 ||
+                    (!twoLine && capsuleTitle.length +
+                        capsuleSubtitle.length > 24) -> 13.sp
+                else -> tokens.bodySize
+            }
+            if (twoLine) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        capsuleTitle,
+                        fontSize = titleFontSize,
+                        fontWeight = FontWeight.Medium,
+                        color = capsuleInk,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = titleFontSize * 1.15f,
+                    )
+                    if (capsuleSubtitle.isNotBlank()) {
+                        Text(
+                            capsuleSubtitle,
+                            fontSize = if (
+                                capsuleSubtitle.length > 26)
+                                11.sp else tokens.captionSize,
+                            color = capsuleMuted,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = tokens.captionSize *
+                                1.15f,
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    listOf(capsuleTitle, capsuleSubtitle)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    fontSize = titleFontSize,
+                    fontWeight = FontWeight.Medium,
+                    color = capsuleInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
         // 桌面歌词仅听歌/MV 会话有意义，电台/K歌/演奏不显示
         if (session == null || session.mode == NowPlayingMode.MV)

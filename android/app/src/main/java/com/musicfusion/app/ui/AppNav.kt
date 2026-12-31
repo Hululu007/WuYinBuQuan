@@ -2817,6 +2817,9 @@ private fun AppNavContent(
             desktopLyricOn = desktopLyricOn,
             onToggleDesktopLyric = toggleDesktopLyric,
             transparentBackground = transparent,
+            // fix264 胶囊两行/标注显示设置
+            twoLine = navSettings.capsuleTwoLine,
+            badgeVisible = navSettings.capsuleBadgeVisible,
         )
     }
 
@@ -3056,6 +3059,16 @@ private fun AppNavContent(
                         discoverSourceSettings.cardWidthChart,
                     cardWidthBanner =
                         discoverSourceSettings.cardWidthBanner,
+                    // fix264 专题封面自定义
+                    topicDetailCoverMode =
+                        discoverSourceSettings
+                            .topicDetailCoverMode,
+                    topicBannerCoverSource =
+                        discoverSourceSettings
+                            .topicBannerCoverSource,
+                    topicBannerCoverDisplay =
+                        discoverSourceSettings
+                            .topicBannerCoverDisplay,
                     // 行内 MV 快捷：乐观切到该曲（current 同步更新）
                     // 后进 MV 候选/剧院，与播放页 MV 入口同链路
                     onPlayMv = { _, index ->
@@ -4354,6 +4367,10 @@ private fun AppNavContent(
                             navWriteSongEnabled =
                                 navSettings.writeSongEnabled,
                             navRadioEnabled = navSettings.radioEnabled,
+                            capsuleTwoLine =
+                                navSettings.capsuleTwoLine,
+                            capsuleBadgeVisible =
+                                navSettings.capsuleBadgeVisible,
                             deviceConnection = deviceConnection,
                             pluginSubscription = pluginSubscription,
                             qualitySettings = qualitySettings,
@@ -5092,6 +5109,12 @@ private fun AppNavContent(
                             container.navSettingsStore.setTabOrder(
                                 order.mapNotNull { keyByTab[it] })
                         },
+                        onCapsuleTwoLineChange =
+                            container.navSettingsStore
+                                ::setCapsuleTwoLine,
+                        onCapsuleBadgeVisibleChange =
+                            container.navSettingsStore
+                                ::setCapsuleBadgeVisible,
                         onOpenMyLibrary = { current = Tab.LIBRARY },
                         onDeviceConnectionChange =
                             container.deviceConnectionSettingsStore::set,

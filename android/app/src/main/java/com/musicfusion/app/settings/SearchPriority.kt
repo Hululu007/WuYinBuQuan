@@ -181,3 +181,45 @@ object SectionPriority {
             settings.commonFirstEnabled.toString(),
         ).joinToString("|")
 }
+
+/**
+ * fix264 平台下拉排序（纯逻辑，单测覆盖）：常用插件
+ * 子分类优先于其他插件（恢复口径，缓存/搜索等未排序
+ * 路径统一走这里）。commonParticipates=false（默认）：
+ * 常用按常用序固定排前，其余按 sortMode 排；true：
+ * 全部一起按 sortMode 排。名称序用中文 Collator
+ * （拼音序），导入时间序用 installedAtMs 升序（无
+ * 记录排最后、同刻按名称）。names 去重保首现。
+ */
+object PluginDropdownSort {
+    fun sort(
+        names: List<String>,
+        favorites: List<String>,
+        sortMode: PluginDropdownSortMode,
+        commonParticipates: Boolean,
+        installedAtMs: Map<String, Long> = emptyMap(),
+    ): List<String> {
+        val distinct = names.filter { it.isNotBlank() }.distinct()
+        val collator = java.text.Collator.getInstance(
+            java.util.Locale.CHINA)
+        val byRule = Comparator<String> { a, b ->
+            when (sortMode) {
+                PluginDropdownSortMode.NAME ->
+                    collator.compare(a, b)
+                PluginDropdownSortMode.IMPORT_TIME -> {
+                    val ta = installedAtMs[a] ?: Long.MAX_VALUE
+                    val tb = installedAtMs[b] ?: Long.MAX_VALUE
+                    if (ta != tb) ta.compareTo(tb)
+                    else collator.compare(a, b)
+                }
+            }
+        }
+        if (commonParticipates) {
+            return distinct.sortedWith(byRule)
+        }
+        val favs = favorites.filter { it in distinct }.distinct()
+        val rest = distinct.filter { it !in favs }
+            .sortedWith(byRule)
+        return favs + rest
+    }
+}

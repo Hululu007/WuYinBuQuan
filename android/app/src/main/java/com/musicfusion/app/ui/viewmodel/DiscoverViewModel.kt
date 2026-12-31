@@ -107,6 +107,84 @@ class DiscoverViewModel(
         return order + rest
     }
 
+    /** fix264 插件名->导入时间（installedAtMs 现成字段，
+     * 已装插件表读；平台下拉按导入时间排序用）。 */
+    private var pluginInstalledAtMs: Map<String, Long> =
+        emptyMap()
+
+    private fun refreshInstalledAtMs() {
+        val db = database ?: return
+        viewModelScope.launch {
+            val map = runCatching {
+                db.installedPlugins().list()
+                    .associate { it.name to it.installedAtMs }
+            }.getOrNull() ?: return@launch
+            val changed = map != pluginInstalledAtMs
+            pluginInstalledAtMs = map
+            _state.update {
+                it.copy(pluginInstalledAtMs = map)
+            }
+            // fix264审查B2 导入时间异步到达后，导入
+            // 时间模式补 resort（名单先按无时间排过）
+            if (changed && sourceSettings
+                    .pluginDropdownSortMode ==
+                com.musicfusion.app.settings
+                    .PluginDropdownSortMode.IMPORT_TIME) {
+                resortDropdownNames()
+            }
+        }
+    }
+
+    /**
+     * fix264 平台下拉名单统一排序：常用优先，其余按
+     * 设置名称/导入时间，常用参与重排可选。四处表面
+     * （推荐歌单/MV/榜单下拉+搜索结果下拉）同规则；
+     * 缓存套用/缓存先显旧口径未排序在此一并收口。
+     */
+    private fun dropdownSorted(
+        section: com.musicfusion.app.settings.DiscoverSection,
+        names: List<String>,
+        plugins: List<LoadedPlugin>,
+    ): List<String> = com.musicfusion.app.settings
+        .PluginDropdownSort.sort(
+            names,
+            favorites = sectionFavorites(section, plugins),
+            sortMode = sourceSettings.pluginDropdownSortMode,
+            commonParticipates = sourceSettings
+                .pluginDropdownCommonParticipates,
+            installedAtMs = pluginInstalledAtMs,
+        )
+
+    /** fix264 已上屏三段下拉名单按当前设置即时重排
+     * （设置变更不重拉数据）。 */
+    private fun resortDropdownNames() {
+        val plugins = pluginManager.searchPlugins()
+        _state.update { st ->
+            st.copy(
+                playlistPlugins = dropdownSorted(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.PLAYLIST,
+                    st.playlistPlugins, plugins),
+                mvSectionPlugins = dropdownSorted(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.MV,
+                    st.mvSectionPlugins, plugins),
+                chartPlugins = dropdownSorted(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.CHART,
+                    st.chartPlugins, plugins),
+                searchCommonNames = sectionFavorites(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.SEARCH, plugins),
+                pluginDropdownSortMode =
+                    sourceSettings.pluginDropdownSortMode,
+                pluginDropdownCommonParticipates =
+                    sourceSettings
+                        .pluginDropdownCommonParticipates,
+            )
+        }
+    }
+
     /**
      * fix150 单来源失败/返回试听提示片段时自动补源：常用插件
      * 并发搜同歌（歌名归一相等，且歌手重合或时长差<=8s），
@@ -234,6 +312,8 @@ class DiscoverViewModel(
             }
         }
         refreshSuggestWords()
+        refreshInstalledAtMs()
+        restoreTopicFirstCovers()
         restoreOnlineCache()
         // refreshSources 内部已 loadOnlineSection；旧代码 init 再调
         // 一次，两路并发重复 eval 同一插件队列（fix66 去重）。
@@ -344,17 +424,27 @@ class DiscoverViewModel(
                     // fix155 下拉名单随缓存先行：缓存卡来自有资源
                     // 插件，三处「全部▾」首帧即在，不等三段刷新
                     // 完成才迟出（刷新后按真实名单替换）
+                    // fix264 缓存先显下拉名单同排序口径
                     playlistPlugins = it.playlistPlugins.ifEmpty {
-                        playlists.map { c -> c.pluginName }
-                            .filter { n -> n.isNotBlank() }.distinct()
+                        dropdownSorted(
+                            com.musicfusion.app.settings
+                                .DiscoverSection.PLAYLIST,
+                            playlists.map { c -> c.pluginName },
+                            pluginManager.searchPlugins())
                     },
                     chartPlugins = it.chartPlugins.ifEmpty {
-                        charts.map { c -> c.pluginName }
-                            .filter { n -> n.isNotBlank() }.distinct()
+                        dropdownSorted(
+                            com.musicfusion.app.settings
+                                .DiscoverSection.CHART,
+                            charts.map { c -> c.pluginName },
+                            pluginManager.searchPlugins())
                     },
                     mvSectionPlugins = it.mvSectionPlugins.ifEmpty {
-                        mvs.map { c -> c.pluginName }
-                            .filter { n -> n.isNotBlank() }.distinct()
+                        dropdownSorted(
+                            com.musicfusion.app.settings
+                                .DiscoverSection.MV,
+                            mvs.map { c -> c.pluginName },
+                            pluginManager.searchPlugins())
                     },
                 )
             }
@@ -505,14 +595,22 @@ class DiscoverViewModel(
                 selectedOnlinePlugin = null,
                 // fix232 缓存套用下拉同样按能力列全部有效
                 // 子分类，不只列缓存卡来源
-                playlistPlugins = plugins
-                    .filter { it.manifest.hasPlaylists }
-                    .map { it.manifest.name },
-                chartPlugins = plugins
-                    .filter { it.manifest.hasCharts }
-                    .map { it.manifest.name },
-                mvSectionPlugins = plugins
-                    .filter {
+                // fix264 缓存套用下拉名单常用优先排序
+                // （旧口径插件恢复序，常用被冲到后面）
+                playlistPlugins = dropdownSorted(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.PLAYLIST,
+                    plugins.filter { it.manifest.hasPlaylists }
+                        .map { it.manifest.name }, plugins),
+                chartPlugins = dropdownSorted(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.CHART,
+                    plugins.filter { it.manifest.hasCharts }
+                        .map { it.manifest.name }, plugins),
+                mvSectionPlugins = dropdownSorted(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.MV,
+                    plugins.filter {
                         it.manifest.hasMvRecommend ||
                             it.manifest.hasMvUrl ||
                             com.musicfusion.app.plugin
@@ -520,8 +618,7 @@ class DiscoverViewModel(
                                 it.manifest.capabilities ||
                             it.manifest.supportedSearchTypes
                                 .any { t -> t == "mv" || t == "video" }
-                    }
-                    .map { it.manifest.name },
+                    }.map { it.manifest.name }, plugins),
                 playlistTags = emptyList(), selectedTagIndex = -1,
                 playlistsHasMore = false,
                 playlistsLoading = false, chartsLoading = false,
@@ -561,6 +658,8 @@ class DiscoverViewModel(
     private companion object {
         const val ONLINE_CACHE_KEY = "discover.online_cache"
         const val SEARCH_HISTORY_KEY = "discover.search_history"
+        const val TOPIC_FIRST_COVERS_KEY =
+            "discover.topic_first_covers"
         const val NEGATIVE_CACHE_TTL_MS = 60_000L
         // fix151 发现页落盘缓存时效：期内且插件/常用设置签名
         // 未变，直接用缓存（含源对象可点详情）不重跑全部插件；
@@ -1029,17 +1128,39 @@ class DiscoverViewModel(
                 // 推荐的插件（只剩网易云），误判其余 MV 插件
                 // 不存在；实际酷狗/汽水/QQ/音悦台等有 MV 取链/
                 // 搜索通道，只是无推荐列表通道本轮无卡。
-                playlistPlugins = sectionNames(
+                // fix264审查B2 三段下拉主路径统一排序：
+                // 常用优先，其余按名称/导入时间设置
+                // （旧 sortedBy 板块序会覆盖排序设置）
+                playlistPlugins = dropdownSorted(
                     com.musicfusion.app.settings
-                        .DiscoverSection.PLAYLIST, plugins)
-                    .sortedBy { playlistOrder.indexOf(it) },
-                chartPlugins = sectionNames(
+                        .DiscoverSection.PLAYLIST,
+                    sectionNames(
+                        com.musicfusion.app.settings
+                            .DiscoverSection.PLAYLIST, plugins),
+                    plugins),
+                chartPlugins = dropdownSorted(
                     com.musicfusion.app.settings
-                        .DiscoverSection.CHART, plugins)
-                    .sortedBy { chartOrder.indexOf(it) },
-                mvSectionPlugins = sectionNames(
-                    com.musicfusion.app.settings.DiscoverSection.MV,
-                    plugins).sortedBy { mvOrder.indexOf(it) },
+                        .DiscoverSection.CHART,
+                    sectionNames(
+                        com.musicfusion.app.settings
+                            .DiscoverSection.CHART, plugins),
+                    plugins),
+                mvSectionPlugins = dropdownSorted(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.MV,
+                    sectionNames(
+                        com.musicfusion.app.settings
+                            .DiscoverSection.MV, plugins),
+                    plugins),
+                searchCommonNames = sectionFavorites(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.SEARCH, plugins),
+                pluginDropdownSortMode =
+                    sourceSettings.pluginDropdownSortMode,
+                pluginDropdownCommonParticipates =
+                    sourceSettings
+                        .pluginDropdownCommonParticipates,
+                pluginInstalledAtMs = pluginInstalledAtMs,
                 pluginResourceLabels = priorityPlugins.associate {
                     it.manifest.name to it.manifest.resourceLabels() },
                 selectedOnlinePlugin = selected?.manifest?.name,
@@ -1867,6 +1988,51 @@ class DiscoverViewModel(
         ) { page -> plugin.playlistTracks(sheet, page) }
     }
 
+    /** fix264 恢复专题首曲封面缓存（横幅第一首歌来源）。 */
+    private fun restoreTopicFirstCovers() {
+        val db = database ?: return
+        viewModelScope.launch {
+            val raw = runCatching {
+                db.settings().get(TOPIC_FIRST_COVERS_KEY)
+            }.getOrNull() ?: return@launch
+            val obj = runCatching { JSONObject(raw) }
+                .getOrNull() ?: return@launch
+            val map = mutableMapOf<String, String>()
+            obj.keys().forEach { key ->
+                obj.optString(key).takeIf { it.isNotBlank() }
+                    ?.let { map[key] = it }
+            }
+            if (map.isNotEmpty()) {
+                _state.update {
+                    it.copy(topicFirstCovers =
+                        map + it.topicFirstCovers)
+                }
+            }
+        }
+    }
+
+    private fun rememberTopicFirstCover(
+        topicId: String, coverUrl: String?,
+    ) {
+        val cover = coverUrl?.takeIf { it.isNotBlank() }
+            ?: return
+        if (_state.value.topicFirstCovers[topicId] == cover) {
+            return
+        }
+        val map = _state.value.topicFirstCovers +
+            (topicId to cover)
+        _state.update { it.copy(topicFirstCovers = map) }
+        val db = database ?: return
+        viewModelScope.launch {
+            runCatching {
+                db.settings().put(
+                    com.musicfusion.app.data.db.AppSettingRow(
+                        TOPIC_FIRST_COVERS_KEY,
+                        JSONObject(map).toString()))
+            }
+        }
+    }
+
     /**
      * fix262 专题详情页：点 banner 进详情（封面+文案+
      * 歌曲列表），不进搜索结果。六模板与 NAS 自定义
@@ -1904,6 +2070,8 @@ class DiscoverViewModel(
                         // 第二行只歌手
                         artistOnlySubtitle =
                             banner.id == "daily",
+                        // fix264 专题封面自定义只对专题生效
+                        topicId = banner.id,
                     ),
             )
         }
@@ -1975,6 +2143,28 @@ class DiscoverViewModel(
                             },
                         )
                     }
+                // fix264 专题匹配过滤：热门/抖音/热门
+                // 歌手剔主题名冒充歌名，歌手名冒充先清
+                // 名、热门歌手清后无歌手整首剔；其余专题
+                // 不误杀（规则见 DiscoverBannerLogic）
+                tracks = tracks
+                    .filterNot { track ->
+                        logic.isTopicTitleMismatch(
+                            track.title, banner.id)
+                    }
+                    .map { track ->
+                        track.copy(
+                            artists = track.artists.filterNot {
+                                logic.isTopicArtistMismatch(
+                                    it, banner.id)
+                            })
+                    }
+                    .filterNot { track ->
+                        banner.kind ==
+                            com.musicfusion.app.ui
+                                .DiscoverTopicKind.ARTISTS &&
+                            track.artists.isEmpty()
+                    }
                 // fix263 每首显自己封面：同曲任一来源
                 // 有封面即回填，真无封面才首字占位
                 tracks = logic.backfillCovers(
@@ -2009,6 +2199,16 @@ class DiscoverViewModel(
                     )
                 } else emptyList()
                 val done = remaining == 0
+                // fix264 缓存首曲封面供横幅「第一首歌
+                // 封面」来源；审查建议3 只在全部到齐
+                // 落盘，防中间态/乱序把临时首曲写死
+                if (done) {
+                    rememberTopicFirstCover(
+                        banner.id,
+                        tracks.firstOrNull {
+                            !it.coverUrl.isNullOrBlank()
+                        }?.coverUrl)
+                }
                 _state.update { state ->
                     val d = state.detail ?: return@update state
                     state.copy(detail = d.copy(
@@ -2323,6 +2523,7 @@ class DiscoverViewModel(
     }
 
     fun refreshSources(reloadOnline: Boolean = true) {
+        refreshInstalledAtMs()
         // fix245 子分类顺序按搜索板块名单
         val names = sectionOrdered(
             com.musicfusion.app.settings.DiscoverSection.SEARCH,
@@ -2344,6 +2545,18 @@ class DiscoverViewModel(
                 knownSources = names.toSet(),
                 linkOnlySourceNames = linkOnly,
                 serverConnected = serverConnected(),
+                // fix264审查B2 搜索下拉常用名单与排序
+                // 状态无条件同步（默认设置不触发 resort，
+                // 旧口径 searchCommonNames 恒空）
+                searchCommonNames = sectionFavorites(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.SEARCH,
+                    pluginManager.searchPlugins()),
+                pluginDropdownSortMode =
+                    sourceSettings.pluginDropdownSortMode,
+                pluginDropdownCommonParticipates =
+                    sourceSettings
+                        .pluginDropdownCommonParticipates,
             )
         }
         // 搜索时只同步来源名单、不重拉在线区：旧口径 onSearch 先
@@ -2774,8 +2987,16 @@ class DiscoverViewModel(
             .SectionPriority.signature(settings) !=
             com.musicfusion.app.settings.SectionPriority
                 .signature(sourceSettings)
+        val dropdownSortChanged =
+            settings.pluginDropdownSortMode !=
+                sourceSettings.pluginDropdownSortMode ||
+                settings.pluginDropdownCommonParticipates !=
+                sourceSettings
+                    .pluginDropdownCommonParticipates
         sourceSettings = settings
         if (favChanged) loadOnlineSection()
+        // fix264 下拉排序设置变更即时重排名单不重拉数据
+        if (dropdownSortChanged) resortDropdownNames()
         // 全部固定首位，其余按设置顺序
         val visible = buildList {
             if (settings.showAll) add(com.musicfusion.app.ui.DiscoverScope.ALL)
@@ -2792,6 +3013,16 @@ class DiscoverViewModel(
         }
         _state.update {
             it.copy(
+                // fix264审查B2 设置同步无条件带搜索
+                // 常用名单与排序状态
+                searchCommonNames = sectionFavorites(
+                    com.musicfusion.app.settings
+                        .DiscoverSection.SEARCH,
+                    pluginManager.searchPlugins()),
+                pluginDropdownSortMode =
+                    settings.pluginDropdownSortMode,
+                pluginDropdownCommonParticipates =
+                    settings.pluginDropdownCommonParticipates,
                 visibleScopes = visible,
                 scope = if (it.scope in visible) it.scope
                     else visible.firstOrNull()

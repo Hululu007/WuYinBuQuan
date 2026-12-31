@@ -198,6 +198,9 @@ data class MineUiState(
     val navPerformanceEnabled: Boolean = true,
     val navWriteSongEnabled: Boolean = true,
     val navRadioEnabled: Boolean = true,
+    /** fix264 播放胶囊两行/标注显示（默认开）。 */
+    val capsuleTwoLine: Boolean = true,
+    val capsuleBadgeVisible: Boolean = true,
     /** fix80 设备连接开关（车载蓝牙四开关 + DLNA）。 */
     val deviceConnection: DeviceConnectionSettings =
         DeviceConnectionSettings(),
@@ -325,6 +328,9 @@ fun MineScreen(
     onTestGithubProxy: suspend (String) -> String = { "" },
     /** 底部菜单入口开关切换（仅我的/MV/K歌/电台，发现/设置常驻）。 */
     onNavTabToggle: (Tab, Boolean) -> Unit = { _, _ -> },
+    /** fix264 播放胶囊设置变更。 */
+    onCapsuleTwoLineChange: (Boolean) -> Unit = {},
+    onCapsuleBadgeVisibleChange: (Boolean) -> Unit = {},
     onNavOrderChange: (List<Tab>) -> Unit = {},
     /** 设置顶部「我的曲库」快捷入口（底部我的关闭后仍可达）。 */
     onOpenMyLibrary: () -> Unit = {},
@@ -393,6 +399,7 @@ fun MineScreen(
     var expandDiscoverPage by rememberPersistedExpand("fix258-expandDiscoverPage")
     var expandThemeCard by rememberPersistedExpand("fix258-expandThemeCard")
     var expandAppearanceCard by rememberPersistedExpand("fix258-expandAppearanceCard")
+    var expandCapsuleCard by rememberPersistedExpand("fix264-expandCapsuleCard")
     var expandMvPage by rememberPersistedExpand("fix258-expandMvPage")
     var expandKaraokePage by rememberPersistedExpand("fix258-expandKaraokePage")
     var expandPerformancePage by rememberPersistedExpand("fix258-expandPerformancePage")
@@ -609,8 +616,11 @@ fun MineScreen(
             "备份 还原 一键备份 一键还原 加密备份 服务器同步 冲突 合并",
             SettingsPage.BACKUP, sectionBase + 1),
         SettingsEntry("发现页", "设置 › 界面与导航 › 底部功能菜单",
-            "发现页 MV预览 搜索来源 在线音乐 本地音乐 NAS曲库 拖放排序",
-            SettingsPage.UI_NAV, sectionBase + 5),
+            "发现页 MV预览 搜索来源 在线音乐 本地音乐 NAS曲库 拖放排序 专题封面 平台下拉排序",
+            SettingsPage.UI_NAV, sectionBase + 6),
+        SettingsEntry("播放胶囊", "设置 › 界面与导航 › 通用",
+            "播放胶囊 胶囊 歌名歌手 两行 一行 模式标注 竖向标注",
+            SettingsPage.UI_NAV, sectionBase + 4),
         SettingsEntry("主题", "设置 › 界面与导航 › 通用",
             "主题 风格 颜色 白天 黑夜 强调色 封面跟随 全局 播放页 预设 成套搭配 只换颜色 我的主题 全自动搭配",
             SettingsPage.UI_NAV, sectionBase + 2),
@@ -619,10 +629,10 @@ fun MineScreen(
             SettingsPage.UI_NAV, sectionBase + 3),
         SettingsEntry("常用优先", "设置 › 界面与导航 › 发现页",
             "常用插件 搜索优先 优先顺序 推荐歌单 MV推荐 榜单 常用优先排序 加载成功先后 发现页显示",
-            SettingsPage.UI_NAV, sectionBase + 5),
+            SettingsPage.UI_NAV, sectionBase + 6),
         SettingsEntry("榜单常用优先", "设置 › 界面与导航 › 发现页 › 榜单",
             "榜单常用平台 榜单墙 发现页显示 优先顺序",
-            SettingsPage.UI_NAV, sectionBase + 5),
+            SettingsPage.UI_NAV, sectionBase + 6),
         SettingsEntry("应用模块", "设置 › 插件与音源 › 应用模块",
             "应用模块 底部菜单 手动开关 排序 拖放 我的 发现 MV K歌 演奏 写歌 电台 模块 安装 停用 场景模式 入口开关 导航 设置固定",
             SettingsPage.PLUGINS, sectionBase + 1),
@@ -755,6 +765,8 @@ fun MineScreen(
                                     "主题" -> expandThemeCard = true
                                     "播放页外观" ->
                                         expandAppearanceCard = true
+                                    "播放胶囊" ->
+                                        expandCapsuleCard = true
                                     "发现页", "常用优先",
                                     "榜单常用优先" ->
                                         expandDiscoverPage = true
@@ -1342,6 +1354,98 @@ fun MineScreen(
             }
         }
         item {
+            // fix264 播放胶囊自定义（通用区）：歌名歌手
+            // 两行/一行默认两行，左侧竖向模式标注
+            // 显示/隐藏默认显示，胶囊高度不变
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .then(highlightModifier(sectionBase + 4)),
+                shape = cardShape, colors = cardColors,
+                    border = cardBorder,
+            ) {
+                Column(
+                    modifier = Modifier.padding(tokens.cardPadding),
+                    verticalArrangement =
+                        Arrangement.spacedBy(tokens.itemSpacing),
+                ) {
+                    CollapsibleTitle(
+                        "播放胶囊", expandCapsuleCard,
+                        summary = (if (state.capsuleTwoLine)
+                            "两行" else "一行") + " · " +
+                            if (state.capsuleBadgeVisible)
+                                "标注显示" else "标注隐藏",
+                    ) { expandCapsuleCard = !expandCapsuleCard }
+                    if (expandCapsuleCard) {
+                    Text(
+                        "底部播放胶囊歌名歌手排版与左侧竖向" +
+                            "模式标注（听歌/MV/K歌等）；两行" +
+                            "长名容纳更多，胶囊高度不变。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment
+                                .CenterVertically,
+                        horizontalArrangement =
+                            Arrangement.spacedBy(
+                                tokens.chipSpacing),
+                    ) {
+                        Text(
+                            "歌名歌手",
+                            fontSize = tokens.bodySize,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.width(72.dp),
+                        )
+                        FilterChip(
+                            selected = state.capsuleTwoLine,
+                            onClick = {
+                                onCapsuleTwoLineChange(true)
+                            },
+                            label = { Text("两行") },
+                        )
+                        FilterChip(
+                            selected = !state.capsuleTwoLine,
+                            onClick = {
+                                onCapsuleTwoLineChange(false)
+                            },
+                            label = { Text("一行") },
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement =
+                            Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment
+                                .CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "模式标注",
+                                fontSize = tokens.bodySize,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                "胶囊最左侧竖向显示听歌/MV/" +
+                                    "K歌等当前模式",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                        Switch(
+                            checked =
+                                state.capsuleBadgeVisible,
+                            onCheckedChange =
+                                onCapsuleBadgeVisibleChange,
+                        )
+                    }
+                    }
+                }
+            }
+        }
+        item {
             // fix257 界面与导航分类：再按六板块分类
             Text(
                 "底部功能菜单", fontSize = tokens.bodySize,
@@ -1355,7 +1459,7 @@ fun MineScreen(
             // MV歌单/榜单/最近播放顺序排列，不再独立成卡
             Card(
                 modifier = Modifier.fillMaxWidth()
-                    .then(highlightModifier(sectionBase + 5)),
+                    .then(highlightModifier(sectionBase + 6)),
                 shape = cardShape, colors = cardColors,
                     border = cardBorder,
             ) {
@@ -1425,6 +1529,188 @@ fun MineScreen(
                                     label = { Text(anchor.label) },
                                 )
                             }
+                    }
+                    // fix264 专题封面自定义：详情三选/
+                    // 横幅来源/横幅展示，默认自制固定图+
+                    // 专题封面图+方块缩略图
+                    Text(
+                        "专题封面",
+                        fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        "详情页标题封面默认每专题自制固定图" +
+                            "（不借第一首歌封面）；横幅选" +
+                            "第一首歌时用上次打开专题缓存的" +
+                            "首曲封面，未打开过回落专题图。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    listOf(
+                        Triple("详情封面",
+                            state.discoverSourceSettings
+                                .topicDetailCoverMode.label,
+                            com.musicfusion.app.settings
+                                .TopicDetailCoverMode.entries
+                                .map { it.label }),
+                        Triple("横幅封面",
+                            state.discoverSourceSettings
+                                .topicBannerCoverSource.label,
+                            com.musicfusion.app.settings
+                                .TopicBannerCoverSource.entries
+                                .map { it.label }),
+                        Triple("横幅展示",
+                            state.discoverSourceSettings
+                                .topicBannerCoverDisplay.label,
+                            com.musicfusion.app.settings
+                                .TopicBannerCoverDisplay.entries
+                                .map { it.label }),
+                    ).forEach { (label, selectedLabel, labels) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment =
+                                androidx.compose.ui.Alignment
+                                    .CenterVertically,
+                            horizontalArrangement =
+                                Arrangement.spacedBy(
+                                    tokens.chipSpacing),
+                        ) {
+                            Text(
+                                label,
+                                fontSize = tokens.bodySize,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.width(72.dp),
+                            )
+                            labels.forEach { chipLabel ->
+                                FilterChip(
+                                    selected =
+                                        selectedLabel == chipLabel,
+                                    onClick = {
+                                        val cur = state
+                                            .discoverSourceSettings
+                                        onDiscoverSourceSettingsChange(
+                                            when (label) {
+                                                "详情封面" -> cur.copy(
+                                                    topicDetailCoverMode =
+                                                        com.musicfusion
+                                                            .app.settings
+                                                            .TopicDetailCoverMode
+                                                            .entries
+                                                            .first {
+                                                                it.label ==
+                                                                    chipLabel
+                                                            })
+                                                "横幅封面" -> cur.copy(
+                                                    topicBannerCoverSource =
+                                                        com.musicfusion
+                                                            .app.settings
+                                                            .TopicBannerCoverSource
+                                                            .entries
+                                                            .first {
+                                                                it.label ==
+                                                                    chipLabel
+                                                            })
+                                                else -> cur.copy(
+                                                    topicBannerCoverDisplay =
+                                                        com.musicfusion
+                                                            .app.settings
+                                                            .TopicBannerCoverDisplay
+                                                            .entries
+                                                            .first {
+                                                                it.label ==
+                                                                    chipLabel
+                                                            })
+                                            })
+                                    },
+                                    label = { Text(chipLabel) },
+                                )
+                            }
+                        }
+                    }
+                    // fix264 平台下拉排序：常用优先，其余
+                    // 按名称/导入时间，常用参与重排可选；
+                    // 发现三段+搜索结果四处下拉同规则
+                    DiscoverSubTitle("平台下拉排序")
+                    Text(
+                        "推荐歌单/MV推荐/榜单与搜索结果的" +
+                            "平台下拉：勾选常用优先排前，" +
+                            "其余插件按下面规则排。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment
+                                .CenterVertically,
+                        horizontalArrangement =
+                            Arrangement.spacedBy(
+                                tokens.chipSpacing),
+                    ) {
+                        Text(
+                            "其余排序",
+                            fontSize = tokens.bodySize,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.width(72.dp),
+                        )
+                        com.musicfusion.app.settings
+                            .PluginDropdownSortMode.entries
+                            .forEach { mode ->
+                                FilterChip(
+                                    selected = state
+                                        .discoverSourceSettings
+                                        .pluginDropdownSortMode ==
+                                        mode,
+                                    onClick = {
+                                        onDiscoverSourceSettingsChange(
+                                            state
+                                                .discoverSourceSettings
+                                                .copy(
+                                                    pluginDropdownSortMode =
+                                                        mode))
+                                    },
+                                    label = { Text(mode.label) },
+                                )
+                            }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement =
+                            Arrangement.SpaceBetween,
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment
+                                .CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "常用参与重排",
+                                fontSize = tokens.bodySize,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                if (state.discoverSourceSettings
+                                        .pluginDropdownCommonParticipates)
+                                    "开：常用与其它插件一起按" +
+                                        "规则排，不再固定排前"
+                                else
+                                    "关：常用固定排前，其余" +
+                                        "按规则排",
+                                fontSize = tokens.captionSize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                        Switch(
+                            checked = state
+                                .discoverSourceSettings
+                                .pluginDropdownCommonParticipates,
+                            onCheckedChange = { enabled ->
+                                onDiscoverSourceSettingsChange(
+                                    state.discoverSourceSettings
+                                        .copy(
+                                            pluginDropdownCommonParticipates =
+                                                enabled))
+                            },
+                        )
                     }
                     // fix262 每段卡片宽度模式：方卡/横卡/
                     // 全幅各段独立，默认新递进，旧尺寸

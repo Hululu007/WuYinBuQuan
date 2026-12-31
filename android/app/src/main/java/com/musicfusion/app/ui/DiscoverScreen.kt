@@ -66,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -244,6 +245,18 @@ data class DiscoverUiState(
     val playlistCommonNames: List<String> = emptyList(),
     val mvCommonNames: List<String> = emptyList(),
     val chartCommonNames: List<String> = emptyList(),
+    /** fix264 搜索板块常用名单（搜索结果平台下拉常用优先）。 */
+    val searchCommonNames: List<String> = emptyList(),
+    /** fix264 插件名->导入时间（平台下拉按导入时间排序）。 */
+    val pluginInstalledAtMs: Map<String, Long> = emptyMap(),
+    /** fix264 平台下拉排序设置（VM 随来源设置同步）。 */
+    val pluginDropdownSortMode: com.musicfusion.app.settings
+        .PluginDropdownSortMode =
+        com.musicfusion.app.settings.PluginDropdownSortMode.NAME,
+    val pluginDropdownCommonParticipates: Boolean = false,
+    /** fix264 专题 id->上次打开缓存的首曲封面（横幅
+     * 「第一首歌封面」来源，无缓存回落专题图）。 */
+    val topicFirstCovers: Map<String, String> = emptyMap(),
     /** 集合详情页（歌单/榜单/收藏/本地/我的歌单共用），null=发现态。 */
     val detail: CollectionDetailUi? = null,
 ) {
@@ -638,6 +651,66 @@ object DiscoverBannerLogic {
     }
 
     /**
+     * fix264 专题匹配过滤：热门歌曲/抖音热歌/热门歌手
+     * 专题里，插件按专题词搜索会混入歌单条目——歌名
+     * 就是主题名（「#热门歌曲」「热门歌曲合集」
+     * 「抖音热歌2025」）或歌手名是主题名冒充。只对
+     * hot/douyin/artists 生效，每日推荐/新歌速递/
+     * 经典老歌与 NAS 自定义不误杀。不做语义相关性
+     * 判定（无标签数据硬判会误杀真歌），只剔主题名
+     * 冒充形态：歌名归一后等于专题短语，或以专题
+     * 短语开头且余下只是通用词（合集/精选/推荐/
+     * 榜单/排行/歌单/年份/期数等）；余下有实义
+     * （「热门歌曲里的你」）保留。纯逻辑单测覆盖。
+     */
+    private val TOPIC_PHRASES = listOf(
+        "热门歌曲", "抖音热歌", "热门歌手",
+        "抖音热门", "热门歌单", "热歌榜", "热门榜单",
+    )
+    private val TOPIC_GENERIC_SUFFIX = Regex(
+        "^(合集|精选|推荐|榜单|排行榜|排行|歌单|歌曲|" +
+            "音乐|大全|串烧|top|hot|\\d{4}|第\\d+期|" +
+            "vol\\d*)+$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun normalizeTopicText(value: String): String =
+        value.trim().trimStart('#', '＃')
+            .lowercase()
+            .replace(Regex("[\\s\\p{Punct}·・]+"), "")
+
+    /** 歌名是否主题名冒充（歌单条目形态）。 */
+    fun isTopicTitleMismatch(
+        title: String, topicId: String,
+    ): Boolean {
+        if (topicId !in setOf("hot", "douyin", "artists")) {
+            return false
+        }
+        val t = normalizeTopicText(title)
+        if (t.isEmpty()) return false
+        return TOPIC_PHRASES.any { phrase ->
+            t == phrase || (t.startsWith(phrase) &&
+                TOPIC_GENERIC_SUFFIX.matches(
+                    t.removePrefix(phrase)))
+        }
+    }
+
+    /** 歌手名是否主题名冒充（如歌手=「热门歌曲」）。 */
+    fun isTopicArtistMismatch(
+        artist: String, topicId: String,
+    ): Boolean {
+        if (topicId !in setOf("hot", "douyin", "artists")) {
+            return false
+        }
+        val a = normalizeTopicText(artist)
+        return a.isNotEmpty() && TOPIC_PHRASES.any { phrase ->
+            a == phrase || (a.startsWith(phrase) &&
+                TOPIC_GENERIC_SUFFIX.matches(
+                    a.removePrefix(phrase)))
+        }
+    }
+
+    /**
      * fix263 专题封面回填：同一首歌（歌名+歌手归一
      * 相同）在任一插件结果里有封面，就给无封面的
      * 同曲条目补上自己的封面；真无封面才首字占位。
@@ -727,6 +800,227 @@ object DiscoverBannerLogic {
     }
 }
 
+
+/**
+ * fix264 专题自制固定封面：程序化绘制（渐变+几何
+ * 母题+专题字），六专题各有区分，不借第一首歌
+ * 封面、不用 emoji。每日推荐=日出、新歌速递=星芒、
+ * 热门歌曲=火焰、热门歌手=话筒、抖音热歌=音符、
+ * 经典老歌=黑胶；NAS 自定义按名哈希配色+首字。
+ * showLabel=false 时只绘母题（横幅背景图用，标题
+ * 文案已在横幅上不重复）。
+ */
+@Composable
+fun TopicCoverArt(
+    topicId: String,
+    word: String,
+    modifier: Modifier = Modifier,
+    showLabel: Boolean = true,
+) {
+    val palette = when (topicId) {
+        "daily" -> Color(0xFFF2994A) to Color(0xFFB84A2B)
+        "new" -> Color(0xFF2FBF9B) to Color(0xFF14665A)
+        "hot" -> Color(0xFFE5484D) to Color(0xFF7A1F3D)
+        "artists" -> Color(0xFF9B6DD6) to Color(0xFF4A2E7A)
+        "douyin" -> Color(0xFF3E7CB1) to Color(0xFF1D3557)
+        "classic" -> Color(0xFFB08D57) to Color(0xFF5C4633)
+        else -> {
+            val hues = listOf(
+                Color(0xFF274B73) to Color(0xFF13263F),
+                Color(0xFF1E6E5C) to Color(0xFF0F3A30),
+                Color(0xFF6E4A8A) to Color(0xFF37224D),
+                Color(0xFF8A5A2B) to Color(0xFF4A2E12),
+                Color(0xFF7A2E4D) to Color(0xFF3F1628),
+            )
+            hues[Math.floorMod(word.hashCode(), hues.size)]
+        }
+    }
+    Box(
+        modifier = modifier.background(
+            Brush.linearGradient(
+                listOf(palette.first, palette.second))),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+            val cy = if (showLabel) h * 0.42f else h / 2f
+            val u = minOf(w, h) / 100f
+            val ink = Color.White.copy(alpha = 0.92f)
+            val faint = Color.White.copy(alpha = 0.18f)
+            // 背景装饰圆（右上/左下，低透明不抢母题）
+            drawCircle(faint, radius = 34f * u,
+                center = Offset(w * 0.88f, h * 0.10f))
+            drawCircle(faint, radius = 22f * u,
+                center = Offset(w * 0.06f, h * 0.92f))
+            when (topicId) {
+                "daily" -> {
+                    // 日出：半圆太阳+地平线+放射线
+                    drawArc(ink, startAngle = 180f,
+                        sweepAngle = 180f, useCenter = true,
+                        topLeft = Offset(cx - 20f * u,
+                            cy - 20f * u),
+                        size = androidx.compose.ui.geometry
+                            .Size(40f * u, 40f * u))
+                    drawLine(ink, Offset(cx - 30f * u, cy),
+                        Offset(cx + 30f * u, cy),
+                        strokeWidth = 4f * u,
+                        cap = StrokeCap.Round)
+                    for (angle in listOf(-60f, -30f, 0f,
+                        30f, 60f)) {
+                        val rad = Math.toRadians(
+                            (angle - 90f).toDouble())
+                        drawLine(ink,
+                            Offset(cx + (26f * u *
+                                kotlin.math.cos(rad)).toFloat(),
+                                cy + (26f * u *
+                                    kotlin.math.sin(rad))
+                                    .toFloat()),
+                            Offset(cx + (34f * u *
+                                kotlin.math.cos(rad)).toFloat(),
+                                cy + (34f * u *
+                                    kotlin.math.sin(rad))
+                                    .toFloat()),
+                            strokeWidth = 4f * u,
+                            cap = StrokeCap.Round)
+                    }
+                }
+                "new" -> {
+                    // 星芒：四角星路径+小圆点
+                    val star = Path().apply {
+                        moveTo(cx, cy - 30f * u)
+                        lineTo(cx + 6f * u, cy - 6f * u)
+                        lineTo(cx + 30f * u, cy)
+                        lineTo(cx + 6f * u, cy + 6f * u)
+                        lineTo(cx, cy + 30f * u)
+                        lineTo(cx - 6f * u, cy + 6f * u)
+                        lineTo(cx - 30f * u, cy)
+                        lineTo(cx - 6f * u, cy - 6f * u)
+                        close()
+                    }
+                    drawPath(star, ink)
+                    drawCircle(ink, 4f * u,
+                        Offset(cx + 26f * u, cy - 24f * u))
+                    drawCircle(ink, 3f * u,
+                        Offset(cx - 28f * u, cy + 18f * u))
+                }
+                "hot" -> {
+                    // 火焰：外焰贝塞尔+内焰
+                    val flame = Path().apply {
+                        moveTo(cx, cy - 32f * u)
+                        cubicTo(cx + 18f * u, cy - 12f * u,
+                            cx + 24f * u, cy + 2f * u,
+                            cx + 20f * u, cy + 16f * u)
+                        cubicTo(cx + 15f * u, cy + 30f * u,
+                            cx - 15f * u, cy + 30f * u,
+                            cx - 20f * u, cy + 16f * u)
+                        cubicTo(cx - 24f * u, cy + 2f * u,
+                            cx - 10f * u, cy - 8f * u,
+                            cx - 6f * u, cy - 18f * u)
+                        cubicTo(cx - 2f * u, cy - 10f * u,
+                            cx + 2f * u, cy - 8f * u,
+                            cx, cy - 32f * u)
+                        close()
+                    }
+                    drawPath(flame, ink)
+                    drawCircle(palette.first, 9f * u,
+                        Offset(cx, cy + 14f * u))
+                }
+                "artists" -> {
+                    // 话筒：圆角筒身+弧形支架+底座
+                    drawRoundRect(ink,
+                        topLeft = Offset(cx - 10f * u,
+                            cy - 30f * u),
+                        size = androidx.compose.ui.geometry
+                            .Size(20f * u, 34f * u),
+                        cornerRadius = CornerRadius(
+                            10f * u, 10f * u))
+                    drawArc(ink, startAngle = 0f,
+                        sweepAngle = 180f, useCenter = false,
+                        topLeft = Offset(cx - 20f * u,
+                            cy - 18f * u),
+                        size = androidx.compose.ui.geometry
+                            .Size(40f * u, 40f * u),
+                        style = Stroke(width = 4f * u,
+                            cap = StrokeCap.Round))
+                    drawLine(ink, Offset(cx, cy + 22f * u),
+                        Offset(cx, cy + 30f * u),
+                        strokeWidth = 4f * u,
+                        cap = StrokeCap.Round)
+                    drawLine(ink,
+                        Offset(cx - 14f * u, cy + 30f * u),
+                        Offset(cx + 14f * u, cy + 30f * u),
+                        strokeWidth = 4f * u,
+                        cap = StrokeCap.Round)
+                }
+                "douyin" -> {
+                    // 音符：双音符头椭圆+符干+连梁
+                    drawOval(ink,
+                        topLeft = Offset(cx - 28f * u,
+                            cy + 12f * u),
+                        size = androidx.compose.ui.geometry
+                            .Size(20f * u, 15f * u))
+                    drawOval(ink,
+                        topLeft = Offset(cx + 10f * u,
+                            cy + 4f * u),
+                        size = androidx.compose.ui.geometry
+                            .Size(20f * u, 15f * u))
+                    drawLine(ink,
+                        Offset(cx - 9f * u, cy + 18f * u),
+                        Offset(cx - 9f * u, cy - 24f * u),
+                        strokeWidth = 4.5f * u,
+                        cap = StrokeCap.Round)
+                    drawLine(ink,
+                        Offset(cx + 29f * u, cy + 10f * u),
+                        Offset(cx + 29f * u, cy - 32f * u),
+                        strokeWidth = 4.5f * u,
+                        cap = StrokeCap.Round)
+                    drawLine(ink,
+                        Offset(cx - 11f * u, cy - 26f * u),
+                        Offset(cx + 31f * u, cy - 34f * u),
+                        strokeWidth = 8f * u,
+                        cap = StrokeCap.Round)
+                }
+                "classic" -> {
+                    // 黑胶：外圆+纹路环+中心标+轴孔
+                    drawCircle(Color(0xFF1C1C22), 30f * u,
+                        Offset(cx, cy))
+                    drawCircle(faint, 23f * u,
+                        Offset(cx, cy),
+                        style = Stroke(width = 1.6f * u))
+                    drawCircle(faint, 17f * u,
+                        Offset(cx, cy),
+                        style = Stroke(width = 1.6f * u))
+                    drawCircle(ink, 10f * u, Offset(cx, cy))
+                    drawCircle(palette.second, 3f * u,
+                        Offset(cx, cy))
+                }
+                else -> {
+                    // NAS 自定义：同心圆母题，字在下方标签
+                    drawCircle(faint, 28f * u,
+                        Offset(cx, cy),
+                        style = Stroke(width = 5f * u))
+                    drawCircle(ink, 12f * u, Offset(cx, cy))
+                }
+            }
+        }
+        if (showLabel) {
+            Text(
+                word,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(
+                    Alignment.BottomCenter)
+                    .padding(horizontal = 6.dp,
+                        vertical = 8.dp),
+            )
+        }
+    }
+}
+
 /**
  * fix261/fix262 NAS 专题 banner：横向分页自动滚动
  * （3.5 秒一页循环），手指按住/滑动时暂停、松开恢复；
@@ -741,6 +1035,15 @@ private fun DiscoverTopicBanner(
     widthMode: com.musicfusion.app.settings
         .DiscoverCardWidthMode =
         com.musicfusion.app.settings.DiscoverCardWidthMode.FULL,
+    // fix264 横幅封面来源/展示（设置›发现页›专题横幅）
+    coverSource: com.musicfusion.app.settings
+        .TopicBannerCoverSource =
+        com.musicfusion.app.settings.TopicBannerCoverSource
+            .TOPIC_ART,
+    coverDisplay: com.musicfusion.app.settings
+        .TopicBannerCoverDisplay =
+        com.musicfusion.app.settings.TopicBannerCoverDisplay
+            .THUMBNAIL,
     onPick: (DiscoverBanner) -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
@@ -796,6 +1099,19 @@ private fun DiscoverTopicBanner(
         ) { page ->
             val banner = banners[page]
             val gradient = gradients[page % gradients.size]
+            // fix264 横幅封面：来源=专题封面图（自制图）
+            // 或第一首歌封面（上次打开专题缓存，无缓存
+            // 回落专题图不空白）；展示=方块缩略图（默认）
+            // 或整幅背景图+暗罩
+            val firstCover = if (coverSource ==
+                com.musicfusion.app.settings
+                    .TopicBannerCoverSource.FIRST_TRACK)
+                state.topicFirstCovers[banner.id]
+                    ?.takeIf { it.isNotBlank() }
+            else null
+            val asBackground = coverDisplay ==
+                com.musicfusion.app.settings
+                    .TopicBannerCoverDisplay.BACKGROUND
             Box(
                 modifier = Modifier.fillMaxSize()
                     .clip(RoundedCornerShape(tokens.cardRadius))
@@ -806,39 +1122,63 @@ private fun DiscoverTopicBanner(
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
-                    ) { onPick(banner) }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) { onPick(banner) },
             ) {
-                // fix262 专题封面：有封面图用图，无图渐变底+
-                // 标题首字色块兜底（详情页同口径）
-                if (!banner.coverUrl.isNullOrBlank()) {
-                    CoverImage(
-                        CoverSource(banner.coverUrl), banner.word,
-                        56.dp, corner = tokens.cardRadius,
-                        modifier = Modifier.align(
-                            Alignment.CenterStart),
-                    )
-                } else {
+                if (asBackground) {
+                    if (firstCover != null) {
+                        CoverImage(
+                            CoverSource(firstCover), banner.word,
+                            56.dp, corner = 0.dp,
+                            modifier = Modifier.fillMaxSize(),
+                            fillParent = true,
+                        )
+                    } else {
+                        TopicCoverArt(
+                            banner.id, banner.word,
+                            modifier = Modifier.fillMaxSize(),
+                            showLabel = false,
+                        )
+                    }
+                    // 背景图暗色渐变罩：标题文案对比保底
                     Box(
-                        modifier = Modifier.size(56.dp)
-                            .align(Alignment.CenterStart)
-                            .background(
-                                Color.White.copy(alpha = 0.18f),
-                                RoundedCornerShape(
+                        modifier = Modifier.fillMaxSize()
+                            .background(Brush.horizontalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.55f),
+                                    Color.Black.copy(alpha = 0.15f),
+                                ))),
+                    )
+                }
+                Box(
+                    modifier = Modifier.fillMaxSize()
+                        .padding(horizontal = 16.dp,
+                            vertical = 12.dp),
+                ) {
+                if (!asBackground) {
+                    if (firstCover != null) {
+                        CoverImage(
+                            CoverSource(firstCover), banner.word,
+                            56.dp, corner = tokens.cardRadius,
+                            modifier = Modifier.align(
+                                Alignment.CenterStart),
+                        )
+                    } else {
+                        TopicCoverArt(
+                            banner.id, banner.word,
+                            modifier = Modifier.size(56.dp)
+                                .align(Alignment.CenterStart)
+                                .clip(RoundedCornerShape(
                                     tokens.cardRadius)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            banner.word.take(1),
-                            fontSize = tokens.sectionTitleSize,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            showLabel = false,
                         )
                     }
                 }
                 Column(
                     modifier = Modifier.align(Alignment.CenterStart)
-                        .padding(start = 68.dp, end = 56.dp),
+                        .padding(
+                            start = if (asBackground) 0.dp
+                                else 68.dp,
+                            end = 56.dp),
                     verticalArrangement =
                         Arrangement.spacedBy(4.dp),
                 ) {
@@ -868,6 +1208,7 @@ private fun DiscoverTopicBanner(
                             RoundedCornerShape(999.dp))
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 )
+                }
             }
         }
         // 页码圆点：当前页实心放大
@@ -941,7 +1282,7 @@ private fun SearchTypeRow(
  * 类型行固定在搜索框上一行，类型选中态全程同一份
  * （VM searchTab）；空词态历史记录+快速搜索，输词态
  * 模糊联想，提交/点词/语音后同页下方五页签结果
- * （范围行在搜索框下）；返回键结果态→历史态→发现页；
+ * （范围行在搜索框下）；返回键任一态直达发现页（fix264）；
  * 改词重搜不跳页。历史只放真正搜过的词，快速搜索放
  * MV 推荐/最近/收藏挑出的歌名歌手，不放分类词本身。
  */
@@ -1421,6 +1762,9 @@ data class CollectionDetailUi(
     /** fix263 每日推荐卡第二行只显歌手（不带专辑/
      * 时长与专题词占位），第一行歌名。 */
     val artistOnlySubtitle: Boolean = false,
+    /** fix264 专题详情 id（null=普通歌单/榜单/本地详情，
+     * 专题封面自定义只对专题生效）。 */
+    val topicId: String? = null,
 )
 
 /** 推荐歌单卡（插件名 + 歌单名 + 封面 + 播放量文案）。 */
@@ -1774,6 +2118,19 @@ fun DiscoverScreen(
     cardWidthBanner: com.musicfusion.app.settings
         .DiscoverCardWidthMode =
         com.musicfusion.app.settings.DiscoverCardWidthMode.FULL,
+    /** fix264 专题封面自定义（设置›发现页›专题横幅）。 */
+    topicDetailCoverMode: com.musicfusion.app.settings
+        .TopicDetailCoverMode =
+        com.musicfusion.app.settings.TopicDetailCoverMode
+            .CUSTOM_ART,
+    topicBannerCoverSource: com.musicfusion.app.settings
+        .TopicBannerCoverSource =
+        com.musicfusion.app.settings.TopicBannerCoverSource
+            .TOPIC_ART,
+    topicBannerCoverDisplay: com.musicfusion.app.settings
+        .TopicBannerCoverDisplay =
+        com.musicfusion.app.settings.TopicBannerCoverDisplay
+            .THUMBNAIL,
     /** 页眉 NAS 三态点按：跳设置曲库与存储配置位置并高亮。 */
     onNasStatusClick: () -> Unit = {},
     /** 行内 MV 快捷：播放该曲并进 MV（无 MV 音源时按钮置灰不触发）。 */
@@ -2004,10 +2361,47 @@ fun DiscoverScreen(
                 }
             }
         }
+        // fix264 下拉不回弹根因：清零只在 onPreFling，
+        // 慢滑一下松手无 fling/手势取消时不触发，
+        // pullDistance 残留 offset 停住。统一 finishPull
+        // 先清零再判触发（防多路重复换批），onPreFling/
+        // onPostFling/指针抬起取消三路都走它，回弹动画
+        // 220ms 回原位，新下拉取消回弹。
+        var pullReboundJob by remember {
+            mutableStateOf<kotlinx.coroutines.Job?>(null)
+        }
+        val pullScope = rememberCoroutineScope()
         val refreshingNow = androidx.compose.runtime
             .rememberUpdatedState(state.discoverRefreshing)
         val onRefreshNow = androidx.compose.runtime
             .rememberUpdatedState(onRefreshDiscover)
+        fun finishPull() {
+            if (pullDistance <= 0f) {
+                pullThresholdAt = 0L
+                pullHoldReady = false
+                return
+            }
+            val heldMs = if (pullThresholdAt > 0L)
+                System.currentTimeMillis() -
+                    pullThresholdAt else 0L
+            val shouldRefresh =
+                pullDistance >= pullThresholdPx &&
+                    heldMs >= PULL_HOLD_MS &&
+                    !refreshingNow.value
+            val from = pullDistance
+            pullThresholdAt = 0L
+            pullHoldReady = false
+            if (shouldRefresh) onRefreshNow.value()
+            pullReboundJob?.cancel()
+            pullReboundJob = pullScope.launch {
+                androidx.compose.animation.core.animate(
+                    initialValue = from,
+                    targetValue = 0f,
+                    animationSpec = tween(220),
+                ) { value, _ -> pullDistance = value }
+                pullDistance = 0f
+            }
+        }
         val pullConnection = remember {
             object : androidx.compose.ui.input.nestedscroll
                 .NestedScrollConnection {
@@ -2031,6 +2425,7 @@ fun DiscoverScreen(
                         System.currentTimeMillis() -
                             lastScrolledAt >= 250L
                     if (pullAllowed && available.y > 0f) {
+                        pullReboundJob?.cancel()
                         pullDistance = (pullDistance +
                             available.y).coerceAtMost(
                             pullThresholdPx * 2.4f)
@@ -2073,6 +2468,7 @@ fun DiscoverScreen(
                         System.currentTimeMillis() -
                             lastScrolledAt >= 250L
                     if (pullAllowed && available.y > 0f) {
+                        pullReboundJob?.cancel()
                         pullDistance = (pullDistance + available.y)
                             .coerceAtMost(pullThresholdPx * 2.4f)
                         if (pullDistance >= pullThresholdPx &&
@@ -2097,17 +2493,17 @@ fun DiscoverScreen(
                     // fix263 按住时长门槛：过阈值后按住满
                     // PULL_HOLD_MS 松手才换批，滑一下
                     // （快速划过阈值即松手）不触发
-                    val heldMs = if (pullThresholdAt > 0L)
-                        System.currentTimeMillis() -
-                            pullThresholdAt else 0L
-                    if (pullDistance >= pullThresholdPx &&
-                        heldMs >= PULL_HOLD_MS &&
-                        !refreshingNow.value) {
-                        onRefreshNow.value()
-                    }
-                    pullDistance = 0f
-                    pullThresholdAt = 0L
-                    pullHoldReady = false
+                    // fix264 统一 finishPull 回弹清零
+                    finishPull()
+                    return androidx.compose.ui.unit.Velocity.Zero
+                }
+
+                override suspend fun onPostFling(
+                    consumed: androidx.compose.ui.unit.Velocity,
+                    available: androidx.compose.ui.unit.Velocity,
+                ): androidx.compose.ui.unit.Velocity {
+                    // fix264 无 preFling 消费时 postFling 兜底
+                    finishPull()
                     return androidx.compose.ui.unit.Velocity.Zero
                 }
             }
@@ -2180,7 +2576,35 @@ fun DiscoverScreen(
                     (pullDistance * 1.6f).toDp()
                         .coerceAtMost(120.dp)
                 })
-                .nestedScroll(pullConnection),
+                .nestedScroll(pullConnection)
+                // fix264 指针抬起/取消兜底回弹：慢滑松手
+                // 无 fling、手势被取消时 nestedScroll 不
+                // 回调，只观察不消费（Initial pass），
+                // 全部手指离开即 finishPull
+                .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(
+                                    androidx.compose.ui.input
+                                        .pointer.PointerEventPass
+                                        .Initial)
+                                // 双指抬一指不提前收尾：
+                                // 全部手指离开才 finishPull
+                                if ((event.type ==
+                                    androidx.compose.ui.input
+                                        .pointer.PointerEventType
+                                        .Release ||
+                                    event.type ==
+                                    androidx.compose.ui.input
+                                        .pointer.PointerEventType
+                                        .Unknown) &&
+                                    event.changes.none {
+                                        it.pressed }) {
+                                    finishPull()
+                                }
+                            }
+                        }
+                    },
             // 底部留出透明播放条高度，末尾内容可滚动到播放条上方完整点按
             contentPadding = PaddingValues(bottom = if (miniPlayerVisible) 76.dp else tokens.screenPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
@@ -2333,7 +2757,10 @@ fun DiscoverScreen(
                     item(key = "discover-banner|" +
                         cardWidthBanner.name) {
                         DiscoverTopicBanner(
-                            state, cardWidthBanner, onOpenTopic)
+                            state, cardWidthBanner,
+                            topicBannerCoverSource,
+                            topicBannerCoverDisplay,
+                            onOpenTopic)
                     }
                 }
                 if (continueEntryCount > 0) {
@@ -2414,7 +2841,10 @@ fun DiscoverScreen(
                     item(key = "discover-banner|" +
                         cardWidthBanner.name) {
                         DiscoverTopicBanner(
-                            state, cardWidthBanner, onOpenTopic)
+                            state, cardWidthBanner,
+                            topicBannerCoverSource,
+                            topicBannerCoverDisplay,
+                            onOpenTopic)
                     }
                 }
                 if (state.recommendedPlaylists.isNotEmpty() ||
@@ -2533,7 +2963,10 @@ fun DiscoverScreen(
                     item(key = "discover-banner|" +
                         cardWidthBanner.name) {
                         DiscoverTopicBanner(
-                            state, cardWidthBanner, onOpenTopic)
+                            state, cardWidthBanner,
+                            topicBannerCoverSource,
+                            topicBannerCoverDisplay,
+                            onOpenTopic)
                     }
                 }
                 if (mvPreviewEnabled &&
@@ -2607,7 +3040,10 @@ fun DiscoverScreen(
                     item(key = "discover-banner|" +
                         cardWidthBanner.name) {
                         DiscoverTopicBanner(
-                            state, cardWidthBanner, onOpenTopic)
+                            state, cardWidthBanner,
+                            topicBannerCoverSource,
+                            topicBannerCoverDisplay,
+                            onOpenTopic)
                     }
                 }
                 if (state.chartCards.isNotEmpty() ||
@@ -2807,7 +3243,10 @@ fun DiscoverScreen(
                     item(key = "discover-banner|" +
                         cardWidthBanner.name) {
                         DiscoverTopicBanner(
-                            state, cardWidthBanner, onOpenTopic)
+                            state, cardWidthBanner,
+                            topicBannerCoverSource,
+                            topicBannerCoverDisplay,
+                            onOpenTopic)
                     }
                 }
                 recommendationSection(
@@ -2862,21 +3301,23 @@ fun DiscoverScreen(
             onDownload = onDownload,
             miniPlayerVisible = miniPlayerVisible,
             onVisibleTracks = onDetailVisibleTracks,
+            topicDetailCoverMode = topicDetailCoverMode,
         )
     }
     // fix258小修 搜索一页三态覆盖层：详情打开时让位，
-    // 关详情后原样回来；返回结果态→历史态→发现页
+    // 关详情后原样回来
+    // fix264 返回路线：任一态返回直接回发现页（旧口径
+    // 结果态先回历史空白态再按一次才回发现页，多一步）；
+    // 清空搜索词回空白待输入态口径不变（fix260）
     if (searchOpen && state.detail == null) {
         SearchPage(
             state = state,
             mode = searchMode,
             onBack = {
-                if (searchMode == SearchPageMode.RESULTS) {
-                    searchMode = SearchPageMode.HISTORY
-                } else {
-                    searchOpen = false
-                    onClearSearch()
-                }
+                // fix264 结果/历史/联想任一态返回直达发现页
+                searchOpen = false
+                searchMode = SearchPageMode.HISTORY
+                onClearSearch()
             },
             onKeywordChange = onSearchKeywordChange,
             onSearch = submitSearch,
@@ -3940,10 +4381,19 @@ private fun SearchResultsContent(
     // 仅选中「在线音乐」时显示（全部不显示口径不变），
     // 「全部 ▾」下拉+搜索快速定位+只列有结果的插件+单击选中，
     // 去掉横滑 chips 长排。
-    val onlinePluginNames = state.results
-        .flatMap { it.sources }
-        .filter { it.kind == BadgeKind.ONLINE }
-        .map { it.label }.distinct()
+    // fix264 搜索结果平台下拉同规则：常用优先，其余
+    // 按名称/导入时间（旧口径按结果到达序，常用被冲）
+    val onlinePluginNames = com.musicfusion.app.settings
+        .PluginDropdownSort.sort(
+            state.results.flatMap { it.sources }
+                .filter { it.kind == BadgeKind.ONLINE }
+                .map { it.label },
+            favorites = state.searchCommonNames,
+            sortMode = state.pluginDropdownSortMode,
+            commonParticipates =
+                state.pluginDropdownCommonParticipates,
+            installedAtMs = state.pluginInstalledAtMs,
+        )
     if (state.scope == DiscoverScope.ONLINE &&
         onlinePluginNames.isNotEmpty() &&
         state.searchTab != SearchResultTab.MV &&

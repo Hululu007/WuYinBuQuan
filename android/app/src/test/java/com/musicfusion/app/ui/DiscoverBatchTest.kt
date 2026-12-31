@@ -316,4 +316,42 @@ class DiscoverBatchTest {
             chartPool = cards.size, chartWindow = 4,
             batch = 0))
     }
+
+    @Test fun topicMismatchFilterHotDouyinArtists() {
+        // fix264 主题名冒充歌名剔除（正例）
+        for (title in listOf(
+            "#热门歌曲", "热门歌曲", "热门歌曲合集",
+            "热门歌曲精选推荐", "抖音热歌", "抖音热歌2025",
+            "热门歌手", "热歌榜", "＃抖音热歌 串烧",
+        )) {
+            assertTrue(title, DiscoverBannerLogic
+                .isTopicTitleMismatch(title, "hot"))
+            assertTrue(title, DiscoverBannerLogic
+                .isTopicTitleMismatch(title, "douyin"))
+        }
+        // 真歌不误杀（反例）：余下有实义/普通歌名
+        for (title in listOf(
+            "热门歌曲里的你", "抖音热歌串烧版",
+            "晴天", "热歌", "抖音里的歌",
+        )) {
+            assertFalse(title, DiscoverBannerLogic
+                .isTopicTitleMismatch(title, "hot"))
+        }
+        // 每日推荐/新歌速递/经典老歌不生效不误杀
+        for (id in listOf("daily", "new", "classic")) {
+            assertFalse(DiscoverBannerLogic
+                .isTopicTitleMismatch("热门歌曲", id))
+            assertFalse(DiscoverBannerLogic
+                .isTopicArtistMismatch("热门歌曲", id))
+        }
+        // 歌手名冒充
+        assertTrue(DiscoverBannerLogic
+            .isTopicArtistMismatch("热门歌曲", "artists"))
+        assertTrue(DiscoverBannerLogic
+            .isTopicArtistMismatch("#抖音热歌", "douyin"))
+        assertFalse(DiscoverBannerLogic
+            .isTopicArtistMismatch("周杰伦", "artists"))
+        assertFalse(DiscoverBannerLogic
+            .isTopicArtistMismatch("热门乐队", "artists"))
+    }
 }

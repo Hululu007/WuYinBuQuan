@@ -38,7 +38,7 @@ check("行内 MV/K歌保留", readFileSync(join(app, "ui/TrackCardActions.kt"), 
 check("四键齐全", ["nav.library_enabled", "nav.mv_enabled",
   "nav.karaoke_enabled", "nav.radio_enabled"]
   .every((k) => store.includes(`"${k}"`)));
-check("缺键默认启用", (store.match(/!= "false"/g) || []).length === 6);
+check("缺键默认启用", (store.match(/!= "false"/g) || []).length === 8); // fix264 +胶囊两行/标注默认开
 check("容器装配", container.includes("val navSettingsStore = NavSettingsStore("));
 
 // 3) AppNav 可见过滤与回发现

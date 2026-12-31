@@ -73,4 +73,56 @@ class SearchPriorityTest {
             SearchPriority.ordered(names, emptyList(), false).first(),
         )
     }
+
+    @Test fun pluginDropdownSortCommonFirstByName() {
+        // fix264 常用固定排前（常用序），其余按名称
+        val names = listOf("咪咕音乐", "酷狗音乐",
+            "网易云音乐", "B站", "QQ音乐")
+        val sorted = PluginDropdownSort.sort(
+            names,
+            favorites = listOf("网易云音乐", "酷狗音乐"),
+            sortMode = PluginDropdownSortMode.NAME,
+            commonParticipates = false,
+        )
+        assertEquals(listOf("网易云音乐", "酷狗音乐"),
+            sorted.take(2))
+        assertEquals(names.toSet(), sorted.toSet())
+        // 其余名称序（拼音：B站 < QQ音乐 < 咪咕音乐
+        // 或字母在汉字前，均可接受只验相对序稳定）
+        val rest = sorted.drop(2)
+        assertEquals(rest.sortedWith(
+            java.text.Collator.getInstance(
+                java.util.Locale.CHINA)), rest)
+    }
+
+    @Test fun pluginDropdownSortByImportTime() {
+        val names = listOf("乙插件", "甲插件", "丙插件")
+        val times = mapOf("甲插件" to 300L,
+            "乙插件" to 100L)
+        // 常用不参与：常用固定前，其余导入时间升序，
+        // 无记录（丙）排最后
+        assertEquals(
+            listOf("甲插件", "乙插件", "丙插件"),
+            PluginDropdownSort.sort(
+                names, favorites = listOf("甲插件"),
+                sortMode = PluginDropdownSortMode.IMPORT_TIME,
+                commonParticipates = false,
+                installedAtMs = times))
+        // 常用参与：全部一起按导入时间
+        assertEquals(
+            listOf("乙插件", "甲插件", "丙插件"),
+            PluginDropdownSort.sort(
+                names, favorites = listOf("甲插件"),
+                sortMode = PluginDropdownSortMode.IMPORT_TIME,
+                commonParticipates = true,
+                installedAtMs = times))
+        // 常用参与+名称：全部名称序
+        val byName = PluginDropdownSort.sort(
+            names, favorites = listOf("丙插件"),
+            sortMode = PluginDropdownSortMode.NAME,
+            commonParticipates = true)
+        assertEquals(names.sortedWith(
+            java.text.Collator.getInstance(
+                java.util.Locale.CHINA)), byName)
+    }
 }
