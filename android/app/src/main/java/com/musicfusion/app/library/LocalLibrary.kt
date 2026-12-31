@@ -295,7 +295,13 @@ class LocalLibraryImporter(
         val title = meta.title?.takeIf { it.isNotBlank() } ?: return IngestResult.SKIPPED
         val now = Instant.now().toString()
         val existingSource = database.sources().byKindLocator(kind, locator)
-        val matched = preferredRecordingId?.let { database.recordings().byId(it) }
+        // fix259 同文件规范键优先：下载/扫描 locator 形态不同
+        // 也命中同一条记录，不再同文件两条
+        val fileMatch = if (kind == "local_file")
+            findByFileKey(locator, sizeBytes) else null
+        val matched = fileMatch?.let {
+            database.recordings().byId(it.recordingId) }
+            ?: preferredRecordingId?.let { database.recordings().byId(it) }
             ?: meta.isrc?.let { database.recordings().byIsrc(it) }
             ?: matchByTitleArtist(title, meta)
         val recording = matched ?: RecordingRow(
@@ -362,9 +368,165 @@ class LocalLibraryImporter(
         else copy(title = base)
     }
 
+    /** fix259 按规范键找已有 local_file 来源（次级键文件名+大小兜底）。 */
+    private suspend fun findByFileKey(
+        locator: String, sizeBytes: Long?,
+    ): SourceRow? {
+        val key = LocalFileKey.canonical(locator, resolveDataPath(locator))
+        val nameKey = LocalFileKey.nameSizeKey(locator, sizeBytes)
+        val locals = database.sources().listAll()
+            .filter { it.kind == "local_file" }
+        return locals.firstOrNull {
+            LocalFileKey.canonical(it.locator,
+                resolveDataPath(it.locator)) == key
+        } ?: nameKey?.let { nk ->
+            locals.firstOrNull {
+                LocalFileKey.nameSizeKey(it.locator, it.sizeBytes) == nk
+            }
+        }
+    }
+
+    /** content Uri 解析真实路径（MediaStore DATA 列），失败回 null。 */
+    private fun resolveDataPath(locator: String): String? {
+        if (!locator.startsWith("content://")) return null
+        return runCatching {
+            context.contentResolver.query(
+                Uri.parse(locator),
+                arrayOf(MediaStore.MediaColumns.DATA),
+                null, null, null,
+            )?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getString(0)
+                else null
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * fix259 存量去重合并：规范键或同名同大小任一命中
+     * （并集分组，与 ingest 双键口径一致）多 Recording 合并一条，
+     * 收藏/歌单/歌词引用迁移到保留条（引用多者优先保留，
+     * 其次最早创建），重复来源行删除，被合并 id 记墓碑
+     * 供同步上行 deleted 修正服务器本地清单数。
+     * 返回合并掉的记录数。
+     */
+    suspend fun dedupeLocalDuplicates(): Int =
+        withContext(Dispatchers.IO) {
+            val locals = database.sources().listAll()
+                .filter { it.kind == "local_file" }
+            // fix259 小修 并集分组：content Uri 无 DATA 路径时
+            // 规范键与扫描 path 对不上，靠同名同大小次级键认出
+            // 同一文件（《画中仙》存量两条），与 ingest 口径一致
+            val groups = LocalFileKey.duplicateGroups(
+                locals,
+                canonicalKey = {
+                    LocalFileKey.canonical(it.locator,
+                        resolveDataPath(it.locator))
+                },
+                nameSizeKey = {
+                    LocalFileKey.nameSizeKey(it.locator, it.sizeBytes)
+                },
+            ).filter { rows ->
+                rows.map { it.recordingId }.distinct().size > 1
+            }
+            var mergedCount = 0
+            val tombstones = loadMergeTombstones()
+            for (rows in groups) {
+                val recIds = rows.map { it.recordingId }.distinct()
+                val favorites = database.favorites().listAll()
+                val items = database.playlists().listAllItems()
+                val recRows = database.recordings().listAll()
+                    .filter { it.id in recIds }
+                val keepId = recIds.sortedWith(
+                    compareByDescending<String> { id ->
+                        favorites.count { it.recordingId == id } +
+                            items.count { it.recordingId == id }
+                    }.thenBy { id ->
+                        recRows.firstOrNull { it.id == id }
+                            ?.createdAt.orEmpty()
+                    },
+                ).firstOrNull() ?: continue
+                for (dupId in recIds - keepId) {
+                    // 收藏迁移
+                    favorites.filter { it.recordingId == dupId }
+                        .forEach { fav ->
+                            database.favorites().add(
+                                fav.copy(recordingId = keepId))
+                            database.favorites()
+                                .remove(fav.userId, dupId)
+                        }
+                    // 歌单条目迁移（同歌单已有保留条则只删重复）
+                    items.filter { it.recordingId == dupId }
+                        .forEach { item ->
+                            val exists = items.any {
+                                it.playlistId == item.playlistId &&
+                                    it.recordingId == keepId
+                            }
+                            if (!exists) {
+                                database.playlists().upsertItem(
+                                    item.copy(recordingId = keepId))
+                            }
+                            database.playlists()
+                                .deleteItem(item.playlistId, dupId)
+                        }
+                    // 歌词迁移（保留条无歌词时）
+                    val dupLyric = database.lyrics()
+                        .ofRecording(dupId)
+                    if (dupLyric != null &&
+                        database.lyrics().ofRecording(keepId) == null
+                    ) {
+                        database.lyrics().upsert(
+                            dupLyric.copy(recordingId = keepId))
+                    }
+                    // 来源行：重复文件的来源删掉，其余来源改挂保留条
+                    database.sources().ofRecording(dupId)
+                        .forEach { src ->
+                            if (src.kind == "local_file" &&
+                                rows.any { it.id == src.id }
+                            ) {
+                                database.sources().deleteById(src.id)
+                            } else {
+                                database.sources().upsert(
+                                    src.copy(recordingId = keepId))
+                            }
+                        }
+                    database.recordings().deleteById(dupId)
+                    tombstones[dupId] = Instant.now().toString()
+                    mergedCount++
+                }
+            }
+            if (mergedCount > 0) saveMergeTombstones(tombstones)
+            mergedCount
+        }
+
+    private suspend fun loadMergeTombstones(): MutableMap<String, String> {
+        val raw = database.settings().get(KEY_MERGE_TOMBSTONES)
+            ?: return mutableMapOf()
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            obj.keys().asSequence()
+                .associateWith { obj.optString(it) }
+                .filterValues { it.isNotBlank() }
+                .toMutableMap()
+        }.getOrDefault(mutableMapOf())
+    }
+
+    private suspend fun saveMergeTombstones(
+        map: Map<String, String>,
+    ) {
+        database.settings().put(
+            com.musicfusion.app.data.db.AppSettingRow(
+                KEY_MERGE_TOMBSTONES,
+                org.json.JSONObject(map).toString()))
+    }
+
     private fun normalize(s: String): String =
         s.lowercase().replace(Regex("[\\s\\p{Punct}]+"), "")
 
     private fun stableId(seed: String): String =
         UUID.nameUUIDFromBytes(seed.toByteArray(Charsets.UTF_8)).toString()
+
+    companion object {
+        /** fix259 本地合并墓碑设置键（SyncManager 同步上行）。 */
+        const val KEY_MERGE_TOMBSTONES = "local-merge-tombstones"
+    }
 }

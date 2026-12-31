@@ -165,21 +165,6 @@ fun RadioScreen(
     Column(modifier = Modifier.fillMaxSize().padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding)) {
         // 六页统一页眉（fix37）：标题统一「电台」，
         // 「收音机」只作旋钮调台的设备隐喻描述
-        PageHeader(
-            nasState = nasState,
-            onNasStatusClick = onNasStatusClick,
-            title = "电台",
-            subtitle = "电台目录 · 支持离线库",
-            searchPlaceholder = "搜索电台名称或分类",
-            searchValue = radioQuery,
-            onSearchValueChange = { radioQuery = it },
-            searchActionLabel = "搜电台",
-            trailing = {
-                RadioTextButton(onClick = { showAdd = true }) {
-                    Text("添加流地址")
-                }
-            },
-        )
         // 收音机旋钮调台示意（设备隐喻）：左右切换收藏台。按 id 记选中台而非下标：
         // 收藏增减/列表重排后不跳台，下标越界也不会让 ▶ 按了没反应。
         val favorites = state.stations.filter { it.isFavorite }
@@ -190,97 +175,116 @@ fun RadioScreen(
             ?: state.stations.firstOrNull { it.id == state.playingId }
             ?: favorites.firstOrNull()
             ?: state.stations.firstOrNull()
-        if (favorites.isNotEmpty()) {
-            var knobId by remember { mutableStateOf<String?>(null) }
-            val knobIndex = favorites.indexOfFirst { it.id == knobId }
-                .takeIf { it >= 0 } ?: 0
-            val current = favorites[knobIndex]
-            Card(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(vertical = tokens.itemSpacing),
-                shape = cardShape, colors = cardColors,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(tokens.cardPadding),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    RadioTextButton(
-                        onClick = {
-                            knobId = favorites[
-                                (knobIndex - 1 + favorites.size) % favorites.size
-                            ].id
-                        },
-                        modifier = Modifier.semantics {
-                            contentDescription = "上一个收藏台"
-                        },
-                    ) { Text("◀") }
-                    RadioTextButton(
-                        onClick = { onPlayStation(current) },
-                        modifier = Modifier.weight(1f).semantics {
-                            contentDescription = "播放收藏台 ${current.name}"
-                        },
+        LazyColumn(contentPadding = PaddingValues(bottom = tokens.screenPadding), verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
+            item(key = "radio-header") {
+                Column {
+                PageHeader(
+                    nasState = nasState,
+                    onNasStatusClick = onNasStatusClick,
+                    title = "电台",
+                    subtitle = "电台目录 · 支持离线库",
+                    searchPlaceholder = "搜索电台名称或分类",
+                    searchValue = radioQuery,
+                    onSearchValueChange = { radioQuery = it },
+                    searchActionLabel = "搜电台",
+                    trailing = {
+                        RadioTextButton(onClick = { showAdd = true }) {
+                            Text("添加流地址")
+                        }
+                    },
+                )
+                if (favorites.isNotEmpty()) {
+                    var knobId by remember { mutableStateOf<String?>(null) }
+                    val knobIndex = favorites.indexOfFirst { it.id == knobId }
+                        .takeIf { it >= 0 } ?: 0
+                    val current = favorites[knobIndex]
+                    Card(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(vertical = tokens.itemSpacing),
+                        shape = cardShape, colors = cardColors,
                     ) {
-                        Text(
-                            "◎ ${current.name}",
-                            fontSize = tokens.itemTitleSize,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(tokens.cardPadding),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            RadioTextButton(
+                                onClick = {
+                                    knobId = favorites[
+                                        (knobIndex - 1 + favorites.size) % favorites.size
+                                    ].id
+                                },
+                                modifier = Modifier.semantics {
+                                    contentDescription = "上一个收藏台"
+                                },
+                            ) { Text("◀") }
+                            RadioTextButton(
+                                onClick = { onPlayStation(current) },
+                                modifier = Modifier.weight(1f).semantics {
+                                    contentDescription = "播放收藏台 ${current.name}"
+                                },
+                            ) {
+                                Text(
+                                    "◎ ${current.name}",
+                                    fontSize = tokens.itemTitleSize,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            RadioTextButton(
+                                onClick = {
+                                    knobId = favorites[
+                                        (knobIndex + 1) % favorites.size
+                                    ].id
+                                },
+                                modifier = Modifier.semantics {
+                                    contentDescription = "下一个收藏台"
+                                },
+                            ) { Text("▶") }
+                        }
                     }
-                    RadioTextButton(
-                        onClick = {
-                            knobId = favorites[
-                                (knobIndex + 1) % favorites.size
-                            ].id
-                        },
-                        modifier = Modifier.semantics {
-                            contentDescription = "下一个收藏台"
-                        },
-                    ) { Text("▶") }
                 }
-            }
-        }
-        if (state.stations.isNotEmpty() && favorites.isEmpty()) {
-            Text(
-                "暂无收藏台：点台名旁的「☆ 收藏」后可用旋钮调台",
-                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
-            )
-        }
-        // LazyRow 带 key：小屏/大字号下睡眠档位+取消定时不挤出
-        // 屏幕，TV 焦点移动时能滚入画面
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
-            items(listOf(15, 30, 60), key = { "sleep-$it" }) { minutes ->
-                val selected = state.sleepTimer?.minutes == minutes
-                RadioTextButton(onClick = { onSleepTimer(minutes) }) {
+                if (state.stations.isNotEmpty() && favorites.isEmpty()) {
                     Text(
-                        (if (selected) "● " else "") + "睡眠 ${minutes} 分",
-                        color = if (selected) tokens.primary
-                            else tokens.onSurfaceMuted,
+                        "暂无收藏台：点台名旁的「☆ 收藏」后可用旋钮调台",
+                        fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
                     )
                 }
-            }
-            if (state.sleepTimer != null) {
-                item(key = "sleep-cancel") {
-                    RadioTextButton(onClick = { onSleepTimer(null) }) {
-                        Text("取消定时")
+                // LazyRow 带 key：小屏/大字号下睡眠档位+取消定时不挤出
+                // 屏幕，TV 焦点移动时能滚入画面
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing)) {
+                    items(listOf(15, 30, 60), key = { "sleep-$it" }) { minutes ->
+                        val selected = state.sleepTimer?.minutes == minutes
+                        RadioTextButton(onClick = { onSleepTimer(minutes) }) {
+                            Text(
+                                (if (selected) "● " else "") + "睡眠 ${minutes} 分",
+                                color = if (selected) tokens.primary
+                                    else tokens.onSurfaceMuted,
+                            )
+                        }
+                    }
+                    if (state.sleepTimer != null) {
+                        item(key = "sleep-cancel") {
+                            RadioTextButton(onClick = { onSleepTimer(null) }) {
+                                Text("取消定时")
+                            }
+                        }
                     }
                 }
+                state.sleepTimer?.let { timer ->
+                    Text(
+                        "睡眠定时已设定 ${timer.minutes} 分，约剩 " +
+                            "${timer.remainingMinutes} 分钟到点暂停电台" +
+                            "（与歌曲睡眠定时互斥，设定一方自动取消另一方）",
+                        fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+                    )
+                }
+                TransientNotice(
+                    state.message,
+                    Modifier.padding(vertical = tokens.chipSpacing))
+                TransientNotice(
+                    state.playbackError,
+                    Modifier.padding(vertical = tokens.chipSpacing))
+                }
             }
-        }
-        state.sleepTimer?.let { timer ->
-            Text(
-                "睡眠定时已设定 ${timer.minutes} 分，约剩 " +
-                    "${timer.remainingMinutes} 分钟到点暂停电台" +
-                    "（与歌曲睡眠定时互斥，设定一方自动取消另一方）",
-                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
-            )
-        }
-        TransientNotice(
-            state.message,
-            Modifier.padding(vertical = tokens.chipSpacing))
-        TransientNotice(
-            state.playbackError,
-            Modifier.padding(vertical = tokens.chipSpacing))
-        LazyColumn(contentPadding = PaddingValues(bottom = tokens.screenPadding), verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
             if (visibleRecent.isNotEmpty()) {
                 item(key = "radio-recent") {
                     Column(

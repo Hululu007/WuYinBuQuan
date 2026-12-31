@@ -242,17 +242,40 @@ data class DiscoverUiState(
             mvRecommendations.isNotEmpty()
 }
 
-/** fix257 下拉换一批轮换（纯逻辑）：按批错开 page 张，
- *  保留原索引供点卡映射，绕回循环不丢卡。 */
-fun <T> rotatedBatch(
-    list: List<T>, batch: Int, page: Int = 6,
+/**
+ * fix259 下拉换一批真换（纯逻辑）：按窗口切片，批次推进
+ * 窗口，只显示本批没显示过的卡（保留原索引供点卡映射）；
+ * 池≤窗口时全显（已是全部）。旧轮换只换顺序、
+ * 可见卡不变，真机看不出换批，已替换。
+ */
+fun <T> windowBatch(
+    list: List<T>, batch: Int, window: Int = 6,
 ): List<IndexedValue<T>> {
-    if (list.size <= 1 || batch == 0) {
+    if (list.size <= window || window <= 0) {
         return list.withIndex().toList()
     }
-    val offset = (batch * page) % list.size
-    val indexed = list.withIndex().toList()
-    return indexed.drop(offset) + indexed.take(offset)
+    val batches = (list.size + window - 1) / window
+    val start = (batch.mod(batches)) * window
+    return list.withIndex().toList()
+        .drop(start).take(window)
+}
+
+/** fix259 换批池判定：各段窗口轮完或池≤窗口即见底。 */
+object DiscoverBatchLogic {
+    /** 某段是否还有没显示过的下一批。 */
+    fun hasNextBatch(poolSize: Int, batch: Int, window: Int): Boolean {
+        if (poolSize <= window || window <= 0) return false
+        val batches = (poolSize + window - 1) / window
+        return batch + 1 < batches
+    }
+
+    /** 三段任一段还有下一批就不重拉，先换池中未显示卡。 */
+    fun poolExhausted(
+        playlistPool: Int, mvPool: Int, chartPool: Int,
+        chartWindow: Int, batch: Int,
+    ): Boolean = !hasNextBatch(playlistPool, batch, 6) &&
+        !hasNextBatch(mvPool, batch, 6) &&
+        !hasNextBatch(chartPool, batch, chartWindow.coerceAtLeast(1))
 }
 
 /** fix257 搜索历史模糊推荐词+新歌热门（纯逻辑）：
@@ -591,7 +614,8 @@ private fun SearchPage(
 }
 
 /** 一页三态之历史/联想区：空词历史+快速，输词联想。 */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+    ExperimentalFoundationApi::class)
 @Composable
 private fun SearchHistoryContent(
     state: DiscoverUiState,
@@ -605,6 +629,9 @@ private fun SearchHistoryContent(
     // fix258小修 存量历史显示过滤分类词（含热门·前缀）
     val history = SearchSuggestLogic.sanitizeHistory(
         state.searchHistory, state.customSuggestWords)
+    // fix259 历史删除态：平时胶囊无×点按带入搜索；
+    // 长按「清空历史」进入，胶囊出现×单删，清空/完成退出
+    var historyDeleteMode by remember { mutableStateOf(false) }
     val quickPicks = SearchSuggestLogic.quickPicks(
         state.mvRecommendations.flatMap {
             listOf(it.title, it.artistText)
@@ -662,9 +689,38 @@ private fun SearchHistoryContent(
                     color = tokens.onSurfaceMuted,
                 )
                 if (history.isNotEmpty()) {
-                    TextButton(onClick = onClearHistory) {
-                        Text("清空历史",
-                            fontSize = tokens.captionSize)
+                    if (historyDeleteMode) {
+                        Row {
+                            TextButton(onClick = {
+                                onClearHistory()
+                                historyDeleteMode = false
+                            }) {
+                                Text("清空",
+                                    fontSize = tokens.captionSize)
+                            }
+                            TextButton(onClick = {
+                                historyDeleteMode = false
+                            }) {
+                                Text("完成",
+                                    fontSize = tokens.captionSize)
+                            }
+                        }
+                    } else {
+                        Text(
+                            "清空历史",
+                            fontSize = tokens.captionSize,
+                            color = tokens.primary,
+                            modifier = Modifier
+                                .combinedClickable(
+                                    onClick = {},
+                                    onLongClick = {
+                                        historyDeleteMode = true
+                                    },
+                                )
+                                .padding(
+                                    horizontal = 12.dp,
+                                    vertical = 8.dp),
+                        )
                     }
                 }
             }
@@ -680,25 +736,42 @@ private fun SearchHistoryContent(
                         Arrangement.spacedBy(tokens.chipSpacing),
                 ) {
                     history.forEach { word ->
-                        androidx.compose.material3.InputChip(
-                            selected = false,
-                            onClick = {
-                                onKeywordChange(word); onSearch()
-                            },
-                            label = {
-                                Text(word,
-                                    fontSize = tokens.captionSize,
-                                    maxLines = 1, softWrap = false)
-                            },
-                            trailingIcon = {
-                                Text("×",
-                                    fontSize = tokens.captionSize,
-                                    color = tokens.onSurfaceMuted,
-                                    modifier = Modifier.clickable {
-                                        onDeleteHistory(word)
-                                    })
-                            },
-                        )
+                        if (historyDeleteMode) {
+                            androidx.compose.material3.InputChip(
+                                selected = false,
+                                onClick = {},
+                                label = {
+                                    Text(word,
+                                        fontSize = tokens.captionSize,
+                                        maxLines = 1,
+                                        softWrap = false)
+                                },
+                                trailingIcon = {
+                                    Text("×",
+                                        fontSize = tokens.captionSize,
+                                        color = tokens.onSurfaceMuted,
+                                        modifier = Modifier
+                                            .clickable {
+                                                onDeleteHistory(word)
+                                            }
+                                            .padding(4.dp))
+                                },
+                            )
+                        } else {
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    onKeywordChange(word)
+                                    onSearch()
+                                },
+                                label = {
+                                    Text(word,
+                                        fontSize = tokens.captionSize,
+                                        maxLines = 1,
+                                        softWrap = false)
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -1205,135 +1278,6 @@ fun DiscoverScreen(
     Column(modifier = Modifier.fillMaxSize().padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding)) {
         // 六页统一页眉（fix37）：问候+NAS三态+标题；发现页搜索框
         // 带返回/清空两态，下方自行渲染（聚合搜索范围 chips 随其后）
-        PageHeader(
-            nasState = state.nasState,
-            onNasStatusClick = onNasStatusClick,
-            title = "发现音乐",
-            trailing = {
-                // 听歌识曲快捷入口：标题行最右侧小尺寸波形+收音话筒图标（fix69图2效果，无大胶囊框）
-                Card(
-                    onClick = onOpenRecognition,
-                    shape = RoundedCornerShape(999.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = Color.Transparent,
-                        contentColor = tokens.primary,
-                    ),
-                ) {
-                    // 一体图标（fix69 图2效果）：歌声波形渐收汇入收音
-                    // 麦克风，自左向右律动；无文字、无分隔符，
-                    // 「听歌识曲」只作点入页面标题
-                    Box(modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = tokens.itemSpacing - tokens.chipSpacing / 2 + 2.dp)) {
-                        RecognitionEntryIcon(color = tokens.primary)
-                    }
-                }
-            },
-        )
-        // fix258 搜索框改入口：点进独立搜索输入页，
-        // 语音搜索保持直达，推荐一行在下方保持现状
-        Card(
-            onClick = openSearchPage,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = tokens.songCardBackground,
-                contentColor = tokens.onSurface,
-            ),
-            border = androidx.compose.foundation.BorderStroke(
-                1.dp, tokens.onSurface.copy(alpha = 0.38f)),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    state.keyword.ifBlank { "搜索歌曲、歌手、歌单" },
-                    fontSize = tokens.bodySize,
-                    color = if (state.keyword.isBlank())
-                        tokens.onSurfaceMuted else tokens.onSurface,
-                    maxLines = 1,
-                    overflow =
-                        androidx.compose.ui.text.style
-                            .TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (state.keyword.isNotEmpty()) {
-                    TextButton(onClick = clearSearchAndScrollTop) {
-                        Text("×", fontSize = 20.sp,
-                            color = tokens.onSurfaceMuted)
-                    }
-                }
-                VoiceSearchButton(prompt = "说出歌名或歌手") { text ->
-                    onKeywordChange(text); onSearch()
-                }
-                TextButton(onClick = openSearchPage) {
-                    Text("搜索")
-                }
-            }
-        }
-
-        // fix258 发现页推荐一行：专题/新歌/热门无重复前缀
-        DiscoverRecommendRow(
-            state,
-            onPick = { word ->
-                onKeywordChange(word); onSearch()
-            },
-        )
-
-        // 插件加载中（fix45）：骨架加载态，不误报无插件错误；
-        // 缓存的歌单/榜单已先展示，后台刷新后替换
-        // fix134 推荐歌单与 MV 已出内容后，顶部转圈撤下，
-        // 榜单加载提示就近移到「更多在线音乐平台榜单」按钮前
-        // fix190 只开屏页显示正在加载插件提示；进发现页不出现，
-        // 进度改在榜单「更多…」按钮括号里（见下）
-        // 无可搜索插件常驻提示：只装 LX 时搜索必然无结果，
-        // 先说清 LX 只能取链、搜索需 MusicFree，并给直达入口。
-        // 插件恢复完成（pluginsLoading=false）后才判定真无插件。
-        if (!state.pluginsLoading && state.sourceNames.isEmpty()) {
-            Card(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(top = tokens.itemSpacing),
-                shape = RoundedCornerShape(tokens.cardRadius),
-                colors = CardDefaults.cardColors(
-                    containerColor = tokens.songCardBackground,
-                    contentColor = tokens.onSurface,
-                ),
-            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
-                Column(
-                    modifier = Modifier.padding(tokens.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
-                ) {
-                    Text(
-                        if (state.linkOnlySourceNames.isNotEmpty())
-                            "已装 ${state.linkOnlySourceNames.joinToString("、")}" +
-                                "（LX 音源）：只能取链播放，不能搜索"
-                        else "还没有可搜索的插件",
-                        fontSize = tokens.itemTitleSize,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        "LX 自定义源协议没有搜索功能，只负责给歌曲取播放链接；" +
-                            "搜索歌曲需要导入 MusicFree 插件。",
-                        fontSize = tokens.bodySize,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    TextButton(onClick = onGoMine) {
-                        Text("去「设置」导入 MusicFree 插件")
-                    }
-                }
-            }
-        }
-
-        // fix90 提示统一自动消失（3s+600ms 淡出、深底白字），
-        // 不再常驻发现页/切页残留
-        TransientNotice(
-            state.searchMessage,
-            Modifier.padding(top = tokens.itemSpacing))
-        TransientNotice(
-            state.downloadMessage,
-            Modifier.padding(top = tokens.itemSpacing))
-
-        DiscoverScopeChips(state, onScopeChange)
 
         // 发现页（fix41 原型）：继续听 → 推荐歌单 → MV推荐 → 榜单
         // → 最近播放；三处标题右侧插件下拉同步过滤，搜索结果单独页。
@@ -1346,9 +1290,12 @@ fun DiscoverScreen(
             mutableStateOf(false)
         }
         // fix257 下拉换一批：榜单可见卡随批次轮换
-        val rotatedCharts = rotatedBatch(
-            state.chartCards, state.discoverBatch)
-            .map { it.value }
+        val chartWindow = if (state.selectedOnlinePlugin != null) 6
+            else state.chartFavoriteCount.coerceAtLeast(1)
+        val rotatedCharts = if (chartsExpanded) state.chartCards
+            else windowBatch(
+                state.chartCards, state.discoverBatch,
+                window = chartWindow).map { it.value }
         val visibleChartCards = when {
             state.selectedOnlinePlugin != null ->
                 rotatedCharts.take(6)
@@ -1378,7 +1325,7 @@ fun DiscoverScreen(
             state.playlistCount > 0,
         ).count { it }
         // 最近播放卡点击滚动到页底标题：按各分区 item 数算索引
-        val recentSectionIndex =
+        val recentSectionIndex = 1 + // fix259 页眉首项
             (if (continueEntryCount > 0) 2
             else if (!state.hasRecommendations) 1 else 0) +
                 (if (state.recommendedPlaylists.isNotEmpty() ||
@@ -1473,6 +1420,142 @@ fun DiscoverScreen(
             contentPadding = PaddingValues(bottom = if (miniPlayerVisible) 76.dp else tokens.screenPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
         ) {
+            // fix259 整页滚动：页眉/搜索栏/推荐一行/分类行
+            // 作首项一起滚走，不再固定占高；下拉手势在顶部
+            // 仍可用（nestedScroll），listState 保留滚动位置
+            item(key = "discover-header") {
+                Column {
+                PageHeader(
+                    nasState = state.nasState,
+                    onNasStatusClick = onNasStatusClick,
+                    title = "发现音乐",
+                    trailing = {
+                        // 听歌识曲快捷入口：标题行最右侧小尺寸波形+收音话筒图标（fix69图2效果，无大胶囊框）
+                        Card(
+                            onClick = onOpenRecognition,
+                            shape = RoundedCornerShape(999.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = Color.Transparent,
+                                contentColor = tokens.primary,
+                            ),
+                        ) {
+                            // 一体图标（fix69 图2效果）：歌声波形渐收汇入收音
+                            // 麦克风，自左向右律动；无文字、无分隔符，
+                            // 「听歌识曲」只作点入页面标题
+                            Box(modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = tokens.itemSpacing - tokens.chipSpacing / 2 + 2.dp)) {
+                                RecognitionEntryIcon(color = tokens.primary)
+                            }
+                        }
+                    },
+                )
+                // fix258 搜索框改入口：点进独立搜索输入页，
+                // 语音搜索保持直达，推荐一行在下方保持现状
+                Card(
+                    onClick = openSearchPage,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = tokens.songCardBackground,
+                        contentColor = tokens.onSurface,
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp, tokens.onSurface.copy(alpha = 0.38f)),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            state.keyword.ifBlank { "搜索歌曲、歌手、歌单" },
+                            fontSize = tokens.bodySize,
+                            color = if (state.keyword.isBlank())
+                                tokens.onSurfaceMuted else tokens.onSurface,
+                            maxLines = 1,
+                            overflow =
+                                androidx.compose.ui.text.style
+                                    .TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (state.keyword.isNotEmpty()) {
+                            TextButton(onClick = clearSearchAndScrollTop) {
+                                Text("×", fontSize = 20.sp,
+                                    color = tokens.onSurfaceMuted)
+                            }
+                        }
+                        VoiceSearchButton(prompt = "说出歌名或歌手") { text ->
+                            onKeywordChange(text); onSearch()
+                        }
+                        TextButton(onClick = openSearchPage) {
+                            Text("搜索")
+                        }
+                    }
+                }
+
+                // fix258 发现页推荐一行：专题/新歌/热门无重复前缀
+                DiscoverRecommendRow(
+                    state,
+                    onPick = { word ->
+                        onKeywordChange(word); onSearch()
+                    },
+                )
+
+                // 插件加载中（fix45）：骨架加载态，不误报无插件错误；
+                // 缓存的歌单/榜单已先展示，后台刷新后替换
+                // fix134 推荐歌单与 MV 已出内容后，顶部转圈撤下，
+                // 榜单加载提示就近移到「更多在线音乐平台榜单」按钮前
+                // fix190 只开屏页显示正在加载插件提示；进发现页不出现，
+                // 进度改在榜单「更多…」按钮括号里（见下）
+                // 无可搜索插件常驻提示：只装 LX 时搜索必然无结果，
+                // 先说清 LX 只能取链、搜索需 MusicFree，并给直达入口。
+                // 插件恢复完成（pluginsLoading=false）后才判定真无插件。
+                if (!state.pluginsLoading && state.sourceNames.isEmpty()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(top = tokens.itemSpacing),
+                        shape = RoundedCornerShape(tokens.cardRadius),
+                        colors = CardDefaults.cardColors(
+                            containerColor = tokens.songCardBackground,
+                            contentColor = tokens.onSurface,
+                        ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, tokens.songCardBorderColor)) {
+                        Column(
+                            modifier = Modifier.padding(tokens.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
+                        ) {
+                            Text(
+                                if (state.linkOnlySourceNames.isNotEmpty())
+                                    "已装 ${state.linkOnlySourceNames.joinToString("、")}" +
+                                        "（LX 音源）：只能取链播放，不能搜索"
+                                else "还没有可搜索的插件",
+                                fontSize = tokens.itemTitleSize,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                "LX 自定义源协议没有搜索功能，只负责给歌曲取播放链接；" +
+                                    "搜索歌曲需要导入 MusicFree 插件。",
+                                fontSize = tokens.bodySize,
+                                color = tokens.onSurfaceMuted,
+                            )
+                            TextButton(onClick = onGoMine) {
+                                Text("去「设置」导入 MusicFree 插件")
+                            }
+                        }
+                    }
+                }
+
+                // fix90 提示统一自动消失（3s+600ms 淡出、深底白字），
+                // 不再常驻发现页/切页残留
+                TransientNotice(
+                    state.searchMessage,
+                    Modifier.padding(top = tokens.itemSpacing))
+                TransientNotice(
+                    state.downloadMessage,
+                    Modifier.padding(top = tokens.itemSpacing))
+
+                DiscoverScopeChips(state, onScopeChange)
+                }
+            }
             if (showRecommendations) {
                 if (!state.hasRecommendations &&
                     (state.pluginsLoading || state.playlistsLoading)) {
@@ -1621,7 +1704,7 @@ fun DiscoverScreen(
                                         .spacedBy(tokens.itemSpacing),
                                 ) {
                                     itemsIndexed(
-                                        rotatedBatch(
+                                        windowBatch(
                                             state.recommendedPlaylists,
                                             state.discoverBatch),
                                         key = { _, iv -> iv.value.key },
@@ -1693,7 +1776,7 @@ fun DiscoverScreen(
                                     top = tokens.chipSpacing),
                             ) {
                                 itemsIndexed(
-                                    rotatedBatch(
+                                    windowBatch(
                                         state.mvRecommendations,
                                         state.discoverBatch),
                                     key = { _, iv -> iv.value.key },

@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 let n = 0; const ok = (c, m) => { if (!c) throw new Error(m); n++; };
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.78"') &&
-  read("android/app/build.gradle.kts").includes("?: 578000"), "version 0.5.48/548000");
-ok(read("server/src/version.ts").includes('"0.5.78"') &&
-  read("server/src/version.ts").includes('"fix258"'), "期望服务器 v0.5.48/fix217");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.79"') &&
+  read("android/app/build.gradle.kts").includes("?: 579000"), "version 0.5.48/548000");
+ok(read("server/src/version.ts").includes('"0.5.79"') &&
+  read("server/src/version.ts").includes('"fix259"'), "期望服务器 v0.5.48/fix217");
 const screen = read("android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt");
 ok(screen.includes("pullDistance.toDp()") && screen.includes(".offset(y ="),
   "下拉内容跟随手指移动");
@@ -13,7 +13,7 @@ ok(screen.includes("64.dp.toPx()") && screen.includes("pullThresholdPx * 2.4f"),
   "下拉阈值与可拉距离");
 ok(screen.includes("discoverRefreshMessage"), "刷新完成提示显示");
 const vm = read("android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt");
-ok(vm.includes("finishDiscoverRefresh") && vm.includes("已换一批 $time") &&
+ok(vm.includes("finishDiscoverRefresh") && vm.includes("已重新拉取 $time") &&
   vm.includes("歌单${st.recommendedPlaylists.size}"), "完成明示时间三段数量");
 const queue = read("android/app/src/main/java/com/musicfusion/app/player/PlaybackQueue.kt");
 ok(!queue.includes("if (urlCache.size > 64) urlCache.clear()") &&

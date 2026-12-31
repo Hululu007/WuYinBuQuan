@@ -30,24 +30,20 @@ object NasCompareLogic {
             label = "歌单", unit = "个", local = playlistLocal,
             serverCount = server?.playlistCount,
             serverMoreReason = { diff ->
-                "服务器多 $diff 个歌单，是服务器有本机未同步" +
-                    "的歌单，点「立即同步全部」拉取"
+                "服务器多 $diff 个，同步拉取"
             },
             localMoreReason = { diff ->
-                "本机多 $diff 个歌单尚未同步到服务器，" +
-                    "点「立即同步全部」上报合并"
+                "本机多 $diff 个，同步上报"
             },
         ),
         syncedColumn(
             label = "收藏", unit = "首", local = favoriteLocal,
             serverCount = server?.favoriteCount,
             serverMoreReason = { diff ->
-                "服务器多 $diff 首收藏，是服务器有本机未同步" +
-                    "的收藏，点「立即同步全部」拉取"
+                "服务器多 $diff 首，同步拉取"
             },
             localMoreReason = { diff ->
-                "本机多 $diff 首收藏尚未同步到服务器，" +
-                    "点「立即同步全部」上报合并"
+                "本机多 $diff 首，同步上报"
             },
         ),
         localColumn(localFileLocal, server),
@@ -56,15 +52,13 @@ object NasCompareLogic {
             label = "下载任务", unit = "条", local = downloadLocal,
             serverCount = server?.downloadRecordCount,
             serverMoreReason = { diff ->
-                "服务器多 $diff 条下载记录本机未同步，" +
-                    "点「立即同步全部」拉记录（不下载文件）"
+                "服务器多 $diff 条，同步拉记录"
             },
             localMoreReason = { diff ->
-                "本机多 $diff 条下载记录尚未上报服务器，" +
-                    "点「立即同步全部」同步记录（不传文件）"
+                "本机多 $diff 条，同步上报"
             },
             serverMissingReason =
-                "服务器旧版未提供下载记录数，更新服务器后核对",
+                "服务器旧版无此数",
         ),
     )
 
@@ -76,7 +70,7 @@ object NasCompareLogic {
         serverMoreReason: (Int) -> String,
         localMoreReason: (Int) -> String,
         serverMissingReason: String =
-            "服务器计数暂未获取，点「立即同步全部」后核对",
+            "暂未获取，同步后核对",
     ): NasCompareColumn {
         if (serverCount == null || serverCount < 0) {
             return NasCompareColumn(
@@ -90,7 +84,7 @@ object NasCompareLogic {
         return when {
             serverCount == local -> NasCompareColumn(
                 label, "$local $unit", "$serverCount $unit",
-                "一致", "本机与服务器数量相同",
+                "一致", "数量相同",
             )
             serverCount > local -> NasCompareColumn(
                 label, "$local $unit", "$serverCount $unit",
@@ -114,28 +108,23 @@ object NasCompareLogic {
                 serverText = "暂未获取",
                 consistentText = "待核对",
                 reason = if (server == null)
-                    "服务器计数暂未获取，点「立即同步全部」后核对"
+                    "暂未获取，同步后核对"
                 else
-                    "服务器旧版未提供本地清单数，更新服务器后核对",
+                    "服务器旧版无此数",
             )
         }
         return when {
             serverCount == local -> NasCompareColumn(
                 "本地", "$local 首", "$serverCount 首", "一致",
-                "本机文件与服务器已同步本地清单数量相同" +
-                    "（只同步清单，不传文件）",
+                "清单数量相同（不传文件）",
             )
             serverCount > local -> NasCompareColumn(
                 "本地", "$local 首", "$serverCount 首", "口径不同",
-                "服务器清单比本机文件多 ${serverCount - local} 首：" +
-                    "清单含其他设备同步的本地歌名（只清单不传" +
-                    "文件），本机没有这些文件属正常",
+                "服务器清单多 ${serverCount - local} 首（含他机清单，正常）",
             )
             else -> NasCompareColumn(
                 "本地", "$local 首", "$serverCount 首", "不一致",
-                "本机有 ${local - serverCount} 首本地歌曲清单" +
-                    "未同步，点「立即同步全部」上报清单" +
-                    "（不传文件）",
+                "本机多 ${local - serverCount} 首，同步上报清单",
             )
         }
     }
@@ -153,32 +142,26 @@ object NasCompareLogic {
                 localText = "镜像 $local 首",
                 serverText = "暂未获取",
                 consistentText = "待核对",
-                reason = "服务器计数暂未获取，" +
-                    "点「立即同步全部」后核对",
+                reason = "暂未获取，同步后核对",
             )
         }
         val legacyNote = if (server?.nasFileCount == null)
-            "（服务器旧版口径为全部曲目数）" else ""
+            "（旧版口径）" else ""
         return when {
             serverCount == local -> NasCompareColumn(
                 "NAS曲库", "镜像 $local 首",
                 "扫描 $serverCount 首", "一致",
-                "本机镜像与服务器扫描数量相同$legacyNote",
+                "镜像与扫描相同$legacyNote",
             )
             serverCount > local -> NasCompareColumn(
                 "NAS曲库", "镜像 $local 首",
                 "扫描 $serverCount 首", "不一致",
-                "服务器扫描比本机镜像多 ${serverCount - local} 首，" +
-                    "点「立即同步全部」拉曲库清单" +
-                    "（不下载歌曲文件）$legacyNote",
+                "服务器多 ${serverCount - local} 首，同步拉清单$legacyNote",
             )
             else -> NasCompareColumn(
                 "NAS曲库", "镜像 $local 首",
                 "扫描 $serverCount 首", "不一致",
-                "本机镜像比服务器扫描多 ${local - serverCount} 首：" +
-                    "口径为本机镜像 vs 服务器扫描，文件可能" +
-                    "已删或服务器未扫到，同步后以服务器" +
-                    "扫描为准核对$legacyNote",
+                "本机镜像多 ${local - serverCount} 首，同步后以扫描为准$legacyNote",
             )
         }
     }

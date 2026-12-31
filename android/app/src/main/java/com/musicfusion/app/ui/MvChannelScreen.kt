@@ -169,17 +169,6 @@ fun MvChannelScreen(
     Column(modifier = Modifier.fillMaxSize().padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding)) {
         // 六页统一页眉（fix37）：问候+NAS三态+标题+搜MV；
         // 输入即过滤本机/NAS MV，点「搜 MV」向插件搜在线候选
-        PageHeader(
-            nasState = nasState,
-            onNasStatusClick = onNasStatusClick,
-            title = "MV",
-            subtitle = "在线候选 · 本机与 NAS 曲库",
-            searchPlaceholder = "搜索 MV（歌名 歌手）",
-            searchValue = state.keyword,
-            onSearchValueChange = onKeywordChange,
-            onSearch = { if (!state.searching) onSearchOnline() },
-            searchActionLabel = if (state.searching) "搜索中…" else "搜 MV",
-        )
         val mvQuery = state.keyword.trim()
         val visibleLocalMvs = if (mvQuery.isEmpty()) state.localMvs
             else state.localMvs.filter {
@@ -195,18 +184,32 @@ fun MvChannelScreen(
                         a.contains(mvQuery, ignoreCase = true)
                     }
             }
-        TransientNotice(
-            state.message,
-            Modifier.padding(top = tokens.itemSpacing))
-        if (state.searching) LoadingRow("正在搜索 MV「${state.searchedKeyword}」…已搜 ${state.searchDone}/${state.searchTotal} 个插件")
-        state.resolvingTitle?.let { LoadingRow("正在取链：$it…") }
-
         LazyColumn(
             contentPadding = PaddingValues(bottom = tokens.screenPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
             modifier = Modifier.padding(top = tokens.sectionSpacing),
         ) {
             // ---- 在线候选 ----
+            item(key = "mv-header") {
+                Column {
+                PageHeader(
+                    nasState = nasState,
+                    onNasStatusClick = onNasStatusClick,
+                    title = "MV",
+                    subtitle = "在线候选 · 本机与 NAS 曲库",
+                    searchPlaceholder = "搜索 MV（歌名 歌手）",
+                    searchValue = state.keyword,
+                    onSearchValueChange = onKeywordChange,
+                    onSearch = { if (!state.searching) onSearchOnline() },
+                    searchActionLabel = if (state.searching) "搜索中…" else "搜 MV",
+                )
+                TransientNotice(
+                    state.message,
+                    Modifier.padding(top = tokens.itemSpacing))
+                if (state.searching) LoadingRow("正在搜索 MV「${state.searchedKeyword}」…已搜 ${state.searchDone}/${state.searchTotal} 个插件")
+                state.resolvingTitle?.let { LoadingRow("正在取链：$it…") }
+                }
+            }
             if (state.candidates.isNotEmpty()) {
                 item { SectionTitle("搜索结果「${state.searchedKeyword}」（${state.candidates.size}）") }
                 items(state.candidates, key = { it.key }) { candidate ->

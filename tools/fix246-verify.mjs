@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.78"') && b.includes('?: 578000'), 'version 0.5.71');
-ok(s.includes('"0.5.78"') && s.includes('"fix258"'), 'server fix248');
+ok(b.includes('?: "0.5.79"') && b.includes('?: 579000'), 'version 0.5.71');
+ok(s.includes('"0.5.79"') && s.includes('"fix259"'), 'server fix248');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
 ok(mile.includes('TOTAL_DONE = 46') &&
    mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 36, 107)'),
@@ -81,8 +81,8 @@ for (const t of ['NasCompareTable', 'NasCompareLogic.columns',
 ok(!lib.includes('立即同步歌单收藏'), 'old sync label gone');
 const logic = r('android/app/src/main/java/com/musicfusion/app/sync/NasCompareLogic.kt');
 for (const t of ['"歌单"', '"收藏"', '"本地"', '"NAS曲库"', '"下载任务"',
-  '服务器多', '口径不同', '本机镜像 vs 服务器扫描',
-  '只同步清单不传文件']) {
+  '服务器多', '口径不同', '镜像与扫描相同',
+  '清单数量相同（不传文件）']) {
   ok(logic.includes(t), 'nas compare ' + t);
 }
 const sync = r('android/app/src/main/java/com/musicfusion/app/sync/SyncManager.kt');

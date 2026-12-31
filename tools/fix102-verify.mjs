@@ -15,7 +15,7 @@ const test = read(
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.78"') && gradle.includes("?: 578000"),
+ok(gradle.includes('?: "0.5.79"') && gradle.includes("?: 579000"),
   "version 0.5.6/548000");
 
 // 根因：hebijunge 混淆导出无字面 module.exports，探测放宽

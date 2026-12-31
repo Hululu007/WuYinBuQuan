@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync,existsSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.78"')&&read("android/app/build.gradle.kts").includes("?: 578000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.79"')&&read("android/app/build.gradle.kts").includes("?: 579000"),"version 0.5.6/548000");
 const ne=read("server/src/recognition-netease.ts");
 ok(ne.includes("interface.music.163.com/api/music/audio/match")&&ne.includes("shazam_v2"),"网易云audio/match接口");
 ok(ne.includes("takeLast3Seconds8k"),"fix248最后3秒单窗");
@@ -16,7 +16,7 @@ ok(read("android/app/src/main/java/com/musicfusion/app/ui/MineScreen.kt").includ
 ok(read("android/app/src/main/java/com/musicfusion/app/ui/RecognitionScreen.kt").includes('"netease" -> "网易云音乐"'),"结果来源中文名");
 ok(read("docs/decisions.md").includes("fix178"),"decisions fix178");
 const perf=read("android/app/src/main/java/com/musicfusion/app/ui/PerformanceScreen.kt");
-ok(perf.includes("Modifier.fillMaxSize()")&&perf.indexOf("PageHeader(")<perf.indexOf("LazyColumn("),"演奏页页眉固定内容独立滚动");
+ok(perf.includes("Modifier.fillMaxSize()")&&perf.includes('item(key = "performance-header")'),"演奏页整页滚动页眉随滚");
 ok(perf.includes("Modifier.weight(1f).fillMaxWidth()"),"演奏内容区占剩余空间");
 for(const f of ["MvChannelScreen.kt","KaraokeScreen.kt","RadioScreen.kt","LibraryScreen.kt","MineScreen.kt","DiscoverScreen.kt"]){
   ok(read(`android/app/src/main/java/com/musicfusion/app/ui/${f}`).includes("fillMaxSize"),`${f} 占满高度页眉不移位`);

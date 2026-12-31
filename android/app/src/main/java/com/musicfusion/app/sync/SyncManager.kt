@@ -804,13 +804,41 @@ class SyncManager(
         saveTombstoneMap(KEY_FAVORITE_TOMBSTONES, favoriteTombstones)
         val history = database.playHistory().listAll()
 
+        // fix259 本地合并墓碑：被合并掉的 recording 上行
+        // deleted 信封，服务器本地清单数随之修正（本地实际
+        // 文件为准，不被服务器旧记录反向改）
+        val mergeTombstones = loadTombstoneMap(
+            com.musicfusion.app.library.LocalLibraryImporter
+                .KEY_MERGE_TOMBSTONES)
+            .filterKeys { id -> recordings.none { it.id == id } }
         return JSONObject()
             .put("recordings", JSONArray(recordings.map {
                 envelope(recordingJson(it), it.updatedAt)
+            } + mergeTombstones.map { (id, at) ->
+                envelope(
+                    JSONObject().put("id", id)
+                        .put("title", "")
+                        .put("artists", JSONArray())
+                        .put("createdAt", at)
+                        .put("updatedAt", at),
+                    at,
+                ).put("deleted", true)
             }))
             .put("sources", JSONArray(
                 sources.map {
                     envelope(sourceJson(it), it.updatedAt)
+                } + mergeTombstones.map { (id, at) ->
+                    envelope(
+                        JSONObject()
+                            .put("id", "local-list:$id")
+                            .put("recordingId", id)
+                            .put("kind", "local_file")
+                            .put("locator", "local-list:$id")
+                            .put("availability", "unknown")
+                            .put("createdAt", at)
+                            .put("updatedAt", at),
+                        at,
+                    ).put("deleted", true)
                 } + localListSources.map { row ->
                     envelope(
                         JSONObject()

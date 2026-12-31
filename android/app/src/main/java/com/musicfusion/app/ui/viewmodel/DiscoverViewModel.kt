@@ -694,18 +694,41 @@ class DiscoverViewModel(
      */
     fun refreshDiscover() {
         if (_state.value.discoverRefreshing) return
+        // fix259 真换一批：池里还有没显示过的卡先换批，
+        // 不重拉；池见底才绕缓存重拉补池
+        val st = _state.value
+        val chartWindow = if (st.selectedOnlinePlugin != null) 6
+            else st.chartFavoriteCount.coerceAtLeast(1)
+        val exhausted = com.musicfusion.app.ui.DiscoverBatchLogic
+            .poolExhausted(
+                playlistPool = st.recommendedPlaylists.size,
+                mvPool = st.mvRecommendations.size,
+                chartPool = st.chartCards.size,
+                chartWindow = chartWindow,
+                batch = st.discoverBatch,
+            )
+        if (!exhausted) {
+            _state.update { it.copy(
+                discoverBatch = it.discoverBatch + 1,
+                discoverRefreshMessage = "已换一批",
+            ) }
+            viewModelScope.launch {
+                kotlinx.coroutines.delay(4_000)
+                _state.update {
+                    if (it.discoverRefreshMessage == "已换一批")
+                        it.copy(discoverRefreshMessage = null) else it
+                }
+            }
+            return
+        }
         onlineCaches.clear()
         diskCacheRoot = null
         onlineJob?.cancel()
         onlineKey = null
-        // fix257 下拉换一批：批次+1 立即轮换显示，
-        // 同时绕缓存重拉新数据（旧口径只刷新内容不变）
         _state.update { it.copy(discoverRefreshing = true,
-            discoverBatch = it.discoverBatch + 1,
+            discoverBatch = 0,
             discoverRefreshMessage = null) }
         loadOnlineSection(forceRefresh = true)
-        // 插件未恢复/无插件时 loadOnlineSection 直接返回，
-        // 指示不能悬挂
         if (onlineJob?.isActive != true) {
             finishDiscoverRefresh()
         }
@@ -717,8 +740,13 @@ class DiscoverViewModel(
         val time = java.text.SimpleDateFormat(
             "HH:mm:ss", java.util.Locale.CHINA)
             .format(java.util.Date())
-        val msg = "已换一批 $time · 歌单${st.recommendedPlaylists.size}" +
-            " MV${st.mvRecommendations.size} 榜单${st.chartCards.size}"
+        val allShown = st.recommendedPlaylists.size <= 6 &&
+            st.mvRecommendations.size <= 6 &&
+            st.chartCards.size <=
+                st.chartFavoriteCount.coerceAtLeast(1)
+        val msg = "已重新拉取 $time · 歌单${st.recommendedPlaylists.size}" +
+            " MV${st.mvRecommendations.size} 榜单${st.chartCards.size}" +
+            if (allShown) " · 已是全部" else ""
         _state.update { it.copy(discoverRefreshing = false,
             discoverRefreshMessage = msg) }
         viewModelScope.launch {

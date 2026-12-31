@@ -6,8 +6,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 // 版本 v0.5.71/fix241 全仓一致（fix241 同步）
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.78"') && b.includes('?: 578000'), 'version 0.5.71');
-ok(s.includes('"0.5.78"') && s.includes('"fix258"'), 'server version fix241');
+ok(b.includes('?: "0.5.79"') && b.includes('?: 579000'), 'version 0.5.71');
+ok(s.includes('"0.5.79"') && s.includes('"fix259"'), 'server version fix241');
 
 // 1) 本地扫描权限：纯逻辑按 SDK 选权限、结果分类不静默报 0
 const logic = r('android/app/src/main/java/com/musicfusion/app/library/LocalScanLogic.kt');
@@ -94,6 +94,6 @@ ok(mine.includes('总进度 ${MilestoneRoadmap.totalPercentText}%'), 'about tota
 ok(mine.includes('${milestone.percentText}%'), 'about milestone one decimal');
 const mpTest = r('android/app/src/test/java/com/musicfusion/app/ui/MilestoneProgressTest.kt');
 ok(mpTest.includes('总进度与v05内进度一位小数可区分'), 'unit test one decimal');
-ok(mpTest.includes('"25.7"') && mpTest.includes('"32.7"'), 'unit test values');
+ok(mpTest.includes('"26.3"') && mpTest.includes('"33.6"'), 'unit test values');
 
 console.log('fix240-verify', n, 'ok');

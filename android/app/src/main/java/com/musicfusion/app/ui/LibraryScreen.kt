@@ -7,8 +7,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -244,82 +248,6 @@ fun LibraryScreen(
         modifier = Modifier.fillMaxSize().padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
     ) {
-        PageHeader(
-            nasState = state.nasState,
-            onNasStatusClick = onNasStatusClick,
-            title = "我的音乐我做主",
-            leading = {
-                // fix173追加 独立页标题前改返回箭头（原齿轮易误认
-                // 为设置入口），去向不变仍回设置/上一级
-                IconButton(
-                    onClick = onBackToSettings,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        painter = androidx.compose.ui.res
-                            .painterResource(R.drawable.ic_player_back),
-                        contentDescription = "返回",
-                        tint = tokens.primary,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            },
-            searchPlaceholder = "搜索歌单、收藏、本地、NAS",
-            searchValue = libraryQuery,
-            onSearchValueChange = { libraryQuery = it },
-            searchActionLabel = "搜曲库",
-        )
-        if (query.isNotEmpty()) {
-            Text(
-                "共 ${visiblePlaylists.size + visibleFavorites.size +
-                    visibleLocal.size + visibleNas.size +
-                    visibleDownloads.size} 条" +
-                    "（歌单 ${visiblePlaylists.size} · 收藏 " +
-                    "${visibleFavorites.size} · 本地歌曲 " +
-                    "${visibleLocal.size} · NAS ${visibleNas.size} · " +
-                    "下载 ${visibleDownloads.size}）",
-                fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
-            )
-        }
-        TransientNotice(state.message)
-        TabRow(
-            selectedTabIndex = pagerState.currentPage,
-            containerColor = tokens.songCardBackground, // fix47 半透明卡色圆角条，不再纯深底
-            contentColor = tokens.primary,
-        ) {
-            LibraryTab.entries.forEachIndexed { index, tab ->
-                Tab(
-                    selected = pagerState.currentPage == index,
-                    onClick = {
-                        scope.launch { pagerState.animateScrollToPage(index) }
-                    },
-                    text = {
-                        // 五项横排角标挤没（fix45）：统计数放文字
-                        // 下方一行，两行排名称/数字；下载进行中
-                        // 高亮口径不变（只数进行中、完成清零）
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                tab.label, fontSize = tokens.bodySize,
-                                fontWeight = if (pagerState.currentPage == index)
-                                    FontWeight.Bold else FontWeight.Normal,
-                                color = if (pagerState.currentPage == index)
-                                    tokens.primary else tokens.onSurfaceMuted,
-                            )
-                            Text(
-                                "${badges[index]}",
-                                fontSize = tokens.captionSize,
-                                fontWeight = if (tab == LibraryTab.DOWNLOADS &&
-                                    badges[index] > 0
-                                ) FontWeight.Bold else FontWeight.Normal,
-                                color = if (tab == LibraryTab.DOWNLOADS &&
-                                    badges[index] > 0
-                                ) tokens.primary else tokens.onSurfaceMuted,
-                            )
-                        }
-                    },
-                )
-            }
-        }
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
@@ -330,6 +258,87 @@ fun LibraryScreen(
                 verticalArrangement =
                     Arrangement.spacedBy(tokens.sectionSpacing),
             ) {
+                // fix259 整页滚动：页眉/搜索/页签作首项一起滚走
+                item(key = "library-header") {
+                    Column {
+                PageHeader(
+                    nasState = state.nasState,
+                    onNasStatusClick = onNasStatusClick,
+                    title = "我的音乐我做主",
+                    leading = {
+                        // fix173追加 独立页标题前改返回箭头（原齿轮易误认
+                        // 为设置入口），去向不变仍回设置/上一级
+                        IconButton(
+                            onClick = onBackToSettings,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                painter = androidx.compose.ui.res
+                                    .painterResource(R.drawable.ic_player_back),
+                                contentDescription = "返回",
+                                tint = tokens.primary,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    },
+                    searchPlaceholder = "搜索歌单、收藏、本地、NAS",
+                    searchValue = libraryQuery,
+                    onSearchValueChange = { libraryQuery = it },
+                    searchActionLabel = "搜曲库",
+                )
+                if (query.isNotEmpty()) {
+                    Text(
+                        "共 ${visiblePlaylists.size + visibleFavorites.size +
+                            visibleLocal.size + visibleNas.size +
+                            visibleDownloads.size} 条" +
+                            "（歌单 ${visiblePlaylists.size} · 收藏 " +
+                            "${visibleFavorites.size} · 本地歌曲 " +
+                            "${visibleLocal.size} · NAS ${visibleNas.size} · " +
+                            "下载 ${visibleDownloads.size}）",
+                        fontSize = tokens.captionSize, color = tokens.onSurfaceMuted,
+                    )
+                }
+                TransientNotice(state.message)
+                TabRow(
+                    selectedTabIndex = pagerState.currentPage,
+                    containerColor = tokens.songCardBackground, // fix47 半透明卡色圆角条，不再纯深底
+                    contentColor = tokens.primary,
+                ) {
+                    LibraryTab.entries.forEachIndexed { index, tab ->
+                        Tab(
+                            selected = pagerState.currentPage == index,
+                            onClick = {
+                                scope.launch { pagerState.animateScrollToPage(index) }
+                            },
+                            text = {
+                                // 五项横排角标挤没（fix45）：统计数放文字
+                                // 下方一行，两行排名称/数字；下载进行中
+                                // 高亮口径不变（只数进行中、完成清零）
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        tab.label, fontSize = tokens.bodySize,
+                                        fontWeight = if (pagerState.currentPage == index)
+                                            FontWeight.Bold else FontWeight.Normal,
+                                        color = if (pagerState.currentPage == index)
+                                            tokens.primary else tokens.onSurfaceMuted,
+                                    )
+                                    Text(
+                                        "${badges[index]}",
+                                        fontSize = tokens.captionSize,
+                                        fontWeight = if (tab == LibraryTab.DOWNLOADS &&
+                                            badges[index] > 0
+                                        ) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (tab == LibraryTab.DOWNLOADS &&
+                                            badges[index] > 0
+                                        ) tokens.primary else tokens.onSurfaceMuted,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+                    }
+                }
                 when (LibraryTab.entries[page]) {
                     LibraryTab.PLAYLISTS -> {
                         item {
@@ -1147,69 +1156,67 @@ private fun NasCompareTable(
     val tokens = LocalMusicFusionTokens.current
     val rowLabels = listOf("本机", "服务器端", "是否一致", "原因")
     // fix248 表格适配屏宽等分列，不横滑、左列不被裁
-    // fix257 单元格边框：与曲库与存储表格同口径更清晰
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    // fix257 单元格边框
+    // fix259 网格对齐：列宽按内容分配（标签列与长名列较宽），
+    // 同行 IntrinsicSize.Max 等高、单元格 fillMaxHeight，
+    // 无间距边框连成整齐网格；原因行可更高，不必等高等宽
+    val colWeights = listOf(1.15f, 1f, 1f, 1f, 1.25f, 1.25f)
+    val borderColor = tokens.onBackground.copy(alpha = 0.38f)
+    @Composable
+    fun RowScope.Cell(
+        text: String,
+        weight: Float,
+        bold: Boolean = false,
+        color: androidx.compose.ui.graphics.Color = tokens.onSurface,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                "", fontSize = tokens.captionSize,
-                modifier = Modifier.width(52.dp)
-                    .border(1.dp, tokens.onBackground
-                        .copy(alpha = 0.22f))
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-            )
-            columns.forEach { column ->
-                Text(
-                    column.label,
-                    fontSize = tokens.captionSize,
-                    fontWeight = FontWeight.Bold,
-                    color = tokens.onSurface,
-                    modifier = Modifier.weight(1f)
-                        .border(1.dp, tokens.onBackground
-                            .copy(alpha = 0.22f))
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                )
+        Text(
+            text,
+            fontSize = tokens.captionSize,
+            fontWeight = if (bold) FontWeight.Bold
+                else FontWeight.Normal,
+            color = color,
+            modifier = Modifier.weight(weight).fillMaxHeight()
+                .border(0.5.dp, borderColor)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+        )
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .height(IntrinsicSize.Max),
+        ) {
+            Cell("", colWeights[0])
+            columns.forEachIndexed { i, column ->
+                Cell(column.label, colWeights[i + 1], bold = true)
             }
         }
         rowLabels.forEachIndexed { rowIndex, rowLabel ->
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    rowLabel,
-                    fontSize = tokens.captionSize,
-                    fontWeight = FontWeight.Medium,
-                    color = tokens.onSurfaceMuted,
-                    modifier = Modifier.width(52.dp)
-                    .border(1.dp, tokens.onBackground
-                        .copy(alpha = 0.22f))
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                )
-                columns.forEach { column ->
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+            ) {
+                Cell(rowLabel, colWeights[0],
+                    color = tokens.onSurfaceMuted)
+                columns.forEachIndexed { i, column ->
                     val cell = when (rowIndex) {
                         0 -> column.localText
                         1 -> column.serverText
                         2 -> column.consistentText
                         else -> column.reason
                     }
-                    Text(
-                        cell,
-                        fontSize = tokens.captionSize,
-                        fontWeight = if (rowIndex == 2)
-                            FontWeight.Bold else FontWeight.Normal,
+                    Cell(
+                        cell, colWeights[i + 1],
+                        bold = rowIndex == 2,
                         color = when {
                             rowIndex == 2 &&
                                 column.consistentText == "一致" ->
                                 tokens.primary
                             rowIndex == 2 &&
                                 column.consistentText == "不一致" ->
-                                androidx.compose.ui.graphics.Color(0xFFD64545)
+                                androidx.compose.ui.graphics
+                                    .Color(0xFFD64545)
                             else -> tokens.onSurface
                         },
-                        modifier = Modifier.weight(1f)
-                        .border(1.dp, tokens.onBackground
-                            .copy(alpha = 0.22f))
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
                     )
                 }
             }

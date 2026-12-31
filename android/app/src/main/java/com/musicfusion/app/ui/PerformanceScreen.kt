@@ -115,36 +115,42 @@ fun PerformanceScreen(
     val cardColors = CardDefaults.cardColors(
         containerColor = tokens.card, contentColor = tokens.onSurface,
     )
-    // fix178 页眉/搜索/分类行固定顶部不随内容多少移位，
-    // 内容区独立滚动占剩余空间（与 MV/电台/我的页同构）
+    // fix259 整页滚动：页眉/搜索/分类行作首项一起滚走
     androidx.compose.foundation.layout.Column(
         modifier = Modifier.fillMaxSize()
             .padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
     ) {
-            PageHeader(
-                nasState = nasState,
-                onNasStatusClick = onNasStatusClick,
-                title = "演奏",
-                subtitle = "乐器演奏 · 练谱",
-                searchPlaceholder = "搜索乐器名，如钢琴 / 古筝",
-                searchValue = query,
-                onSearchValueChange = { query = it },
-            )
-            // fix207 邀请好友一起演奏（用户定版）：系统分享
-            // 邀请文案；合奏房间未全，链接/二维码占位明示，
-            // 不假装已进房。
-            val inviteContext = androidx.compose.ui.platform
-                .LocalContext.current
-            TextButton(onClick = {
-                val text = "邀请你一起演奏——五音不全演奏" +
-                    (seedTrackTitle?.let { "《$it》" } ?: "") +
-                    "\n（合奏房间链接待房间功能上线后生成）"
-                val intent = android.content.Intent(
-                    android.content.Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(android.content.Intent.EXTRA_TEXT, text)
-                }
+    LazyColumn(
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+        contentPadding = PaddingValues(bottom = tokens.screenPadding),
+        verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+    ) {
+            item(key = "performance-header") {
+                Column {
+                    PageHeader(
+                        nasState = nasState,
+                        onNasStatusClick = onNasStatusClick,
+                        title = "演奏",
+                        subtitle = "乐器演奏 · 练谱",
+                        searchPlaceholder = "搜索乐器名，如钢琴 / 古筝",
+                        searchValue = query,
+                        onSearchValueChange = { query = it },
+                    )
+                    // fix207 邀请好友一起演奏（用户定版）：系统分享
+                    // 邀请文案；合奏房间未全，链接/二维码占位明示，
+                    // 不假装已进房。
+                    val inviteContext = androidx.compose.ui.platform
+                        .LocalContext.current
+                    TextButton(onClick = {
+                        val text = "邀请你一起演奏——五音不全演奏" +
+                            (seedTrackTitle?.let { "《$it》" } ?: "") +
+                            "\n（合奏房间链接待房间功能上线后生成）"
+                        val intent = android.content.Intent(
+                            android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_TEXT, text)
+                        }
                 runCatching {
                     inviteContext.startActivity(
                         android.content.Intent.createChooser(
@@ -179,11 +185,8 @@ fun PerformanceScreen(
                     color = tokens.onSurfaceMuted,
                 )
             }
-    LazyColumn(
-        modifier = Modifier.weight(1f).fillMaxWidth(),
-        contentPadding = PaddingValues(bottom = tokens.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
-    ) {
+                }
+            }
         notice?.let { text ->
             item {
                 Card(

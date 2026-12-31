@@ -12,6 +12,6 @@ ok(tv.includes('if (tab == Tab.WRITESONG) 42.dp else 34.dp'),'tv writesong icon 
 ok(icon.includes('M35.43,45.14 L49.97,36.93')&&icon.includes('M3.43,26.86'),'writesong icon shape unchanged');
 ok((ps.match(/maxOf\(tokens\.itemSpacing - 8\.dp, 0\.dp\)/g)||[]).length===2,'classic+stage title-to-lyrics up 8dp');
 ok((ps.match(/PlayerVisualizerOverlay\(/g)||[]).length>=2&&ps.includes('modifier = Modifier.align(Alignment.BottomCenter)'),'visualizer overlay still bottom anchored unchanged');
-ok(b.includes('?: "0.5.78"')&&b.includes('?: 578000'),'version');
-ok(s.includes('"0.5.78"')&&s.includes('"fix258"'),'server version');
+ok(b.includes('?: "0.5.79"')&&b.includes('?: 579000'),'version');
+ok(s.includes('"0.5.79"')&&s.includes('"fix259"'),'server version');
 console.log('fix230-verify',n,'ok');

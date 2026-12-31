@@ -14,7 +14,7 @@ const gradle = read("android/app/build.gradle.kts");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 
-ok(gradle.includes('?: "0.5.78"') && gradle.includes("?: 578000"),
+ok(gradle.includes('?: "0.5.79"') && gradle.includes("?: 579000"),
   "version 0.5.6/548000");
 
 // 枚举全部水印调用点：父 Box 必须 fillMaxWidth

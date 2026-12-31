@@ -122,42 +122,6 @@ fun WriteSongScreen(
             .padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
     ) {
-        PageHeader(
-            nasState = nasState,
-            onNasStatusClick = onNasStatusClick,
-            title = "写歌",
-            subtitle = "自己写歌 · 词曲管理",
-            searchPlaceholder = "搜索我的词曲",
-            searchValue = query,
-            onSearchValueChange = { query = it },
-        )
-        // fix207 邀请伙伴一起创作（用户定版）：协同房间随
-        // v0.9 写歌做全（多人编辑词曲和弦、修改记录回退、
-        // 查看/编辑权限、离线合并冲突保留两版，成品分享
-        // 另入口）；现预留邀请入口，系统分享邀请文案，
-        // 链接待协同上线后生成，不假装已进房。
-        val inviteContext = androidx.compose.ui.platform
-            .LocalContext.current
-        androidx.compose.material3.TextButton(onClick = {
-            val text = "邀请你一起创作——五音不全写歌" +
-                "\n（协同创作链接待 v0.9 上线后生成）"
-            val intent = android.content.Intent(
-                android.content.Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(android.content.Intent.EXTRA_TEXT, text)
-            }
-            runCatching {
-                inviteContext.startActivity(
-                    android.content.Intent.createChooser(
-                        intent, "邀请伙伴一起创作"))
-            }
-        }) {
-            androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(com.musicfusion.app.R.drawable.ic_share), contentDescription = null, modifier = androidx.compose.ui.Modifier.size(18.dp))
-            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.width(6.dp))
-            androidx.compose.material3.Text(
-                "邀请伙伴一起创作 ›",
-                fontSize = tokens.bodySize)
-        }
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(bottom = tokens.screenPadding),
@@ -165,6 +129,46 @@ fun WriteSongScreen(
         ) {
             item {
                 Card(
+            item(key = "write-header") {
+                Column {
+                PageHeader(
+                    nasState = nasState,
+                    onNasStatusClick = onNasStatusClick,
+                    title = "写歌",
+                    subtitle = "自己写歌 · 词曲管理",
+                    searchPlaceholder = "搜索我的词曲",
+                    searchValue = query,
+                    onSearchValueChange = { query = it },
+                )
+                // fix207 邀请伙伴一起创作（用户定版）：协同房间随
+                // v0.9 写歌做全（多人编辑词曲和弦、修改记录回退、
+                // 查看/编辑权限、离线合并冲突保留两版，成品分享
+                // 另入口）；现预留邀请入口，系统分享邀请文案，
+                // 链接待协同上线后生成，不假装已进房。
+                val inviteContext = androidx.compose.ui.platform
+                    .LocalContext.current
+                androidx.compose.material3.TextButton(onClick = {
+                    val text = "邀请你一起创作——五音不全写歌" +
+                        "\n（协同创作链接待 v0.9 上线后生成）"
+                    val intent = android.content.Intent(
+                        android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    }
+                    runCatching {
+                        inviteContext.startActivity(
+                            android.content.Intent.createChooser(
+                                intent, "邀请伙伴一起创作"))
+                    }
+                }) {
+                    androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(com.musicfusion.app.R.drawable.ic_share), contentDescription = null, modifier = androidx.compose.ui.Modifier.size(18.dp))
+                    androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.width(6.dp))
+                    androidx.compose.material3.Text(
+                        "邀请伙伴一起创作 ›",
+                        fontSize = tokens.bodySize)
+                }
+                }
+            }
                     modifier = Modifier.fillMaxWidth(),
                     shape = cardShape, colors = cardColors,
                 ) {

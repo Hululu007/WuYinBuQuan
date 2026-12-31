@@ -3269,6 +3269,11 @@ private fun AppNavContent(
                         // fix43：进「我的」刷新 NAS 下载状态并恢复轮询
                         // fix45：同时刷 NAS 曲库镜像（服务端入库曲目）
                         LaunchedEffect(Unit) {
+                            // fix259 进「我的」先合并同文件重复记录
+                            runCatching {
+                                container.libraryImporter
+                                    .dedupeLocalDuplicates()
+                            }
                             container.syncManager.refreshNasDownloads()
                             container.syncManager.refreshNasLibrary()
                             container.syncManager.refreshServerCounts()
@@ -3367,6 +3372,11 @@ private fun AppNavContent(
                                     // fix241 三路按文件键并集计数：
                                     // MediaStore 与目录直扫同一
                                     // 文件只数一次（2文件不再报4首）
+                                    // fix259 扫描后存量同文件去重合并
+                                    runCatching {
+                                        container.libraryImporter
+                                            .dedupeLocalDuplicates()
+                                    }
                                     val reports = listOfNotNull(
                                         report, pub, tree)
                                     val scanned = reports

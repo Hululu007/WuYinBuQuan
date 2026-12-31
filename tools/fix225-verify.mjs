@@ -19,6 +19,6 @@ ok(mine.includes('播放页外观')&&mine.includes('coverStyle.label'),'settings
 ok(queue.includes('val currentStreamUrl'),'stream url');
 ok(player.includes('播放链接：$it')&&mv.includes('播放链接：$it'),'share link text');
 ok(vm.includes('shareUrl = queue.currentStreamUrl')&&vm.includes('shareUrl = result.url')&&vm.includes('shareUrl = url'),'share url wiring');
-ok(b.includes('?: "0.5.78"')&&b.includes('?: 578000'),'version');
-ok(s.includes('"0.5.78"')&&s.includes('"fix258"'),'server version');
+ok(b.includes('?: "0.5.79"')&&b.includes('?: 579000'),'version');
+ok(s.includes('"0.5.79"')&&s.includes('"fix259"'),'server version');
 console.log('fix225-verify',n,'ok');
