@@ -81,7 +81,7 @@ check("继续听一行四小卡横滑（fix40）", discover.includes('"继续听
   discover.includes("SourceStampCard(entry.pill)") &&
   discover.includes("entry.icon"));
 check("榜单只留卡片墙不展开", discover.includes('title = "榜单"') &&
-  discover.includes("visibleChartCards.chunked(2)") &&
+  discover.includes("visibleChartIndexed.chunked(2)") &&
   !discover.includes("ChartCell") &&
   !discover.includes("state.chartTracks"));
 check("集合详情页共用模板", detail.includes("播放全部") &&
@@ -144,7 +144,7 @@ check("继续听提示收进行内信息图标", discover.includes("infoText =")
 check("六页播放胶囊跟随封面反差整行外侧透明（fix252）", player.includes("transparentBackground") &&
   player.includes("val capsuleBg = (tokens.navigationBar ?: tokens.surface)") &&
   !player.includes("0xE61A2038") &&
-  nav.includes("if (current != Tab.DISCOVER) miniPlayerBar(false)") &&
+  nav.includes("capsuleAboveBar()") && nav.includes("miniPlayerBar(false)") &&
   nav.includes("miniPlayerBar(true)") &&
   discover.includes("miniPlayerVisible) 76.dp"));
 check("搜索态可返回发现态", discover.includes("onClearSearch") &&

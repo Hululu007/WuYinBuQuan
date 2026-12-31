@@ -244,13 +244,29 @@ fun KaraokeScreen(
     // 避免页眉下方多出一片空白（sectionSpacing 过大）。
     // 整页可滚：固定区（歌词/音高图/控件/扫码卡）+ 候选/队列
     // 在小屏/横屏/TV 720p 下必然超高，不滚则底部队列被裁掉
+    // fix260 底部点歌页页眉固定不滚，搜索栏与内容整页滚；
+    // K歌全屏详情顶栏随内容滚（非底部页）
     Column(
         modifier = Modifier.fillMaxSize()
             .then(if (fullscreen) Modifier.statusBarsPadding() else Modifier)
-            .verticalScroll(rememberScrollState())
             .padding(tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
     ) {
+        if (!fullscreen) {
+            PageHeader(
+                nasState = nasState,
+                onNasStatusClick = onNasStatusClick,
+                title = "K歌",
+                subtitle = "搜歌点歌 · 伴奏与打分",
+                includeSearch = false,
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f).fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement =
+                Arrangement.spacedBy(tokens.itemSpacing),
+        ) {
             if (fullscreen) {
                 // fix255 K歌详情顶栏：返回 + 听歌|MV|K歌
                 // 三切换（旧只有返回听歌，不是三功能切换）
@@ -312,12 +328,7 @@ fun KaraokeScreen(
                     Box(Modifier.width(56.dp))
                 }
             } else {
-            // 六页统一页眉（fix37）：底部页只点歌
-            PageHeader(
-                nasState = nasState,
-                onNasStatusClick = onNasStatusClick,
-                title = "K歌",
-                subtitle = "搜歌点歌 · 伴奏与打分",
+            PageSearchBar(
                 searchPlaceholder = "搜索歌曲点歌",
                 searchValue = state.songSearchKeyword,
                 onSearchValueChange = onSongSearchKeywordChange,
@@ -956,6 +967,7 @@ fun KaraokeScreen(
                     }
                 }
             }
+        }
         }
 }
 

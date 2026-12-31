@@ -175,23 +175,27 @@ fun RadioScreen(
             ?: state.stations.firstOrNull { it.id == state.playingId }
             ?: favorites.firstOrNull()
             ?: state.stations.firstOrNull()
-        LazyColumn(contentPadding = PaddingValues(bottom = tokens.screenPadding), verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
-            item(key = "radio-header") {
+        // fix260 页眉固定不滚，搜索栏/分类行与内容整页滚
+        PageHeader(
+            nasState = nasState,
+            onNasStatusClick = onNasStatusClick,
+            title = "电台",
+            subtitle = "电台目录 · 支持离线库",
+            includeSearch = false,
+            trailing = {
+                RadioTextButton(onClick = { showAdd = true }) {
+                    Text("添加流地址")
+                }
+            },
+        )
+        LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = tokens.screenPadding), verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)) {
+            item(key = "radio-search") {
                 Column {
-                PageHeader(
-                    nasState = nasState,
-                    onNasStatusClick = onNasStatusClick,
-                    title = "电台",
-                    subtitle = "电台目录 · 支持离线库",
+                PageSearchBar(
                     searchPlaceholder = "搜索电台名称或分类",
                     searchValue = radioQuery,
                     onSearchValueChange = { radioQuery = it },
                     searchActionLabel = "搜电台",
-                    trailing = {
-                        RadioTextButton(onClick = { showAdd = true }) {
-                            Text("添加流地址")
-                        }
-                    },
                 )
                 if (favorites.isNotEmpty()) {
                     var knobId by remember { mutableStateOf<String?>(null) }

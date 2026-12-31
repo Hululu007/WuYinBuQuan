@@ -157,6 +157,9 @@ data class MineUiState(
     /** 播放控制个性化（进度条样式等）。 */
     val playerControlSettings: PlayerControlSettings =
         PlayerControlSettings(),
+    /** fix260 歌词全屏独立控制设置（与详情各自保存）。 */
+    val lyricControlSettings: PlayerControlSettings =
+        PlayerControlSettings(),
     /** fix73 三拆分 + fix74 进度条绑定（封面/可视化/进度条）。 */
     val appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
     /** 播放页独立风格（默认跟随全局）。 */
@@ -245,6 +248,7 @@ fun MineScreen(
     onVisualizerSettingsChange: (VisualizerSettings) -> Unit = {},
     onDiscoverSourceSettingsChange: (DiscoverSourceSettings) -> Unit = {},
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
+    onLyricControlSettingsChange: (PlayerControlSettings) -> Unit = {},
     onPlayerStyleChange: (PlayerStyle) -> Unit = {},
     onCoverStyleChange: (CoverStyle) -> Unit = {},
     onCoverFxChange: (CoverFx) -> Unit = {},
@@ -435,6 +439,8 @@ fun MineScreen(
                 state.appearance.lyricFullscreenVisualizer,
             seek10DisplayStyle =
                 state.playerControlSettings.seek10DisplayStyle,
+            timeLabelPosition =
+                state.playerControlSettings.timeLabelPosition,
         )
     fun pickThemeBundle(
         bundle: com.musicfusion.app.settings.ThemeBundleSnapshot,
@@ -685,9 +691,29 @@ fun MineScreen(
             }
         }
     }.orEmpty()
+    // fix260 页眉固定不滚，搜索栏与内容整页滚；首项仍为
+    // 搜索项，设置锚点索引（sectionBase 起算）不变
+    Column(
+        modifier = Modifier.fillMaxSize().padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding),
+    ) {
+        PageHeader(
+            nasState = state.nasState,
+            onNasStatusClick = {
+                if (state.serverConnected ||
+                    state.jellyfinConfig != null) {
+                    settingsPage = SettingsPage.LIBRARY
+                    highlightItem(nasIndex)
+                } else showConnect = true
+            },
+            title = "设置",
+            infoText = "界面与导航 · 插件与音源 · 曲库与存储 · " +
+                "播放 · 设备连接 · 关于。点下方分类进入对应设置，" +
+                "也可用搜索框直接找设置项。",
+            includeSearch = false,
+        )
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize().padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding),
+        modifier = Modifier.weight(1f).fillMaxWidth(),
         contentPadding = PaddingValues(bottom = tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
     ) {
@@ -696,22 +722,7 @@ fun MineScreen(
                 verticalArrangement =
                     Arrangement.spacedBy(tokens.itemSpacing),
             ) {
-                // 六页统一页眉（fix37）：问候+NAS三态+标题+搜设置项；
-                // NAS 状态点按定位本页 NAS 卡（不跳页）
-                PageHeader(
-                    nasState = state.nasState,
-                    onNasStatusClick = {
-                        if (state.serverConnected ||
-                            state.jellyfinConfig != null) {
-                            settingsPage = SettingsPage.LIBRARY
-                            highlightItem(nasIndex)
-                        } else showConnect = true
-                    },
-                    title = "设置",
-                    // fix89 长简介收进 ⓘ 底部弹层（原型第17项确认）
-                    infoText = "界面与导航 · 插件与音源 · 曲库与存储 · " +
-                        "播放 · 设备连接 · 关于。点下方分类进入对应设置，" +
-                        "也可用搜索框直接找设置项。",
+                PageSearchBar(
                     searchPlaceholder = "搜索设置项",
                     searchValue = settingsQuery,
                     onSearchValueChange = { settingsQuery = it },
@@ -1174,18 +1185,49 @@ fun MineScreen(
                         fontSize = tokens.captionSize,
                         color = tokens.onSurfaceMuted,
                     )
+                    // fix260 控制项（进度/计时/±10s）详情与
+                    // 歌词全屏各自保存：先选编辑对象
+                    var lyricControlTarget by remember {
+                        mutableStateOf(false)
+                    }
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(tokens.chipSpacing),
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment
+                                .CenterVertically,
+                    ) {
+                        Text("控制项编辑对象",
+                            fontSize = tokens.bodySize,
+                            color = tokens.onSurfaceMuted)
+                        FilterChip(
+                            selected = !lyricControlTarget,
+                            onClick = { lyricControlTarget = false },
+                            label = { Text("播放详情") },
+                        )
+                        FilterChip(
+                            selected = lyricControlTarget,
+                            onClick = { lyricControlTarget = true },
+                            label = { Text("歌词全屏") },
+                        )
+                    }
                     PlayerAppearanceEditor(
                         tokens = tokens,
                         appearance = state.appearance,
                         visualizerSettings = state.visualizerSettings,
-                        controlSettings = state.playerControlSettings,
+                        controlSettings =
+                            if (lyricControlTarget)
+                                state.lyricControlSettings
+                            else state.playerControlSettings,
                         onCoverStyleChange = onCoverStyleChange,
                         onCoverFxChange = onCoverFxChange,
                         onLyricEffectChange = onLyricEffectChange,
                         onVisualizerSettingsChange =
                             onVisualizerSettingsChange,
                         onPlayerControlSettingsChange =
-                            onPlayerControlSettingsChange,
+                            if (lyricControlTarget)
+                                onLyricControlSettingsChange
+                            else onPlayerControlSettingsChange,
                         dynamicBackgroundEnabled =
                             state.dynamicBackground,
                         dynamicAvailable = true,
@@ -4213,6 +4255,7 @@ fun MineScreen(
                 }
             },
         )
+    }
     }
 }
 

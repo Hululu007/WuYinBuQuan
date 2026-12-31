@@ -30,10 +30,20 @@ enum class ProgressRowMode(val label: String) {
     CLASSIC_TIME_SIDES("计时在左右经典式"),
 }
 
-/** fix258 进度条前进/后退显示方式：默认带圈图标缩小版。 */
+/**
+ * fix260 进度条前进/后退显示方式：±10s 文字为默认且
+ * 选项排第一，带圈图标第二。已落盘的带圈选择保留
+ * （手动选过的不被新默认覆盖），无落盘值才用文字。
+ */
 enum class Seek10DisplayStyle(val label: String) {
-    CIRCLE_ICON("带圈图标"),
     TEXT_10S("±10s文字"),
+    CIRCLE_ICON("带圈图标"),
+}
+
+/** fix260 计时数字垂直位置：与 ±10s 同行对齐/进度条下方。 */
+enum class TimeLabelPosition(val label: String) {
+    SAME_ROW_AS_SEEK10("与±10s同行对齐"),
+    BELOW_PROGRESS("进度条下方"),
 }
 
 /** 进度滑块样式。 */
@@ -54,13 +64,27 @@ data class PlayerControlSettings(
     val progressRowMode: ProgressRowMode =
         ProgressRowMode.SEEK10_TIME_BELOW,
     val seek10DisplayStyle: Seek10DisplayStyle =
-        Seek10DisplayStyle.CIRCLE_ICON,
+        Seek10DisplayStyle.TEXT_10S,
+    val timeLabelPosition: TimeLabelPosition =
+        TimeLabelPosition.BELOW_PROGRESS,
 )
 
 class PlayerControlSettingsStore(
     private val dao: AppSettingDao,
     private val scope: CoroutineScope,
+    /**
+     * fix260 键前缀：播放详情 "player."，歌词全屏
+     * "lyric." 独立一份，共同项各自保存不串；歌词份
+     * 首次无落盘时回落读详情份作迁移起点，改过一次
+     * 后整份落盘、与详情互不影响。
+     */
+    private val keyPrefix: String = "player.",
 ) {
+    private fun key(name: String) = keyPrefix + name
+
+    private suspend fun stored(name: String): String? =
+        dao.get(key(name)) ?: if (keyPrefix != "player.")
+            dao.get("player." + name) else null
     private val _state = MutableStateFlow(PlayerControlSettings())
     val state: StateFlow<PlayerControlSettings> = _state.asStateFlow()
 
@@ -72,27 +96,31 @@ class PlayerControlSettingsStore(
 
     suspend fun load() {
         val loaded = PlayerControlSettings(
-            progressStyle = when (dao.get(KEY_STYLE)) {
+            progressStyle = when (stored("progress_style")) {
                 "GRADIENT" -> ProgressStyle.CAPSULE
                 else -> ProgressStyle.entries.firstOrNull {
-                    it.name == dao.get(KEY_STYLE)
+                    it.name == stored("progress_style")
                 } ?: ProgressStyle.SLIM
             },
             progressDynamic = ProgressDynamic.entries.firstOrNull {
-                it.name == dao.get(KEY_DYNAMIC)
+                it.name == stored("progress_dynamic")
             } ?: ProgressDynamic.STATIC,
             thumbStyle = ProgressThumbStyle.entries.firstOrNull {
-                it.name == dao.get(KEY_THUMB)
+                it.name == stored("progress_thumb")
             } ?: ProgressThumbStyle.DOT,
-            showTimeLabels = dao.get(KEY_TIME) != "false",
-            controlHintEnabled = dao.get(KEY_HINT) != "false",
+            showTimeLabels = stored("show_time_labels") != "false",
+            controlHintEnabled = stored("control_hint") != "false",
             progressRowMode = ProgressRowMode.entries.firstOrNull {
-                it.name == dao.get(KEY_ROW_MODE)
+                it.name == stored("progress_row_mode")
             } ?: ProgressRowMode.SEEK10_TIME_BELOW,
             seek10DisplayStyle =
                 Seek10DisplayStyle.entries.firstOrNull {
-                    it.name == dao.get(KEY_SEEK10_STYLE)
-                } ?: Seek10DisplayStyle.CIRCLE_ICON,
+                    it.name == stored("seek10_display_style")
+                } ?: Seek10DisplayStyle.TEXT_10S,
+            timeLabelPosition =
+                TimeLabelPosition.entries.firstOrNull {
+                    it.name == stored("time_label_position")
+                } ?: TimeLabelPosition.BELOW_PROGRESS,
         )
         if (!userChanged) _state.value = loaded
     }
@@ -100,13 +128,20 @@ class PlayerControlSettingsStore(
     fun set(settings: PlayerControlSettings) {
         userChanged = true
         _state.update { settings }
-        persist(KEY_STYLE, settings.progressStyle.name)
-        persist(KEY_DYNAMIC, settings.progressDynamic.name)
-        persist(KEY_THUMB, settings.thumbStyle.name)
-        persist(KEY_TIME, settings.showTimeLabels.toString())
-        persist(KEY_HINT, settings.controlHintEnabled.toString())
-        persist(KEY_ROW_MODE, settings.progressRowMode.name)
-        persist(KEY_SEEK10_STYLE, settings.seek10DisplayStyle.name)
+        persist(key("progress_style"), settings.progressStyle.name)
+        persist(key("progress_dynamic"),
+            settings.progressDynamic.name)
+        persist(key("progress_thumb"), settings.thumbStyle.name)
+        persist(key("show_time_labels"),
+            settings.showTimeLabels.toString())
+        persist(key("control_hint"),
+            settings.controlHintEnabled.toString())
+        persist(key("progress_row_mode"),
+            settings.progressRowMode.name)
+        persist(key("seek10_display_style"),
+            settings.seek10DisplayStyle.name)
+        persist(key("time_label_position"),
+            settings.timeLabelPosition.name)
     }
 
     private fun persist(key: String, value: String) {
@@ -121,5 +156,7 @@ class PlayerControlSettingsStore(
         const val KEY_HINT = "player.control_hint"
         const val KEY_ROW_MODE = "player.progress_row_mode"
         const val KEY_SEEK10_STYLE = "player.seek10_display_style"
+        const val KEY_TIME_LABEL_POSITION =
+            "player.time_label_position"
     }
 }

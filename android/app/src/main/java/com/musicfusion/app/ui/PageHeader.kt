@@ -52,6 +52,7 @@ fun PageHeader(
     /** fix89 标题旁 ⓘ 说明（原型口径）：长简介收进点按底部弹层，
      *  页眉只留标题+ⓘ；与 subtitle 二选一。 */
     infoText: String? = null,
+    includeSearch: Boolean = true,
     searchPlaceholder: String? = null,
     searchValue: String = "",
     onSearchValueChange: (String) -> Unit = {},
@@ -119,39 +120,15 @@ fun PageHeader(
             }
             trailing()
         }
-        if (searchPlaceholder != null) {
-            OutlinedTextField(
-                value = searchValue,
-                onValueChange = onSearchValueChange,
-                placeholder = { Text(searchPlaceholder) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-                trailingIcon = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (searchValue.isNotEmpty()) {
-                            TextButton(onClick = { onSearchValueChange("") }) {
-                                Text(
-                                    "×", fontSize = 20.sp,
-                                    color = tokens.onSurfaceMuted,
-                                )
-                            }
-                        }
-                        // fix177 各底部菜单页搜索框统一语音输入：
-                        // 识别文字填入并触发本页搜索，取消不清空
-                        VoiceSearchButton(prompt = searchPlaceholder) { text ->
-                            onSearchValueChange(text)
-                            onSearch()
-                        }
-                        TextButton(onClick = onSearch) {
-                            Text(searchActionLabel)
-                        }
-                    }
-                },
-            )
-        }
+    if (includeSearch && searchPlaceholder != null) {
+        PageSearchBar(
+            searchPlaceholder = searchPlaceholder,
+            searchValue = searchValue,
+            onSearchValueChange = onSearchValueChange,
+            onSearch = onSearch,
+            searchActionLabel = searchActionLabel,
+        )
+    }
     }
     if (showInfo && infoText != null) {
         ModalBottomSheet(
@@ -210,4 +187,50 @@ fun GreetingNasRow(
         NasStatusRow(nasState, onNasStatusClick)
 
     }
+}
+/**
+ * fix260 页面搜索栏（与页眉拆开）：页眉固定不滚时，
+ * 搜索栏放进滚动区首项与分类行/内容整页滚。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PageSearchBar(
+    searchPlaceholder: String,
+    searchValue: String = "",
+    onSearchValueChange: (String) -> Unit = {},
+    onSearch: () -> Unit = {},
+    searchActionLabel: String = "搜索",
+) {
+    val tokens = LocalMusicFusionTokens.current
+        OutlinedTextField(
+            value = searchValue,
+            onValueChange = onSearchValueChange,
+            placeholder = { Text(searchPlaceholder) },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (searchValue.isNotEmpty()) {
+                        TextButton(onClick = { onSearchValueChange("") }) {
+                            Text(
+                                "×", fontSize = 20.sp,
+                                color = tokens.onSurfaceMuted,
+                            )
+                        }
+                    }
+                    // fix177 各底部菜单页搜索框统一语音输入：
+                    // 识别文字填入并触发本页搜索，取消不清空
+                    VoiceSearchButton(prompt = searchPlaceholder) { text ->
+                        onSearchValueChange(text)
+                        onSearch()
+                    }
+                    TextButton(onClick = onSearch) {
+                        Text(searchActionLabel)
+                    }
+                }
+            },
+        )
 }

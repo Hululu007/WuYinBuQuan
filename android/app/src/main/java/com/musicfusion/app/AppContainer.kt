@@ -269,6 +269,11 @@ class AppContainer(context: Context) {
     val playerControlSettingsStore =
         PlayerControlSettingsStore(database.settings(), appScope)
 
+    // fix260 歌词全屏独立控制设置（lyric. 前缀，与播放
+    // 详情共同项各自保存不串，首次回落详情份迁移）
+    val lyricControlSettingsStore = PlayerControlSettingsStore(
+        database.settings(), appScope, keyPrefix = "lyric.")
+
     // fix73 播放外观三拆分：封面效果/控制条外观/主题绑定，存 app_settings
     val playerAppearanceSettingsStore =
         PlayerAppearanceSettingsStore(database.settings(), appScope)

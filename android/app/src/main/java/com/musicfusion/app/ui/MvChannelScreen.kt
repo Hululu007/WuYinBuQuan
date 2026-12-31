@@ -184,19 +184,23 @@ fun MvChannelScreen(
                         a.contains(mvQuery, ignoreCase = true)
                     }
             }
+        // fix260 页眉固定不滚，搜索栏与内容整页滚
+        PageHeader(
+            nasState = nasState,
+            onNasStatusClick = onNasStatusClick,
+            title = "MV",
+            subtitle = "在线候选 · 本机与 NAS 曲库",
+            includeSearch = false,
+        )
         LazyColumn(
             contentPadding = PaddingValues(bottom = tokens.screenPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
-            modifier = Modifier.padding(top = tokens.sectionSpacing),
+            modifier = Modifier.weight(1f),
         ) {
             // ---- 在线候选 ----
-            item(key = "mv-header") {
+            item(key = "mv-search") {
                 Column {
-                PageHeader(
-                    nasState = nasState,
-                    onNasStatusClick = onNasStatusClick,
-                    title = "MV",
-                    subtitle = "在线候选 · 本机与 NAS 曲库",
+                PageSearchBar(
                     searchPlaceholder = "搜索 MV（歌名 歌手）",
                     searchValue = state.keyword,
                     onSearchValueChange = onKeywordChange,

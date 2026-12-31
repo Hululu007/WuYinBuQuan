@@ -122,18 +122,22 @@ fun WriteSongScreen(
             .padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
     ) {
+        // fix260 页眉固定不滚，搜索栏与内容整页滚
+        PageHeader(
+            nasState = nasState,
+            onNasStatusClick = onNasStatusClick,
+            title = "写歌",
+            subtitle = "自己写歌 · 词曲管理",
+            includeSearch = false,
+        )
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(bottom = tokens.screenPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
         ) {
-            item(key = "write-header") {
+            item(key = "write-search") {
                 Column {
-                PageHeader(
-                    nasState = nasState,
-                    onNasStatusClick = onNasStatusClick,
-                    title = "写歌",
-                    subtitle = "自己写歌 · 词曲管理",
+                PageSearchBar(
                     searchPlaceholder = "搜索我的词曲",
                     searchValue = query,
                     onSearchValueChange = { query = it },

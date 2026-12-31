@@ -116,24 +116,27 @@ fun PerformanceScreen(
     val cardColors = CardDefaults.cardColors(
         containerColor = tokens.card, contentColor = tokens.onSurface,
     )
-    // fix259 整页滚动：页眉/搜索/分类行作首项一起滚走
+    // fix260 页眉固定不滚，搜索/分类行与内容整页滚
     androidx.compose.foundation.layout.Column(
         modifier = Modifier.fillMaxSize()
             .padding(start = tokens.screenPadding, top = tokens.screenPadding, end = tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
     ) {
+    PageHeader(
+        nasState = nasState,
+        onNasStatusClick = onNasStatusClick,
+        title = "演奏",
+        subtitle = "乐器演奏 · 练谱",
+        includeSearch = false,
+    )
     LazyColumn(
         modifier = Modifier.weight(1f).fillMaxWidth(),
         contentPadding = PaddingValues(bottom = tokens.screenPadding),
         verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
     ) {
-            item(key = "performance-header") {
+            item(key = "performance-search") {
                 Column {
-                    PageHeader(
-                        nasState = nasState,
-                        onNasStatusClick = onNasStatusClick,
-                        title = "演奏",
-                        subtitle = "乐器演奏 · 练谱",
+                    PageSearchBar(
                         searchPlaceholder = "搜索乐器名，如钢琴 / 古筝",
                         searchValue = query,
                         onSearchValueChange = { query = it },

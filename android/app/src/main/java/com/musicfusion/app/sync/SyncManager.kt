@@ -85,6 +85,14 @@ class SyncManager(
     /** 最近一次同步状态文案（Mine 页 syncLabel）。 */
     val status: StateFlow<String?> = _status
 
+    // fix260 同步进行中状态：胶囊上方常驻进度条据此显示，
+    // 滑到哪都看得见，同步完（成功/失败）自动消失；
+    // 计数防并发两路同步先完一路误收起
+    private var syncingCount = 0
+    private val _syncing = MutableStateFlow(false)
+    /** fix260 是否正在同步（UI 常驻进度条）。 */
+    val isSyncing: StateFlow<Boolean> = _syncing
+
     val isConnected: Boolean get() = configStore.isConnected
 
     private val _serverVersionLabel = MutableStateFlow<String?>(null)
@@ -292,6 +300,8 @@ class SyncManager(
         val config = configStore.current
             ?: return SyncResult.Offline("NAS服务器未配置")
         val client = ServerClient(config.serverUrl, config.token)
+        syncingCount++
+        _syncing.value = true
         return try {
             val push = collectPush(config.cursor)
             val pushed = countEnvelopes(push)
@@ -344,6 +354,9 @@ class SyncManager(
         } catch (e: Exception) {
             _status.value = "同步失败：${e.message}"
             SyncResult.Failed(e.message ?: "未知错误")
+        } finally {
+            syncingCount = (syncingCount - 1).coerceAtLeast(0)
+            if (syncingCount == 0) _syncing.value = false
         }
     }
 

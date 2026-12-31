@@ -40,14 +40,17 @@ class NasCompareLogicTest {
     }
 
     @Test
-    fun `本地服务器清单多为口径不同不传文件`() {
+    fun `本地服务器清单多为不一致只写口径原因`() {
         val cols = columns(
             ServerSyncCounts(
                 playlistCount = 2, favoriteCount = 10,
                 nasTrackCount = 100, localListCount = 8,
                 downloadRecordCount = 3, nasFileCount = 100))
-        assertEquals("口径不同", cols[2].consistentText)
-        assertTrue(cols[2].reason.contains("服务器清单多"))
+        assertEquals("不一致", cols[2].consistentText)
+        assertTrue(cols[2].reason.contains("扫描实际文件"))
+        assertTrue(cols[2].reason.contains("历史清单记录"))
+        assertTrue(!cols[2].reason.contains("他机"))
+        assertTrue(!cols[2].reason.contains("多 "))
     }
 
     @Test
@@ -58,7 +61,8 @@ class NasCompareLogicTest {
                 nasTrackCount = 120, localListCount = 3,
                 downloadRecordCount = 3, nasFileCount = 120))
         assertEquals("不一致", cols[2].consistentText)
-        assertTrue(cols[2].reason.contains("同步上报清单"))
+        assertTrue(cols[2].reason.contains("扫描实际文件"))
+        assertTrue(cols[2].reason.contains("旧记录未修正"))
         assertEquals("不一致", cols[3].consistentText)
         assertTrue(cols[3].reason.contains("同步拉清单"))
         assertTrue(cols[3].localText.contains("镜像"))

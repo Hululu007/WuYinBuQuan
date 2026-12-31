@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -128,6 +129,7 @@ import com.musicfusion.app.settings.QualityLogic
 import com.musicfusion.app.settings.ProgressDynamic
 import com.musicfusion.app.settings.ProgressRowMode
 import com.musicfusion.app.settings.Seek10DisplayStyle
+import com.musicfusion.app.settings.TimeLabelPosition
 import com.musicfusion.app.settings.CoverFx
 import com.musicfusion.app.settings.CoverStyle
 import com.musicfusion.app.settings.TurntableGeometry
@@ -291,6 +293,12 @@ fun PlayerScreen(
     visualizerEnabled: Boolean = true,
     visualizerHeightDp: Int = 72,
     playerControlSettings: PlayerControlSettings = PlayerControlSettings(),
+    /** fix260 歌词全屏独立控制设置（与详情各自保存）。 */
+    lyricControlSettings: PlayerControlSettings =
+        PlayerControlSettings(),
+    onLyricControlSettingsChange: (PlayerControlSettings) -> Unit = {},
+    onShowLyricSleepButtonChange: (Boolean) -> Unit = {},
+    onShowLyricPaceButtonChange: (Boolean) -> Unit = {},
     appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
     playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
     coverPalette: CoverPalette? = null,
@@ -513,7 +521,12 @@ fun PlayerScreen(
                     state, tokens, onTogglePlay, onNext, onPrevious, onSeek,
                     onToggleFavorite, onSwitchSource, onDownload, onOpenQueue,
                     onBack = { lyricFullscreen = false },
-                    playerControlSettings = playerControlSettings,
+                    // fix260 歌词全屏用独立控制设置，不串详情
+                    playerControlSettings = lyricControlSettings,
+                    onShowLyricSleepButtonChange =
+                        onShowLyricSleepButtonChange,
+                    onShowLyricPaceButtonChange =
+                        onShowLyricPaceButtonChange,
                     appearance = appearance,
                     sleepTimerRemainingMinutes =
                         sleepTimerRemainingMinutes,
@@ -806,7 +819,11 @@ private fun ClassicPlayer(
                 modifier = Modifier.fillMaxSize())
             // fix157 可视化背景全透明叠在歌词区下部，歌词透出
             PlayerVisualizerOverlay(
-                visualizerEnabled, vizHeight, visualizerFrameSource,
+                // fix260 纯歌词关可视化清占位
+                visualizerEnabled &&
+                    appearance.coverStyle !=
+                        CoverStyle.LYRICS_ONLY,
+                vizHeight, visualizerFrameSource,
                 visualizerParams, visualizerDemoMode,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
@@ -1012,7 +1029,10 @@ private fun StagePlayer(
                 )
                 // fix157 可视化背景全透明叠在歌词区下部，歌词透出
                 PlayerVisualizerOverlay(
-                    visualizerEnabled, vizHeight, visualizerFrameSource,
+                    visualizerEnabled &&
+                        appearance.coverStyle !=
+                            CoverStyle.LYRICS_ONLY,
+                    vizHeight, visualizerFrameSource,
                     visualizerParams, visualizerDemoMode, coverPalette,
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
@@ -1273,6 +1293,8 @@ private fun FullscreenLyricPlayer(
     onSettingIconFxChange: (SettingIconFx) -> Unit = {},
     onSettingIconSyncCoverImageChange: (Boolean) -> Unit = {},
     onLyricFullscreenVisualizerChange: (Boolean?) -> Unit = {},
+    onShowLyricSleepButtonChange: (Boolean) -> Unit = {},
+    onShowLyricPaceButtonChange: (Boolean) -> Unit = {},
     dynamicBackgroundEnabled: Boolean = false,
     onDynamicBackgroundChange: (Boolean) -> Unit = {},
     coverFollowGlobal: Boolean = true,
@@ -1280,15 +1302,16 @@ private fun FullscreenLyricPlayer(
     onCoverFollowGlobalChange: (Boolean) -> Unit = {},
     onCoverFollowPlayerChange: (Boolean) -> Unit = {},
 ) {
-    // fix258 歌词步调不再常驻图标：顶栏设置图标点开
-    // 独立设置页（步调+进度模式+播放页外观+图标特效）
+    // fix260 歌词全屏设置界面只留两个功能按钮显示开关；
+    // 步调点右端图标才调，控制项与详情拆开各自保存
+    // （设置›播放页外观选「歌词全屏」编辑）
     var lyricSettingsOpen by rememberSaveable { mutableStateOf(false) }
+    var lyricPaceOpen by rememberSaveable { mutableStateOf(false) }
     if (lyricSettingsOpen) {
         BackHandler { lyricSettingsOpen = false }
         Column(
             modifier = Modifier.fillMaxSize().statusBarsPadding()
-                .padding(tokens.screenPadding)
-                .verticalScroll(rememberScrollState()),
+                .padding(tokens.screenPadding),
             verticalArrangement =
                 Arrangement.spacedBy(tokens.itemSpacing),
         ) {
@@ -1314,67 +1337,38 @@ private fun FullscreenLyricPlayer(
                     color = tokens.onBackground,
                 )
             }
-            Text(
-                "歌词步调调整",
-                fontSize = tokens.bodySize,
-                fontWeight = FontWeight.SemiBold,
-                color = tokens.onBackground,
-            )
-            Box(
-                modifier = Modifier.fillMaxWidth().height(470.dp),
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                LyricOffsetPanel(
-                    state, tokens,
-                    onAdjust = onLyricOffsetAdjust,
-                    onReset = onLyricOffsetReset,
-                    onSave = onLyricOffsetSave,
+                Text(
+                    "显示睡眠定时按钮",
+                    fontSize = tokens.bodySize,
+                    color = tokens.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = appearance.showLyricSleepButton,
+                    onCheckedChange =
+                        onShowLyricSleepButtonChange,
                 )
             }
-            // 播放页外观全部（进度行显示模式/设置按钮
-            // 特效自定义与动态开关都在共用编辑器内）
-            PlayerAppearanceEditor(
-                tokens = tokens,
-                appearance = appearance,
-                visualizerSettings =
-                    com.musicfusion.app.settings.VisualizerSettings(
-                        enabled = visualizerEnabled,
-                        params = visualizerParams,
-                        heightDp = visualizerHeightDp,
-                    ),
-                controlSettings = playerControlSettings,
-                onCoverStyleChange = onCoverStyleChange,
-                onCoverFxChange = onCoverFxChange,
-                onLyricEffectChange = onLyricEffectChange,
-                onVisualizerSettingsChange =
-                    onVisualizerSettingsChange,
-                onPlayerControlSettingsChange =
-                    onPlayerControlSettingsChange,
-                onSettingIconFxEnabledChange =
-                    onSettingIconFxEnabledChange,
-                onSettingIconFxChange = onSettingIconFxChange,
-                onSettingIconSyncCoverImageChange =
-                    onSettingIconSyncCoverImageChange,
-                    onLyricFullscreenVisualizerChange =
-                        onLyricFullscreenVisualizerChange,
-                dynamicBackgroundEnabled =
-                    dynamicBackgroundEnabled ||
-                        state.mvState.mode ==
-                            MvMode.MV_BACKGROUND,
-                dynamicAvailable = state.title.isNotBlank() ||
-                    state.mvState.mode == MvMode.MV_BACKGROUND,
-                onDynamicBackgroundChange =
-                    onDynamicBackgroundChange,
-                coverFollowGlobal = coverFollowGlobal,
-                coverFollowPlayer = coverFollowPlayer,
-                onCoverFollowGlobalChange =
-                    onCoverFollowGlobalChange,
-                onCoverFollowPlayerChange =
-                    onCoverFollowPlayerChange,
-                title = "播放页外观",
-                scrollable = false,
-                onClose = null,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "显示歌词步调按钮",
+                    fontSize = tokens.bodySize,
+                    color = tokens.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = appearance.showLyricPaceButton,
+                    onCheckedChange =
+                        onShowLyricPaceButtonChange,
+                )
+            }
         }
         return
     }
@@ -1401,17 +1395,10 @@ private fun FullscreenLyricPlayer(
                 }
             },
             titleTrailing = {
-                // fix258 顶栏右侧：睡眠定时（设定后显剩余
-                // 分钟）+ 详情同款带特效设置图标，点开
-                // 独立设置页；歌词步调不再常驻图标
+                // fix260 顶栏右侧只留设置图标（点开只含
+                // 两按钮显示开关）；睡眠移歌词左中、步调
+                // 移歌词右中同一水平线
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SleepTimerButton(
-                        tokens = tokens,
-                        remainingMinutes =
-                            sleepTimerRemainingMinutes,
-                        setMinutes = sleepTimerSetMinutes,
-                        onSleepTimer = onSleepTimer,
-                    )
                     PlayerSettingIconButton(
                         tokens = tokens,
                         state = state,
@@ -1434,9 +1421,9 @@ private fun FullscreenLyricPlayer(
         // fix99 歌词区弹性+裁切，快捷行与控制行固定底部始终可见
         // fix129 歌词前进/后退调整放右侧竖排，与歌词自上而下
         // 进度方向一致：后退在上、前进在下，歌词区让出右栏
-        Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             Box(
-                modifier = Modifier.weight(1f).fillMaxSize()
+                modifier = Modifier.fillMaxSize()
                     .clipToBounds(),
             ) {
                 LyricBlock(state, tokens, centered = true,
@@ -1448,6 +1435,51 @@ private fun FullscreenLyricPlayer(
                         if (!state.isPlaying) onTogglePlay()
                     },
                     modifier = Modifier.fillMaxSize())
+            }
+            // fix260 睡眠定时在歌词垂直居中左侧，歌词步调
+            // 在右端同一水平线；点步调才开调整面板
+            if (appearance.showLyricSleepButton) {
+                Box(modifier = Modifier.align(
+                    Alignment.CenterStart)) {
+                    SleepTimerButton(
+                        tokens = tokens,
+                        remainingMinutes =
+                            sleepTimerRemainingMinutes,
+                        setMinutes = sleepTimerSetMinutes,
+                        onSleepTimer = onSleepTimer,
+                    )
+                }
+            }
+            if (appearance.showLyricPaceButton) {
+                IconButton(
+                    onClick = { lyricPaceOpen = !lyricPaceOpen },
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .size(48.dp),
+                ) {
+                    Icon(
+                        painterResource(
+                            R.drawable.ic_lyric_adjust),
+                        contentDescription = "歌词步调",
+                        tint = if (lyricPaceOpen) tokens.primary
+                            else tokens.onBackground,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+            if (lyricPaceOpen) {
+                Box(
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                        .fillMaxHeight(0.92f)
+                        .padding(end = 52.dp),
+                ) {
+                    LyricOffsetPanel(
+                        state, tokens,
+                        onAdjust = onLyricOffsetAdjust,
+                        onReset = onLyricOffsetReset,
+                        onSave = onLyricOffsetSave,
+                    )
+                }
             }
         }
         LyricFallbackActions(state, tokens, centered = true,
@@ -1463,8 +1495,10 @@ private fun FullscreenLyricPlayer(
         // 之间大间距收紧腾出（歌词区弹性盒上下空档吸收，
         // 7行歌词行数不减），开关默认跟随音频可视化，
         // 关则收起歌词区扩高
-        if (appearance.lyricFullscreenVisualizer
-                ?: visualizerEnabled) {
+        // fix260 纯歌词模式控制可视化：纯歌词时整行收起
+        // 清空占位，歌词区扩高多显几行；不再单独开关
+        if (visualizerEnabled &&
+            appearance.coverStyle != CoverStyle.LYRICS_ONLY) {
             PlayerVisualizerOverlay(
                 enabled = true,
                 heightDp = visualizerHeightDp,
@@ -1528,7 +1562,8 @@ private fun LyricOffsetPanel(
     // fix252 底改 card 合成 background 不透明跟随取色
     // （旧 surface 半透明透页底，步进 chip 对比被吃掉看不清）
     Column(
-        modifier = Modifier.width(132.dp).fillMaxSize()
+        // fix260 右端浮层面板定宽，不盖满歌词区
+        modifier = Modifier.width(132.dp).fillMaxHeight()
             .padding(start = 8.dp)
             .verticalScroll(rememberScrollState())
             .clip(RoundedCornerShape(16.dp))
@@ -4114,6 +4149,17 @@ private fun PlayerControls(
                     state.durationMs, -10_000L))
             },
         )
+        // fix260 计时与 ±10s 同行对齐（垂直居中同线）
+        if (controlSettings.progressRowMode !=
+                ProgressRowMode.CLASSIC_TIME_SIDES &&
+            controlSettings.showTimeLabels &&
+            controlSettings.timeLabelPosition ==
+                TimeLabelPosition.SAME_ROW_AS_SEEK10) Text(
+            formatMs(dragMs?.toLong() ?: state.positionMs),
+            fontSize = tokens.captionSize, color = mutedColor,
+            modifier = Modifier.padding(horizontal = 2.dp),
+            maxLines = 1, softWrap = false,
+        )
         Box(modifier = Modifier.weight(1f)) {
         if (state.durationMs > 0) {
             // 自定义圆形滑块+细轨道：M3 默认竖条 thumb 真机观感像渲染异常
@@ -4285,7 +4331,16 @@ private fun PlayerControls(
                 modifier = Modifier.padding(start = 2.dp),
                 maxLines = 1, softWrap = false,
             )
-        } else Seek10Button(
+        } else {
+            if (controlSettings.showTimeLabels &&
+                controlSettings.timeLabelPosition ==
+                    TimeLabelPosition.SAME_ROW_AS_SEEK10) Text(
+                formatMs(state.durationMs),
+                fontSize = tokens.captionSize, color = mutedColor,
+                modifier = Modifier.padding(horizontal = 2.dp),
+                maxLines = 1, softWrap = false,
+            )
+            Seek10Button(
             back = false,
             enabled = state.durationMs > 0,
             tint = content,
@@ -4296,11 +4351,14 @@ private fun PlayerControls(
                     dragMs?.toLong() ?: state.positionMs,
                     state.durationMs, 10_000L))
             },
-        )
+            )
+        }
         }
         // fix258 计时小字在进度条下方，左右内缩按钮宽
         // 44dp 与进度起止对齐；关时间标签则整行不占高
         if (controlSettings.showTimeLabels &&
+            controlSettings.timeLabelPosition ==
+                TimeLabelPosition.BELOW_PROGRESS &&
             controlSettings.progressRowMode ==
                 ProgressRowMode.SEEK10_TIME_BELOW) Row(
             modifier = Modifier.fillMaxWidth().height(14.dp)
@@ -4330,6 +4388,8 @@ private fun PlayerControls(
         // fix258 有计时行时间距收 2dp（高度账见进度行注释）
         Spacer(Modifier.height(
             if (controlSettings.showTimeLabels &&
+                controlSettings.timeLabelPosition ==
+                    TimeLabelPosition.BELOW_PROGRESS &&
                 controlSettings.progressRowMode ==
                     ProgressRowMode.SEEK10_TIME_BELOW) 2.dp
             else controlRowGap))
@@ -4573,7 +4633,7 @@ private fun Seek10Button(
     enabled: Boolean,
     tint: Color,
     onClick: () -> Unit,
-    style: Seek10DisplayStyle = Seek10DisplayStyle.CIRCLE_ICON,
+    style: Seek10DisplayStyle = Seek10DisplayStyle.TEXT_10S,
 ) {
     IconButton(
         onClick = onClick,

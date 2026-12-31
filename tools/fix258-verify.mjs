@@ -4,8 +4,8 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.79"') && b.includes('?: 579000'), 'version 0.5.79');
-ok(s.includes('"0.5.79"') && s.includes('"fix259"'), 'server fix258');
+ok(b.includes('?: "0.5.80"') && b.includes('?: 580000'), 'version 0.5.80');
+ok(s.includes('"0.5.80"') && s.includes('"fix260"'), 'server fix258');
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 46/175');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 36/107');
@@ -222,11 +222,13 @@ ok(nav.includes('progressRowMode = bundle.progressRowMode') &&
 ok(player.includes('PlayerSettingIconButton(') &&
   player.includes('SleepTimerButton('),
   'fullscreen top bar sleep + fx setting icon');
+// fix260 设置页只留两开关，步调图标右端点开面板
 ok(player.includes('"歌词全屏设置"') &&
-  player.includes('"歌词步调调整"'),
-  'fullscreen independent settings page');
-ok(!player.includes('ic_lyric_adjust'),
-  'lyric adjust resident icon removed');
+  player.includes('"显示睡眠定时按钮"') &&
+  player.includes('"显示歌词步调按钮"'),
+  'fullscreen settings only two switches');
+ok(player.includes('ic_lyric_adjust'),
+  'lyric pace icon right center');
 // 最终小修2 模式②经典式歌词全屏恢复一行 ±10（不带
 // 睡眠，睡眠顶栏）；模式①进度行已有 ±10 不显此行
 ok(player.includes('classicSeek10Row: Boolean = false') &&
@@ -237,12 +239,13 @@ ok(player.includes('if (classicSeek10Row &&') &&
   player.includes('ProgressRowMode.CLASSIC_TIME_SIDES) Row('),
   'classic seek10 row only in classic mode');
 
-ok(editor.includes('"歌词全屏显示可视化"') &&
-  editor.includes('lyricFullscreenVisualizer'),
-  'editor lyric fullscreen viz switch');
+// fix260 纯歌词控制可视化，删单独开关
+ok(!editor.includes('"歌词全屏显示可视化"') &&
+  editor.includes('pickVisualizerEffect(null)'),
+  'pure lyric controls viz, no separate switch');
 ok(player.includes('heightDp = visualizerHeightDp') &&
-  player.includes('appearance.lyricFullscreenVisualizer'),
-  'fullscreen viz normal height follow default');
+  player.includes('CoverStyle.LYRICS_ONLY'),
+  'fullscreen viz normal height, pure lyric clears');
 ok(tb.includes('lyricFullscreenVisualizer') &&
   nav.includes('setLyricFullscreenVisualizer') &&
   mine.includes('lyricFullscreenVisualizer ='),

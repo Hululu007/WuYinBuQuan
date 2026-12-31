@@ -3,9 +3,9 @@ package com.musicfusion.app.sync
 /**
  * fix246 NAS 对比表格纯逻辑：列=歌单/收藏/本地/NAS曲库/
  * 下载任务，行=本机/服务器端/是否一致/原因。
- * 口径如实不造假：本地列本机=本机文件数、服务器=已同步
- * 本地清单数（只同步清单不传文件，含其他设备清单时服务器
- * 可多于本机）；NAS曲库本机=本机镜像、服务器=服务器扫描；
+ * 口径如实不造假：本地列本机=扫描实际文件数、服务器=
+ * 历史清单记录数（只同步清单不传文件，旧记录未修正时
+ * 两边可不一致）；NAS曲库本机=本机镜像、服务器=服务器扫描；
  * 下载任务服务器=已同步下载记录+服务器任务数。
  */
 data class NasCompareColumn(
@@ -17,6 +17,11 @@ data class NasCompareColumn(
 )
 
 object NasCompareLogic {
+
+    /** fix260 本地列不一致的口径原因（两方向同文案）。 */
+    const val LOCAL_CALIBER_REASON =
+        "本地按扫描实际文件计数，服务器按历史清单记录计数，" +
+            "旧记录未修正"
 
     fun columns(
         playlistLocal: Int,
@@ -118,13 +123,15 @@ object NasCompareLogic {
                 "本地", "$local 首", "$serverCount 首", "一致",
                 "清单数量相同（不传文件）",
             )
+            // fix260 不一致只写「不一致」，原因只写口径
+            // 导致原因，不编「多几首/含他机清单」假原因
             serverCount > local -> NasCompareColumn(
-                "本地", "$local 首", "$serverCount 首", "口径不同",
-                "服务器清单多 ${serverCount - local} 首（含他机清单，正常）",
+                "本地", "$local 首", "$serverCount 首", "不一致",
+                LOCAL_CALIBER_REASON,
             )
             else -> NasCompareColumn(
                 "本地", "$local 首", "$serverCount 首", "不一致",
-                "本机多 ${local - serverCount} 首，同步上报清单",
+                LOCAL_CALIBER_REASON,
             )
         }
     }

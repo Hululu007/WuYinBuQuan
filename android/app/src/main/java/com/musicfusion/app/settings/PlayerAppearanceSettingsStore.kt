@@ -188,6 +188,10 @@ data class PlayerAppearanceSettings(
     /** fix258 歌词全屏显示可视化：null=默认跟随音频
      * 可视化开启状态，true/false=用户显式开关。 */
     val lyricFullscreenVisualizer: Boolean? = null,
+    /** fix260 歌词全屏是否显示睡眠定时/歌词步调按钮
+     *  （默认都显示，设置页只留这两个开关）。 */
+    val showLyricSleepButton: Boolean = true,
+    val showLyricPaceButton: Boolean = true,
     val bindings: Map<ThemeStyle, ThemeAppearanceBinding> = emptyMap(),
 ) {
     fun bindingFor(style: ThemeStyle): ThemeAppearanceBinding =
@@ -271,6 +275,10 @@ class PlayerAppearanceSettingsStore(
                     "false" -> false
                     else -> null
                 },
+            showLyricSleepButton =
+                dao.get(KEY_SHOW_LYRIC_SLEEP) != "false",
+            showLyricPaceButton =
+                dao.get(KEY_SHOW_LYRIC_PACE) != "false",
             bindings = bindings,
         )
         if (!userChanged) _state.value = loaded
@@ -321,6 +329,18 @@ class PlayerAppearanceSettingsStore(
         persist(KEY_LYRIC_FULLSCREEN_VIZ, enabled?.toString() ?: "")
     }
 
+    fun setShowLyricSleepButton(show: Boolean) {
+        userChanged = true
+        _state.update { it.copy(showLyricSleepButton = show) }
+        persist(KEY_SHOW_LYRIC_SLEEP, show.toString())
+    }
+
+    fun setShowLyricPaceButton(show: Boolean) {
+        userChanged = true
+        _state.update { it.copy(showLyricPaceButton = show) }
+        persist(KEY_SHOW_LYRIC_PACE, show.toString())
+    }
+
     private fun persist(key: String, value: String) {
         scope.launch { runCatching { dao.put(AppSettingRow(key, value)) } }
     }
@@ -338,6 +358,10 @@ class PlayerAppearanceSettingsStore(
             "player.setting_icon_sync_cover_image"
         const val KEY_LYRIC_FULLSCREEN_VIZ =
             "player.lyric_fullscreen_visualizer"
+        const val KEY_SHOW_LYRIC_SLEEP =
+            "player.lyric_show_sleep_button"
+        const val KEY_SHOW_LYRIC_PACE =
+            "player.lyric_show_pace_button"
         fun bindingKey(style: ThemeStyle, part: String): String =
             "theme.binding.${style.name.lowercase()}.$part"
     }

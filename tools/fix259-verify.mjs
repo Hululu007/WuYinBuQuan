@@ -4,8 +4,8 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.79"') && b.includes('?: 579000'), 'version 0.5.79');
-ok(s.includes('"0.5.79"') && s.includes('"fix259"'), 'server fix259');
+ok(b.includes('?: "0.5.80"') && b.includes('?: 580000'), 'version 0.5.80');
+ok(s.includes('"0.5.80"') && s.includes('"fix260"'), 'server fix260');
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 46/175 unchanged');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 36/107 unchanged');
@@ -36,17 +36,18 @@ const ds = r('android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt
 ok(ds.includes('fun <T> windowBatch(') && ds.includes('object DiscoverBatchLogic'), 'window batch logic');
 ok(!ds.includes('rotatedBatch'), 'old rotate-only batch removed');
 const vm = r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt');
-ok(vm.includes('poolExhausted(') && vm.includes('"已换一批"'), 'pool first then reload');
+ok(vm.includes('poolExhausted(') && vm.includes('已换一批：换了'), 'pool first then reload');
 ok(vm.includes('已是全部'), 'exhausted message');
-// 4 整页滚动
-ok(ds.includes('item(key = "discover-header")'), 'header scrolls with page');
+// 4 整页滚动（fix260 改口径：页眉固定，搜索/分类整页滚）
+ok(ds.includes('item(key = "discover-search")'), 'search scrolls with page');
 ok(ds.includes('nestedScroll(pullConnection)'), 'pull gesture kept at top');
-for (const [f,k] of [['MvChannelScreen.kt','mv-header'],['PerformanceScreen.kt','performance-header'],['WriteSongScreen.kt','write-header'],['RadioScreen.kt','radio-header'],['LibraryScreen.kt','library-header']]) {
+for (const [f,k] of [['MvChannelScreen.kt','mv-search'],['PerformanceScreen.kt','performance-search'],['WriteSongScreen.kt','write-search'],['RadioScreen.kt','radio-search'],['LibraryScreen.kt','library-search']]) {
   const src = r('android/app/src/main/java/com/musicfusion/app/ui/' + f);
-  ok(src.includes('item(key = "' + k + '")'), 'whole-page scroll ' + k);
+  ok(src.includes('item(key = "' + k + '")'), 'search scrolls ' + k);
+  ok(src.includes('includeSearch = false'), 'fixed header ' + f);
 }
 const karaoke = r('android/app/src/main/java/com/musicfusion/app/ui/KaraokeScreen.kt');
-ok(karaoke.includes('.verticalScroll(rememberScrollState())'), 'karaoke already whole-page scroll');
+ok(karaoke.includes('.verticalScroll(rememberScrollState())'), 'karaoke content scrolls');
 // 5 历史词删除态
 ok(ds.includes('historyDeleteMode') && ds.includes('onLongClick'), 'long press clear enters delete mode');
 ok(ds.includes('"清空"') && ds.includes('"完成"'), 'clear/finish exit delete mode');

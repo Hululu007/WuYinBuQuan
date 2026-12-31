@@ -326,6 +326,9 @@ private fun AppNavContent(
         container.discoverViewModel.refreshSuggestWords()
     }
     val syncStatus by container.syncManager.status.collectAsState()
+    // fix260 同步进行中：胶囊上方常驻进度，同步完自动消失
+    val syncInProgress by container.syncManager.isSyncing
+        .collectAsState()
     val serverVersionLabel by container.syncManager.serverVersionLabel.collectAsState()
     val serverSupportLabel by container.syncManager
         .serverSupportLabel.collectAsState()
@@ -416,6 +419,9 @@ private fun AppNavContent(
         container.discoverSourceSettingsStore.state.collectAsState()
     val playerControlSettings by
         container.playerControlSettingsStore.state.collectAsState()
+    // fix260 歌词全屏独立控制设置
+    val lyricControlSettings by
+        container.lyricControlSettingsStore.state.collectAsState()
     val appearance by
         container.playerAppearanceSettingsStore.state.collectAsState()
     // fix258 主题成套应用：成套范围整套快照生效，
@@ -474,6 +480,7 @@ private fun AppNavContent(
                     controlHintEnabled = bundle.controlHintEnabled,
                     progressRowMode = bundle.progressRowMode,
                     seek10DisplayStyle = bundle.seek10DisplayStyle,
+                    timeLabelPosition = bundle.timeLabelPosition,
                 ),
             )
         }
@@ -2153,6 +2160,15 @@ private fun AppNavContent(
             visualizerHeightDp = visualizerSettings.heightDp,
             visualizerParams = visualizerSettings.params,
             playerControlSettings = playerControlSettings,
+            lyricControlSettings = lyricControlSettings,
+            onLyricControlSettingsChange =
+                container.lyricControlSettingsStore::set,
+            onShowLyricSleepButtonChange = container
+                .playerAppearanceSettingsStore
+                ::setShowLyricSleepButton,
+            onShowLyricPaceButtonChange = container
+                .playerAppearanceSettingsStore
+                ::setShowLyricPaceButton,
             appearance = appearance,
             playerStyle = themeSettings.playerStyle,
             // fix250 局部开关关则播放页回令牌底、特效不用取色，
@@ -2620,6 +2636,54 @@ private fun AppNavContent(
                 karaokeState.currentLyric)
         }
     }
+    // fix260 胶囊上方常驻条：同步进度（滑到哪都看得见，
+    // 同步完自动消失）+ 发现页换批结果提示（换了几张/
+    // 已是全部）；发现页透明胶囊与其它页占位胶囊同位
+    val capsuleAboveBar: @Composable () -> Unit = {
+        if (syncInProgress) {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .background(tokens.card)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3
+                    .CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = tokens.primary, strokeWidth = 2.dp)
+                Text(
+                    "正在同步…歌单/收藏/本地清单/NAS曲库/下载记录",
+                    fontSize = tokens.captionSize,
+                    color = tokens.onSurface,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+        }
+        if (current == Tab.DISCOVER) {
+            discoverState.discoverRefreshMessage?.let { msg ->
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement =
+                        androidx.compose.foundation.layout
+                            .Arrangement.Center,
+                ) {
+                    Text(
+                        msg,
+                        fontSize = tokens.captionSize,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .background(
+                                Color(0xF2080C14),
+                                RoundedCornerShape(999.dp))
+                            .padding(
+                                horizontal = 14.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
     val miniPlayerBar: @Composable (Boolean) -> Unit = { transparent ->
         MiniPlayerBar(
             state = playerState,
@@ -2700,7 +2764,10 @@ private fun AppNavContent(
                         }
                     }
                 }
-                if (current != Tab.DISCOVER) miniPlayerBar(false)
+                if (current != Tab.DISCOVER) {
+                    capsuleAboveBar()
+                    miniPlayerBar(false)
+                }
                 // fix256 底栏轮廓：跟随取色后底栏与背景同色
                 // 相，分隔线全主题显示+前景色保轮廓（旧仅
                 // 原型主题且 outline 太淡）
@@ -2792,6 +2859,8 @@ private fun AppNavContent(
                         .discoverViewModel::onSearchPreservingTab,
                     onDeleteSearchHistory = container
                         .discoverViewModel::deleteSearchHistory,
+                    onDeleteSearchHistories = container
+                        .discoverViewModel::deleteSearchHistories,
                     onClearSearchHistory = container
                         .discoverViewModel::clearSearchHistory,
                     onClearSearch = container.discoverViewModel::clearSearch,
@@ -4136,6 +4205,8 @@ private fun AppNavContent(
                             visualizerSettings = visualizerSettings,
                             discoverSourceSettings = discoverSourceSettings,
                             playerControlSettings = playerControlSettings,
+                            lyricControlSettings =
+                                lyricControlSettings,
                             appearance = appearance,
                             playerStyle = themeSettings.playerStyle,
                             dataSaver = playbackSettings.dataSaver,
@@ -4754,6 +4825,8 @@ private fun AppNavContent(
                             container.discoverSourceSettingsStore::set,
                         onPlayerControlSettingsChange =
                             container.playerControlSettingsStore::set,
+                        onLyricControlSettingsChange =
+                            container.lyricControlSettingsStore::set,
                         onVisualizerSettingsChange = { next ->
                             container.visualizerSettingsStore
                                 .setParams(next.params)
@@ -4937,7 +5010,10 @@ private fun AppNavContent(
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .fillMaxWidth(),
                 ) {
-                    miniPlayerBar(true)
+                    Column {
+                        capsuleAboveBar()
+                        miniPlayerBar(true)
+                    }
                 }
             }
             }

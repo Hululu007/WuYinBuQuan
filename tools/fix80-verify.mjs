@@ -16,7 +16,7 @@ ok(player.includes("歌词同步微调")&&player.includes("歌词前进")&&playe
 ok(player.includes("500L to \"0.5秒\"")&&player.includes("1_000L to \"1秒\"")&&player.includes("5_000L to \"5秒\""),"steps");
 ok(player.includes("保存生效")&&player.includes("重置为 0")&&player.includes("未保存：切歌将恢复上次保存值"),"save/reset/dirty");
 ok(player.includes("暂无歌词，加载后可微调"),"no lyric grey hint");
-ok(player.includes("歌词步调调整")&&!player.includes("ic_lyric_adjust"),"lyric adjust in settings page fix258");
+ok(player.includes("ic_lyric_adjust")&&player.includes("lyricPaceOpen"),"lyric pace icon opens panel fix260");
 ok(player.includes("state.lyricOffsetMs")&&player.includes("详情/全屏共用 LyricBlock"),"lyricblock applies offset");
 ok(vm.includes("fun adjustLyricOffset")&&vm.includes("fun resetLyricOffset")&&vm.includes("fun saveLyricOffset"),"vm actions");
 ok((vm.match(/coerceIn\(-30_000L, 30_000L\)/g)||[]).length>=2,"range +-30s");

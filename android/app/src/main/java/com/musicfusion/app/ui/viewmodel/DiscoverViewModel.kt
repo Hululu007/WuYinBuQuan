@@ -692,10 +692,47 @@ class DiscoverViewModel(
      * 6 小时落盘缓存时效内歌单总固定、无手动刷新入口。
      * 刷新完成三段落盘新缓存，指示随 discoverRefreshing。
      */
+    /** fix260 换批前可见卡身份（重拉后比对换了几张）。 */
+    private var refreshBeforeIdentities: Set<String> = emptySet()
+
+    /** fix260 三段可见卡身份集（标题身份，重复卡不算新）。 */
+    private fun visibleIdentities(
+        st: com.musicfusion.app.ui.DiscoverUiState,
+        batch: Int,
+    ): Set<String> {
+        val chartWindow = if (st.selectedOnlinePlugin != null) 6
+            else st.chartFavoriteCount.coerceAtLeast(1)
+        val logic = com.musicfusion.app.ui.DiscoverBatchLogic
+        return logic.visibleIdentities(
+            st.recommendedPlaylists, batch, 6) {
+            "pl:" + it.pluginName + ":" + it.title
+        } + logic.visibleIdentities(
+            st.mvRecommendations, batch, 6) {
+            "mv:" + it.pluginName + ":" + it.title +
+                ":" + it.artistText
+        } + logic.visibleIdentities(
+            st.chartCards, batch, chartWindow) {
+            "ch:" + it.pluginName + ":" + it.chartTitle
+        }
+    }
+
+    private fun showRefreshMessage(msg: String) {
+        _state.update { it.copy(discoverRefreshMessage = msg) }
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(4_000)
+            _state.update {
+                if (it.discoverRefreshMessage == msg)
+                    it.copy(discoverRefreshMessage = null) else it
+            }
+        }
+    }
+
     fun refreshDiscover() {
         if (_state.value.discoverRefreshing) return
         // fix259 真换一批：池里还有没显示过的卡先换批，
         // 不重拉；池见底才绕缓存重拉补池
+        // fix260 可见卡必换：先算下一批新卡数，为 0（池中
+        // 全是重复卡/已见底）转重拉；换完胶囊上方报张数
         val st = _state.value
         val chartWindow = if (st.selectedOnlinePlugin != null) 6
             else st.chartFavoriteCount.coerceAtLeast(1)
@@ -707,20 +744,20 @@ class DiscoverViewModel(
                 chartWindow = chartWindow,
                 batch = st.discoverBatch,
             )
+        val before = visibleIdentities(st, st.discoverBatch)
         if (!exhausted) {
-            _state.update { it.copy(
-                discoverBatch = it.discoverBatch + 1,
-                discoverRefreshMessage = "已换一批",
-            ) }
-            viewModelScope.launch {
-                kotlinx.coroutines.delay(4_000)
-                _state.update {
-                    if (it.discoverRefreshMessage == "已换一批")
-                        it.copy(discoverRefreshMessage = null) else it
-                }
+            val changed = com.musicfusion.app.ui
+                .DiscoverBatchLogic.changedCount(
+                    before,
+                    visibleIdentities(st, st.discoverBatch + 1))
+            if (changed > 0) {
+                _state.update { it.copy(
+                    discoverBatch = it.discoverBatch + 1) }
+                showRefreshMessage("已换一批：换了 $changed 张")
+                return
             }
-            return
         }
+        refreshBeforeIdentities = before
         onlineCaches.clear()
         diskCacheRoot = null
         onlineJob?.cancel()
@@ -736,26 +773,39 @@ class DiscoverViewModel(
 
     /** fix217 下拉刷新完成提示：时间+三段数量，4 秒后收起。 */
     private fun finishDiscoverRefresh() {
-        val st = _state.value
+        var st = _state.value
         val time = java.text.SimpleDateFormat(
             "HH:mm:ss", java.util.Locale.CHINA)
             .format(java.util.Date())
-        val allShown = st.recommendedPlaylists.size <= 6 &&
-            st.mvRecommendations.size <= 6 &&
-            st.chartCards.size <=
-                st.chartFavoriteCount.coerceAtLeast(1)
-        val msg = "已重新拉取 $time · 歌单${st.recommendedPlaylists.size}" +
-            " MV${st.mvRecommendations.size} 榜单${st.chartCards.size}" +
-            if (allShown) " · 已是全部" else ""
-        _state.update { it.copy(discoverRefreshing = false,
-            discoverRefreshMessage = msg) }
-        viewModelScope.launch {
-            kotlinx.coroutines.delay(4_000)
-            _state.update {
-                if (it.discoverRefreshMessage == msg)
-                    it.copy(discoverRefreshMessage = null) else it
+        val logic = com.musicfusion.app.ui.DiscoverBatchLogic
+        var changed = logic.changedCount(
+            refreshBeforeIdentities, visibleIdentities(st, 0))
+        // fix260 重拉同序可见卡没换、池里还有下一批时
+        // 直接进下一批，保证下拉后可见卡必换
+        val chartWindow = if (st.selectedOnlinePlugin != null) 6
+            else st.chartFavoriteCount.coerceAtLeast(1)
+        if (changed == 0 && !logic.poolExhausted(
+                playlistPool = st.recommendedPlaylists.size,
+                mvPool = st.mvRecommendations.size,
+                chartPool = st.chartCards.size,
+                chartWindow = chartWindow, batch = 0)) {
+            val nextChanged = logic.changedCount(
+                refreshBeforeIdentities, visibleIdentities(st, 1))
+            if (nextChanged > 0) {
+                _state.update { it.copy(discoverBatch = 1) }
+                st = _state.value
+                changed = nextChanged
             }
         }
+        val msg = if (changed == 0) {
+            "已是全部 · 歌单${st.recommendedPlaylists.size}" +
+                " MV${st.mvRecommendations.size}" +
+                " 榜单${st.chartCards.size}"
+        } else {
+            "已换一批：换了 $changed 张 · 已重新拉取 $time"
+        }
+        _state.update { it.copy(discoverRefreshing = false) }
+        showRefreshMessage(msg)
     }
 
     fun loadOnlineSection(forceRefresh: Boolean = false) {
@@ -2366,6 +2416,13 @@ class DiscoverViewModel(
         persistSearchHistory(com.musicfusion.app.ui
             .SearchSuggestLogic.remove(
                 _state.value.searchHistory, word))
+    }
+
+    /** fix260 批量删除勾选的搜索历史并落盘。 */
+    fun deleteSearchHistories(words: Set<String>) {
+        if (words.isEmpty()) return
+        persistSearchHistory(
+            _state.value.searchHistory.filterNot { it in words })
     }
 
     /** fix257小修 清空全部搜索历史并落盘。 */

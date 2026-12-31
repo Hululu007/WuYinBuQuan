@@ -57,9 +57,13 @@ data class ThemeBundleSnapshot(
         ProgressRowMode.SEEK10_TIME_BELOW,
     /** fix258 歌词全屏可视化随主题：null=跟随音频可视化。 */
     val lyricFullscreenVisualizer: Boolean? = null,
-    /** fix258 前进/后退显示方式随主题（旧快照默认带圈图标）。 */
+    /** fix260 前进/后退显示方式随主题（默认±10s文字，
+     *  快照里已存的带圈保留）。 */
     val seek10DisplayStyle: Seek10DisplayStyle =
-        Seek10DisplayStyle.CIRCLE_ICON,
+        Seek10DisplayStyle.TEXT_10S,
+    /** fix260 计时数字位置随主题（旧快照默认进度条下方）。 */
+    val timeLabelPosition: TimeLabelPosition =
+        TimeLabelPosition.BELOW_PROGRESS,
 ) {
     /** 只换颜色时保留当前外观，只取本快照的颜色部分。 */
     fun colorOnlyOver(current: ThemeBundleSnapshot):
@@ -93,7 +97,8 @@ data class ThemeBundleSnapshot(
             progressRowMode == other.progressRowMode &&
             lyricFullscreenVisualizer ==
                 other.lyricFullscreenVisualizer &&
-            seek10DisplayStyle == other.seek10DisplayStyle
+            seek10DisplayStyle == other.seek10DisplayStyle &&
+            timeLabelPosition == other.timeLabelPosition
 
     /** 颜色部分是否一致（风格/模式/跟随/强调色）。 */
     fun sameColorAs(other: ThemeBundleSnapshot): Boolean =
@@ -119,6 +124,7 @@ data class ThemeBundleSnapshot(
         progressRowMode.name,
         lyricFullscreenVisualizer?.toString() ?: "",
         seek10DisplayStyle.name,
+        timeLabelPosition.name,
     ).joinToString("|")
 
     companion object {
@@ -198,7 +204,11 @@ data class ThemeBundleSnapshot(
                 seek10DisplayStyle = enumOf(
                     Seek10DisplayStyle.entries,
                     p.getOrNull(26) ?: "",
-                    Seek10DisplayStyle.CIRCLE_ICON),
+                    Seek10DisplayStyle.TEXT_10S),
+                timeLabelPosition = enumOf(
+                    TimeLabelPosition.entries,
+                    p.getOrNull(27) ?: "",
+                    TimeLabelPosition.BELOW_PROGRESS),
             )
         }
     }

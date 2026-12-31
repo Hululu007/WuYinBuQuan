@@ -11,6 +11,6 @@ ok(fx222.includes('360f / 9000f'),'same speed as vinyl 9s');
 ok(fx222.includes('rotationZ = rotation'),'icon rotates');
 ok(p.includes('R.drawable.ic_visualizer'),'icon unchanged resource');
 ok(icon.includes('M3.6,9.5v5M7.8,5.5v13M12,8.5v7M16.2,4v16M20.4,10v4'),'icon path unchanged');
-ok(g.includes('?: "0.5.79"')&&g.includes('?: 579000'),'version');
-ok(s.includes('"0.5.79"')&&s.includes('"fix259"'),'server version');
+ok(g.includes('?: "0.5.80"')&&g.includes('?: 580000'),'version');
+ok(s.includes('"0.5.80"')&&s.includes('"fix260"'),'server version');
 console.log('fix222-verify',n,'ok');

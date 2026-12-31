@@ -9,7 +9,7 @@ const read = (p) => readFileSync(join(r, p), "utf8");
 let n = 0;
 const ok = (c, m) => { assert(c, m); n++; console.log("ok -", m); };
 const gradle = read("android/app/build.gradle.kts");
-ok(gradle.includes('?: "0.5.79"') && gradle.includes("?: 579000"), "version 0.5.6/548000");
+ok(gradle.includes('?: "0.5.80"') && gradle.includes("?: 580000"), "version 0.5.6/548000");
 const ui = "android/app/src/main/java/com/musicfusion/app/ui/";
 const disc = read(ui + "DiscoverScreen.kt");
 ok(!disc.includes("PaddingValues(bottom = 76.dp)"), "发现三处无固定76dp预留");

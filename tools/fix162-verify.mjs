@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.79"')&&read("android/app/build.gradle.kts").includes("?: 579000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.80"')&&read("android/app/build.gradle.kts").includes("?: 580000"),"version 0.5.6/548000");
 const sp=read("android/app/src/main/java/com/musicfusion/app/ui/SplashScreen.kt");
 ok(sp.includes('listOf("宫", "商", "角", "徵", "羽")')&&sp.includes("seg(0.06f + i * 0.08f"),"宫商角徵羽逐字出现");
 ok(sp.includes('listOf("五", "音", "不", "全")')&&sp.includes("seg(0.48f + i * 0.025f"),"五音不全逐字在五音之后出现");

@@ -27,6 +27,21 @@ class DiscoverBatchTest {
             windowBatch(emptyList<Int>(), 3).map { it.value })
     }
 
+    @Test fun changedCountCountsOnlyNewVisibleCards() {
+        val list = (0 until 18).map { "card$it" }
+        val before = DiscoverBatchLogic.visibleIdentities(
+            list, 0, 6) { it }
+        val after = DiscoverBatchLogic.visibleIdentities(
+            list, 1, 6) { it }
+        assertEquals(6, DiscoverBatchLogic.changedCount(
+            before, after))
+        // 池中重复卡：下一批身份与当前相同，换了 0 张
+        val dup = List(12) { "same" }
+        assertEquals(0, DiscoverBatchLogic.changedCount(
+            DiscoverBatchLogic.visibleIdentities(dup, 0, 6) { it },
+            DiscoverBatchLogic.visibleIdentities(dup, 1, 6) { it }))
+    }
+
     @Test fun poolExhaustedOnlyWhenAllBatchesShown() {
         assertTrue(DiscoverBatchLogic.hasNextBatch(18, 0, 6))
         assertTrue(DiscoverBatchLogic.hasNextBatch(18, 1, 6))

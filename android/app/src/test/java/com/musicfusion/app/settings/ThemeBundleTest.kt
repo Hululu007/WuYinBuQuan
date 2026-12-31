@@ -136,17 +136,32 @@ class ThemeBundleTest {
             ThemeBundleSnapshot.decode(old)
                 ?.lyricFullscreenVisualizer)
     }
-    @Test fun seek10StyleRoundTripOldDefaultIcon() {
+    @Test fun seek10StyleRoundTripOldDefaultText() {
+        // fix260 文字默认排第一；手动选的带圈保留不被覆盖
+        assertEquals(
+            Seek10DisplayStyle.TEXT_10S,
+            Seek10DisplayStyle.entries.first())
         val bundle = THEME_BUNDLE_PRESETS[3].bundle.copy(
-            seek10DisplayStyle = Seek10DisplayStyle.TEXT_10S)
+            seek10DisplayStyle = Seek10DisplayStyle.CIRCLE_ICON)
         assertEquals(bundle, ThemeBundleSnapshot.decode(bundle.encode()))
         assertEquals(
             "舞台沉浸·已自定义", themeStatusLabel(bundle))
         val old = bundle.encode().split("|").take(26)
             .joinToString("|")
         assertEquals(
-            Seek10DisplayStyle.CIRCLE_ICON,
+            Seek10DisplayStyle.TEXT_10S,
             ThemeBundleSnapshot.decode(old)?.seek10DisplayStyle)
+    }
+    @Test fun timeLabelPositionRoundTripOldDefaultBelow() {
+        val bundle = THEME_BUNDLE_PRESETS[3].bundle.copy(
+            timeLabelPosition =
+                TimeLabelPosition.SAME_ROW_AS_SEEK10)
+        assertEquals(bundle, ThemeBundleSnapshot.decode(bundle.encode()))
+        val old = bundle.encode().split("|").take(27)
+            .joinToString("|")
+        assertEquals(
+            TimeLabelPosition.BELOW_PROGRESS,
+            ThemeBundleSnapshot.decode(old)?.timeLabelPosition)
     }
     @Test fun defaultScopeIsFull() {
         assertEquals(

@@ -52,8 +52,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -269,6 +271,18 @@ object DiscoverBatchLogic {
         return batch + 1 < batches
     }
 
+    /** fix260 可见卡身份集（按标题身份，重复卡不算新卡）。 */
+    fun <T> visibleIdentities(
+        list: List<T>, batch: Int, window: Int,
+        identity: (T) -> String,
+    ): Set<String> = windowBatch(list, batch, window)
+        .map { identity(it.value) }.toSet()
+
+    /** fix260 换批后新出现的可见卡数（0=可见卡没换）。 */
+    fun changedCount(
+        before: Set<String>, after: Set<String>,
+    ): Int = after.count { it !in before }
+
     /** 三段任一段还有下一批就不重拉，先换池中未显示卡。 */
     fun poolExhausted(
         playlistPool: Int, mvPool: Int, chartPool: Int,
@@ -481,6 +495,9 @@ private fun SearchPage(
     onKeywordChange: (String) -> Unit,
     onSearch: () -> Unit,
     onDeleteHistory: (String) -> Unit,
+    onDeleteHistories: (Set<String>) -> Unit = { words ->
+        words.forEach(onDeleteHistory)
+    },
     onClearHistory: () -> Unit,
     onNasStatusClick: () -> Unit = {},
     onScopeChange: (DiscoverScope) -> Unit = {},
@@ -607,6 +624,7 @@ private fun SearchPage(
                 onKeywordChange = onKeywordChange,
                 onSearch = onSearch,
                 onDeleteHistory = onDeleteHistory,
+                onDeleteHistories = onDeleteHistories,
                 onClearHistory = onClearHistory,
             )
         }
@@ -623,15 +641,49 @@ private fun SearchHistoryContent(
     onKeywordChange: (String) -> Unit,
     onSearch: () -> Unit,
     onDeleteHistory: (String) -> Unit,
+    onDeleteHistories: (Set<String>) -> Unit = { words ->
+        words.forEach(onDeleteHistory)
+    },
     onClearHistory: () -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
     // fix258小修 存量历史显示过滤分类词（含热门·前缀）
     val history = SearchSuggestLogic.sanitizeHistory(
         state.searchHistory, state.customSuggestWords)
-    // fix259 历史删除态：平时胶囊无×点按带入搜索；
-    // 长按「清空历史」进入，胶囊出现×单删，清空/完成退出
+    // fix260 历史删除态：长按任意历史词或「清空历史」
+    // 进入；×单删+勾选批量删除，清空全部二次确认；
+    // 平时点词带入搜索
     var historyDeleteMode by remember { mutableStateOf(false) }
+    var historySelected by remember {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    var confirmClearHistory by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(history.isEmpty()) {
+        if (history.isEmpty()) {
+            historyDeleteMode = false
+            historySelected = emptySet()
+        }
+    }
+    if (confirmClearHistory) {
+        AlertDialog(
+            onDismissRequest = { confirmClearHistory = false },
+            title = { Text("清空全部搜索历史？") },
+            text = { Text("清空后不能恢复，快速搜索不受影响。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearHistory = false
+                    historyDeleteMode = false
+                    historySelected = emptySet()
+                    onClearHistory()
+                }) { Text("清空") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    confirmClearHistory = false
+                }) { Text("取消") }
+            },
+        )
+    }
     val quickPicks = SearchSuggestLogic.quickPicks(
         state.mvRecommendations.flatMap {
             listOf(it.title, it.artistText)
@@ -691,15 +743,29 @@ private fun SearchHistoryContent(
                 if (history.isNotEmpty()) {
                     if (historyDeleteMode) {
                         Row {
+                            TextButton(
+                                onClick = {
+                                    onDeleteHistories(
+                                        historySelected)
+                                    historySelected = emptySet()
+                                },
+                                enabled =
+                                    historySelected.isNotEmpty(),
+                            ) {
+                                Text(
+                                    "删除所选" +
+                                        "（${historySelected.size}）",
+                                    fontSize = tokens.captionSize)
+                            }
                             TextButton(onClick = {
-                                onClearHistory()
-                                historyDeleteMode = false
+                                confirmClearHistory = true
                             }) {
                                 Text("清空",
                                     fontSize = tokens.captionSize)
                             }
                             TextButton(onClick = {
                                 historyDeleteMode = false
+                                historySelected = emptySet()
                             }) {
                                 Text("完成",
                                     fontSize = tokens.captionSize)
@@ -712,7 +778,9 @@ private fun SearchHistoryContent(
                             color = tokens.primary,
                             modifier = Modifier
                                 .combinedClickable(
-                                    onClick = {},
+                                    onClick = {
+                                        confirmClearHistory = true
+                                    },
                                     onLongClick = {
                                         historyDeleteMode = true
                                     },
@@ -736,41 +804,71 @@ private fun SearchHistoryContent(
                         Arrangement.spacedBy(tokens.chipSpacing),
                 ) {
                     history.forEach { word ->
-                        if (historyDeleteMode) {
-                            androidx.compose.material3.InputChip(
-                                selected = false,
-                                onClick = {},
-                                label = {
-                                    Text(word,
-                                        fontSize = tokens.captionSize,
-                                        maxLines = 1,
-                                        softWrap = false)
-                                },
-                                trailingIcon = {
-                                    Text("×",
-                                        fontSize = tokens.captionSize,
-                                        color = tokens.onSurfaceMuted,
-                                        modifier = Modifier
-                                            .clickable {
-                                                onDeleteHistory(word)
-                                            }
-                                            .padding(4.dp))
-                                },
-                            )
-                        } else {
-                            FilterChip(
-                                selected = false,
-                                onClick = {
-                                    onKeywordChange(word)
-                                    onSearch()
-                                },
-                                label = {
-                                    Text(word,
-                                        fontSize = tokens.captionSize,
-                                        maxLines = 1,
-                                        softWrap = false)
-                                },
-                            )
+                        val selected = word in historySelected
+                        Row(
+                            verticalAlignment =
+                                Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (historyDeleteMode &&
+                                        selected)
+                                        tokens.primary.copy(
+                                            alpha = 0.18f)
+                                    else tokens.songCardBackground)
+                                .border(
+                                    1.dp,
+                                    if (historyDeleteMode &&
+                                        selected) tokens.primary
+                                    else tokens.outline.copy(
+                                        alpha = 0.5f),
+                                    RoundedCornerShape(999.dp))
+                                .combinedClickable(
+                                    onClick = {
+                                        if (historyDeleteMode) {
+                                            historySelected =
+                                                if (selected)
+                                                    historySelected -
+                                                        word
+                                                else historySelected +
+                                                    word
+                                        } else {
+                                            onKeywordChange(word)
+                                            onSearch()
+                                        }
+                                    },
+                                    onLongClick = {
+                                        historyDeleteMode = true
+                                        historySelected =
+                                            historySelected + word
+                                    },
+                                )
+                                .padding(
+                                    horizontal = 12.dp,
+                                    vertical = 8.dp),
+                        ) {
+                            if (historyDeleteMode) {
+                                Text(
+                                    if (selected) "☑ " else "☐ ",
+                                    fontSize = tokens.captionSize,
+                                    color = tokens.primary,
+                                )
+                            }
+                            Text(word,
+                                fontSize = tokens.captionSize,
+                                maxLines = 1, softWrap = false)
+                            if (historyDeleteMode) {
+                                Text(" ×",
+                                    fontSize = tokens.captionSize,
+                                    color = tokens.onSurfaceMuted,
+                                    modifier = Modifier
+                                        .clickable {
+                                            historySelected =
+                                                historySelected - word
+                                            onDeleteHistory(word)
+                                        }
+                                        .padding(4.dp))
+                            }
                         }
                     }
                 }
@@ -1152,6 +1250,9 @@ fun DiscoverScreen(
     onSearchPreservingTab: () -> Unit = onSearch,
     /** fix257小修 搜索历史单删/清空。 */
     onDeleteSearchHistory: (String) -> Unit = {},
+    onDeleteSearchHistories: (Set<String>) -> Unit = { words ->
+        words.forEach(onDeleteSearchHistory)
+    },
     onClearSearchHistory: () -> Unit = {},
     /** 返回发现态（清搜索，恢复继续听/榜单/最近播放）。 */
     onClearSearch: () -> Unit = {},
@@ -1257,10 +1358,16 @@ fun DiscoverScreen(
         searchOpen = true
     }
     val onSearchKeywordChange: (String) -> Unit = { kw ->
-        onKeywordChange(kw)
-        if (searchMode != SearchPageMode.RESULTS) {
-            searchMode = if (kw.isBlank())
-                SearchPageMode.HISTORY else SearchPageMode.SUGGEST
+        if (kw.isBlank()) {
+            // fix260 清搜索词（×/删空）回空词态（历史+
+            // 快速搜索）并停搜索，不停留结果页空标题
+            searchMode = SearchPageMode.HISTORY
+            onClearSearch()
+        } else {
+            onKeywordChange(kw)
+            if (searchMode != SearchPageMode.RESULTS) {
+                searchMode = SearchPageMode.SUGGEST
+            }
         }
     }
     val submitSearch: () -> Unit = {
@@ -1292,16 +1399,21 @@ fun DiscoverScreen(
         // fix257 下拉换一批：榜单可见卡随批次轮换
         val chartWindow = if (state.selectedOnlinePlugin != null) 6
             else state.chartFavoriteCount.coerceAtLeast(1)
-        val rotatedCharts = if (chartsExpanded) state.chartCards
+        // fix260 保留原索引：换批后点卡按池内原序映射，
+        // 旧可见序索引会点开错榜单
+        val rotatedCharts = if (chartsExpanded)
+            state.chartCards.withIndex().toList()
             else windowBatch(
                 state.chartCards, state.discoverBatch,
-                window = chartWindow).map { it.value }
-        val visibleChartCards = when {
+                window = chartWindow)
+        val visibleChartIndexed = when {
             state.selectedOnlinePlugin != null ->
                 rotatedCharts.take(6)
             chartsExpanded -> rotatedCharts
             else -> rotatedCharts.take(state.chartFavoriteCount)
         }
+        val visibleChartCards =
+            visibleChartIndexed.map { it.value }
         // fix232 卡片占位按已显示常用数补到默认 4 卡
         // （勾选更多时到达即显，占位不超默认数防跳版）；
         // 展开/单平台不占位
@@ -1377,9 +1489,34 @@ fun DiscoverScreen(
                 }
             }
         }
+        // fix260 问候/服务器状态/标题行固定不滚
+        PageHeader(
+            nasState = state.nasState,
+            onNasStatusClick = onNasStatusClick,
+            title = "发现音乐",
+            trailing = {
+                // 听歌识曲快捷入口：标题行最右侧小尺寸波形+收音话筒图标（fix69图2效果，无大胶囊框）
+                Card(
+                    onClick = onOpenRecognition,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color.Transparent,
+                        contentColor = tokens.primary,
+                    ),
+                ) {
+                    // 一体图标（fix69 图2效果）：歌声波形渐收汇入收音
+                    // 麦克风，自左向右律动；无文字、无分隔符，
+                    // 「听歌识曲」只作点入页面标题
+                    Box(modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = tokens.itemSpacing - tokens.chipSpacing / 2 + 2.dp)) {
+                        RecognitionEntryIcon(color = tokens.primary)
+                    }
+                }
+            },
+        )
         Box(modifier = Modifier.fillMaxSize()) {
-        if (state.discoverRefreshing || pullDistance > 0f ||
-            state.discoverRefreshMessage != null) {
+        // fix260 换批结果提示改胶囊上方（AppNav），顶部只留
+        // 下拉/刷新中指示
+        if (state.discoverRefreshing || pullDistance > 0f) {
             Row(
                 modifier = Modifier.align(Alignment.TopCenter)
                     .zIndex(1f)
@@ -1399,8 +1536,7 @@ fun DiscoverScreen(
                     if (state.discoverRefreshing) "正在更新歌单/MV/榜单…"
                     else if (pullDistance >= pullThresholdPx)
                         "松手换一批"
-                    else if (pullDistance > 0f) "下拉换一批"
-                    else state.discoverRefreshMessage.orEmpty(),
+                    else "下拉换一批",
                     fontSize = tokens.captionSize,
                     color = tokens.onSurfaceMuted,
                 )
@@ -1420,34 +1556,11 @@ fun DiscoverScreen(
             contentPadding = PaddingValues(bottom = if (miniPlayerVisible) 76.dp else tokens.screenPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
         ) {
-            // fix259 整页滚动：页眉/搜索栏/推荐一行/分类行
-            // 作首项一起滚走，不再固定占高；下拉手势在顶部
-            // 仍可用（nestedScroll），listState 保留滚动位置
-            item(key = "discover-header") {
+            // fix260 页眉固定不滚（见 LazyColumn 外），搜索栏/
+            // 推荐一行/分类行作首项与内容整页滚；下拉手势
+            // 顶部可用（nestedScroll），listState 保留位置
+            item(key = "discover-search") {
                 Column {
-                PageHeader(
-                    nasState = state.nasState,
-                    onNasStatusClick = onNasStatusClick,
-                    title = "发现音乐",
-                    trailing = {
-                        // 听歌识曲快捷入口：标题行最右侧小尺寸波形+收音话筒图标（fix69图2效果，无大胶囊框）
-                        Card(
-                            onClick = onOpenRecognition,
-                            shape = RoundedCornerShape(999.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = Color.Transparent,
-                                contentColor = tokens.primary,
-                            ),
-                        ) {
-                            // 一体图标（fix69 图2效果）：歌声波形渐收汇入收音
-                            // 麦克风，自左向右律动；无文字、无分隔符，
-                            // 「听歌识曲」只作点入页面标题
-                            Box(modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = tokens.itemSpacing - tokens.chipSpacing / 2 + 2.dp)) {
-                                RecognitionEntryIcon(color = tokens.primary)
-                            }
-                        }
-                    },
-                )
                 // fix258 搜索框改入口：点进独立搜索输入页，
                 // 语音搜索保持直达，推荐一行在下方保持现状
                 Card(
@@ -1699,6 +1812,9 @@ fun DiscoverScreen(
                                     color = tokens.onSurfaceMuted,
                                 )
                             } else {
+                                // fix260 换批横滑回首：旧滚动锚点
+                                // 会让新批首卡不在可见区
+                                key(state.discoverBatch) {
                                 LazyRow(
                                     horizontalArrangement = Arrangement
                                         .spacedBy(tokens.itemSpacing),
@@ -1738,6 +1854,7 @@ fun DiscoverScreen(
                                         }
                                     }
                                 }
+                                }
                             }
                         }
                     }
@@ -1769,6 +1886,7 @@ fun DiscoverScreen(
                                     color = tokens.onSurfaceMuted,
                                 )
                             }
+                            key(state.discoverBatch) {
                             LazyRow(
                                 horizontalArrangement = Arrangement
                                     .spacedBy(tokens.itemSpacing),
@@ -1788,6 +1906,7 @@ fun DiscoverScreen(
                                         onClick = { onPlayMvCard(index) },
                                     )
                                 }
+                            }
                             }
                         }
                     }
@@ -1836,19 +1955,20 @@ fun DiscoverScreen(
                     }
                     // 榜单卡片墙：点卡进集合详情页，发现页不展开歌曲
                     itemsIndexed(
-                        visibleChartCards.chunked(2),
-                        key = { _, pair -> pair.first().key },
-                    ) { rowIndex, pair ->
+                        visibleChartIndexed.chunked(2),
+                        key = { _, pair -> pair.first().value.key },
+                    ) { _, pair ->
                         Row(
                             horizontalArrangement =
                                 Arrangement.spacedBy(tokens.itemSpacing),
                         ) {
-                            pair.forEachIndexed { col, card ->
-                                val index = rowIndex * 2 + col
+                            pair.forEach { iv ->
                                 ChartCard(
-                                    card = card,
+                                    card = iv.value,
                                     selected = false,
-                                    onClick = { onOpenChart(index) },
+                                    onClick = {
+                                        onOpenChart(iv.index)
+                                    },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -2044,6 +2164,7 @@ fun DiscoverScreen(
             onKeywordChange = onSearchKeywordChange,
             onSearch = submitSearch,
             onDeleteHistory = onDeleteSearchHistory,
+            onDeleteHistories = onDeleteSearchHistories,
             onClearHistory = onClearSearchHistory,
             onNasStatusClick = onNasStatusClick,
             onScopeChange = onScopeChange,
@@ -2304,8 +2425,9 @@ private fun DiscoverSectionHeader(
     var showInfo by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
-            .padding(top = tokens.itemSpacing),
+        // fix260 去顶部 padding：LazyColumn 已有 itemSpacing，
+        // 叠加使继续听与音源行间距过大
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
             title, fontSize = tokens.sectionTitleSize,
@@ -2761,8 +2883,8 @@ private fun OnlineSectionHeader(
     val tokens = LocalMusicFusionTokens.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
-            .padding(top = tokens.itemSpacing),
+        // fix260 同上：音源行与继续听间距收小
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
             title, fontSize = tokens.sectionTitleSize,

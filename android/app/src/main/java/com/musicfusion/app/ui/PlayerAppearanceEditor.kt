@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.musicfusion.app.player.VisualizerEffect
 import com.musicfusion.app.settings.CoverFx
 import com.musicfusion.app.settings.CoverStyle
@@ -50,6 +51,7 @@ import com.musicfusion.app.settings.PlayerControlSettings
 import com.musicfusion.app.settings.ProgressDynamic
 import com.musicfusion.app.settings.ProgressRowMode
 import com.musicfusion.app.settings.Seek10DisplayStyle
+import com.musicfusion.app.settings.TimeLabelPosition
 import com.musicfusion.app.settings.ProgressStyle
 import com.musicfusion.app.settings.ProgressThumbStyle
 import com.musicfusion.app.settings.SettingIconFx
@@ -345,7 +347,16 @@ fun PlayerAppearanceEditor(
                         CustomizeOptionCard(
                             tokens, style.label,
                             selected = appearance.coverStyle == style,
-                            onClick = { onCoverStyleChange(style) },
+                            onClick = {
+                                onCoverStyleChange(style)
+                                // fix260 纯歌词模式控制可视化：
+                                // 选纯歌词即关可视化并清占位，
+                                // 歌词多显几行，不再单独开关
+                                if (style ==
+                                    CoverStyle.LYRICS_ONLY) {
+                                    pickVisualizerEffect(null)
+                                }
+                            },
                         ) { CoverStylePreview(tokens, style) }
                     }
                 }
@@ -516,28 +527,8 @@ fun PlayerAppearanceEditor(
                         },
                     )
                 }
-                // fix258 歌词全屏显示可视化：默认跟随音频
-                // 可视化开启状态，拨动后显式开关；关则全屏
-                // 那行收起歌词区扩高
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        "歌词全屏显示可视化",
-                        fontSize = tokens.bodySize,
-                        color = tokens.onBackground,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(
-                        checked = appearance
-                            .lyricFullscreenVisualizer
-                            ?: visualizerEnabled,
-                        onCheckedChange = {
-                            onLyricFullscreenVisualizerChange(it)
-                        },
-                    )
-                }
+                // fix260 歌词全屏可视化不再单独开关：由
+                // 纯歌词模式控制（选纯歌词关、清占位）
                 // 进度条样式（形状/动态/滑块三子类保留）
                 CustomizeCategoryHeader(
                     tokens, "进度条样式（形状）",
@@ -613,8 +604,8 @@ fun PlayerAppearanceEditor(
                         ) { ProgressRowModePreview(tokens, mode) }
                     }
                 }
-                // fix258 前进/后退显示方式：默认带圈图标
-                // 缩小版，可选 ±10s 文字示意
+                // fix260 前进/后退显示方式：±10s 文字默认
+                // 排第一，带圈图标第二
                 CustomizeCategoryHeader(
                     tokens, "前进/后退显示方式",
                     controlSettings.seek10DisplayStyle.label,
@@ -632,6 +623,28 @@ fun PlayerAppearanceEditor(
                                         seek10DisplayStyle = style))
                             },
                         ) { Seek10StylePreview(tokens, style) }
+                    }
+                }
+                // fix260 计时数字垂直对齐：与 ±10s 同行
+                // 对齐 / 进度条下方（详情/歌词全屏同口径，
+                // 各自保存）
+                CustomizeCategoryHeader(
+                    tokens, "计时数字位置",
+                    controlSettings.timeLabelPosition.label,
+                )
+                FlowRow(horizontalArrangement =
+                    Arrangement.spacedBy(tokens.chipSpacing)) {
+                    TimeLabelPosition.entries.forEach { pos ->
+                        CustomizeOptionCard(
+                            tokens, pos.label,
+                            selected = controlSettings
+                                .timeLabelPosition == pos,
+                            onClick = {
+                                onPlayerControlSettingsChange(
+                                    controlSettings.copy(
+                                        timeLabelPosition = pos))
+                            },
+                        ) { TimeLabelPositionPreview(tokens, pos) }
                     }
                 }
                 // fix258 进度条时间标签 + 控件点击提示
@@ -702,7 +715,10 @@ fun PlayerAppearanceEditor(
                                 progressRowMode =
                                     ProgressRowMode.SEEK10_TIME_BELOW,
                                 seek10DisplayStyle =
-                                    Seek10DisplayStyle.CIRCLE_ICON,
+                                    Seek10DisplayStyle.TEXT_10S,
+                                timeLabelPosition =
+                                    TimeLabelPosition
+                                        .BELOW_PROGRESS,
                             ),
                         )
                     },
@@ -1421,3 +1437,47 @@ private fun Seek10StylePreview(
     }
 }
 
+
+/** fix260 计时数字位置小预览：同行计时点 / 下方计时点。 */
+@Composable
+private fun TimeLabelPositionPreview(
+    tokens: MusicFusionTokens,
+    pos: TimeLabelPosition,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text("-10s", fontSize = 9.sp, color = tokens.primary)
+            if (pos == TimeLabelPosition.SAME_ROW_AS_SEEK10) {
+                Text("0:12", fontSize = 9.sp,
+                    color = tokens.onSurfaceMuted)
+            }
+            Box(
+                Modifier.width(36.dp).height(3.dp)
+                    .background(tokens.primary,
+                        RoundedCornerShape(2.dp)),
+            )
+            if (pos == TimeLabelPosition.SAME_ROW_AS_SEEK10) {
+                Text("3:45", fontSize = 9.sp,
+                    color = tokens.onSurfaceMuted)
+            }
+            Text("+10s", fontSize = 9.sp, color = tokens.primary)
+        }
+        if (pos == TimeLabelPosition.BELOW_PROGRESS) {
+            Row(
+                modifier = Modifier.width(72.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("0:12", fontSize = 9.sp,
+                    color = tokens.onSurfaceMuted)
+                Text("3:45", fontSize = 9.sp,
+                    color = tokens.onSurfaceMuted)
+            }
+        }
+    }
+}
