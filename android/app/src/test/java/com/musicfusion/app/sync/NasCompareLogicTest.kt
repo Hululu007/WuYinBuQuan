@@ -35,8 +35,8 @@ class NasCompareLogicTest {
                 nasTrackCount = 100, localListCount = 5,
                 downloadRecordCount = 3, nasFileCount = 100))
         assertEquals("不一致", cols[0].consistentText)
-        assertTrue(cols[0].reason.contains("服务器多 1 个歌单"))
-        assertTrue(cols[0].reason.contains("立即同步全部"))
+        assertTrue(cols[0].reason.contains("服务器多 1 个"))
+        assertTrue(cols[0].reason.contains("同步拉取"))
     }
 
     @Test
@@ -47,7 +47,7 @@ class NasCompareLogicTest {
                 nasTrackCount = 100, localListCount = 8,
                 downloadRecordCount = 3, nasFileCount = 100))
         assertEquals("口径不同", cols[2].consistentText)
-        assertTrue(cols[2].reason.contains("只清单不传文件"))
+        assertTrue(cols[2].reason.contains("服务器清单多"))
     }
 
     @Test
@@ -58,9 +58,9 @@ class NasCompareLogicTest {
                 nasTrackCount = 120, localListCount = 3,
                 downloadRecordCount = 3, nasFileCount = 120))
         assertEquals("不一致", cols[2].consistentText)
-        assertTrue(cols[2].reason.contains("未同步"))
+        assertTrue(cols[2].reason.contains("同步上报清单"))
         assertEquals("不一致", cols[3].consistentText)
-        assertTrue(cols[3].reason.contains("不下载歌曲文件"))
+        assertTrue(cols[3].reason.contains("同步拉清单"))
         assertTrue(cols[3].localText.contains("镜像"))
         assertTrue(cols[3].serverText.contains("扫描"))
     }

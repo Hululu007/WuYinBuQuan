@@ -24,7 +24,8 @@ object LocalFileKey {
             URLDecoder.decode(locator, "UTF-8")
         }.getOrDefault(locator)
         // SAF document id：primary:Download/五音不全/x.mp3
-        val docIdx = decoded.indexOf("primary:")
+        // tree Uri 含两段 primary:（tree 根+document），取最后一段
+        val docIdx = decoded.lastIndexOf("primary:")
         if (docIdx >= 0) {
             val rel = decoded.substring(docIdx + "primary:".length)
                 .substringBefore('?')
