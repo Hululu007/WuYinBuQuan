@@ -127,8 +127,6 @@ fun WriteSongScreen(
             contentPadding = PaddingValues(bottom = tokens.screenPadding),
             verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
         ) {
-            item {
-                Card(
             item(key = "write-header") {
                 Column {
                 PageHeader(
@@ -169,6 +167,8 @@ fun WriteSongScreen(
                 }
                 }
             }
+            item {
+                Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = cardShape, colors = cardColors,
                 ) {
