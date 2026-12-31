@@ -96,6 +96,15 @@ fun PlayerAppearanceEditor(
     onSettingIconSyncCoverImageChange: (Boolean) -> Unit = {},
     /** fix258 歌词全屏可视化开关（null=跟随音频可视化）。 */
     onLyricFullscreenVisualizerChange: (Boolean?) -> Unit = {},
+    /**
+     * fix261 歌词全屏模式：顺序 显示开关→设置图标特效→
+     * 歌词样式特效→音频可视化→进度条→计时与±10s→
+     * 背景特效；调用方传歌词独立份设置/回调。
+     * 详情模式保持原顺序不变。
+     */
+    lyricMode: Boolean = false,
+    onShowLyricSleepButtonChange: (Boolean) -> Unit = {},
+    onShowLyricPaceButtonChange: (Boolean) -> Unit = {},
     /** 面板形态标题（详情页传「可视化特效自定义」，设置卡传 null）。 */
     title: String? = null,
     /** 面板形态限高滚动；设置卡内随列表展开不嵌套滚动。 */
@@ -115,41 +124,49 @@ fun PlayerAppearanceEditor(
             ),
         )
     }
-    Column(
-        modifier = Modifier.fillMaxWidth()
-            .then(
-                if (scrollable) Modifier.heightIn(max = 620.dp)
-                    .padding(tokens.cardPadding)
-                else Modifier,
-            ),
-        verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
-    ) {
-        if (title != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    title,
-                    fontSize = tokens.sectionTitleSize,
-                    fontWeight = FontWeight.Bold,
+    val sectionDisplay: @Composable () -> Unit = {
+                // fix261 显示开关（歌词全屏设置首项）
+                CustomizeCategoryHeader(
+                    tokens, "显示开关",
+                    (if (appearance.showLyricSleepButton)
+                        "睡眠开" else "睡眠关") + " · " +
+                        (if (appearance.showLyricPaceButton)
+                            "步调开" else "步调关"),
                 )
-                if (onClose != null) {
-                    TextButton(onClick = onClose) { Text("关闭") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "显示睡眠定时按钮",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurface,
+                    )
+                    Switch(
+                        checked = appearance.showLyricSleepButton,
+                        onCheckedChange =
+                            onShowLyricSleepButtonChange,
+                    )
                 }
-            }
-        }
-        Column(
-            modifier = Modifier.fillMaxWidth()
-                .then(
-                    if (scrollable) Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
-                    else Modifier,
-                ),
-            verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
-        ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "显示歌词步调按钮",
+                        fontSize = tokens.bodySize,
+                        color = tokens.onSurface,
+                    )
+                    Switch(
+                        checked = appearance.showLyricPaceButton,
+                        onCheckedChange =
+                            onShowLyricPaceButtonChange,
+                    )
+                }
+    }
+    val sectionIconFx: @Composable () -> Unit = {
                 // fix258 设置图标特效排最前（对应详情页
                 // 右上角图标位置）：开关关=固定不动，
                 // 开启才选旋转/呼吸光晕/脉冲缩放/摇摆
@@ -264,9 +281,13 @@ fun PlayerAppearanceEditor(
                             onSettingIconSyncCoverImageChange,
                     )
                 }
+    }
+    val sectionBackground: @Composable () -> Unit = {
                 // 背景（全页背景，页面最上层）
                 CustomizeCategoryHeader(
-                    tokens, "背景", if (dynamicOn) "动态背景开" else "动态背景关",
+                    tokens,
+                    if (lyricMode) "背景特效" else "背景",
+                    if (dynamicOn) "动态背景开" else "动态背景关",
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -292,6 +313,7 @@ fun PlayerAppearanceEditor(
                         enabled = dynamicAvailable,
                     )
                 }
+                if (!lyricMode) {
                 // fix250 封面跟随两开关（背景分类内，与设置
                 // 主题卡同状态源）：全局管其他页面，局部只管
                 // 本播放页，独立控制互不影响
@@ -315,17 +337,21 @@ fun PlayerAppearanceEditor(
                         onCheckedChange = onCoverFollowGlobalChange,
                     )
                 }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("播放页跟随封面",
+                        Text(if (lyricMode) "歌词全屏跟随封面" else "播放页跟随封面",
                             fontSize = tokens.bodySize,
                             color = tokens.onSurface)
                         Text(
-                            "本页背景、歌词与特效随封面配色，" +
+                            if (lyricMode)
+                                "歌词全屏背景、歌词与特效随封面配色，" +
+                                    "与播放详情独立"
+                            else "本页背景、歌词与特效随封面配色，" +
                                 "自动高对比",
                             fontSize = tokens.captionSize,
                             color = tokens.onSurfaceMuted,
@@ -336,6 +362,12 @@ fun PlayerAppearanceEditor(
                         onCheckedChange = onCoverFollowPlayerChange,
                     )
                 }
+    }
+    val sectionCoverLyric: @Composable () -> Unit = {
+                // fix261 歌词样式特效：封面样式/特效+歌词展现
+                if (lyricMode) CustomizeCategoryHeader(
+                    tokens, "歌词样式特效", appearance.lyricEffect.label,
+                )
                 // fix246 面板按页面自上而下：背景/封面样式/
                 // 封面特效/歌词展现特效/音频可视化/进度条
                 CustomizeCategoryHeader(
@@ -387,6 +419,8 @@ fun PlayerAppearanceEditor(
                         ) { LyricEffectPreview(tokens, effect) }
                     }
                 }
+    }
+    val sectionVisualizer: @Composable () -> Unit = {
                 // 音频可视化（播放控制条正上方）
                 CustomizeCategoryHeader(
                     tokens, "音频可视化",
@@ -527,6 +561,8 @@ fun PlayerAppearanceEditor(
                         },
                     )
                 }
+    }
+    val sectionProgress: @Composable () -> Unit = {
                 // fix260 歌词全屏可视化不再单独开关：由
                 // 纯歌词模式控制（选纯歌词关、清占位）
                 // 进度条样式（形状/动态/滑块三子类保留）
@@ -582,6 +618,13 @@ fun PlayerAppearanceEditor(
                         ) { ProgressThumbPreview(tokens, thumb) }
                     }
                 }
+    }
+    val sectionTiming: @Composable () -> Unit = {
+                // fix261 计时与±10s（进度行模式/显示方式/计时位置）
+                if (lyricMode) CustomizeCategoryHeader(
+                    tokens, "计时与±10s",
+                    controlSettings.timeLabelPosition.label,
+                )
                 // fix258 进度行显示模式（设置/详情同状态，
                 // 主题快照包含）：①±10s+计时在下（默认）
                 // ②计时在左右经典式
@@ -686,6 +729,59 @@ fun PlayerAppearanceEditor(
                         },
                     )
                 }
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .then(
+                if (scrollable) Modifier.heightIn(max = 620.dp)
+                    .padding(tokens.cardPadding)
+                else Modifier,
+            ),
+        verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing),
+    ) {
+        if (title != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    title,
+                    fontSize = tokens.sectionTitleSize,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (onClose != null) {
+                    TextButton(onClick = onClose) { Text("关闭") }
+                }
+            }
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .then(
+                    if (scrollable) Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                    else Modifier,
+                ),
+            verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
+        ) {
+                // fix261 详情原顺序；歌词全屏定版顺序
+                if (lyricMode) {
+                    sectionDisplay()
+                    sectionIconFx()
+                    sectionCoverLyric()
+                    sectionVisualizer()
+                    sectionProgress()
+                    sectionTiming()
+                    sectionBackground()
+                } else {
+                    sectionIconFx()
+                    sectionBackground()
+                    sectionCoverLyric()
+                    sectionVisualizer()
+                    sectionProgress()
+                    sectionTiming()
+                }
             }
         if (onClose != null) {
             Row(
@@ -697,6 +793,10 @@ fun PlayerAppearanceEditor(
                         // 恢复本面板全部默认：动态背景关/方形+无特效/
                         // 逐字扫光/可视化开频谱柱/简洁细线/静止/圆点
                         if (dynamicOn) onDynamicBackgroundChange(false)
+                        if (lyricMode) {
+                            onShowLyricSleepButtonChange(true)
+                            onShowLyricPaceButtonChange(true)
+                        }
                         onSettingIconFxEnabledChange(true)
                         onSettingIconFxChange(SettingIconFx.ROTATE)
                         onSettingIconSyncCoverImageChange(false)
@@ -1468,9 +1568,15 @@ private fun TimeLabelPositionPreview(
             }
             Text("+10s", fontSize = 9.sp, color = tokens.primary)
         }
-        if (pos == TimeLabelPosition.BELOW_PROGRESS) {
+        if (pos == TimeLabelPosition.BELOW_PROGRESS ||
+            pos == TimeLabelPosition.BELOW_ALIGNED_SEEK10) {
             Row(
-                modifier = Modifier.width(72.dp),
+                // fix261 第三档预览计时贴两端（±10s 正下方），
+                // 第二档内缩与进度起止对齐
+                modifier = Modifier.width(
+                    if (pos ==
+                        TimeLabelPosition.BELOW_ALIGNED_SEEK10)
+                        72.dp else 44.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("0:12", fontSize = 9.sp,

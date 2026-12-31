@@ -424,6 +424,18 @@ private fun AppNavContent(
         container.lyricControlSettingsStore.state.collectAsState()
     val appearance by
         container.playerAppearanceSettingsStore.state.collectAsState()
+    // fix261 歌词全屏独立外观/可视化
+    val lyricAppearance by container
+        .lyricAppearanceSettingsStore.state.collectAsState()
+    val lyricVisualizerSettings by container
+        .lyricVisualizerSettingsStore.state.collectAsState()
+    // fix261小修 歌词动态背景开关同步进 VM 独立启停
+    // 状态机：面板/设置改开关与落盘值加载都经此一处，
+    // 在歌词面立即启停、不在歌词面只记偏好进面生效
+    LaunchedEffect(lyricAppearance.lyricDynamicBackground) {
+        container.playerViewModel.setLyricDynamicBackground(
+            lyricAppearance.lyricDynamicBackground)
+    }
     // fix258 主题成套应用：成套范围整套快照生效，
     // 只换颜色仅风格/模式/跟随/强调色；撤销强制整套。
     // 旧绑定已迁移进预设搭配（MineScreen 侧合并），
@@ -2164,12 +2176,49 @@ private fun AppNavContent(
             onLyricControlSettingsChange =
                 container.lyricControlSettingsStore::set,
             onShowLyricSleepButtonChange = container
-                .playerAppearanceSettingsStore
+                .lyricAppearanceSettingsStore
                 ::setShowLyricSleepButton,
             onShowLyricPaceButtonChange = container
-                .playerAppearanceSettingsStore
+                .lyricAppearanceSettingsStore
                 ::setShowLyricPaceButton,
             appearance = appearance,
+            lyricAppearance = lyricAppearance,
+            lyricVisualizerSettings = lyricVisualizerSettings,
+            lyricCoverPalette = coverPalette,
+            onLyricCoverStyleChange = container
+                .lyricAppearanceSettingsStore::setCoverStyle,
+            onLyricCoverFxChange = container
+                .lyricAppearanceSettingsStore::setCoverFx,
+            onLyricEffectChangeLyric = container
+                .lyricAppearanceSettingsStore::setLyricEffect,
+            onLyricSettingIconFxEnabledChange = container
+                .lyricAppearanceSettingsStore
+                ::setSettingIconFxEnabled,
+            onLyricSettingIconFxChange = container
+                .lyricAppearanceSettingsStore::setSettingIconFx,
+            onLyricSettingIconSyncCoverImageChange = container
+                .lyricAppearanceSettingsStore
+                ::setSettingIconSyncCoverImage,
+            onLyricVisualizerSettingsChange = { next ->
+                container.lyricVisualizerSettingsStore
+                    .setParams(next.params)
+                container.lyricVisualizerSettingsStore
+                    .setHeightDp(next.heightDp)
+                container.lyricVisualizerSettingsStore
+                    .setEnabled(next.enabled)
+            },
+            onLyricDynamicBackgroundChange = container
+                .lyricAppearanceSettingsStore
+                ::setLyricDynamicBackground,
+            // fix261小修 歌词面进出通知 VM：双开关各管一面
+            onLyricSurfaceChange = container.playerViewModel
+                ::setLyricSurfaceActive,
+            onLyricCoverFollowChange = container
+                .lyricAppearanceSettingsStore
+                ::setLyricCoverFollow,
+            onLyricFullscreenVisualizerChangeLyric = container
+                .lyricAppearanceSettingsStore
+                ::setLyricFullscreenVisualizer,
             playerStyle = themeSettings.playerStyle,
             // fix250 局部开关关则播放页回令牌底、特效不用取色，
             // 全局页面不受影响；两开关状态传面板与设置同步
@@ -2931,6 +2980,8 @@ private fun AppNavContent(
                     onOpenRecognition = { recognitionOpen = true },
                     mvPreviewEnabled =
                         discoverSourceSettings.mvPreviewEnabled,
+                    bannerAnchor =
+                        discoverSourceSettings.bannerAnchor,
                     // 行内 MV 快捷：乐观切到该曲（current 同步更新）
                     // 后进 MV 候选/剧院，与播放页 MV 入口同链路
                     onPlayMv = { _, index ->
@@ -4208,6 +4259,9 @@ private fun AppNavContent(
                             lyricControlSettings =
                                 lyricControlSettings,
                             appearance = appearance,
+                            lyricAppearance = lyricAppearance,
+                            lyricVisualizerSettings =
+                                lyricVisualizerSettings,
                             playerStyle = themeSettings.playerStyle,
                             dataSaver = playbackSettings.dataSaver,
                             manualBitrateKbps = playbackSettings.manualBitrateKbps,
@@ -4827,6 +4881,42 @@ private fun AppNavContent(
                             container.playerControlSettingsStore::set,
                         onLyricControlSettingsChange =
                             container.lyricControlSettingsStore::set,
+                        onLyricAppearanceChange = { next ->
+                            container.lyricAppearanceSettingsStore
+                                .setCoverStyle(next.coverStyle)
+                            container.lyricAppearanceSettingsStore
+                                .setCoverFx(next.coverFx)
+                            container.lyricAppearanceSettingsStore
+                                .setLyricEffect(next.lyricEffect)
+                            container.lyricAppearanceSettingsStore
+                                .setSettingIconFxEnabled(
+                                    next.settingIconFxEnabled)
+                            container.lyricAppearanceSettingsStore
+                                .setSettingIconFx(next.settingIconFx)
+                            container.lyricAppearanceSettingsStore
+                                .setSettingIconSyncCoverImage(
+                                    next.settingIconSyncCoverImage)
+                            container.lyricAppearanceSettingsStore
+                                .setShowLyricSleepButton(
+                                    next.showLyricSleepButton)
+                            container.lyricAppearanceSettingsStore
+                                .setShowLyricPaceButton(
+                                    next.showLyricPaceButton)
+                            container.lyricAppearanceSettingsStore
+                                .setLyricDynamicBackground(
+                                    next.lyricDynamicBackground)
+                            container.lyricAppearanceSettingsStore
+                                .setLyricCoverFollow(
+                                    next.lyricCoverFollow)
+                        },
+                        onLyricVisualizerSettingsChange = { next ->
+                            container.lyricVisualizerSettingsStore
+                                .setParams(next.params)
+                            container.lyricVisualizerSettingsStore
+                                .setHeightDp(next.heightDp)
+                            container.lyricVisualizerSettingsStore
+                                .setEnabled(next.enabled)
+                        },
                         onVisualizerSettingsChange = { next ->
                             container.visualizerSettingsStore
                                 .setParams(next.params)

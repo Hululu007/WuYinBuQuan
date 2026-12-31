@@ -26,7 +26,13 @@ data class VisualizerSettings(
 class VisualizerSettingsStore(
     private val dao: AppSettingDao,
     private val scope: CoroutineScope,
+    /**
+     * fix261 键前缀：播放详情 "visualizer."（旧键不变），
+     * 歌词全屏 "lyric.visualizer." 独立一份不关联同步。
+     */
+    private val keyPrefix: String = "visualizer.",
 ) {
+    private fun key(name: String) = keyPrefix + name
     private val _state = MutableStateFlow(VisualizerSettings())
     val state: StateFlow<VisualizerSettings> = _state.asStateFlow()
 
@@ -39,20 +45,20 @@ class VisualizerSettingsStore(
     suspend fun load() {
         val defaults = VisualizerSettings()
         val loaded = VisualizerSettings(
-            enabled = dao.get(KEY_ENABLED) != "false",
+            enabled = dao.get(key("enabled")) != "false",
             params = clampVisualizerParams(
                 VisualizerParams(
-                    effect = VisualizerEffect.fromWire(dao.get(KEY_EFFECT)),
-                    bandCount = dao.get(KEY_BANDS)?.toIntOrNull()
+                    effect = VisualizerEffect.fromWire(dao.get(key("effect"))),
+                    bandCount = dao.get(key("band_count"))?.toIntOrNull()
                         ?: defaults.params.bandCount,
-                    gain = dao.get(KEY_GAIN)?.toDoubleOrNull()
+                    gain = dao.get(key("gain"))?.toDoubleOrNull()
                         ?: defaults.params.gain,
-                    barGapRatio = dao.get(KEY_GAP)?.toDoubleOrNull()
+                    barGapRatio = dao.get(key("bar_gap_ratio"))?.toDoubleOrNull()
                         ?: defaults.params.barGapRatio,
-                    showPeaks = dao.get(KEY_PEAKS) != "false",
+                    showPeaks = dao.get(key("show_peaks")) != "false",
                 ),
             ),
-            heightDp = (dao.get(KEY_HEIGHT)?.toIntOrNull() ?: defaults.heightDp)
+            heightDp = (dao.get(key("height_dp"))?.toIntOrNull() ?: defaults.heightDp)
                 .coerceIn(40, 160),
         )
         if (!userChanged) _state.value = loaded
@@ -61,25 +67,25 @@ class VisualizerSettingsStore(
     fun setEnabled(enabled: Boolean) {
         userChanged = true
         _state.update { it.copy(enabled = enabled) }
-        persist(KEY_ENABLED, enabled.toString())
+        persist(key("enabled"), enabled.toString())
     }
 
     fun setParams(params: VisualizerParams) {
         userChanged = true
         val clamped = clampVisualizerParams(params)
         _state.update { it.copy(params = clamped) }
-        persist(KEY_EFFECT, clamped.effect.wire)
-        persist(KEY_BANDS, clamped.bandCount.toString())
-        persist(KEY_GAIN, clamped.gain.toString())
-        persist(KEY_GAP, clamped.barGapRatio.toString())
-        persist(KEY_PEAKS, clamped.showPeaks.toString())
+        persist(key("effect"), clamped.effect.wire)
+        persist(key("band_count"), clamped.bandCount.toString())
+        persist(key("gain"), clamped.gain.toString())
+        persist(key("bar_gap_ratio"), clamped.barGapRatio.toString())
+        persist(key("show_peaks"), clamped.showPeaks.toString())
     }
 
     fun setHeightDp(heightDp: Int) {
         userChanged = true
         val clamped = heightDp.coerceIn(40, 160)
         _state.update { it.copy(heightDp = clamped) }
-        persist(KEY_HEIGHT, clamped.toString())
+        persist(key("height_dp"), clamped.toString())
     }
 
     private fun persist(key: String, value: String) {

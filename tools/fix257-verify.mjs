@@ -4,8 +4,8 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.80"') && b.includes('?: 580000'), 'version 0.5.80');
-ok(s.includes('"0.5.80"') && s.includes('"fix260"'), 'server fix257');
+ok(b.includes('?: "0.5.81"') && b.includes('?: 581000'), 'version 0.5.81');
+ok(s.includes('"0.5.81"') && s.includes('"fix261"'), 'server fix261');
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 45/175');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 35/107');
@@ -34,7 +34,8 @@ const ds = r('android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt
 ok(ds.includes('fun <T> windowBatch('), 'batch rotate logic');
 ok(ds.includes('"下拉换一批"') && ds.includes('"松手换一批"'), 'pull batch text');
 const dvm = r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt');
-ok(dvm.includes('discoverBatch = it.discoverBatch + 1'), 'batch increment on pull');
+// fix261 批次由 findNextBatch 定（跳过重复卡批次）
+ok(dvm.includes('discoverBatch = next.first'), 'batch advance on pull');
 ok(ds.includes('SearchTypeRow(state.searchTab'), 'five tabs visible one page');
 ok(ds.includes('SearchSuggestLogic') && ds.includes('"新歌", "热门"'), 'history fuzzy + hot words');
 const th = r('android/app/src/main/java/com/musicfusion/app/ui/MvTheatreScreen.kt');

@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 const ui = f => r('android/app/src/main/java/com/musicfusion/app/ui/' + f);
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.80"') && b.includes('?: 580000'), 'version 0.5.80');
-ok(s.includes('"0.5.80"') && s.includes('"fix260"'), 'server fix260');
+ok(b.includes('?: "0.5.81"') && b.includes('?: 581000'), 'version 0.5.81');
+ok(s.includes('"0.5.81"') && s.includes('"fix261"'), 'server fix261');
 const mp = ui('MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 46/175 unchanged');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 36/107 unchanged');
@@ -31,16 +31,21 @@ ok(logicTest.includes('扫描实际文件') && !logicTest.includes('"口径不�
 
 // 2 下拉换一批可见卡必换 + 胶囊上方报张数
 const ds = ui('DiscoverScreen.kt');
-ok(ds.includes('fun changedCount(') && ds.includes('visibleIdentities'),
+// fix261小修 B1 计数改按可见前两张身份（frontIdentities），
+// 窗口6集合计数池3-6恒0已废
+ok(ds.includes('fun changedCount(') && ds.includes('frontIdentities'),
   'changed count logic');
 ok((ds.match(/key\(state\.discoverBatch\)/g) || []).length >= 2,
   'playlist/mv rows reset to first on batch');
 ok(ds.includes('visibleChartIndexed') && ds.includes('onOpenChart(iv.index)'),
   'chart click original index');
 const vm = r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt');
-ok(vm.includes('已换一批：换了 $changed 张'), 'report changed count');
-ok(vm.includes('"已是全部 · 歌单'), 'exhausted explicit');
-ok(vm.includes('refreshBeforeIdentities'), 'reload compare before/after');
+// fix261 逐段报换了几张（fix261小修 文案纯逻辑移 DiscoverBatchLogic）
+ok(ds.includes('换了" + changed[i] + "张'), 'report changed count per section');
+// fix261小修 已是全部只对全池≤步进（refreshMessage 纯逻辑）
+ok(ds.includes('"已是全部 · 歌单') &&
+   ds.includes('pools.all { it <= STEP }'), 'exhausted explicit');
+ok(vm.includes('refreshBeforeFirsts'), 'reload compare before/after');
 ok(nav.includes('discoverRefreshMessage'), 'refresh message above capsule');
 const batchTest = r('android/app/src/test/java/com/musicfusion/app/ui/DiscoverBatchTest.kt');
 ok(batchTest.includes('changedCountCountsOnlyNewVisibleCards'), 'batch test');
@@ -88,12 +93,13 @@ const player = ui('PlayerScreen.kt');
 ok(player.includes('SAME_ROW_AS_SEEK10'), 'player controls same-row time');
 
 // 6 歌词全屏
-ok(player.includes('Alignment.CenterStart') &&
-  player.includes('Alignment.CenterEnd'), 'sleep left / pace right same line');
+// fix261 睡眠/步调两端停靠成栏不遮歌词
+ok(player.includes('贴两端停靠成栏') &&
+  player.includes('!lyricPaceOpen'), 'sleep/pace docked rails');
 ok(player.includes('lyricPaceOpen') && player.includes('ic_lyric_adjust'),
   'pace tap opens panel');
-ok(player.includes('显示睡眠定时按钮') && player.includes('显示歌词步调按钮'),
-  'lyric settings only two switches');
+ok(editor.includes('显示睡眠定时按钮') && editor.includes('显示歌词步调按钮'),
+  'lyric display switches present'); // fix261 设置补全整套
 ok(!player.includes('title = "播放页外观",\n                scrollable = false'),
   'lyric settings no appearance editor');
 ok(store.includes('keyPrefix') && nav.includes('lyricControlSettings'),

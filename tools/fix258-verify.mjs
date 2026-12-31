@@ -4,8 +4,8 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.80"') && b.includes('?: 580000'), 'version 0.5.80');
-ok(s.includes('"0.5.80"') && s.includes('"fix260"'), 'server fix258');
+ok(b.includes('?: "0.5.81"') && b.includes('?: 581000'), 'version 0.5.81');
+ok(s.includes('"0.5.81"') && s.includes('"fix261"'), 'server fix261');
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 46/175');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 36/107');
@@ -18,7 +18,8 @@ ok(ds.includes('"历史记录"') && ds.includes('"快速搜索"'), 'history + qu
 ok(ds.includes('includeHot = false'), 'suggest excludes hot categories');
 ok(ds.includes('quickPicks('), 'quick picks logic wired');
 // 2 发现一行去重复前缀
-ok(ds.includes('fun discoverRowWords(') && ds.includes('DiscoverRecommendRow('), 'discover row dedup prefix');
+// fix261 关键词行合并进专题banner，旧行去掉
+ok(ds.includes('DiscoverBannerLogic') && !ds.includes('DiscoverRecommendRow('), 'keyword row merged into banner');
 ok(!ds.includes('SearchSuggestRow('), 'old suggest row removed');
 // 3 页签去计数
 ok(!ds.includes('"${entry.label} $count"'), 'tab label no count');
@@ -195,7 +196,8 @@ ok(player.includes('fun seekByMs(') &&
   player.includes('seekByMs(') &&
   player.includes('-10_000L') && player.includes('10_000L'),
   'seekByMs clamped wired both ways');
-ok(player.includes('.padding(horizontal = 44.dp)'),
+// fix261 第三档计时贴两端，第二档内缩44
+ok(player.includes('0.dp else 44.dp'),
   'time labels below progress aligned to ends');
 ok(player.includes('Modifier.fillMaxWidth().height(40.dp)'),
   'progress row compacted to 40dp');
@@ -222,11 +224,10 @@ ok(nav.includes('progressRowMode = bundle.progressRowMode') &&
 ok(player.includes('PlayerSettingIconButton(') &&
   player.includes('SleepTimerButton('),
   'fullscreen top bar sleep + fx setting icon');
-// fix260 设置页只留两开关，步调图标右端点开面板
+// fix261 歌词全屏设置补全整套，显示开关在编辑器首项
 ok(player.includes('"歌词全屏设置"') &&
-  player.includes('"显示睡眠定时按钮"') &&
-  player.includes('"显示歌词步调按钮"'),
-  'fullscreen settings only two switches');
+  player.includes('lyricMode = true'),
+  'fullscreen settings full editor');
 ok(player.includes('ic_lyric_adjust'),
   'lyric pace icon right center');
 // 最终小修2 模式②经典式歌词全屏恢复一行 ±10（不带

@@ -12,6 +12,7 @@ import com.musicfusion.app.player.MvAudioMode
 import com.musicfusion.app.player.MvEvent
 import com.musicfusion.app.player.MvLyricCalibration
 import com.musicfusion.app.player.MvMode
+import com.musicfusion.app.player.DynamicBackgroundLogic
 import com.musicfusion.app.player.ModeReturnLogic
 import com.musicfusion.app.player.MvPlayer
 import com.musicfusion.app.player.decideAudioTakeover
@@ -810,6 +811,18 @@ class PlayerViewModel(
     /** fix94 动态背景开关（听歌详情）：开着时 MV 切回听歌视频作背景。 */
     private val _dynamicBackground = MutableStateFlow(false)
     val dynamicBackground: StateFlow<Boolean> = _dynamicBackground
+
+    /**
+     * fix261小修 歌词全屏动态背景独立开关（I1）：与详情
+     * 开关各管一面，当前面决定状态机启停，互不依赖。
+     * 初值随歌词外观存储默认开，AppNav 同步落盘值进来。
+     */
+    private val _lyricDynamicBackground = MutableStateFlow(true)
+    val lyricDynamicBackground: StateFlow<Boolean> =
+        _lyricDynamicBackground
+
+    /** fix261小修 当前是否在歌词全屏面（PlayerScreen 通知）。 */
+    private var lyricSurfaceActive = false
 
     private val mvCandidateIndex =
         mutableMapOf<String, Pair<LoadedPlugin, MvCandidate>>()
@@ -1715,12 +1728,19 @@ class PlayerViewModel(
     fun onMusicModeSelected() {
         val mode = _state.value.mvState.mode
         when {
-            mode == MvMode.AUDIO || mode == MvMode.MV_BACKGROUND -> Unit
+            mode == MvMode.AUDIO -> Unit
+            // fix261小修 背景态切听歌：当前面开关开着保持
+            // 背景，关着停背景保留待命，不后台续播
+            mode == MvMode.MV_BACKGROUND ->
+                if (!desiredDynamicBackground())
+                    stopDynamicBackground()
             // fix189 MV直播无当前曲：动态背景会拿上一首歌配 MV 画面，
             // exitMv 会恢复上一首，均不对称；改搜同歌同进度接播
             // fix254 接播后 MV 保留待命，再切 MV 回详情续播
             mvDirect -> switchMvDirectToMusic()
-            _dynamicBackground.value && current != null ->
+            // fix261小修 按当前面开关判定：歌词面只看歌词
+            // 开关，详情关歌词开也能进背景
+            desiredDynamicBackground() && current != null ->
                 toggleMvBackground()
             // fix254 切听歌保留 MV 详情待命（旧 exitMv 销毁，
             // 再切 MV 只能重新搜索候选），歌曲续播
@@ -1757,13 +1777,17 @@ class PlayerViewModel(
         }
     }
 
-    /** fix254 暂停 MV 并保留详情/队列/位置待命。 */
+    /**
+     * fix254 暂停 MV 并保留详情/队列/位置待命。
+     * fix261小修 背景态也可保留：歌词/详情面开关关或
+     * 换面时停背景走保留待命（暂停不续播），回开着的
+     * 面直接恢复背景，不重新搜候选、不弹选择层。
+     */
     private fun retainMv() {
         // fix254 小修 先取消在途取链，保留态不被旧结果唤醒
         cancelMvResolveJobs()
         val mvState = _state.value.mvState
-        if (mvState.mode == MvMode.AUDIO ||
-            mvState.mode == MvMode.MV_BACKGROUND) return
+        if (mvState.mode == MvMode.AUDIO) return
         retainedMvState = mvState
         retainedMvDirect = mvDirect
         retainedMvTitle = _mvDetail.value.title
@@ -1808,9 +1832,16 @@ class PlayerViewModel(
         }
     }
 
-    /** fix254 再切 MV：同歌名直接恢复保留详情继续播，
-     * 不重新搜索候选；不一致清保留走正常搜索。 */
-    private fun restoreRetainedMv(): Boolean {
+    /**
+     * fix254 再切 MV：同歌名直接恢复保留详情继续播，
+     * 不重新搜索候选；不一致清保留走正常搜索。
+     * fix261小修 targetBackground=true 时保留的背景态
+     * 原样恢复为背景（静音视频+歌曲出声）；点 MV 标签
+     * 等回详情路径把保留背景态落回 MV详情。
+     */
+    private fun restoreRetainedMv(
+        targetBackground: Boolean = false,
+    ): Boolean {
         val retained = retainedMvState ?: return false
         if (_state.value.mvState.mode != MvMode.AUDIO) return false
         if (!ModeReturnLogic.canRestoreRetainedMv(
@@ -1822,23 +1853,39 @@ class PlayerViewModel(
         mvDirect = retainedMvDirect
         val lyricKey = retainedMvLyricKey
         clearRetainedMv()
+        // fix261小修 保留背景态：回背景原样恢复，回详情
+        // 落 MV详情并恢复进入背景前的接管判定
+        val effective = if (
+            retained.mode == MvMode.MV_BACKGROUND &&
+            !targetBackground
+        ) retained.copy(
+            mode = MvMode.MV_DETAIL,
+            audioMode = retained.theatreAudioMode,
+        ) else retained
         _state.update {
-            it.copy(mvState = retained, isPlaying = true)
+            it.copy(mvState = effective, isPlaying = true)
         }
         PlaybackService.setMvSessionActive(
-            retained.audioMode == MvAudioMode.MV_AUDIO)
+            effective.mode != MvMode.MV_BACKGROUND &&
+                effective.audioMode == MvAudioMode.MV_AUDIO)
         mvPlayer?.setSpeed(_mvDetail.value.speed)
         queue.setSpeed(_mvDetail.value.speed)
-        if (retained.audioMode == MvAudioMode.SONG_AUDIO &&
+        mvPlayer?.setAudioMode(effective.audioMode)
+        if (effective.audioMode == MvAudioMode.SONG_AUDIO &&
             current != null) {
             queue.seekTo(mvToSongPositionMs(
                 mvPlayer?.positionMs ?: queue.positionMs,
-                retained.offsetMs, current?.durationMs))
+                effective.offsetMs, current?.durationMs))
             if (!queue.isPlaying) queue.togglePlay()
         } else {
             queue.pause()
         }
-        lyricKey?.let { loadMvLyricOffset(it) }
+        // fix261小修 背景态歌词偏移跟歌曲走，不串 MV 校准
+        if (effective.mode == MvMode.MV_BACKGROUND) {
+            restoreSongLyricOffset(keepMvKey = true)
+        } else {
+            lyricKey?.let { loadMvLyricOffset(it) }
+        }
         mvPlayer?.play()
         startProgressPolling()
         return true
@@ -2031,35 +2078,109 @@ class PlayerViewModel(
         }
     }
 
+    /** fix261小修 当前面动态背景期望（双开关各管一面）。 */
+    private fun desiredDynamicBackground(): Boolean =
+        DynamicBackgroundLogic.desired(
+            detailEnabled = _dynamicBackground.value,
+            lyricEnabled = _lyricDynamicBackground.value,
+            lyricSurfaceActive = lyricSurfaceActive,
+        )
+
     /**
-     * fix94 动态背景开关（听歌详情）：关掉且正在背景态即退出 MV
-     * 回纯听歌；打开只记偏好，下次 MV 切回听歌时生效，
-     * 不跳 MV、不叠加详情内容。
+     * fix94/fix261小修 动态背景开关（听歌详情）：只管
+     * 详情面——不在歌词面时打开立即启动背景状态机
+     * （已加载/保留待命直接进背景，纯听歌自动搜候选，
+     * 选定后 maybeApply 自动进背景，歌曲继续出声）、
+     * 关掉停背景保留待命回纯听歌；在歌词面时只记偏好，
+     * 离开歌词面回详情再按详情开关启停，不干扰歌词面。
      */
     fun setDynamicBackground(enabled: Boolean) {
         _dynamicBackground.value = enabled
-        val mode = _state.value.mvState.mode
-        if (!enabled && mode == MvMode.MV_BACKGROUND) {
-            exitMv()
-        }
-        // fix98 MV 已加载时打开开关立即进背景（此前只记偏好，
-        // 用户在详情页开开关看不到任何效果）；未加载 MV 时记偏好，
-        // 面板文案说明先选 MV 再切回听歌生效
-        if (enabled && (mode == MvMode.MV_DETAIL ||
-                mode == MvMode.MV_THEATRE)) {
-            toggleMvBackground()
-        }
-        // fix129 纯听歌态打开立即自动搜索 MV 候选（原只记偏好
-        // 无任何变化）；选定候选后 maybeApplyDynamicBackground
-        // 自动进背景，歌曲继续出声
-        if (enabled && mode == MvMode.AUDIO && current != null) {
-            enterMv()
+        if (!lyricSurfaceActive) applyDynamicBackgroundDesired()
+    }
+
+    /**
+     * fix261小修 歌词全屏动态背景独立开关（I1）：只管
+     * 歌词面——在歌词面打开独立启动背景状态机（不看
+     * 详情开关，详情关也能播）、关掉立即停背景保留
+     * 待命不后台续播；不在歌词面（设置里改）只记偏好，
+     * 进歌词面时按此开关启停。AppNav 同步存储值进来，
+     * 同值不重复触发（防候选弹层重复搜索）。
+     */
+    fun setLyricDynamicBackground(enabled: Boolean) {
+        if (_lyricDynamicBackground.value == enabled) return
+        _lyricDynamicBackground.value = enabled
+        if (lyricSurfaceActive) applyDynamicBackgroundDesired()
+    }
+
+    /**
+     * fix261小修 歌词全屏面进出（PlayerScreen 通知）：
+     * 进歌词面按歌词开关启停（歌词开独立启动、歌词关
+     * 停掉详情带来的背景不续播），回详情面按详情开关
+     * 启停（详情开恢复背景、详情关停掉歌词带来的背景）。
+     */
+    fun setLyricSurfaceActive(active: Boolean) {
+        if (lyricSurfaceActive == active) return
+        lyricSurfaceActive = active
+        applyDynamicBackgroundDesired()
+    }
+
+    /** fix261小修 期望与状态机对齐：该播启动、该停停止。 */
+    private fun applyDynamicBackgroundDesired() {
+        when (DynamicBackgroundLogic.action(
+            _state.value.mvState.mode,
+            desiredDynamicBackground(),
+        )) {
+            DynamicBackgroundLogic.Action.START ->
+                startDynamicBackground()
+            DynamicBackgroundLogic.Action.STOP ->
+                stopDynamicBackground()
+            DynamicBackgroundLogic.Action.NONE -> Unit
         }
     }
 
-    /** fix129 候选选定落详情后：动态背景偏好开着即自动进背景。 */
+    /**
+     * fix261小修 启动动态背景：MV 已加载直接切背景；
+     * 保留待命同歌直接恢复背景不弹候选；纯听歌自动
+     * 搜 MV 候选，选定后 maybeApply 自动进背景。
+     */
+    private fun startDynamicBackground() {
+        when (_state.value.mvState.mode) {
+            MvMode.MV_DETAIL, MvMode.MV_THEATRE ->
+                toggleMvBackground()
+            MvMode.AUDIO -> {
+                if (current == null) return
+                if (restoreRetainedMv(targetBackground = true)) {
+                    if (_state.value.mvState.mode ==
+                        MvMode.MV_DETAIL ||
+                        _state.value.mvState.mode ==
+                        MvMode.MV_THEATRE) {
+                        toggleMvBackground()
+                    }
+                } else {
+                    enterMv()
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    /**
+     * fix261小修 停止动态背景：暂停 MV 保留待命，歌曲
+     * 继续出声；不后台续播，回开着的面可直接恢复。
+     */
+    private fun stopDynamicBackground() {
+        if (_state.value.mvState.mode == MvMode.MV_BACKGROUND) {
+            retainMv()
+        }
+    }
+
+    /**
+     * fix129/fix261小修 候选选定落详情后：当前面开关
+     * 开着即自动进背景（歌词面只看歌词开关）。
+     */
     private fun maybeApplyDynamicBackground() {
-        if (_dynamicBackground.value &&
+        if (desiredDynamicBackground() &&
             _state.value.mvState.mode == MvMode.MV_DETAIL) {
             toggleMvBackground()
         }

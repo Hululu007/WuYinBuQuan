@@ -20,6 +20,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
@@ -245,43 +250,118 @@ data class DiscoverUiState(
 }
 
 /**
- * fix259 下拉换一批真换（纯逻辑）：按窗口切片，批次推进
- * 窗口，只显示本批没显示过的卡（保留原索引供点卡映射）；
- * 池≤窗口时全显（已是全部）。旧轮换只换顺序、
- * 可见卡不变，真机看不出换批，已替换。
+ * fix261 下拉换一批根因修复：旧 windowBatch 按窗口 6
+ * 切片，但横滑可见只有前 2 张——池≤6 的段整段不变，
+ * 池>6 时 changed 又按三段合并计数，一段变化掩盖
+ * 歌单/MV 首卡不变，真机两次前两张不动。改按可见
+ * 张数步进环绕旋转：每批偏移 step 张（歌单/MV/榜单
+ * 均为 2，正好换掉可见前两张/榜单第一行），窗口内
+ * 仍可横滑看本批其余卡，池尾环绕回池头不丢卡；
+ * 保留原索引供点卡映射。池≤step 时首卡物理上换不了，
+ * 如实报已是全部，不假装换批。
  */
 fun <T> windowBatch(
-    list: List<T>, batch: Int, window: Int = 6,
+    list: List<T>, batch: Int, window: Int = 6, step: Int = 2,
 ): List<IndexedValue<T>> {
-    if (list.size <= window || window <= 0) {
-        return list.withIndex().toList()
-    }
-    val batches = (list.size + window - 1) / window
-    val start = (batch.mod(batches)) * window
-    return list.withIndex().toList()
-        .drop(start).take(window)
+    if (list.isEmpty() || window <= 0) return emptyList()
+    val offset = if (list.size <= step || step <= 0) 0
+        else (batch.mod(DiscoverBatchLogic.period(
+            list.size, step)) * step) % list.size
+    val indexed = list.withIndex().toList()
+    return (indexed.drop(offset) + indexed.take(offset))
+        .take(window)
 }
 
-/** fix259 换批池判定：各段窗口轮完或池≤窗口即见底。 */
+/** fix261 换批池判定：偏移周期走完或池≤步进即见底。 */
 object DiscoverBatchLogic {
-    /** 某段是否还有没显示过的下一批。 */
-    fun hasNextBatch(poolSize: Int, batch: Int, window: Int): Boolean {
-        if (poolSize <= window || window <= 0) return false
-        val batches = (poolSize + window - 1) / window
-        return batch + 1 < batches
+    /** 可见步进：歌单/MV 可见前两张、榜单第一行两张。 */
+    const val STEP = 2
+
+    /** 偏移回到池头的批次数（size 与 step 的最小公倍周期）。 */
+    fun period(poolSize: Int, step: Int = STEP): Int {
+        if (poolSize <= step || step <= 0) return 1
+        var a = poolSize; var b = step
+        while (b != 0) { val t = a % b; a = b; b = t }
+        return poolSize / a
     }
 
-    /** fix260 可见卡身份集（按标题身份，重复卡不算新卡）。 */
-    fun <T> visibleIdentities(
+    /** 某段是否还有没显示过的下一批偏移。 */
+    fun hasNextBatch(poolSize: Int, batch: Int, window: Int): Boolean {
+        if (poolSize <= STEP || window <= 0) return false
+        return batch + 1 < period(poolSize)
+    }
+
+    /**
+     * fix261小修 可见前两张身份（有序）：计数只看真正
+     * 露在眼前的首两张，不看窗口 6 集合——池 3–6 时
+     * 窗口集合整池不变，旧计数恒 0，否决首卡必变、
+     * 误报已是全部（独立审查 B1）。
+     */
+    fun <T> frontIdentities(
+        list: List<T>, batch: Int,
+        identity: (T) -> String,
+    ): List<String> = windowBatch(list, batch, STEP)
+        .map { identity(it.value) }
+
+    /** fix261 本批首卡身份（无卡为 null）。 */
+    fun <T> firstIdentity(
         list: List<T>, batch: Int, window: Int,
         identity: (T) -> String,
-    ): Set<String> = windowBatch(list, batch, window)
-        .map { identity(it.value) }.toSet()
+    ): String? = windowBatch(list, batch, window)
+        .firstOrNull()?.let { identity(it.value) }
 
-    /** fix260 换批后新出现的可见卡数（0=可见卡没换）。 */
+    /**
+     * fix261小修 换批计数：可见前两张逐位身份变化数。
+     * 池>2 时步进 2 保证首位必变（身份不重复时两张
+     * 全变），计数≥1 不再否决换批；重复身份顶替则
+     * 如实少计/为 0。
+     */
     fun changedCount(
-        before: Set<String>, after: Set<String>,
-    ): Int = after.count { it !in before }
+        before: List<String>, after: List<String>,
+    ): Int = after.indices.count { i ->
+        before.getOrNull(i) != after[i]
+    }
+
+    /**
+     * fix261小修 胶囊提示逐段报数：「已是全部」只对
+     * 池≤步进（首卡物理换不了）的段；池>步进但身份
+     * 重复没换出新卡的段报无新卡，不冒充见底。
+     */
+    fun batchMessage(
+        pools: List<Int>, changed: List<Int>,
+        suffix: String = "",
+    ): String {
+        val names = listOf("歌单", "MV", "榜单")
+        val parts = names.indices.mapNotNull { i ->
+            when {
+                pools[i] == 0 -> null
+                changed[i] > 0 ->
+                    names[i] + "换了" + changed[i] + "张"
+                pools[i] <= STEP -> names[i] + "已是全部"
+                else -> names[i] + "无新卡"
+            }
+        }
+        return "已换一批：" + parts.joinToString(" · ") + suffix
+    }
+
+    /**
+     * fix261小修 重拉完成提示：三段全池≤步进才报已是
+     * 全部；池>步进却首卡未变（重拉同序/身份重复）
+     * 如实报首卡未变，不误报见底。
+     */
+    fun refreshMessage(
+        pools: List<Int>, changed: List<Int>, time: String,
+    ): String = when {
+        changed.sum() > 0 -> batchMessage(
+            pools, changed, " · 已重新拉取 $time")
+        pools.all { it <= STEP } ->
+            "已是全部 · 歌单${pools[0]} MV${pools[1]}" +
+                " 榜单${pools[2]}"
+        else ->
+            "已重新拉取 $time · 首卡未变" +
+                "（歌单${pools[0]} MV${pools[1]}" +
+                " 榜单${pools[2]}）"
+    }
 
     /** 三段任一段还有下一批就不重拉，先换池中未显示卡。 */
     fun poolExhausted(
@@ -403,31 +483,150 @@ object SearchSuggestLogic {
     }
 }
 
-/** fix258 发现页推荐一行：NAS 专题/新歌/热门横滑，
- *  无重复前缀，点词直接搜；历史移独立搜索页。 */
+/** fix261 NAS 专题 banner 数据：标题词+文案。 */
+data class DiscoverBanner(val word: String, val copy: String)
+
+object DiscoverBannerLogic {
+    /** 无自定义专题时的默认模板（带文案）。 */
+    val DEFAULT_BANNERS = listOf(
+        DiscoverBanner("新歌", "刚上架的新歌，先听为快"),
+        DiscoverBanner("热门", "大家都在听的热门歌曲"),
+        DiscoverBanner("抖音热歌", "短视频里火起来的歌"),
+        DiscoverBanner("经典老歌", "经得起时间考验的老歌"),
+    )
+
+    /**
+     * fix261 自定义专题优先：NAS 自定义推荐词清洗去前缀
+     * 后作 banner（文案明示专题入口）；无自定义用默认模板。
+     * 搜索栏下关键词行已去掉合并进 banner，不再两处重复。
+     */
+    fun banners(customWords: List<String>): List<DiscoverBanner> {
+        val custom = customWords.map { word ->
+            var w = word.trim()
+            for (prefix in listOf("专题·", "热门·", "历史·")) {
+                if (w.startsWith(prefix)) {
+                    w = w.removePrefix(prefix).trim()
+                }
+            }
+            w
+        }.filter { it.isNotEmpty() }.distinct()
+        if (custom.isEmpty()) return DEFAULT_BANNERS
+        return custom.map {
+            DiscoverBanner(it, "NAS 专题 · 点开查看专题歌曲")
+        }
+    }
+}
+
+/**
+ * fix261 NAS 专题全幅 banner：横向分页自动滚动
+ * （3.5 秒一页循环），手指按住/滑动时暂停、松开恢复；
+ * 点 banner 进专题搜索（歌单页签同口径匹配）。
+ * 宽度全幅，与歌单方卡 132dp、MV 卡 240dp 递进。
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DiscoverRecommendRow(
+private fun DiscoverTopicBanner(
     state: DiscoverUiState, onPick: (String) -> Unit,
 ) {
     val tokens = LocalMusicFusionTokens.current
-    val words = SearchSuggestLogic.discoverRowWords(
+    val banners = DiscoverBannerLogic.banners(
         state.customSuggestWords)
-    if (words.isEmpty()) return
-    LazyRow(
-        horizontalArrangement =
-            Arrangement.spacedBy(tokens.chipSpacing),
-        modifier = Modifier.padding(top = tokens.chipSpacing),
-    ) {
-        items(words) { word ->
-            FilterChip(
-                selected = false,
-                onClick = { onPick(word) },
-                label = {
-                    Text(word,
+    if (banners.isEmpty()) return
+    val pagerState = rememberPagerState(
+        pageCount = { banners.size })
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    // fix261 自动滚动：按住暂停，滑动中也暂停
+    // isScrollInProgress 不能作 key：动画一开始它变 true
+    // 会取消正在跑的 animateScrollToPage 自身
+    androidx.compose.runtime.LaunchedEffect(
+        pressed, banners.size) {
+        if (pressed || banners.size <= 1) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(3_500)
+            if (pagerState.isScrollInProgress) continue
+            val next = (pagerState.currentPage + 1) % banners.size
+            pagerState.animateScrollToPage(next)
+        }
+    }
+    val gradients = listOf(
+        Color(0xFF274B73) to Color(0xFF13263F),
+        Color(0xFF1E6E5C) to Color(0xFF0F3A30),
+        Color(0xFF6E4A8A) to Color(0xFF37224D),
+        Color(0xFF8A5A2B) to Color(0xFF4A2E12),
+    )
+    Column(verticalArrangement =
+        Arrangement.spacedBy(tokens.chipSpacing)) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth().height(96.dp),
+        ) { page ->
+            val banner = banners[page]
+            val gradient = gradients[page % gradients.size]
+            Box(
+                modifier = Modifier.fillMaxSize()
+                    .clip(RoundedCornerShape(tokens.cardRadius))
+                    .background(Brush.linearGradient(
+                        listOf(gradient.first, gradient.second)))
+                    .border(1.dp, tokens.songCardBorderColor,
+                        RoundedCornerShape(tokens.cardRadius))
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                    ) { onPick(banner.word) }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.align(Alignment.CenterStart),
+                    verticalArrangement =
+                        Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        banner.word,
+                        fontSize = tokens.sectionTitleSize,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        banner.copy,
                         fontSize = tokens.captionSize,
-                        maxLines = 1, softWrap = false)
-                },
-            )
+                        color = Color.White.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    "专题 ›",
+                    fontSize = tokens.captionSize,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .background(
+                            Color.Black.copy(alpha = 0.35f),
+                            RoundedCornerShape(999.dp))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+        }
+        // 页码圆点：当前页实心放大
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            banners.indices.forEach { index ->
+                Box(
+                    modifier = Modifier.padding(horizontal = 3.dp)
+                        .size(if (index == pagerState.currentPage)
+                            8.dp else 6.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (index == pagerState.currentPage)
+                                tokens.primary
+                            else tokens.onSurfaceMuted
+                                .copy(alpha = 0.4f)),
+                )
+            }
         }
     }
 }
@@ -1278,6 +1477,11 @@ fun DiscoverScreen(
     onOpenRecognition: () -> Unit = {},
     /** MV预览开关（设置›界面与导航›发现页，关则隐藏 MV推荐）。 */
     mvPreviewEnabled: Boolean = true,
+    /** fix261 专题 banner 锚点（设置›发现页，默认榜单上）。 */
+    bannerAnchor: com.musicfusion.app.settings
+        .DiscoverBannerAnchor =
+        com.musicfusion.app.settings.DiscoverBannerAnchor
+            .BEFORE_CHART,
     /** 页眉 NAS 三态点按：跳设置曲库与存储配置位置并高亮。 */
     onNasStatusClick: () -> Unit = {},
     /** 行内 MV 快捷：播放该曲并进 MV（无 MV 音源时按钮置灰不触发）。 */
@@ -1438,6 +1642,7 @@ fun DiscoverScreen(
         ).count { it }
         // 最近播放卡点击滚动到页底标题：按各分区 item 数算索引
         val recentSectionIndex = 1 + // fix259 页眉首项
+            1 + // fix261 banner 恒在最近播放之前，占一个 item
             (if (continueEntryCount > 0) 2
             else if (!state.hasRecommendations) 1 else 0) +
                 (if (state.recommendedPlaylists.isNotEmpty() ||
@@ -1456,6 +1661,10 @@ fun DiscoverScreen(
             androidx.compose.ui.platform.LocalDensity.current) {
             64.dp.toPx()
         }
+        val refreshingNow = androidx.compose.runtime
+            .rememberUpdatedState(state.discoverRefreshing)
+        val onRefreshNow = androidx.compose.runtime
+            .rememberUpdatedState(onRefreshDiscover)
         val pullConnection = remember {
             object : androidx.compose.ui.input.nestedscroll
                 .NestedScrollConnection {
@@ -1481,8 +1690,8 @@ fun DiscoverScreen(
                     available: androidx.compose.ui.unit.Velocity,
                 ): androidx.compose.ui.unit.Velocity {
                     if (pullDistance >= pullThresholdPx &&
-                        !state.discoverRefreshing) {
-                        onRefreshDiscover()
+                        !refreshingNow.value) {
+                        onRefreshNow.value()
                     }
                     pullDistance = 0f
                     return androidx.compose.ui.unit.Velocity.Zero
@@ -1605,13 +1814,8 @@ fun DiscoverScreen(
                     }
                 }
 
-                // fix258 发现页推荐一行：专题/新歌/热门无重复前缀
-                DiscoverRecommendRow(
-                    state,
-                    onPick = { word ->
-                        onKeywordChange(word); onSearch()
-                    },
-                )
+                // fix261 搜索栏下关键词行去掉，专题/新歌/热门
+                // 合并进全幅 banner（锚点位置见下）
 
                 // 插件加载中（fix45）：骨架加载态，不误报无插件错误；
                 // 缓存的歌单/榜单已先展示，后台刷新后替换
@@ -1666,7 +1870,8 @@ fun DiscoverScreen(
                     state.downloadMessage,
                     Modifier.padding(top = tokens.itemSpacing))
 
-                DiscoverScopeChips(state, onScopeChange)
+                DiscoverScopeChips(
+                    state, onScopeChange, bottomPadding = 0.dp)
                 }
             }
             if (showRecommendations) {
@@ -1700,6 +1905,14 @@ fun DiscoverScreen(
                             fontSize = tokens.bodySize,
                             color = tokens.onSurfaceMuted,
                         )
+                    }
+                }
+                if (bannerAnchor == com.musicfusion.app.settings
+                        .DiscoverBannerAnchor.BEFORE_CONTINUE) {
+                    item(key = "discover-banner") {
+                        DiscoverTopicBanner(state) { word ->
+                            onKeywordChange(word); onSearch()
+                        }
                     }
                 }
                 if (continueEntryCount > 0) {
@@ -1761,6 +1974,14 @@ fun DiscoverScreen(
                                     tintIndex = index,
                                 )
                             }
+                        }
+                    }
+                }
+                if (bannerAnchor == com.musicfusion.app.settings
+                        .DiscoverBannerAnchor.BEFORE_PLAYLIST) {
+                    item(key = "discover-banner") {
+                        DiscoverTopicBanner(state) { word ->
+                            onKeywordChange(word); onSearch()
                         }
                     }
                 }
@@ -1859,6 +2080,14 @@ fun DiscoverScreen(
                         }
                     }
                 }
+                if (bannerAnchor == com.musicfusion.app.settings
+                        .DiscoverBannerAnchor.BEFORE_MV) {
+                    item(key = "discover-banner") {
+                        DiscoverTopicBanner(state) { word ->
+                            onKeywordChange(word); onSearch()
+                        }
+                    }
+                }
                 if (mvPreviewEnabled &&
                     (state.mvRecommendations.isNotEmpty() ||
                         state.mvsLoading)) {
@@ -1908,6 +2137,14 @@ fun DiscoverScreen(
                                 }
                             }
                             }
+                        }
+                    }
+                }
+                if (bannerAnchor == com.musicfusion.app.settings
+                        .DiscoverBannerAnchor.BEFORE_CHART) {
+                    item(key = "discover-banner") {
+                        DiscoverTopicBanner(state) { word ->
+                            onKeywordChange(word); onSearch()
                         }
                     }
                 }
@@ -2090,6 +2327,14 @@ fun DiscoverScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+                if (bannerAnchor == com.musicfusion.app.settings
+                        .DiscoverBannerAnchor.BEFORE_RECENT) {
+                    item(key = "discover-banner") {
+                        DiscoverTopicBanner(state) { word ->
+                            onKeywordChange(word); onSearch()
                         }
                     }
                 }
@@ -2597,12 +2842,16 @@ private fun PlaylistCard(
 }
 
 
-/** MV 推荐横滑卡：封面 + 时长 + 歌名/歌手，点卡直接播 MV。 */
+/**
+ * MV 推荐横滑卡：封面 + 时长 + 歌名/歌手，点卡直接播 MV。
+ * fix261 加宽到 240dp、封面 16:9（MV 本就是横屏画面），
+ * 与歌单方卡 132dp、专题 banner 全幅宽度递进。
+ */
 @Composable
 private fun MvRecommendCard(card: MvCardUi, onClick: () -> Unit) {
     val tokens = LocalMusicFusionTokens.current
     Column(
-        modifier = Modifier.width(160.dp)
+        modifier = Modifier.width(240.dp)
             .background(tokens.songCardBackground,
                 RoundedCornerShape(tokens.cardRadius))
             .border(1.dp, tokens.songCardBorderColor,
@@ -2610,10 +2859,14 @@ private fun MvRecommendCard(card: MvCardUi, onClick: () -> Unit) {
             .clickable { onClick() }.padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box {
+        Box(
+            modifier = Modifier.fillMaxWidth()
+                .aspectRatio(16f / 9f),
+        ) {
             CoverImage(
-                CoverSource(card.coverUrl), card.title, 160.dp,
+                CoverSource(card.coverUrl), card.title, 228.dp,
                 corner = tokens.cardRadius,
+                fillParent = true,
             )
             // 卡片印戳回正水平（fix37）：插件名压封面右上角
             SourceStampCard(
@@ -2822,12 +3075,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendationSection
 private fun DiscoverScopeChips(
     state: DiscoverUiState,
     onScopeChange: (DiscoverScope) -> Unit,
+    bottomPadding: androidx.compose.ui.unit.Dp? = null,
 ) {
     val tokens = LocalMusicFusionTokens.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(tokens.chipSpacing),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(vertical = tokens.itemSpacing),
+        // fix261 关键词行去掉后：音源行下内边距收掉，
+        // 与继续听间距只留 LazyColumn 的 itemSpacing
+        modifier = Modifier.padding(
+            top = tokens.itemSpacing,
+            bottom = bottomPadding ?: tokens.itemSpacing),
     ) {
         if (DiscoverScope.ALL in state.visibleScopes) {
             FilterChip(

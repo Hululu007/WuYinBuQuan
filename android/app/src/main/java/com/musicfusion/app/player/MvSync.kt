@@ -82,6 +82,42 @@ fun reduceMvState(state: MvState, event: MvEvent): MvState = when (event) {
     }
 }
 
+/**
+ * fix261小修 动态背景双开关真独立（独立审查 I1）：
+ * 听歌详情与歌词全屏各有一份开关、各管自己那面——
+ * 当前面决定背景该不该播，另一面的开关不启动也不
+ * 停止当前面。旧口径歌词开关只挡渲染、状态机只认
+ * 详情开关：详情关歌词开播不了，歌词关 MV 还在
+ * 后台续播。宿主面归属判定，不进 protocol 镜像。
+ */
+object DynamicBackgroundLogic {
+    /** 当前面背景期望：歌词面看歌词开关，否则看详情开关。 */
+    fun desired(
+        detailEnabled: Boolean,
+        lyricEnabled: Boolean,
+        lyricSurfaceActive: Boolean,
+    ): Boolean = if (lyricSurfaceActive) lyricEnabled
+        else detailEnabled
+
+    enum class Action { NONE, START, STOP }
+
+    /**
+     * 期望与状态机对齐动作：期望播且未进背景（纯听歌/
+     * MV详情/影院）→ 启动背景；期望不播且正在背景 →
+     * 停止（暂停保留待命，不后台续播）；加载中不动，
+     * 落详情后由 maybeApply 按期望再判定。
+     */
+    fun action(mode: MvMode, desired: Boolean): Action =
+        when {
+            desired && (mode == MvMode.AUDIO ||
+                mode == MvMode.MV_DETAIL ||
+                mode == MvMode.MV_THEATRE) -> Action.START
+            !desired && mode == MvMode.MV_BACKGROUND ->
+                Action.STOP
+            else -> Action.NONE
+        }
+}
+
 fun shouldPauseSongAudio(state: MvState): Boolean =
     state.mode != MvMode.AUDIO && state.mode != MvMode.MV_LOADING &&
         state.audioMode == MvAudioMode.MV_AUDIO

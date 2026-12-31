@@ -692,29 +692,117 @@ class DiscoverViewModel(
      * 6 小时落盘缓存时效内歌单总固定、无手动刷新入口。
      * 刷新完成三段落盘新缓存，指示随 discoverRefreshing。
      */
-    /** fix260 换批前可见卡身份（重拉后比对换了几张）。 */
-    private var refreshBeforeIdentities: Set<String> = emptySet()
+    /** fix261 换批前三段首卡+可见前两张身份（重拉后逐段比对）。 */
+    private var refreshBeforeFirsts: List<String?> =
+        listOf(null, null, null)
+    private var refreshBeforeSections: List<List<String>> =
+        listOf(emptyList(), emptyList(), emptyList())
 
-    /** fix260 三段可见卡身份集（标题身份，重复卡不算新）。 */
-    private fun visibleIdentities(
+    private fun chartWindowOf(
+        st: com.musicfusion.app.ui.DiscoverUiState,
+    ): Int = if (st.selectedOnlinePlugin != null) 6
+        else st.chartFavoriteCount.coerceAtLeast(1)
+
+    /**
+     * fix261小修 三段可见前两张身份（歌单/MV/榜单分开，
+     * 标题身份）：计数按前两张逐位变化，不按窗口 6
+     * 集合（池 3–6 集合恒不变，旧计数否决换批）。
+     */
+    private fun sectionIdentities(
         st: com.musicfusion.app.ui.DiscoverUiState,
         batch: Int,
-    ): Set<String> {
-        val chartWindow = if (st.selectedOnlinePlugin != null) 6
-            else st.chartFavoriteCount.coerceAtLeast(1)
+    ): List<List<String>> {
         val logic = com.musicfusion.app.ui.DiscoverBatchLogic
-        return logic.visibleIdentities(
-            st.recommendedPlaylists, batch, 6) {
-            "pl:" + it.pluginName + ":" + it.title
-        } + logic.visibleIdentities(
-            st.mvRecommendations, batch, 6) {
-            "mv:" + it.pluginName + ":" + it.title +
-                ":" + it.artistText
-        } + logic.visibleIdentities(
-            st.chartCards, batch, chartWindow) {
-            "ch:" + it.pluginName + ":" + it.chartTitle
-        }
+        return listOf(
+            logic.frontIdentities(
+                st.recommendedPlaylists, batch) {
+                "pl:" + it.pluginName + ":" + it.title
+            },
+            logic.frontIdentities(
+                st.mvRecommendations, batch) {
+                "mv:" + it.pluginName + ":" + it.title +
+                    ":" + it.artistText
+            },
+            logic.frontIdentities(
+                st.chartCards, batch) {
+                "ch:" + it.pluginName + ":" + it.chartTitle
+            },
+        )
     }
+
+    /** fix261 三段首卡身份（下拉后第一张必变的判定对象）。 */
+    private fun sectionFirsts(
+        st: com.musicfusion.app.ui.DiscoverUiState,
+        batch: Int,
+    ): List<String?> {
+        val logic = com.musicfusion.app.ui.DiscoverBatchLogic
+        return listOf(
+            logic.firstIdentity(st.recommendedPlaylists, batch, 6) {
+                "pl:" + it.pluginName + ":" + it.title
+            },
+            logic.firstIdentity(st.mvRecommendations, batch, 6) {
+                "mv:" + it.pluginName + ":" + it.title +
+                    ":" + it.artistText
+            },
+            logic.firstIdentity(
+                st.chartCards, batch, chartWindowOf(st)) {
+                "ch:" + it.pluginName + ":" + it.chartTitle
+            },
+        )
+    }
+
+    private fun sectionPoolSizes(
+        st: com.musicfusion.app.ui.DiscoverUiState,
+    ): List<Int> = listOf(
+        st.recommendedPlaylists.size,
+        st.mvRecommendations.size,
+        st.chartCards.size,
+    )
+
+    /**
+     * fix261 找下一批：从当前批往后逐批试，要求每个
+     * 池>步进的段首卡都变（重复卡顶替时继续往后跳）；
+     * 全段满足才算找到，找不到返回 null 转重拉。
+     * 返回目标批次 to 三段各换张数。
+     */
+    private fun findNextBatch(
+        st: com.musicfusion.app.ui.DiscoverUiState,
+        fromBatch: Int,
+        beforeFirsts: List<String?>,
+        beforeSections: List<List<String>>,
+        maxAdvance: Int,
+    ): Pair<Int, List<Int>>? {
+        val logic = com.musicfusion.app.ui.DiscoverBatchLogic
+        val pools = sectionPoolSizes(st)
+        if (pools.all { it <= logic.STEP }) return null
+        for (advance in 1..maxAdvance) {
+            val batch = fromBatch + advance
+            val firsts = sectionFirsts(st, batch)
+            val firstsChanged = pools.indices.all { i ->
+                pools[i] <= logic.STEP ||
+                    firsts[i] != beforeFirsts[i]
+            }
+            if (!firstsChanged) continue
+            val sections = sectionIdentities(st, batch)
+            val changed = sections.indices.map { i ->
+                logic.changedCount(beforeSections[i], sections[i])
+            }
+            if (changed.sum() > 0) return batch to changed
+        }
+        return null
+    }
+
+    /**
+     * fix261小修 胶囊上方提示：逐段报换了几张；已是全部
+     * 只对池≤步进段（纯逻辑在 DiscoverBatchLogic，
+     * 单测覆盖池 3–6 全组合与混合池文案）。
+     */
+    private fun batchMessage(
+        st: com.musicfusion.app.ui.DiscoverUiState,
+        changed: List<Int>,
+        suffix: String = "",
+    ): String = com.musicfusion.app.ui.DiscoverBatchLogic
+        .batchMessage(sectionPoolSizes(st), changed, suffix)
 
     private fun showRefreshMessage(msg: String) {
         _state.update { it.copy(discoverRefreshMessage = msg) }
@@ -729,35 +817,34 @@ class DiscoverViewModel(
 
     fun refreshDiscover() {
         if (_state.value.discoverRefreshing) return
-        // fix259 真换一批：池里还有没显示过的卡先换批，
-        // 不重拉；池见底才绕缓存重拉补池
-        // fix260 可见卡必换：先算下一批新卡数，为 0（池中
-        // 全是重复卡/已见底）转重拉；换完胶囊上方报张数
+        // fix261 池里先换批：逐段首卡必变才落批，重复卡
+        // 顶替就继续往后跳批；周期走完/找不到才重拉补池
         val st = _state.value
-        val chartWindow = if (st.selectedOnlinePlugin != null) 6
-            else st.chartFavoriteCount.coerceAtLeast(1)
-        val exhausted = com.musicfusion.app.ui.DiscoverBatchLogic
-            .poolExhausted(
+        val beforeFirsts = sectionFirsts(st, st.discoverBatch)
+        val beforeSections =
+            sectionIdentities(st, st.discoverBatch)
+        val logic = com.musicfusion.app.ui.DiscoverBatchLogic
+        val maxAdvance = sectionPoolSizes(st).maxOf {
+            logic.period(it)
+        }
+        val next = findNextBatch(
+            st, st.discoverBatch, beforeFirsts, beforeSections,
+            maxAdvance)
+        if (next != null &&
+            st.discoverBatch + maxAdvance > next.first &&
+            !logic.poolExhausted(
                 playlistPool = st.recommendedPlaylists.size,
                 mvPool = st.mvRecommendations.size,
                 chartPool = st.chartCards.size,
-                chartWindow = chartWindow,
+                chartWindow = chartWindowOf(st),
                 batch = st.discoverBatch,
-            )
-        val before = visibleIdentities(st, st.discoverBatch)
-        if (!exhausted) {
-            val changed = com.musicfusion.app.ui
-                .DiscoverBatchLogic.changedCount(
-                    before,
-                    visibleIdentities(st, st.discoverBatch + 1))
-            if (changed > 0) {
-                _state.update { it.copy(
-                    discoverBatch = it.discoverBatch + 1) }
-                showRefreshMessage("已换一批：换了 $changed 张")
-                return
-            }
+            )) {
+            _state.update { it.copy(discoverBatch = next.first) }
+            showRefreshMessage(batchMessage(st, next.second))
+            return
         }
-        refreshBeforeIdentities = before
+        refreshBeforeFirsts = beforeFirsts
+        refreshBeforeSections = beforeSections
         onlineCaches.clear()
         diskCacheRoot = null
         onlineJob?.cancel()
@@ -771,39 +858,38 @@ class DiscoverViewModel(
         }
     }
 
-    /** fix217 下拉刷新完成提示：时间+三段数量，4 秒后收起。 */
+    /** fix261 重拉完成：同序回池头时跳到首卡必变的批次。 */
     private fun finishDiscoverRefresh() {
         var st = _state.value
         val time = java.text.SimpleDateFormat(
             "HH:mm:ss", java.util.Locale.CHINA)
             .format(java.util.Date())
         val logic = com.musicfusion.app.ui.DiscoverBatchLogic
-        var changed = logic.changedCount(
-            refreshBeforeIdentities, visibleIdentities(st, 0))
-        // fix260 重拉同序可见卡没换、池里还有下一批时
-        // 直接进下一批，保证下拉后可见卡必换
-        val chartWindow = if (st.selectedOnlinePlugin != null) 6
-            else st.chartFavoriteCount.coerceAtLeast(1)
-        if (changed == 0 && !logic.poolExhausted(
-                playlistPool = st.recommendedPlaylists.size,
-                mvPool = st.mvRecommendations.size,
-                chartPool = st.chartCards.size,
-                chartWindow = chartWindow, batch = 0)) {
-            val nextChanged = logic.changedCount(
-                refreshBeforeIdentities, visibleIdentities(st, 1))
-            if (nextChanged > 0) {
-                _state.update { it.copy(discoverBatch = 1) }
+        val firsts0 = sectionFirsts(st, 0)
+        val sections0 = sectionIdentities(st, 0)
+        val pools = sectionPoolSizes(st)
+        val firstsChanged = pools.indices.all { i ->
+            pools[i] <= logic.STEP ||
+                refreshBeforeFirsts[i] == null ||
+                firsts0[i] != refreshBeforeFirsts[i]
+        }
+        var changed = sections0.indices.map { i ->
+            logic.changedCount(refreshBeforeSections[i], sections0[i])
+        }
+        if (!firstsChanged || changed.sum() == 0) {
+            val maxAdvance = pools.maxOf { logic.period(it) }
+            val next = findNextBatch(
+                st, 0, refreshBeforeFirsts, refreshBeforeSections,
+                maxAdvance)
+            if (next != null) {
+                _state.update { it.copy(discoverBatch = next.first) }
                 st = _state.value
-                changed = nextChanged
+                changed = next.second
             }
         }
-        val msg = if (changed == 0) {
-            "已是全部 · 歌单${st.recommendedPlaylists.size}" +
-                " MV${st.mvRecommendations.size}" +
-                " 榜单${st.chartCards.size}"
-        } else {
-            "已换一批：换了 $changed 张 · 已重新拉取 $time"
-        }
+        // fix261小修 已是全部只对三段全池≤步进；池>步进
+        // 首卡未变如实报，不误报见底
+        val msg = logic.refreshMessage(pools, changed, time)
         _state.update { it.copy(discoverRefreshing = false) }
         showRefreshMessage(msg)
     }

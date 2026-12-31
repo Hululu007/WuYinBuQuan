@@ -15,6 +15,15 @@ import kotlinx.coroutines.launch
  * 「全部」聚合搜索自动绑定勾选的来源：取消勾选的来源
  * 不仅隐藏 chip，也不参与全部聚合。至少保留一项显示。
  */
+/** fix261 NAS 专题 banner 锚点位置（默认 MV推荐下、榜单上）。 */
+enum class DiscoverBannerAnchor(val label: String) {
+    BEFORE_CONTINUE("继续听上"),
+    BEFORE_PLAYLIST("推荐歌单上"),
+    BEFORE_MV("MV推荐上"),
+    BEFORE_CHART("榜单上"),
+    BEFORE_RECENT("最近播放上"),
+}
+
 data class DiscoverSourceSettings(
     val showAll: Boolean = true,
     val showLocal: Boolean = true,
@@ -45,6 +54,9 @@ data class DiscoverSourceSettings(
     val mvSectionCustom: Boolean = false,
     val mvSectionPlugins: List<String> = emptyList(),
     val chartSectionCustom: Boolean = false,
+    /** fix261 专题 banner 位置锚点。 */
+    val bannerAnchor: DiscoverBannerAnchor =
+        DiscoverBannerAnchor.BEFORE_CHART,
 ) {
     val anyVisible: Boolean
         get() = showAll || showLocal || showNas || showOnline
@@ -100,6 +112,9 @@ class DiscoverSourceSettingsStore(
             chartSectionCustom =
                 dao.get(KEY_CHART_SECTION_CUSTOM)?.let { it == "true" }
                     ?: (dao.get(KEY_CHART_FAVORITES_CUSTOM) == "true"),
+            bannerAnchor = DiscoverBannerAnchor.entries
+                .firstOrNull { it.name == dao.get(KEY_BANNER_ANCHOR) }
+                ?: DiscoverBannerAnchor.BEFORE_CHART,
             order = dao.get(KEY_ORDER)?.split(",")
                 ?.filter { it in setOf("LOCAL", "NAS", "ONLINE") }
                 ?.distinct()
@@ -157,6 +172,8 @@ class DiscoverSourceSettingsStore(
                     safe.mvSectionPlugins.joinToString("\u0001")))
                 dao.put(AppSettingRow(KEY_CHART_SECTION_CUSTOM,
                     safe.chartSectionCustom.toString()))
+                dao.put(AppSettingRow(
+                    KEY_BANNER_ANCHOR, safe.bannerAnchor.name))
                 dao.put(AppSettingRow(KEY_ORDER, safe.order.joinToString(",")))
             }
         }
@@ -186,5 +203,6 @@ class DiscoverSourceSettingsStore(
         const val KEY_MV_SECTION = "discover.section_mv_plugins"
         const val KEY_CHART_SECTION_CUSTOM =
             "discover.section_chart_custom"
+        const val KEY_BANNER_ANCHOR = "discover.banner_anchor"
     }
 }

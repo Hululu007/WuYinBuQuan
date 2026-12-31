@@ -11,6 +11,6 @@ ok(g.includes('Semaphore(1)')&&g.includes('semaphore.acquire()')&&g.includes('se
 ok(!g.includes('tryLock'),'no tryLock barging');
 ok(g.includes('fix223 恢复 v0.5.39 成功口径'),'no waiter cancel kept');
 ok(q.includes('MAIN_SOURCE_GRACE_MS = 10_000L'),'grace kept');
-ok(b.includes('?: "0.5.80"')&&b.includes('?: 580000'),'version');
-ok(s.includes('"0.5.80"')&&s.includes('"fix260"'),'server version');
+ok(b.includes('?: "0.5.81"')&&b.includes('?: 581000'),'version');
+ok(s.includes('"0.5.81"')&&s.includes('"fix261"'),'server version');
 console.log('fix224-verify',n,'ok');

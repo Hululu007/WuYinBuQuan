@@ -269,14 +269,25 @@ class AppContainer(context: Context) {
     val playerControlSettingsStore =
         PlayerControlSettingsStore(database.settings(), appScope)
 
-    // fix260 歌词全屏独立控制设置（lyric. 前缀，与播放
-    // 详情共同项各自保存不串，首次回落详情份迁移）
+    // fix260/fix261 歌词全屏独立控制设置（lyric. 前缀，
+    // 与播放详情完全独立不关联同步，不回落读详情份，
+    // 无落盘用默认值）
     val lyricControlSettingsStore = PlayerControlSettingsStore(
         database.settings(), appScope, keyPrefix = "lyric.")
 
     // fix73 播放外观三拆分：封面效果/控制条外观/主题绑定，存 app_settings
     val playerAppearanceSettingsStore =
         PlayerAppearanceSettingsStore(database.settings(), appScope)
+
+    // fix261 歌词全屏独立外观/可视化（lyric. 前缀），
+    // 与播放详情完全独立不关联同步
+    val lyricAppearanceSettingsStore =
+        PlayerAppearanceSettingsStore(
+            database.settings(), appScope, keyPrefix = "lyric.")
+    val lyricVisualizerSettingsStore =
+        VisualizerSettingsStore(
+            database.settings(), appScope,
+            keyPrefix = "lyric.visualizer.")
 
     // 存储管理：下载目录占用统计 + 清理（目录与 downloader 同源）
     val storageManager = StorageManager(

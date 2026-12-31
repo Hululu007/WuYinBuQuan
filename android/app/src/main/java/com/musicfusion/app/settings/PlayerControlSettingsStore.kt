@@ -40,10 +40,16 @@ enum class Seek10DisplayStyle(val label: String) {
     CIRCLE_ICON("带圈图标"),
 }
 
-/** fix260 计时数字垂直位置：与 ±10s 同行对齐/进度条下方。 */
+/**
+ * fix260/fix261 计时数字位置三档：与 ±10s 同行对齐 /
+ * 进度条下方（与进度起止对齐）/ 进度条下方与 ±10s
+ * 垂直对齐（计时落在 ±10s 正下方两端）。
+ * 播放详情与歌词全屏各存一份（player./lyric. 前缀）。
+ */
 enum class TimeLabelPosition(val label: String) {
     SAME_ROW_AS_SEEK10("与±10s同行对齐"),
     BELOW_PROGRESS("进度条下方"),
+    BELOW_ALIGNED_SEEK10("进度条下方与±10s垂直对齐"),
 }
 
 /** 进度滑块样式。 */
@@ -73,18 +79,16 @@ class PlayerControlSettingsStore(
     private val dao: AppSettingDao,
     private val scope: CoroutineScope,
     /**
-     * fix260 键前缀：播放详情 "player."，歌词全屏
-     * "lyric." 独立一份，共同项各自保存不串；歌词份
-     * 首次无落盘时回落读详情份作迁移起点，改过一次
-     * 后整份落盘、与详情互不影响。
+     * fix260/fix261 键前缀：播放详情 "player."，歌词全屏
+     * "lyric." 独立一份；fix261 起不再回落读详情份，
+     * 两边完全独立不关联同步，无落盘用默认值。
      */
     private val keyPrefix: String = "player.",
 ) {
     private fun key(name: String) = keyPrefix + name
 
     private suspend fun stored(name: String): String? =
-        dao.get(key(name)) ?: if (keyPrefix != "player.")
-            dao.get("player." + name) else null
+        dao.get(key(name))
     private val _state = MutableStateFlow(PlayerControlSettings())
     val state: StateFlow<PlayerControlSettings> = _state.asStateFlow()
 

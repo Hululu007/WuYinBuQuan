@@ -4,8 +4,8 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.80"') && b.includes('?: 580000'), 'version 0.5.80');
-ok(s.includes('"0.5.80"') && s.includes('"fix260"'), 'server fix260');
+ok(b.includes('?: "0.5.81"') && b.includes('?: 581000'), 'version 0.5.81');
+ok(s.includes('"0.5.81"') && s.includes('"fix261"'), 'server fix261');
 const mp = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 46/175 unchanged');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 36/107 unchanged');
@@ -36,7 +36,8 @@ const ds = r('android/app/src/main/java/com/musicfusion/app/ui/DiscoverScreen.kt
 ok(ds.includes('fun <T> windowBatch(') && ds.includes('object DiscoverBatchLogic'), 'window batch logic');
 ok(!ds.includes('rotatedBatch'), 'old rotate-only batch removed');
 const vm = r('android/app/src/main/java/com/musicfusion/app/ui/viewmodel/DiscoverViewModel.kt');
-ok(vm.includes('poolExhausted(') && vm.includes('已换一批：换了'), 'pool first then reload');
+// fix261 步进环绕+逐段首卡必变，池先换后重拉
+ok(vm.includes('poolExhausted(') && vm.includes('findNextBatch('), 'pool first then reload');
 ok(vm.includes('已是全部'), 'exhausted message');
 // 4 整页滚动（fix260 改口径：页眉固定，搜索/分类整页滚）
 ok(ds.includes('item(key = "discover-search")'), 'search scrolls with page');

@@ -1,6 +1,6 @@
 import assert from "node:assert";import{readFileSync}from"node:fs";import{dirname,join}from"node:path";import{fileURLToPath}from"node:url";
 const r=join(dirname(fileURLToPath(import.meta.url)),"..");const read=p=>readFileSync(join(r,p),"utf8");let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log("ok -",m)};
-ok(read("android/app/build.gradle.kts").includes('?: "0.5.80"')&&read("android/app/build.gradle.kts").includes("?: 580000"),"version 0.5.6/548000");
+ok(read("android/app/build.gradle.kts").includes('?: "0.5.81"')&&read("android/app/build.gradle.kts").includes("?: 581000"),"version 0.5.6/548000");
 const ps=read("android/app/src/main/java/com/musicfusion/app/ui/PlayerScreen.kt");
 ok((ps.match(/PlayerVisualizerOverlay\(/g)||[]).length===4,"经典舞台全屏歌词区叠加+定义 fix258");
 ok(ps.includes(".background(Color.Transparent)"),"可视化背景全透明");

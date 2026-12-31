@@ -162,6 +162,11 @@ data class MineUiState(
         PlayerControlSettings(),
     /** fix73 三拆分 + fix74 进度条绑定（封面/可视化/进度条）。 */
     val appearance: PlayerAppearanceSettings = PlayerAppearanceSettings(),
+    /** fix261 歌词全屏独立外观/可视化（与详情不关联）。 */
+    val lyricAppearance: PlayerAppearanceSettings =
+        PlayerAppearanceSettings(),
+    val lyricVisualizerSettings: VisualizerSettings =
+        VisualizerSettings(),
     /** 播放页独立风格（默认跟随全局）。 */
     val playerStyle: PlayerStyle = PlayerStyle.FOLLOW_GLOBAL,
     /** 省流模式（NAS 转码选源，见 TranscodeTier）。 */
@@ -249,6 +254,9 @@ fun MineScreen(
     onDiscoverSourceSettingsChange: (DiscoverSourceSettings) -> Unit = {},
     onPlayerControlSettingsChange: (PlayerControlSettings) -> Unit = {},
     onLyricControlSettingsChange: (PlayerControlSettings) -> Unit = {},
+    /** fix261 歌词独立外观整份回写（设置页编辑对象=歌词全屏）。 */
+    onLyricAppearanceChange: (PlayerAppearanceSettings) -> Unit = {},
+    onLyricVisualizerSettingsChange: (VisualizerSettings) -> Unit = {},
     onPlayerStyleChange: (PlayerStyle) -> Unit = {},
     onCoverStyleChange: (CoverStyle) -> Unit = {},
     onCoverFxChange: (CoverFx) -> Unit = {},
@@ -1197,7 +1205,7 @@ fun MineScreen(
                             androidx.compose.ui.Alignment
                                 .CenterVertically,
                     ) {
-                        Text("控制项编辑对象",
+                        Text("编辑对象",
                             fontSize = tokens.bodySize,
                             color = tokens.onSurfaceMuted)
                         FilterChip(
@@ -1211,41 +1219,119 @@ fun MineScreen(
                             label = { Text("歌词全屏") },
                         )
                     }
+                    // fix261 编辑对象=歌词全屏时整套换歌词
+                    // 独立份（外观/可视化/控制/背景），顺序
+                    // 同歌词全屏设置；详情份不受影响
                     PlayerAppearanceEditor(
                         tokens = tokens,
-                        appearance = state.appearance,
-                        visualizerSettings = state.visualizerSettings,
+                        appearance = if (lyricControlTarget)
+                            state.lyricAppearance
+                        else state.appearance,
+                        visualizerSettings =
+                            if (lyricControlTarget)
+                                state.lyricVisualizerSettings
+                            else state.visualizerSettings,
                         controlSettings =
                             if (lyricControlTarget)
                                 state.lyricControlSettings
                             else state.playerControlSettings,
-                        onCoverStyleChange = onCoverStyleChange,
-                        onCoverFxChange = onCoverFxChange,
-                        onLyricEffectChange = onLyricEffectChange,
-                        onVisualizerSettingsChange =
-                            onVisualizerSettingsChange,
+                        onCoverStyleChange = { style ->
+                            if (lyricControlTarget)
+                                onLyricAppearanceChange(
+                                    state.lyricAppearance.copy(
+                                        coverStyle = style))
+                            else onCoverStyleChange(style)
+                        },
+                        onCoverFxChange = { fx ->
+                            if (lyricControlTarget)
+                                onLyricAppearanceChange(
+                                    state.lyricAppearance.copy(
+                                        coverFx = fx))
+                            else onCoverFxChange(fx)
+                        },
+                        onLyricEffectChange = { effect ->
+                            if (lyricControlTarget)
+                                onLyricAppearanceChange(
+                                    state.lyricAppearance.copy(
+                                        lyricEffect = effect))
+                            else onLyricEffectChange(effect)
+                        },
+                        onVisualizerSettingsChange = { next ->
+                            if (lyricControlTarget)
+                                onLyricVisualizerSettingsChange(next)
+                            else onVisualizerSettingsChange(next)
+                        },
                         onPlayerControlSettingsChange =
                             if (lyricControlTarget)
                                 onLyricControlSettingsChange
                             else onPlayerControlSettingsChange,
                         dynamicBackgroundEnabled =
-                            state.dynamicBackground,
+                            if (lyricControlTarget)
+                                state.lyricAppearance
+                                    .lyricDynamicBackground
+                            else state.dynamicBackground,
                         dynamicAvailable = true,
-                        onDynamicBackgroundChange =
-                            onDynamicBackgroundChange,
+                        onDynamicBackgroundChange = { enabled ->
+                            if (lyricControlTarget)
+                                onLyricAppearanceChange(
+                                    state.lyricAppearance.copy(
+                                        lyricDynamicBackground =
+                                            enabled))
+                            else onDynamicBackgroundChange(enabled)
+                        },
                         coverFollowGlobal = state.coverFollowGlobal,
-                        coverFollowPlayer = state.coverFollowPlayer,
+                        coverFollowPlayer =
+                            if (lyricControlTarget)
+                                state.lyricAppearance.lyricCoverFollow
+                            else state.coverFollowPlayer,
                         onCoverFollowGlobalChange =
                             onCoverFollowGlobalChange,
-                        onCoverFollowPlayerChange =
-                            onCoverFollowPlayerChange,
-                        onSettingIconFxEnabledChange =
-                            onSettingIconFxEnabledChange,
-                        onSettingIconFxChange = onSettingIconFxChange,
+                        onCoverFollowPlayerChange = { enabled ->
+                            if (lyricControlTarget)
+                                onLyricAppearanceChange(
+                                    state.lyricAppearance.copy(
+                                        lyricCoverFollow = enabled))
+                            else onCoverFollowPlayerChange(enabled)
+                        },
+                        onSettingIconFxEnabledChange = { enabled ->
+                            if (lyricControlTarget)
+                                onLyricAppearanceChange(
+                                    state.lyricAppearance.copy(
+                                        settingIconFxEnabled =
+                                            enabled))
+                            else onSettingIconFxEnabledChange(enabled)
+                        },
+                        onSettingIconFxChange = { fx ->
+                            if (lyricControlTarget)
+                                onLyricAppearanceChange(
+                                    state.lyricAppearance.copy(
+                                        settingIconFx = fx))
+                            else onSettingIconFxChange(fx)
+                        },
                         onSettingIconSyncCoverImageChange =
-                            onSettingIconSyncCoverImageChange,
-                            onLyricFullscreenVisualizerChange =
-                                onLyricFullscreenVisualizerChange,
+                            { enabled ->
+                                if (lyricControlTarget)
+                                    onLyricAppearanceChange(
+                                        state.lyricAppearance.copy(
+                                            settingIconSyncCoverImage =
+                                                enabled))
+                                else
+                                    onSettingIconSyncCoverImageChange(
+                                        enabled)
+                            },
+                        onLyricFullscreenVisualizerChange =
+                            onLyricFullscreenVisualizerChange,
+                        lyricMode = lyricControlTarget,
+                        onShowLyricSleepButtonChange = { show ->
+                            onLyricAppearanceChange(
+                                state.lyricAppearance.copy(
+                                    showLyricSleepButton = show))
+                        },
+                        onShowLyricPaceButtonChange = { show ->
+                            onLyricAppearanceChange(
+                                state.lyricAppearance.copy(
+                                    showLyricPaceButton = show))
+                        },
                     )
                     TextButton(onClick = onOpenVisualizer) {
                         Text("打开可视化窗口", color = tokens.primary)
@@ -1301,6 +1387,42 @@ fun MineScreen(
                         settings = state.discoverSourceSettings,
                         onChange = onDiscoverSourceSettingsChange,
                     )
+                    // fix261 NAS 专题 banner 位置锚点
+                    DiscoverSubTitle("专题横幅")
+                    Text(
+                        "NAS 专题全幅横幅自动滚动（按住暂停），" +
+                            "点开进专题搜索；无自定义专题时显示" +
+                            "新歌/热门/抖音热歌/经典老歌模板。",
+                        fontSize = tokens.captionSize,
+                        color = tokens.onSurfaceMuted,
+                    )
+                    Text(
+                        "横幅位置",
+                        fontSize = tokens.bodySize,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    FlowRow(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(tokens.chipSpacing),
+                    ) {
+                        com.musicfusion.app.settings
+                            .DiscoverBannerAnchor.entries
+                            .forEach { anchor ->
+                                FilterChip(
+                                    selected = state
+                                        .discoverSourceSettings
+                                        .bannerAnchor == anchor,
+                                    onClick = {
+                                        onDiscoverSourceSettingsChange(
+                                            state.discoverSourceSettings
+                                                .copy(
+                                                    bannerAnchor =
+                                                        anchor))
+                                    },
+                                    label = { Text(anchor.label) },
+                                )
+                            }
+                    }
                     DiscoverSubTitle("继续听")
                     Text(
                         "最近播放、我的收藏、我的歌单、本地歌曲四小卡" +

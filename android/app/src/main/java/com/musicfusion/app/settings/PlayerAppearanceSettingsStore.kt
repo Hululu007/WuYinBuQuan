@@ -192,6 +192,13 @@ data class PlayerAppearanceSettings(
      *  （默认都显示，设置页只留这两个开关）。 */
     val showLyricSleepButton: Boolean = true,
     val showLyricPaceButton: Boolean = true,
+    /**
+     * fix261 背景特效（歌词全屏独立份使用）：动态背景/
+     * 封面跟随各自保存，与播放详情的动态背景/封面跟随
+     * 不关联同步。详情份不读这两项。
+     */
+    val lyricDynamicBackground: Boolean = true,
+    val lyricCoverFollow: Boolean = true,
     val bindings: Map<ThemeStyle, ThemeAppearanceBinding> = emptyMap(),
 ) {
     fun bindingFor(style: ThemeStyle): ThemeAppearanceBinding =
@@ -201,7 +208,14 @@ data class PlayerAppearanceSettings(
 class PlayerAppearanceSettingsStore(
     private val dao: AppSettingDao,
     private val scope: CoroutineScope,
+    /**
+     * fix261 键前缀：播放详情 "player."（旧键不变），
+     * 歌词全屏 "lyric." 独立一份，完全不关联同步；
+     * 歌词份不读主题绑定、不迁移详情旧值。
+     */
+    private val keyPrefix: String = "player.",
 ) {
+    private fun key(name: String) = keyPrefix + name
     private val _state = MutableStateFlow(PlayerAppearanceSettings())
     val state: StateFlow<PlayerAppearanceSettings> = _state.asStateFlow()
 
@@ -212,7 +226,8 @@ class PlayerAppearanceSettingsStore(
     }
 
     suspend fun load() {
-        val bindings = ThemeStyle.entries.associateWith { style ->
+        val bindings = if (keyPrefix != "player.") emptyMap()
+        else ThemeStyle.entries.associateWith { style ->
             // fix246 绑定旧封面值迁移：新键缺失时读旧 cover 键
             val legacyBinding = dao.get(bindingKey(style, "cover"))
             // 新键任一已落盘（含空字符串=显式解绑）即以新键为准，
@@ -251,34 +266,42 @@ class PlayerAppearanceSettingsStore(
         }.filterValues { it != ThemeAppearanceBinding() }
         // fix246 当前选择迁移：新键缺失时按旧 KEY_COVER 值迁移，
         // 旧选择（黑胶旋转/光晕/音响振动/隐藏）升级不丢
-        val migratedCurrent = migrateLegacyCoverEffect(dao.get(KEY_COVER))
+        val migratedCurrent = migrateLegacyCoverEffect(dao.get(key("cover_effect")))
         val loaded = PlayerAppearanceSettings(
             coverStyle = CoverStyle.entries.firstOrNull {
-                it.name == dao.get(KEY_COVER_STYLE)
+                it.name == dao.get(key("cover_style"))
             } ?: migratedCurrent.first,
             coverFx = CoverFx.entries.firstOrNull {
-                it.name == dao.get(KEY_COVER_FX)
+                it.name == dao.get(key("cover_fx"))
             } ?: migratedCurrent.second,
             lyricEffect = LyricEffect.entries.firstOrNull {
-                it.name == dao.get(KEY_LYRIC_EFFECT)
+                it.name == dao.get(key("lyric_effect"))
             } ?: LyricEffect.SWEEP,
             settingIconFxEnabled =
-                dao.get(KEY_SETTING_ICON_FX_ENABLED) != "false",
+                dao.get(key("setting_icon_fx_enabled")) != "false",
             settingIconFx = SettingIconFx.entries.firstOrNull {
-                it.name == dao.get(KEY_SETTING_ICON_FX)
+                it.name == dao.get(key("setting_icon_fx"))
             } ?: SettingIconFx.ROTATE,
             settingIconSyncCoverImage =
-                dao.get(KEY_SETTING_ICON_SYNC_COVER_IMAGE) == "true",
+                dao.get(key("setting_icon_sync_cover_image")) == "true",
             lyricFullscreenVisualizer =
-                when (dao.get(KEY_LYRIC_FULLSCREEN_VIZ)) {
+                when (dao.get(key("lyric_fullscreen_visualizer"))) {
                     "true" -> true
                     "false" -> false
                     else -> null
                 },
+            // fix261 显示开关随歌词份独立键；首次无新键时
+            // 一次性读旧键保留用户选择，之后只写新键不回读
             showLyricSleepButton =
-                dao.get(KEY_SHOW_LYRIC_SLEEP) != "false",
+                (dao.get(key("show_sleep_button"))
+                    ?: dao.get(KEY_SHOW_LYRIC_SLEEP)) != "false",
             showLyricPaceButton =
-                dao.get(KEY_SHOW_LYRIC_PACE) != "false",
+                (dao.get(key("show_pace_button"))
+                    ?: dao.get(KEY_SHOW_LYRIC_PACE)) != "false",
+            lyricDynamicBackground =
+                dao.get(key("dynamic_background")) != "false",
+            lyricCoverFollow =
+                dao.get(key("cover_follow")) != "false",
             bindings = bindings,
         )
         if (!userChanged) _state.value = loaded
@@ -287,31 +310,31 @@ class PlayerAppearanceSettingsStore(
     fun setCoverStyle(style: CoverStyle) {
         userChanged = true
         _state.update { it.copy(coverStyle = style) }
-        persist(KEY_COVER_STYLE, style.name)
+        persist(key("cover_style"), style.name)
     }
 
     fun setCoverFx(fx: CoverFx) {
         userChanged = true
         _state.update { it.copy(coverFx = fx) }
-        persist(KEY_COVER_FX, fx.name)
+        persist(key("cover_fx"), fx.name)
     }
 
     fun setLyricEffect(effect: LyricEffect) {
         userChanged = true
         _state.update { it.copy(lyricEffect = effect) }
-        persist(KEY_LYRIC_EFFECT, effect.name)
+        persist(key("lyric_effect"), effect.name)
     }
 
     fun setSettingIconFxEnabled(enabled: Boolean) {
         userChanged = true
         _state.update { it.copy(settingIconFxEnabled = enabled) }
-        persist(KEY_SETTING_ICON_FX_ENABLED, enabled.toString())
+        persist(key("setting_icon_fx_enabled"), enabled.toString())
     }
 
     fun setSettingIconFx(fx: SettingIconFx) {
         userChanged = true
         _state.update { it.copy(settingIconFx = fx) }
-        persist(KEY_SETTING_ICON_FX, fx.name)
+        persist(key("setting_icon_fx"), fx.name)
     }
 
     fun setSettingIconSyncCoverImage(enabled: Boolean) {
@@ -319,26 +342,38 @@ class PlayerAppearanceSettingsStore(
         _state.update {
             it.copy(settingIconSyncCoverImage = enabled)
         }
-        persist(KEY_SETTING_ICON_SYNC_COVER_IMAGE,
+        persist(key("setting_icon_sync_cover_image"),
             enabled.toString())
     }
 
     fun setLyricFullscreenVisualizer(enabled: Boolean?) {
         userChanged = true
         _state.update { it.copy(lyricFullscreenVisualizer = enabled) }
-        persist(KEY_LYRIC_FULLSCREEN_VIZ, enabled?.toString() ?: "")
+        persist(key("lyric_fullscreen_visualizer"), enabled?.toString() ?: "")
     }
 
     fun setShowLyricSleepButton(show: Boolean) {
         userChanged = true
         _state.update { it.copy(showLyricSleepButton = show) }
-        persist(KEY_SHOW_LYRIC_SLEEP, show.toString())
+        persist(key("show_sleep_button"), show.toString())
     }
 
     fun setShowLyricPaceButton(show: Boolean) {
         userChanged = true
         _state.update { it.copy(showLyricPaceButton = show) }
-        persist(KEY_SHOW_LYRIC_PACE, show.toString())
+        persist(key("show_pace_button"), show.toString())
+    }
+
+    fun setLyricDynamicBackground(enabled: Boolean) {
+        userChanged = true
+        _state.update { it.copy(lyricDynamicBackground = enabled) }
+        persist(key("dynamic_background"), enabled.toString())
+    }
+
+    fun setLyricCoverFollow(enabled: Boolean) {
+        userChanged = true
+        _state.update { it.copy(lyricCoverFollow = enabled) }
+        persist(key("cover_follow"), enabled.toString())
     }
 
     private fun persist(key: String, value: String) {
