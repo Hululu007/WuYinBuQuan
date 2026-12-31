@@ -39,18 +39,22 @@ enum class DiscoverCardWidthMode(val label: String) {
 }
 
 /** fix264 专题详情封面三选：自制固定图（默认）/第一首歌
- * 封面固定/随机歌曲封面动态轮换。 */
+ * 封面固定/随机动态（fix265：每次打开从列表随机同步
+ * 一首歌曲卡片封面，避开上次同张，停留不跳变）。 */
 enum class TopicDetailCoverMode(val label: String) {
     CUSTOM_ART("自制固定图"),
     FIRST_TRACK("第一首歌"),
-    RANDOM_TRACK("随机歌曲"),
+    RANDOM_TRACK("随机动态"),
 }
 
-/** fix264 专题横幅封面来源：专题封面图（默认自制图）/
- * 第一首歌封面（上次打开专题缓存的首曲封面）。 */
+/** fix264 专题横幅封面来源三选（fix265 补随机动态）：
+ * 专题封面图（默认自制图）/第一首歌封面（缓存首曲）/
+ * 随机动态（横幅轮到该专题时从缓存封面池随机同步
+ * 列表一首歌封面，无池回落首曲/专题图）。 */
 enum class TopicBannerCoverSource(val label: String) {
     TOPIC_ART("专题封面图"),
     FIRST_TRACK("第一首歌"),
+    RANDOM_TRACK("随机动态"),
 }
 
 /** fix264 专题横幅封面展示：标题前方块缩略图（默认）/

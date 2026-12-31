@@ -660,6 +660,8 @@ class DiscoverViewModel(
         const val SEARCH_HISTORY_KEY = "discover.search_history"
         const val TOPIC_FIRST_COVERS_KEY =
             "discover.topic_first_covers"
+        const val TOPIC_COVER_POOLS_KEY =
+            "discover.topic_cover_pools"
         const val NEGATIVE_CACHE_TTL_MS = 60_000L
         // fix151 发现页落盘缓存时效：期内且插件/常用设置签名
         // 未变，直接用缓存（含源对象可点详情）不重跑全部插件；
@@ -814,9 +816,10 @@ class DiscoverViewModel(
         else st.chartFavoriteCount.coerceAtLeast(1)
 
     /**
-     * fix261小修 三段可见前两张身份（歌单/MV/榜单分开，
-     * 标题身份）：计数按前两张逐位变化，不按窗口 6
-     * 集合（池 3–6 集合恒不变，旧计数否决换批）。
+     * fix265小修 三段全窗口身份（歌单/MV 窗口 6、
+     * 榜单 chartWindowOf，标题身份逐位）：落批判定
+     * 与提示计数按全窗口，前两单卡保持、后位轮换
+     * 照常落批；只看前两张会永不落批（审查 A）。
      */
     private fun sectionIdentities(
         st: com.musicfusion.app.ui.DiscoverUiState,
@@ -825,26 +828,26 @@ class DiscoverViewModel(
         val logic = com.musicfusion.app.ui.DiscoverBatchLogic
         // fix263 与界面同窗：只在常用池内轮换判定
         return listOf(
-            logic.frontIdentitiesCommon(
-                st.recommendedPlaylists, batch,
-                isCommon = {
-                    it.pluginName in st.playlistCommonNames
-                }) {
+            logic.windowIdentitiesCommon(
+                st.recommendedPlaylists, batch, 6,
+                commonRank = {
+st.playlistCommonNames.indexOf(it.pluginName)
+}) {
                 "pl:" + it.pluginName + ":" + it.title
             },
-            logic.frontIdentitiesCommon(
-                st.mvRecommendations, batch,
-                isCommon = {
-                    it.pluginName in st.mvCommonNames
-                }) {
+            logic.windowIdentitiesCommon(
+                st.mvRecommendations, batch, 6,
+                commonRank = {
+st.mvCommonNames.indexOf(it.pluginName)
+}) {
                 "mv:" + it.pluginName + ":" + it.title +
                     ":" + it.artistText
             },
-            logic.frontIdentitiesCommon(
-                st.chartCards, batch,
-                isCommon = {
-                    it.pluginName in st.chartCommonNames
-                }) {
+            logic.windowIdentitiesCommon(
+                st.chartCards, batch, chartWindowOf(st),
+                commonRank = {
+st.chartCommonNames.indexOf(it.pluginName)
+}) {
                 "ch:" + it.pluginName + ":" + it.chartTitle
             },
         )
@@ -859,24 +862,24 @@ class DiscoverViewModel(
         return listOf(
             logic.firstIdentityCommon(
                 st.recommendedPlaylists, batch, 6,
-                isCommon = {
-                    it.pluginName in st.playlistCommonNames
-                }) {
+                commonRank = {
+st.playlistCommonNames.indexOf(it.pluginName)
+}) {
                 "pl:" + it.pluginName + ":" + it.title
             },
             logic.firstIdentityCommon(
                 st.mvRecommendations, batch, 6,
-                isCommon = {
-                    it.pluginName in st.mvCommonNames
-                }) {
+                commonRank = {
+st.mvCommonNames.indexOf(it.pluginName)
+}) {
                 "mv:" + it.pluginName + ":" + it.title +
                     ":" + it.artistText
             },
             logic.firstIdentityCommon(
                 st.chartCards, batch, chartWindowOf(st),
-                isCommon = {
-                    it.pluginName in st.chartCommonNames
-                }) {
+                commonRank = {
+st.chartCommonNames.indexOf(it.pluginName)
+}) {
                 "ch:" + it.pluginName + ":" + it.chartTitle
             },
         )
@@ -890,41 +893,34 @@ class DiscoverViewModel(
         val logic = com.musicfusion.app.ui.DiscoverBatchLogic
         return listOf(
             logic.effectivePoolSize(st.recommendedPlaylists) {
-                it.pluginName in st.playlistCommonNames
+                st.playlistCommonNames.indexOf(it.pluginName)
             },
             logic.effectivePoolSize(st.mvRecommendations) {
-                it.pluginName in st.mvCommonNames
+                st.mvCommonNames.indexOf(it.pluginName)
             },
             logic.effectivePoolSize(st.chartCards) {
-                it.pluginName in st.chartCommonNames
+                st.chartCommonNames.indexOf(it.pluginName)
             },
         )
     }
 
     /**
-     * fix261 找下一批：从当前批往后逐批试，要求每个
-     * 池>步进的段首卡都变（重复卡顶替时继续往后跳）；
-     * 全段满足才算找到，找不到返回 null 转重拉。
+     * fix265 找下一批：常用平台位固定、只换平台内
+     * 内容，首位平台不变（该平台只有一张卡时首卡
+     * 也不变属见底保持），故不再要求首卡必变——
+     * 全窗口任一段有内容变化即落批；全段无变
+     * 化返回 null 转重拉补池，不拿其他插件顶替。
      * 返回目标批次 to 三段各换张数。
      */
     private fun findNextBatch(
         st: com.musicfusion.app.ui.DiscoverUiState,
         fromBatch: Int,
-        beforeFirsts: List<String?>,
         beforeSections: List<List<String>>,
         maxAdvance: Int,
     ): Pair<Int, List<Int>>? {
         val logic = com.musicfusion.app.ui.DiscoverBatchLogic
-        val pools = sectionPoolSizes(st)
-        if (pools.all { it <= logic.STEP }) return null
         for (advance in 1..maxAdvance) {
             val batch = fromBatch + advance
-            val firsts = sectionFirsts(st, batch)
-            val firstsChanged = pools.indices.all { i ->
-                pools[i] <= logic.STEP ||
-                    firsts[i] != beforeFirsts[i]
-            }
-            if (!firstsChanged) continue
             val sections = sectionIdentities(st, batch)
             val changed = sections.indices.map { i ->
                 logic.changedCount(beforeSections[i], sections[i])
@@ -932,6 +928,25 @@ class DiscoverViewModel(
             if (changed.sum() > 0) return batch to changed
         }
         return null
+    }
+
+    /** fix265 三段换批周期最大值（常用平台内容轮完
+     * 一圈即见底转重拉）。 */
+    private fun sectionBatchPeriod(
+        st: com.musicfusion.app.ui.DiscoverUiState,
+    ): Int {
+        val logic = com.musicfusion.app.ui.DiscoverBatchLogic
+        return maxOf(
+            logic.batchPeriod(st.recommendedPlaylists) {
+                st.playlistCommonNames.indexOf(it.pluginName)
+            },
+            logic.batchPeriod(st.mvRecommendations) {
+                st.mvCommonNames.indexOf(it.pluginName)
+            },
+            logic.batchPeriod(st.chartCards) {
+                st.chartCommonNames.indexOf(it.pluginName)
+            },
+        ).coerceAtLeast(1)
     }
 
     /**
@@ -959,37 +974,21 @@ class DiscoverViewModel(
 
     fun refreshDiscover() {
         if (_state.value.discoverRefreshing) return
-        // fix261 池里先换批：逐段首卡必变才落批，重复卡
-        // 顶替就继续往后跳批；周期走完/找不到才重拉补池
+        // fix265 池里先换批：常用平台位固定只换平台
+        // 内内容，可见内容有变化即落批；常用平台内容
+        // 轮完一圈（下一批将回周期起点）或无内容可换
+        // 即见底，转重拉补池，不拿其他插件顶替常用位
         val st = _state.value
-        val beforeFirsts = sectionFirsts(st, st.discoverBatch)
         val beforeSections =
             sectionIdentities(st, st.discoverBatch)
-        val logic = com.musicfusion.app.ui.DiscoverBatchLogic
-        val maxAdvance = sectionPoolSizes(st).maxOf {
-            logic.period(it)
-        }
+        val period = sectionBatchPeriod(st)
         val next = findNextBatch(
-            st, st.discoverBatch, beforeFirsts, beforeSections,
-            maxAdvance)
-        // fix263审查B1 见底判定与换批同口径：传常用
-        // 有效池三值，不传全池 size——全池大而常用池
-        // 已见底时旧口径误判未见底、永不重拉补池
-        val poolSizes = sectionPoolSizes(st)
-        if (next != null &&
-            st.discoverBatch + maxAdvance > next.first &&
-            !logic.poolExhausted(
-                playlistPool = poolSizes[0],
-                mvPool = poolSizes[1],
-                chartPool = poolSizes[2],
-                chartWindow = chartWindowOf(st),
-                batch = st.discoverBatch,
-            )) {
+            st, st.discoverBatch, beforeSections, period)
+        if (next != null && next.first % period != 0) {
             _state.update { it.copy(discoverBatch = next.first) }
             showRefreshMessage(batchMessage(st, next.second))
             return
         }
-        refreshBeforeFirsts = beforeFirsts
         refreshBeforeSections = beforeSections
         onlineCaches.clear()
         diskCacheRoot = null
@@ -1011,22 +1010,15 @@ class DiscoverViewModel(
             "HH:mm:ss", java.util.Locale.CHINA)
             .format(java.util.Date())
         val logic = com.musicfusion.app.ui.DiscoverBatchLogic
-        val firsts0 = sectionFirsts(st, 0)
         val sections0 = sectionIdentities(st, 0)
         val pools = sectionPoolSizes(st)
-        val firstsChanged = pools.indices.all { i ->
-            pools[i] <= logic.STEP ||
-                refreshBeforeFirsts[i] == null ||
-                firsts0[i] != refreshBeforeFirsts[i]
-        }
         var changed = sections0.indices.map { i ->
             logic.changedCount(refreshBeforeSections[i], sections0[i])
         }
-        if (!firstsChanged || changed.sum() == 0) {
-            val maxAdvance = pools.maxOf { logic.period(it) }
+        if (changed.sum() == 0) {
             val next = findNextBatch(
-                st, 0, refreshBeforeFirsts, refreshBeforeSections,
-                maxAdvance)
+                st, 0, refreshBeforeSections,
+                sectionBatchPeriod(st))
             if (next != null) {
                 _state.update { it.copy(discoverBatch = next.first) }
                 st = _state.value
@@ -2008,6 +2000,56 @@ class DiscoverViewModel(
                         map + it.topicFirstCovers)
                 }
             }
+            // fix265 恢复专题封面池（横幅随机动态）
+            val poolRaw = runCatching {
+                db.settings().get(TOPIC_COVER_POOLS_KEY)
+            }.getOrNull() ?: return@launch
+            val poolObj = runCatching { JSONObject(poolRaw) }
+                .getOrNull() ?: return@launch
+            val pools = mutableMapOf<String, List<String>>()
+            poolObj.keys().forEach { key ->
+                val arr = poolObj.optJSONArray(key)
+                    ?: return@forEach
+                val covers = (0 until arr.length()).mapNotNull {
+                    arr.optString(it).takeIf { c ->
+                        c.isNotBlank() }
+                }
+                if (covers.isNotEmpty()) pools[key] = covers
+            }
+            if (pools.isNotEmpty()) {
+                _state.update {
+                    it.copy(topicCoverPools =
+                        pools + it.topicCoverPools)
+                }
+            }
+        }
+    }
+
+    /** fix265 缓存专题封面池供横幅「随机动态」随机
+     * 同步列表一首歌封面（去重上限 30，落盘）。 */
+    private fun rememberTopicCoverPool(
+        topicId: String, covers: List<String>,
+    ) {
+        val pool = covers.filter { it.isNotBlank() }
+            .distinct().take(30)
+        if (pool.isEmpty()) return
+        if (_state.value.topicCoverPools[topicId] == pool) {
+            return
+        }
+        val map = _state.value.topicCoverPools +
+            (topicId to pool)
+        _state.update { it.copy(topicCoverPools = map) }
+        val db = database ?: return
+        viewModelScope.launch {
+            runCatching {
+                val obj = JSONObject()
+                map.forEach { (key, value) ->
+                    obj.put(key, JSONArray(value))
+                }
+                db.settings().put(
+                    com.musicfusion.app.data.db.AppSettingRow(
+                        TOPIC_COVER_POOLS_KEY, obj.toString()))
+            }
         }
     }
 
@@ -2150,7 +2192,8 @@ class DiscoverViewModel(
                 tracks = tracks
                     .filterNot { track ->
                         logic.isTopicTitleMismatch(
-                            track.title, banner.id)
+                            track.title, banner.id,
+                            track.durationMs)
                     }
                     .map { track ->
                         track.copy(
@@ -2208,6 +2251,10 @@ class DiscoverViewModel(
                         tracks.firstOrNull {
                             !it.coverUrl.isNullOrBlank()
                         }?.coverUrl)
+                    // fix265 封面池供横幅随机动态
+                    rememberTopicCoverPool(
+                        banner.id,
+                        tracks.mapNotNull { it.coverUrl })
                 }
                 _state.update { state ->
                     val d = state.detail ?: return@update state
@@ -2252,6 +2299,134 @@ class DiscoverViewModel(
                         }
                     }
                 }.awaitAll()
+            }
+            // fix265 缺封面卡异步兜底（不阻塞列表上屏）
+            backfillTopicCoversAsync(generation, banner, plugins)
+        }
+    }
+
+    /**
+     * fix265 专题歌曲封面兜底：枚举专题列表全部缺
+     * 封面卡（抖音「海屿你」「一半一半」类），先用
+     * 已缓存同歌（搜索结果/最近/收藏/本地，同歌名+
+     * 歌手）补，仍缺的异步按「歌名 歌手」跨常用
+     * 插件搜索（去重上限 12 首、每首最多 4 插件、
+     * 单插件 8 秒超时、歌名+歌手归一全等才采纳），
+     * 补到即更新该卡，补不到保留首字占位。
+     * generation 守卫防切专题串图。
+     */
+    private suspend fun backfillTopicCoversAsync(
+        generation: Int,
+        banner: com.musicfusion.app.ui.DiscoverBanner,
+        plugins: List<LoadedPlugin>,
+    ) {
+        fun norm(v: String) = v.lowercase()
+            .replace(Regex("[\\s\\p{Punct}]+"), "")
+        fun keyOf(title: String, artist: String) =
+            norm(title) + "|" + norm(artist)
+        val detail = _state.value.detail ?: return
+        if (detail.topicId != banner.id) return
+        val missing = detail.tracks
+            .filter { it.coverUrl.isNullOrBlank() }
+            .distinctBy {
+                keyOf(it.title,
+                    it.artists.firstOrNull().orEmpty())
+            }.take(12)
+        if (missing.isEmpty()) return
+        // 已缓存同歌封面（搜索结果/最近/收藏/本地）
+        val cached = mutableMapOf<String, String>()
+        _state.value.results.forEach { track ->
+            track.coverUrl?.takeIf { it.isNotBlank() }?.let {
+                cached.putIfAbsent(keyOf(track.title,
+                    track.artists.firstOrNull().orEmpty()), it)
+            }
+        }
+        listOf(_state.value.recentTracks,
+            _state.value.favoriteTracks,
+            _state.value.localTracks).flatten().forEach { row ->
+            val cover = row.coverUrl
+                ?.takeIf { it.isNotBlank() } ?: return@forEach
+            val artist = runCatching {
+                JSONArray(row.artistsJson).optString(0)
+            }.getOrDefault("")
+            cached.putIfAbsent(keyOf(row.title, artist), cover)
+        }
+        fun applyCovers(found: Map<String, String>) {
+            if (found.isEmpty() ||
+                generation != detailGeneration) return
+            _state.update { state ->
+                val d = state.detail ?: return@update state
+                if (d.topicId != banner.id) {
+                    return@update state
+                }
+                val tracks = d.tracks.map { track ->
+                    if (!track.coverUrl.isNullOrBlank()) track
+                    else found[keyOf(track.title,
+                        track.artists.firstOrNull()
+                            .orEmpty())]
+                        ?.let { track.copy(coverUrl = it) }
+                        ?: track
+                }
+                val groups = if (d.artistGroups.isEmpty()) {
+                    d.artistGroups
+                } else {
+                    com.musicfusion.app.ui
+                        .DiscoverBannerLogic.artistGroups(
+                            tracks,
+                            artistOf = {
+                                it.artists.firstOrNull()
+                                    .orEmpty()
+                            },
+                            coverOf = { it.coverUrl },
+                        )
+                }
+                state.copy(detail = d.copy(
+                    tracks = tracks, artistGroups = groups))
+            }
+        }
+        val fromCache = missing.mapNotNull { track ->
+            val key = keyOf(track.title,
+                track.artists.firstOrNull().orEmpty())
+            cached[key]?.let { key to it }
+        }.toMap()
+        applyCovers(fromCache)
+        val remaining = missing.filter {
+            keyOf(it.title,
+                it.artists.firstOrNull().orEmpty()) !in
+                fromCache
+        }
+        if (remaining.isEmpty() || plugins.isEmpty()) return
+        val searchPlugins = plugins.take(4)
+        for (track in remaining) {
+            if (generation != detailGeneration) return
+            val artist = track.artists.firstOrNull().orEmpty()
+            val keyword = (track.title + " " + artist).trim()
+            val found = coroutineScope {
+                searchPlugins.map { plugin ->
+                    async {
+                        withTimeoutOrNull(8_000) {
+                            runCatching {
+                                plugin.search(keyword)
+                            }.getOrNull()
+                        }?.tracks.orEmpty().firstOrNull {
+                            !it.coverUrl.isNullOrBlank() &&
+                                norm(it.title) ==
+                                    norm(track.title) &&
+                                // fix265小修 严格歌名+歌手
+                                // 全等：歌手为空不只按歌名
+                                // 采纳封面（审查 B）
+                                it.artists.any { a ->
+                                    norm(a) == norm(artist)
+                                }
+                        }?.coverUrl
+                    }
+                }.awaitAll().firstOrNull {
+                    !it.isNullOrBlank()
+                }
+            }
+            found?.takeIf { it.isNotBlank() }?.let { cover ->
+                applyCovers(mapOf(
+                    keyOf(track.title, artist) to cover))
             }
         }
     }

@@ -1657,29 +1657,39 @@ private fun LyricOffsetPanel(
     /** fix262 关闭面板（双图标恢复原位）；保存也走关闭。 */
     onClose: () -> Unit = {},
 ) {
-    // fix129 右侧竖排栏（宽148dp）：后退上/前进下与歌词进度
-    // 自上而下方向一致；实底 dialogSurface 与其他弹窗统一
     var stepMs by rememberSaveable { mutableLongStateOf(1_000L) }
     val hasLyric = state.lyricStatus == LyricStatus.LOADED &&
         state.lyricLines.isNotEmpty()
     val dirty = state.lyricOffsetMs != state.lyricOffsetSavedMs
     val offsetSec = state.lyricOffsetMs / 1000.0
-    val offsetText = when {
+    // fix265 偏移文字两行：第一行方向+秒数、第二行
+    // 提前/延后说明，宽度不超标题宽度区
+    val offsetLine1 = when {
+        !hasLyric -> "暂无歌词"
         state.lyricOffsetMs > 0 ->
-            "歌词前进 ${"%.1f".format(offsetSec)} 秒（提前显示）"
+            "歌词前进 ${"%.1f".format(offsetSec)} 秒"
         state.lyricOffsetMs < 0 ->
-            "歌词后退 ${"%.1f".format(-offsetSec)} 秒（延后显示）"
-        else -> "偏移 0.0 秒（与歌声同步）"
+            "歌词后退 ${"%.1f".format(-offsetSec)} 秒"
+        else -> "偏移 0.0 秒"
     }
-    // fix251 面板背景随主题与页面搭配，宽度收窄给歌词让位；
-    // fix252 底改 card 合成 background 不透明跟随取色
-    // （旧 surface 半透明透页底，步进 chip 对比被吃掉看不清）
+    val offsetLine2 = when {
+        !hasLyric -> "加载后可微调"
+        state.lyricOffsetMs > 0 -> "（提前显示）"
+        state.lyricOffsetMs < 0 -> "（延后显示）"
+        else -> "（与歌声同步）"
+    }
+    // fix253 步进输入小数点：文本独立保存中间态
+    // （空/「0.」/「2.」都保留），点三档同步回写
+    var stepText by rememberSaveable {
+        mutableStateOf(
+            if (stepMs % 1000L == 0L) "${stepMs / 1000}"
+            else "${stepMs / 1000.0}")
+    }
+    // fix265 新布局：标题完整单行（标题防折行）；偏移两行居中；
+    // 左侧竖排 0.5/1/5 秒、右侧竖排上箭头/下箭头/
+    // 重置；步进输入随面板宽度缩减；最下面 √保存
+    // 与 ×关闭。关闭后睡眠/步调双图标恢复贴边不变
     Column(
-        // fix260 右端浮层面板定宽，不盖满歌词区
-        // fix264 美化：132→160dp 标题+关闭×完整不截断，
-        // 内边距 12dp、间距统一 8/12（4 的倍数），
-        // 去竖向滚动依赖按钮区完整可见，面板高随内容
-        // 居中（宿主 fillMaxHeight(0.92f) 内居中对齐）
         modifier = Modifier.width(160.dp)
             .padding(start = 8.dp)
             .clip(RoundedCornerShape(16.dp))
@@ -1688,53 +1698,40 @@ private fun LyricOffsetPanel(
                 RoundedCornerShape(16.dp))
             .border(1.dp, tokens.outline.copy(alpha = 0.5f),
                 RoundedCornerShape(16.dp))
-            // 小屏高不够时内部滚动兜底，按钮区不截断
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // fix263 步调面板补关闭按钮图标（右上角 ×），
-        // 关闭后睡眠/步调双图标恢复贴边原位；旧口径
-        // 只有底部「关闭」文字钮，易漏看
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        Text(
+            "歌词同步微调", fontSize = tokens.bodySize,
+            fontWeight = FontWeight.SemiBold,
+            color = tokens.onBackground,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = androidx.compose.ui.text.style
+                .TextAlign.Center,
+        )
+        Column(
+            modifier = Modifier.widthIn(max = 120.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                "歌词同步微调", fontSize = tokens.bodySize,
-                fontWeight = FontWeight.SemiBold,
-                color = tokens.onBackground,
-                // fix263审查建议2 标题防折行；fix264
-                // 面板加宽后标题完整显示不截断
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(
-                onClick = onClose,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_close),
-                    contentDescription = "关闭歌词步调面板",
-                    tint = tokens.onSurfaceMuted,
-                    modifier = Modifier.size(20.dp),
+            listOf(offsetLine1, offsetLine2).forEach { line ->
+                Text(
+                    line,
+                    fontSize = tokens.captionSize,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = androidx.compose.ui.text.style
+                        .TextAlign.Center,
+                    color = when {
+                        !hasLyric -> tokens.onSurfaceMuted
+                        dirty -> tokens.primary
+                        else -> tokens.onSurfaceMuted
+                    },
                 )
             }
         }
-        Text(
-            if (hasLyric) offsetText else "暂无歌词，加载后可微调",
-            fontSize = tokens.captionSize,
-            textAlign = androidx.compose.ui.text.style
-                .TextAlign.Center,
-            color = when {
-                !hasLyric -> tokens.onSurfaceMuted
-                dirty -> tokens.primary
-                else -> tokens.onSurfaceMuted
-            },
-        )
         if (dirty && hasLyric) {
             Text(
                 "未保存：切歌将恢复上次保存值",
@@ -1743,30 +1740,24 @@ private fun LyricOffsetPanel(
                     .TextAlign.Center,
             )
         }
-        // fix253 步进自绘胶囊显数字：FilterChip 三等分
-        // 每格约 35dp 内边距吃掉标签，真机只见圆圈不见
-        // 数字；自绘无内边距，0.5秒/1秒/5秒完整显示
-        // fix253 小修 步进输入小数点：stepText 不再以
-        // stepMs 为 remember key——旧口径输「2.」时解析
-        // 成 2 秒改 stepMs 触发重建、文本被重置成「2」，
-        // 小数点被吃掉，再输数字变 25 而不是 2.5。文本
-        // 独立保存中间态（空/「0.」/「2.」都保留），
-        // 点三档时同步回写文本
-        var stepText by rememberSaveable {
-            mutableStateOf(
-                if (stepMs % 1000L == 0L) "${stepMs / 1000}"
-                else "${stepMs / 1000.0}")
-        }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf(500L to "0.5秒", 1_000L to "1秒", 5_000L to "5秒")
-                .forEach { (ms, label) ->
+            // 左侧竖排步进三档（步进自绘胶囊显数字，
+            // 0.5秒/1秒/5秒完整显示）
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(500L to "0.5秒", 1_000L to "1秒",
+                    5_000L to "5秒").forEach { (ms, label) ->
                     val selected = stepMs == ms
                     Box(
-                        modifier = Modifier.weight(1f).height(36.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                        modifier = Modifier.fillMaxWidth()
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(20.dp))
                             .background(
                                 if (selected) tokens.primary
                                 else tokens.card.compositeOver(
@@ -1775,7 +1766,7 @@ private fun LyricOffsetPanel(
                                 1.dp,
                                 if (selected) tokens.primary
                                 else tokens.outline,
-                                RoundedCornerShape(18.dp))
+                                RoundedCornerShape(20.dp))
                             .clickable(enabled = hasLyric) {
                                 stepMs = ms
                                 stepText =
@@ -1796,16 +1787,45 @@ private fun LyricOffsetPanel(
                         )
                     }
                 }
+            }
+            // 右侧竖排上箭头/下箭头/重置
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_lyric_up,
+                    description = "歌词后退",
+                    tipText = "歌词后退（延后显示）",
+                    onClick = { onAdjust(-stepMs) },
+                    enabled = hasLyric,
+                    tint = tokens.onSurface,
+                    buttonSize = 44.dp, iconSize = 26.dp,
+                )
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_lyric_down,
+                    description = "歌词前进",
+                    tipText = "歌词前进（提前显示）",
+                    onClick = { onAdjust(stepMs) },
+                    enabled = hasLyric,
+                    tint = tokens.onSurface,
+                    buttonSize = 44.dp, iconSize = 26.dp,
+                )
+                ControlIconTipButton(
+                    iconRes = R.drawable.ic_lyric_reset,
+                    description = "重置为 0",
+                    onClick = onReset,
+                    enabled = hasLyric,
+                    tint = tokens.onSurfaceMuted,
+                    buttonSize = 44.dp, iconSize = 26.dp,
+                )
+            }
         }
-        // fix253 步进秒数可输入自定义（0.1–30 秒），
-        // 与三档同状态源，输入合法即生效
+        // fix253 步进秒数可输入自定义（0.1–30 秒）；
+        // fix265 宽度随面板自动缩减（占面板宽 84%）
         OutlinedTextField(
             value = stepText,
             onValueChange = { raw ->
-                // 只收数字+单个小数点（整数位 ≤2、小数位
-                // ≤3），中间态「」「0.」「2.」原样保留
-                // 不重置；合法值四舍五入到毫秒生效
-                // （0.29 秒旧截断成 289ms）
                 if (raw.matches(Regex("""\d{0,2}(\.\d{0,3})?"""))) {
                     stepText = raw
                     raw.toDoubleOrNull()
@@ -1818,53 +1838,33 @@ private fun LyricOffsetPanel(
             },
             enabled = hasLyric,
             singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(
+                fontSize = 13.sp),
             label = { Text("步进秒数", fontSize = 12.sp) },
             suffix = { Text("秒", fontSize = 12.sp) },
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Decimal),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(0.84f),
         )
-        // fix251 方向/重置/保存全图标+点按上方3秒提示；
-        // 竖排方向与歌词进度一致：后退（上）→ 前进（下）
-        ControlIconTipButton(
-            iconRes = R.drawable.ic_lyric_up,
-            description = "歌词后退",
-            tipText = "歌词后退（延后显示）",
-            onClick = { onAdjust(-stepMs) },
-            enabled = hasLyric,
-            tint = tokens.onSurface,
-            buttonSize = 48.dp, iconSize = 28.dp,
-        )
-        ControlIconTipButton(
-            iconRes = R.drawable.ic_lyric_down,
-            description = "歌词前进",
-            tipText = "歌词前进（提前显示）",
-            onClick = { onAdjust(stepMs) },
-            enabled = hasLyric,
-            tint = tokens.onSurface,
-            buttonSize = 48.dp, iconSize = 28.dp,
-        )
+        // 最下面 √保存与 ×关闭
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ControlIconTipButton(
-                iconRes = R.drawable.ic_lyric_reset,
-                description = "重置为 0",
-                onClick = onReset,
-                enabled = hasLyric,
-                tint = tokens.onSurfaceMuted,
-            )
-            ControlIconTipButton(
                 iconRes = R.drawable.ic_lyric_save,
                 description = "保存生效",
                 tipText = if (dirty) "保存生效" else "已保存",
-                // fix262 保存后关面板，双图标恢复原位；
-                // 无改动时保存钮置灰，用下方关闭退出
                 onClick = { onSave(); onClose() },
                 enabled = hasLyric && dirty,
                 tint = tokens.primary,
+            )
+            ControlIconTipButton(
+                iconRes = R.drawable.ic_close,
+                description = "关闭歌词步调面板",
+                onClick = onClose,
+                tint = tokens.onSurfaceMuted,
             )
         }
     }

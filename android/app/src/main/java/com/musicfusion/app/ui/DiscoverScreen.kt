@@ -257,6 +257,11 @@ data class DiscoverUiState(
     /** fix264 专题 id->上次打开缓存的首曲封面（横幅
      * 「第一首歌封面」来源，无缓存回落专题图）。 */
     val topicFirstCovers: Map<String, String> = emptyMap(),
+    /** fix265 专题 id->上次打开缓存的封面池（横幅
+     * 「随机动态」来源随机同步一首歌封面，无池回落
+     * 首曲封面/专题图）。 */
+    val topicCoverPools: Map<String, List<String>> =
+        emptyMap(),
     /** 集合详情页（歌单/榜单/收藏/本地/我的歌单共用），null=发现态。 */
     val detail: CollectionDetailUi? = null,
 ) {
@@ -291,8 +296,32 @@ fun <T> windowBatch(
         .take(window)
 }
 
-/** fix263 下拉过阈值后按住时长门槛（防滑一下误触）。 */
-const val PULL_HOLD_MS = 350L
+/** fix265 下拉换批加严：过阈值后按住时长门槛
+ * （350→500ms，轻滑/fling 按住时长不足不触发）。 */
+const val PULL_HOLD_MS = 500L
+
+/** fix265 下拉换批距离门槛（36→72dp，须按住往下
+ * 拉满才算，轻滑短距不触发）。 */
+const val PULL_THRESHOLD_DP = 72
+
+/** fix265 松手近期下拉速度上限（dp/s）：快速滑动/
+ * fling 松手速度高不触发，按住停稳后速度归零。 */
+const val PULL_MAX_RELEASE_VELOCITY_DP_S = 300f
+
+/** fix265 下拉换批触发判定（纯逻辑单测）：距离+
+ * 按住时长双条件且松手速度低才触发。 */
+object PullTriggerLogic {
+    fun shouldTrigger(
+        pullDp: Float,
+        heldAfterThresholdMs: Long,
+        releaseVelocityDpPerSec: Float,
+        refreshing: Boolean,
+    ): Boolean = !refreshing &&
+        pullDp >= PULL_THRESHOLD_DP &&
+        heldAfterThresholdMs >= PULL_HOLD_MS &&
+        releaseVelocityDpPerSec <
+            PULL_MAX_RELEASE_VELOCITY_DP_S
+}
 
 /** fix261 换批池判定：偏移周期走完或池≤步进即见底。 */
 object DiscoverBatchLogic {
@@ -333,57 +362,102 @@ object DiscoverBatchLogic {
         .firstOrNull()?.let { identity(it.value) }
 
     /**
-     * fix263 换批只在常用优先池内轮换：常用卡固定排
-     * 前（池内步进轮换换新面），后面插件卡只在常用
-     * 不足窗口时补位，永不被轮换顶到前排顶替常用；
-     * 常用池≤步进时前排物理换不了（固定常用+补位），
-     * 由上层转重拉。无常用信息（池空）回落整池轮换。
-     * 保留原索引供点卡映射。
+     * fix265 换批常用保留：可见窗口每个位置的平台
+     * 固定为初始常用序排布（commonRank=常用序下标，
+     * -1=非常用），换批只在同一平台内部轮换下一张
+     * 内容，不换掉常用平台位置；其他插件永不顶替
+     * 常用可见位，只在常用卡不足窗口时于尾部补位
+     * （补位区内部轮换）。某常用平台只有一张卡时
+     * 该位保持原卡（见底不顶替）；无常用信息回落
+     * 整池轮换旧口径。保留原索引供点卡映射。
      */
     fun <T> windowBatchCommon(
         list: List<T>, batch: Int, window: Int = 6,
-        step: Int = STEP, isCommon: (T) -> Boolean,
+        step: Int = STEP, commonRank: (T) -> Int,
     ): List<IndexedValue<T>> {
         if (list.isEmpty() || window <= 0) return emptyList()
         val indexed = list.withIndex().toList()
-        val common = indexed.filter { isCommon(it.value) }
+        val common = indexed.filter { commonRank(it.value) >= 0 }
         if (common.isEmpty()) {
             return windowBatch(list, batch, window, step)
         }
-        val rest = indexed.filter { !isCommon(it.value) }
-        if (common.size <= step || step <= 0) {
-            return (common + rest).take(window)
+        val byRank = common.groupBy { commonRank(it.value) }
+        val occurrence = mutableMapOf<Int, Int>()
+        val slots = common.take(window).map { slot ->
+            val rank = commonRank(slot.value)
+            val occ = occurrence[rank] ?: 0
+            occurrence[rank] = occ + 1
+            val group = byRank.getValue(rank)
+            group[(occ + batch).mod(group.size)]
         }
-        val offset = (batch.mod(period(common.size, step)) *
-            step) % common.size
-        val rotated = common.drop(offset) + common.take(offset)
-        return (rotated + rest).take(window)
+        if (slots.size >= window) return slots
+        val rest = indexed.filter { commonRank(it.value) < 0 }
+        if (rest.isEmpty()) return slots
+        val offset = batch.mod(rest.size)
+        val rotatedRest = rest.drop(offset) + rest.take(offset)
+        return slots + rotatedRest.take(window - slots.size)
     }
 
-    /** fix263 有效轮换池：有常用信息时只数常用池。 */
+    /** fix265 有效轮换池：有常用信息时只数常用池。 */
     fun <T> effectivePoolSize(
-        list: List<T>, isCommon: (T) -> Boolean,
+        list: List<T>, commonRank: (T) -> Int,
     ): Int {
-        val common = list.count(isCommon)
+        val common = list.count { commonRank(it) >= 0 }
         return if (common == 0) list.size else common
     }
 
-    /** fix263 常用池口径前两张身份（与界面同窗）。 */
+    /**
+     * fix265 换批周期：各常用平台内容轮完一圈的批
+     * 次数（各平台卡数最小公倍，封顶 36 防极端组合
+     * 无限试批）；无常用信息回落整池周期。周期走完
+     * 即常用池见底，转重拉补池不顶替。
+     */
+    fun <T> batchPeriod(
+        list: List<T>, commonRank: (T) -> Int,
+    ): Int {
+        val common = list.filter { commonRank(it) >= 0 }
+        if (common.isEmpty()) return period(list.size)
+        var result = 1
+        for (count in common.groupingBy(commonRank)
+            .eachCount().values) {
+            var a = result; var b = count
+            while (b != 0) { val t = a % b; a = b; b = t }
+            result = result / a * count
+            if (result >= 36) return 36
+        }
+        return result.coerceAtLeast(1)
+    }
+
+    /** fix265 常用保留口径前两张身份（与界面同窗）。 */
     fun <T> frontIdentitiesCommon(
         list: List<T>, batch: Int,
-        isCommon: (T) -> Boolean,
+        commonRank: (T) -> Int,
+        identity: (T) -> String,
+    ): List<String> = windowIdentitiesCommon(
+        list, batch, STEP, commonRank, identity)
+
+    /**
+     * fix265小修 常用保留口径全窗口身份（歌单/MV
+     * 窗口 6、榜单 chartWindowOf，与界面同窗逐位）：
+     * 落批判定与提示计数按全窗口，前两位平台单卡
+     * 保持原卡、后位可轮换时照常落批，不再只看
+     * 可见前两张而永不落批转重拉。
+     */
+    fun <T> windowIdentitiesCommon(
+        list: List<T>, batch: Int, window: Int,
+        commonRank: (T) -> Int,
         identity: (T) -> String,
     ): List<String> = windowBatchCommon(
-        list, batch, STEP, isCommon = isCommon)
+        list, batch, window, commonRank = commonRank)
         .map { identity(it.value) }
 
-    /** fix263 常用池口径首卡身份（与界面同窗）。 */
+    /** fix265 常用保留口径首卡身份（与界面同窗）。 */
     fun <T> firstIdentityCommon(
         list: List<T>, batch: Int, window: Int,
-        isCommon: (T) -> Boolean,
+        commonRank: (T) -> Int,
         identity: (T) -> String,
     ): String? = windowBatchCommon(
-        list, batch, window, isCommon = isCommon)
+        list, batch, window, commonRank = commonRank)
         .firstOrNull()?.let { identity(it.value) }
 
     /**
@@ -651,17 +725,12 @@ object DiscoverBannerLogic {
     }
 
     /**
-     * fix264 专题匹配过滤：热门歌曲/抖音热歌/热门歌手
-     * 专题里，插件按专题词搜索会混入歌单条目——歌名
-     * 就是主题名（「#热门歌曲」「热门歌曲合集」
-     * 「抖音热歌2025」）或歌手名是主题名冒充。只对
-     * hot/douyin/artists 生效，每日推荐/新歌速递/
-     * 经典老歌与 NAS 自定义不误杀。不做语义相关性
-     * 判定（无标签数据硬判会误杀真歌），只剔主题名
-     * 冒充形态：歌名归一后等于专题短语，或以专题
-     * 短语开头且余下只是通用词（合集/精选/推荐/
-     * 榜单/排行/歌单/年份/期数等）；余下有实义
-     * （「热门歌曲里的你」）保留。纯逻辑单测覆盖。
+     * fix264 专题匹配过滤，fix265 强化：热门歌曲/
+     * 抖音热歌仍混入歌名「热门歌曲…」「抖音热歌D…」
+     * （时长 0:00）歌单冒充条目，热门歌手混入
+     * 「DJ」「200万人」非歌手条目。只对 hot/douyin/
+     * artists 生效，每日推荐/新歌速递/经典老歌与
+     * NAS 自定义不误杀。纯逻辑单测覆盖。
      */
     private val TOPIC_PHRASES = listOf(
         "热门歌曲", "抖音热歌", "热门歌手",
@@ -679,23 +748,52 @@ object DiscoverBannerLogic {
             .lowercase()
             .replace(Regex("[\\s\\p{Punct}·・]+"), "")
 
-    /** 歌名是否主题名冒充（歌单条目形态）。 */
+    /**
+     * fix265 歌名是否专题冒充：归一后包含任一专题
+     * 词即剔（以专题词开头带任意后缀、或中间包含，
+     * 如「热门歌曲2025精选」「抖音热歌D版」）；真歌
+     * 名含专题词按用户口径一并剔，宁可漏显不留冒充
+     * 条目。热门/抖音时长明确为 0（0:00，null 未知
+     * 不算）同剔。
+     */
     fun isTopicTitleMismatch(
         title: String, topicId: String,
+        durationMs: Long? = null,
     ): Boolean {
         if (topicId !in setOf("hot", "douyin", "artists")) {
             return false
         }
+        if (topicId != "artists" && durationMs == 0L) {
+            return true
+        }
         val t = normalizeTopicText(title)
         if (t.isEmpty()) return false
-        return TOPIC_PHRASES.any { phrase ->
-            t == phrase || (t.startsWith(phrase) &&
-                TOPIC_GENERIC_SUFFIX.matches(
-                    t.removePrefix(phrase)))
-        }
+        return TOPIC_PHRASES.any { t.contains(it) }
     }
 
-    /** 歌手名是否主题名冒充（如歌手=「热门歌曲」）。 */
+    /** fix265 热门歌手通用词黑名单（精确匹配，非
+     * 真歌手条目）：DJ/VA/群星/佚名等；DJ某某等
+     * 真名不误杀。只对 artists 生效。 */
+    private val ARTIST_GENERIC_BLACKLIST = setOf(
+        "dj", "va", "variousartists", "群星", "佚名",
+        "未知歌手", "未知", "歌手", "华语群星",
+        "欧美群星", "日韩群星",
+    )
+
+    /** fix265 人数式非歌手名：200万人/100万/3000人/
+     * 二百万人等纯数字或中文数+量词/人。 */
+    private val ARTIST_HEADCOUNT = Regex(
+        "^(\\d+(\\.\\d+)?(万|亿|千|百)(人|位|名|粉丝|听众)?" +
+            "|\\d+(人|位歌手|名歌手|粉丝|听众)" +
+            "|[一二三四五六七八九十百千万亿]+人)$")
+
+    /**
+     * 歌手名是否专题冒充/非歌手条目：专题词冒充
+     * （歌手=「热门歌曲」）三专题都清名；通用词
+     * 黑名单与人数式只对热门歌手剔（热门/抖音歌
+     * 名真实时不因歌手名删歌）。真歌手不误杀：
+     * DJ某某、2NE1、5566、五月天、热门乐队保留。
+     */
     fun isTopicArtistMismatch(
         artist: String, topicId: String,
     ): Boolean {
@@ -703,11 +801,15 @@ object DiscoverBannerLogic {
             return false
         }
         val a = normalizeTopicText(artist)
-        return a.isNotEmpty() && TOPIC_PHRASES.any { phrase ->
-            a == phrase || (a.startsWith(phrase) &&
-                TOPIC_GENERIC_SUFFIX.matches(
-                    a.removePrefix(phrase)))
-        }
+        if (a.isEmpty()) return false
+        if (TOPIC_PHRASES.any { phrase ->
+                a == phrase || (a.startsWith(phrase) &&
+                    TOPIC_GENERIC_SUFFIX.matches(
+                        a.removePrefix(phrase)))
+            }) return true
+        if (topicId != "artists") return false
+        return a in ARTIST_GENERIC_BLACKLIST ||
+            ARTIST_HEADCOUNT.matches(a)
     }
 
     /**
@@ -800,6 +902,25 @@ object DiscoverBannerLogic {
     }
 }
 
+
+/**
+ * fix265 专题随机动态封面记忆：进程内记住每专题
+ * 上次随机封面，下次打开详情/横幅轮到时避开同张
+ * （池中仅一张时只能同张）；详情与横幅共用。
+ */
+object TopicRandomCoverMemory {
+    private val lastByTopic = mutableMapOf<String, String>()
+
+    fun pick(topicId: String, covers: List<String>): String? {
+        val pool = covers.filter { it.isNotBlank() }.distinct()
+        if (pool.isEmpty()) return null
+        val last = lastByTopic[topicId]
+        val chosen = pool.filter { it != last }
+            .randomOrNull() ?: pool.first()
+        lastByTopic[topicId] = chosen
+        return chosen
+    }
+}
 
 /**
  * fix264 专题自制固定封面：程序化绘制（渐变+几何
@@ -1103,12 +1224,38 @@ private fun DiscoverTopicBanner(
             // 或第一首歌封面（上次打开专题缓存，无缓存
             // 回落专题图不空白）；展示=方块缩略图（默认）
             // 或整幅背景图+暗罩
-            val firstCover = if (coverSource ==
+            // fix265 随机动态：横幅分页轮到该专题时从
+            // 缓存封面池随机同步列表一首歌封面（避开
+            // 上次同张，停留不跳变）；无池回落缓存首曲，
+            // 再无回落专题图
+            var randomCover by remember(banner.id) {
+                mutableStateOf<String?>(null)
+            }
+            val isCurrentPage = pagerState.currentPage == page
+            val latestPool = androidx.compose.runtime
+                .rememberUpdatedState(
+                    state.topicCoverPools[banner.id].orEmpty())
+            androidx.compose.runtime.LaunchedEffect(
+                isCurrentPage, coverSource) {
+                if (isCurrentPage && coverSource ==
+                    com.musicfusion.app.settings
+                        .TopicBannerCoverSource.RANDOM_TRACK) {
+                    randomCover = TopicRandomCoverMemory.pick(
+                        banner.id, latestPool.value)
+                }
+            }
+            val firstCover = when (coverSource) {
                 com.musicfusion.app.settings
-                    .TopicBannerCoverSource.FIRST_TRACK)
-                state.topicFirstCovers[banner.id]
-                    ?.takeIf { it.isNotBlank() }
-            else null
+                    .TopicBannerCoverSource.FIRST_TRACK ->
+                    state.topicFirstCovers[banner.id]
+                        ?.takeIf { it.isNotBlank() }
+                com.musicfusion.app.settings
+                    .TopicBannerCoverSource.RANDOM_TRACK ->
+                    randomCover
+                        ?: state.topicFirstCovers[banner.id]
+                            ?.takeIf { it.isNotBlank() }
+                else -> null
+            }
             val asBackground = coverDisplay ==
                 com.musicfusion.app.settings
                     .TopicBannerCoverDisplay.BACKGROUND
@@ -2265,9 +2412,9 @@ fun DiscoverScreen(
             else DiscoverBatchLogic.windowBatchCommon(
                 state.chartCards, state.discoverBatch,
                 window = chartWindow,
-                isCommon = {
-                    it.pluginName in state.chartCommonNames
-                })
+                commonRank = {
+state.chartCommonNames.indexOf(it.pluginName)
+})
         val visibleChartIndexed = when {
             state.selectedOnlinePlugin != null ->
                 rotatedCharts.take(6)
@@ -2328,9 +2475,34 @@ fun DiscoverScreen(
         // 顶部 overscroll 被吃掉大半、行程又长，感觉
         // 拉不动只能拉很短），位移跟手放大 1.6 倍显示
         var pullDistance by remember { mutableStateOf(0f) }
+        // fix265 触发加严：距离门槛 36→72dp（按住往
+        // 下拉满），跟手 1.6 倍视觉不变
+        val pullDensity = androidx.compose.ui.platform
+            .LocalDensity.current.density
         val pullThresholdPx = with(
             androidx.compose.ui.platform.LocalDensity.current) {
-            36.dp.toPx()
+            PULL_THRESHOLD_DP.dp.toPx()
+        }
+        // fix265 近期下拉速度采样（松手速度门：快速
+        // 滑动/fling 不触发，按住停稳后采样过期归零）
+        var pullSampleAt by remember { mutableStateOf(0L) }
+        var pullSampleDistance by remember {
+            mutableStateOf(0f)
+        }
+        var pullVelocityDpPerSec by remember {
+            mutableStateOf(0f)
+        }
+        fun samplePullVelocity() {
+            val now = System.currentTimeMillis()
+            val dt = now - pullSampleAt
+            if (pullSampleAt > 0L && dt in 1..200) {
+                val v = (pullDistance - pullSampleDistance) /
+                    pullDensity * 1000f / dt
+                pullVelocityDpPerSec =
+                    pullVelocityDpPerSec * 0.5f + v * 0.5f
+            }
+            pullSampleAt = now
+            pullSampleDistance = pullDistance
         }
         // fix263 下拉防误触：跟手距离/1.6 倍放大不变，
         // 加按住时长门槛——拉过阈值后须按住满
@@ -2375,7 +2547,9 @@ fun DiscoverScreen(
             .rememberUpdatedState(state.discoverRefreshing)
         val onRefreshNow = androidx.compose.runtime
             .rememberUpdatedState(onRefreshDiscover)
-        fun finishPull() {
+        fun finishPull(
+            flingVelocityDpPerSec: Float? = null,
+        ) {
             if (pullDistance <= 0f) {
                 pullThresholdAt = 0L
                 pullHoldReady = false
@@ -2384,10 +2558,21 @@ fun DiscoverScreen(
             val heldMs = if (pullThresholdAt > 0L)
                 System.currentTimeMillis() -
                     pullThresholdAt else 0L
-            val shouldRefresh =
-                pullDistance >= pullThresholdPx &&
-                    heldMs >= PULL_HOLD_MS &&
-                    !refreshingNow.value
+            // fix265 双条件+速度门：拉满 72dp+过阈按住
+            // 500ms+松手速度低；fling 速度优先，指针
+            // 抬起路用近期采样（停稳 150ms 后归零）
+            val releaseVelocity = flingVelocityDpPerSec
+                ?: if (System.currentTimeMillis() -
+                    pullSampleAt > 150L) 0f
+                else pullVelocityDpPerSec
+            val shouldRefresh = PullTriggerLogic
+                .shouldTrigger(
+                    pullDp = pullDistance / pullDensity,
+                    heldAfterThresholdMs = heldMs,
+                    releaseVelocityDpPerSec =
+                        kotlin.math.abs(releaseVelocity),
+                    refreshing = refreshingNow.value,
+                )
             val from = pullDistance
             pullThresholdAt = 0L
             pullHoldReady = false
@@ -2429,6 +2614,7 @@ fun DiscoverScreen(
                         pullDistance = (pullDistance +
                             available.y).coerceAtMost(
                             pullThresholdPx * 2.4f)
+                        samplePullVelocity()
                         if (pullDistance >= pullThresholdPx &&
                             pullThresholdAt == 0L) {
                             pullThresholdAt =
@@ -2471,6 +2657,7 @@ fun DiscoverScreen(
                         pullReboundJob?.cancel()
                         pullDistance = (pullDistance + available.y)
                             .coerceAtMost(pullThresholdPx * 2.4f)
+                        samplePullVelocity()
                         if (pullDistance >= pullThresholdPx &&
                             pullThresholdAt == 0L) {
                             pullThresholdAt =
@@ -2494,7 +2681,9 @@ fun DiscoverScreen(
                     // PULL_HOLD_MS 松手才换批，滑一下
                     // （快速划过阈值即松手）不触发
                     // fix264 统一 finishPull 回弹清零
-                    finishPull()
+                    // fix265 fling 速度进速度门判定
+                    finishPull(
+                        available.y / pullDensity)
                     return androidx.compose.ui.unit.Velocity.Zero
                 }
 
@@ -2912,11 +3101,9 @@ fun DiscoverScreen(
                                             .windowBatchCommon(
                                             state.recommendedPlaylists,
                                             state.discoverBatch,
-                                            isCommon = {
-                                                it.pluginName in
-                                                    state
-                                                        .playlistCommonNames
-                                            }),
+                                            commonRank = {
+state                                                         .playlistCommonNames.indexOf(it.pluginName)
+}),
                                         key = { _, iv ->
                                             iv.value.key + "|" +
                                                 cardWidthPlaylist.name
@@ -3013,10 +3200,9 @@ fun DiscoverScreen(
                                         .windowBatchCommon(
                                         state.mvRecommendations,
                                         state.discoverBatch,
-                                        isCommon = {
-                                            it.pluginName in
-                                                state.mvCommonNames
-                                        }),
+                                        commonRank = {
+state.mvCommonNames.indexOf(it.pluginName)
+}),
                                     key = { _, iv ->
                                         iv.value.key + "|" +
                                             cardWidthMv.name

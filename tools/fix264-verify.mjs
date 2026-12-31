@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 const ui = f => r('android/app/src/main/java/com/musicfusion/app/ui/' + f);
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.84"') && b.includes('?: 584000'), 'version 0.5.84');
-ok(s.includes('"0.5.84"') && s.includes('"fix264"'), 'server fix264');
+ok(b.includes('?: "0.5.85"') && b.includes('?: 585000'), 'version 0.5.85');
+ok(s.includes('"0.5.85"') && s.includes('"fix265"'), 'server fix264');
 const mp = ui('MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 46/175 unchanged');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 36/107 unchanged');
@@ -41,7 +41,7 @@ ok(ds.includes('fun TopicCoverArt(') &&
 ok(detail.includes('TopicCoverArt(') &&
   detail.includes('lockedFirstCover') &&
   detail.includes('RANDOM_TRACK') &&
-  detail.includes('delay(\n                                        4_000)') &&
+  detail.includes('TopicRandomCoverMemory') &&
   detail.includes('detail.topicId'),
   'detail cover three modes');
 ok(ds.includes('state.topicFirstCovers[banner.id]') &&
@@ -86,27 +86,27 @@ ok(mine.includes('"播放胶囊"') &&
 // 4 MV横竖屏图标重画：左当前右目标箭头指右
 const rotLand = r('android/app/src/main/res/drawable/ic_screen_rotation_to_landscape.xml');
 const rotPort = r('android/app/src/main/res/drawable/ic_screen_rotation.xml');
-ok(rotLand.includes('左手机竖着') && rotLand.includes('右手机横着') &&
-  rotLand.includes('M3.7,6.5h4.6') && rotLand.includes('M13.2,9h7.6'),
-  'portrait state icon left portrait right landscape');
-ok(rotPort.includes('左手机横着') && rotPort.includes('右手机竖着') &&
-  rotPort.includes('M3.2,9h7.6') && rotPort.includes('M16.7,6.5h4.6'),
-  'landscape state icon mirrored');
-ok(theatre.includes('fix264 重画') &&
+ok(rotLand.includes('android:rotation="90"') &&
+  rotLand.includes('M5,11h8.5'),
+  'portrait state icon same vector rotated fix265');
+ok(rotPort.includes('恢复旧版') &&
+  rotPort.includes('M11.5,4h3'),
+  'landscape state icon old restored fix265');
+ok(theatre.includes('fix265 横屏态图标恢复旧版') &&
   theatre.includes('ic_screen_rotation_to_landscape'),
   'theatre uses redrawn icons, rest frozen');
 
 // 5 下拉不回弹：finishPull 三路兜底+回弹动画，门槛冻结
-ok(ds.includes('fun finishPull()') &&
+ok(ds.includes('fun finishPull(') &&
   ds.includes('onPostFling') &&
   ds.includes('PointerEventType') &&
   ds.includes('tween(220)') &&
   ds.includes('下拉不回弹根因'),
   'pull rebound finishPull all paths');
-ok(ds.includes('const val PULL_HOLD_MS = 350L') &&
+ok(ds.includes('const val PULL_HOLD_MS = 500L') &&
   ds.includes('(pullDistance * 1.6f).toDp()') &&
-  ds.includes('36.dp.toPx()'),
-  'pull distance and 350ms gate frozen');
+  ds.includes('PULL_THRESHOLD_DP.dp.toPx()'),
+  'pull distance and hold gate fix265');
 
 // 6 平台下拉排序：四表面同规则+设置+单测
 ok(priority.includes('object PluginDropdownSort') &&
@@ -161,9 +161,9 @@ ok(ds.includes('清搜索词（×/删空）回空词态'),
 
 // 8 步调面板美化：160dp/标题不截断/按钮完整/×保留
 ok(player.includes('Modifier.width(160.dp)') &&
-  player.includes('面板加宽后标题完整显示不截断') &&
+  player.includes('标题完整单行') &&
   player.includes('关闭歌词步调面板') &&
-  player.includes('buttonSize = 48.dp, iconSize = 28.dp'),
+  player.includes('buttonSize = 44.dp, iconSize = 26.dp'),
   'pace panel beautified');
 
 console.log('fix264-verify', n, 'ok');

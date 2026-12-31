@@ -196,43 +196,102 @@ class DiscoverBatchTest {
             grouped)
     }
 
-    @Test fun windowBatchCommonRotatesOnlyCommonPool() {
-        // fix263 换批只在常用池内轮换：常用固定排前
-        // 换新面，后面插件只补位永不顶到前排
+    @Test fun windowBatchCommonKeepsCommonPlatformSlots() {
+        // fix265 换批常用保留：可见位平台固定常用序，
+        // 只在平台内换内容，其他插件不顶替常用位
         val cards = listOf(
             "网易云1", "酷狗1", "QQ1", "汽水1",
-            "网易云2", "酷狗2", "冷门1", "冷门2",
-            "冷门3", "冷门4")
-        val common = setOf("网易云", "酷狗", "QQ", "汽水")
-        fun isCommon(c: String) =
-            common.any { c.startsWith(it) }
+            "网易云2", "酷狗2", "QQ2", "汽水2",
+            "冷门1", "冷门2")
+        val common = listOf("网易云", "酷狗", "QQ", "汽水")
+        fun rank(c: String) =
+            common.indexOfFirst { c.startsWith(it) }
         val batch0 = DiscoverBatchLogic.windowBatchCommon(
-            cards, 0, isCommon = ::isCommon)
-            .map { it.value }
+            cards, 0, commonRank = ::rank).map { it.value }
         assertEquals(cards.take(6), batch0)
         val batch1 = DiscoverBatchLogic.windowBatchCommon(
-            cards, 1, isCommon = ::isCommon)
-            .map { it.value }
-        // 前两张换成常用池下一批，冷门仍只在尾部补位
+            cards, 1, commonRank = ::rank).map { it.value }
+        // 平台位不变（网易/酷狗/QQ/汽水/网易/酷狗），
+        // 内容换成各平台下一张，冷门不进可见位
         assertEquals(
-            listOf("QQ1", "汽水1", "网易云2", "酷狗2",
+            listOf("网易云2", "酷狗2", "QQ2", "汽水2",
                 "网易云1", "酷狗1"),
             batch1)
         assertTrue(batch1.none { it.startsWith("冷门") })
-        // 有效池只数常用
-        assertEquals(6, DiscoverBatchLogic
-            .effectivePoolSize(cards, ::isCommon))
+        // 有效池只数常用；周期=各平台卡数最小公倍
+        assertEquals(8, DiscoverBatchLogic
+            .effectivePoolSize(cards, ::rank))
+        assertEquals(2, DiscoverBatchLogic
+            .batchPeriod(cards, ::rank))
         // 无常用信息回落整池轮换
         assertEquals(
             windowBatch(cards, 1).map { it.value },
             DiscoverBatchLogic.windowBatchCommon(
-                cards, 1, isCommon = { false })
+                cards, 1, commonRank = { -1 })
                 .map { it.value })
-        // 常用池≤步进：常用固定排前+后面补位不轮换
+        // 常用单卡见底：该位保持原卡不顶替，补位只
+        // 在尾部
         val few = listOf("网易云1", "冷门1", "冷门2", "冷门3")
-        assertEquals(few, DiscoverBatchLogic
-            .windowBatchCommon(few, 1, isCommon = ::isCommon)
-            .map { it.value })
+        assertEquals(
+            listOf("网易云1", "冷门2", "冷门3", "冷门1"),
+            DiscoverBatchLogic.windowBatchCommon(
+                few, 1, window = 4, commonRank = ::rank)
+                .map { it.value })
+    }
+
+    @Test fun windowIdentitiesCommonFrontSingleCardsStillBatch() {
+        // fix265小修 A：前两平台各单卡保持原卡，后位
+        // 平台多卡可轮换——全窗口判定应落批，只看
+        // 前两张 changed=0 会永不落批转重拉
+        val cards = listOf(
+            "网易云1", "酷狗1", "QQ1", "汽水1",
+            "QQ2", "汽水2")
+        val common = listOf("网易云", "酷狗", "QQ", "汽水")
+        fun rank(c: String) =
+            common.indexOfFirst { c.startsWith(it) }
+        val front0 = DiscoverBatchLogic
+            .frontIdentitiesCommon(cards, 0, ::rank) { it }
+        val front1 = DiscoverBatchLogic
+            .frontIdentitiesCommon(cards, 1, ::rank) { it }
+        assertEquals(listOf("网易云1", "酷狗1"), front0)
+        assertEquals(front0, front1)
+        assertEquals(0, DiscoverBatchLogic
+            .changedCount(front0, front1))
+        val win0 = DiscoverBatchLogic
+            .windowIdentitiesCommon(cards, 0, 6, ::rank) { it }
+        val win1 = DiscoverBatchLogic
+            .windowIdentitiesCommon(cards, 1, 6, ::rank) { it }
+        assertEquals(cards, win0)
+        assertEquals(
+            listOf("网易云1", "酷狗1", "QQ2", "汽水2",
+                "QQ1", "汽水1"),
+            win1)
+        // 提示计数按全窗口：后四位全变报 4 张
+        assertEquals(4, DiscoverBatchLogic
+            .changedCount(win0, win1))
+        // 榜单窗口参数（如 chartWindowOf=4）同口径
+        assertEquals(2, DiscoverBatchLogic.changedCount(
+            DiscoverBatchLogic.windowIdentitiesCommon(
+                cards, 0, 4, ::rank) { it },
+            DiscoverBatchLogic.windowIdentitiesCommon(
+                cards, 1, 4, ::rank) { it }))
+    }
+
+    @Test fun pullTriggerStrictDoubleGate() {
+        // fix265 轻滑短距不触发
+        assertFalse(PullTriggerLogic.shouldTrigger(
+            40f, 900L, 0f, false))
+        // 拉满但按住时长不足（快速滑过）不触发
+        assertFalse(PullTriggerLogic.shouldTrigger(
+            80f, 200L, 0f, false))
+        // 拉满+按住够但松手速度高（fling）不触发
+        assertFalse(PullTriggerLogic.shouldTrigger(
+            80f, 600L, 900f, false))
+        // 双条件满+速度低才触发；刷新中不重复触发
+        assertTrue(PullTriggerLogic.shouldTrigger(
+            72f, 500L, 0f, false))
+        assertFalse(PullTriggerLogic.shouldTrigger(
+            80f, 600L, 0f, true))
     }
 
     @Test fun topicCoverBackfillAndPlaceholderClean() {
@@ -302,10 +361,13 @@ class DiscoverBatchTest {
         // 不拿全池 size 误判未见底
         val cards = listOf("网易云1", "酷狗1") +
             (1..20).map { "冷门$it" }
-        fun isCommon(c: String) =
-            c.startsWith("网易云") || c.startsWith("酷狗")
+        fun rank(c: String) = when {
+            c.startsWith("网易云") -> 0
+            c.startsWith("酷狗") -> 1
+            else -> -1
+        }
         val effective = DiscoverBatchLogic
-            .effectivePoolSize(cards, ::isCommon)
+            .effectivePoolSize(cards, ::rank)
         assertEquals(2, effective)
         assertTrue(DiscoverBatchLogic.poolExhausted(
             playlistPool = effective, mvPool = effective,
@@ -318,40 +380,58 @@ class DiscoverBatchTest {
     }
 
     @Test fun topicMismatchFilterHotDouyinArtists() {
-        // fix264 主题名冒充歌名剔除（正例）
+        // fix265 歌名包含专题词即剔（开头带任意后缀/
+        // 中间包含都算）
         for (title in listOf(
             "#热门歌曲", "热门歌曲", "热门歌曲合集",
-            "热门歌曲精选推荐", "抖音热歌", "抖音热歌2025",
+            "热门歌曲2025精选", "抖音热歌", "抖音热歌D版",
             "热门歌手", "热歌榜", "＃抖音热歌 串烧",
+            "2025热门歌曲排行榜",
         )) {
             assertTrue(title, DiscoverBannerLogic
                 .isTopicTitleMismatch(title, "hot"))
             assertTrue(title, DiscoverBannerLogic
                 .isTopicTitleMismatch(title, "douyin"))
         }
-        // 真歌不误杀（反例）：余下有实义/普通歌名
-        for (title in listOf(
-            "热门歌曲里的你", "抖音热歌串烧版",
-            "晴天", "热歌", "抖音里的歌",
-        )) {
+        // 时长明确 0 剔（抖音 0:00 冒充条目），
+        // null 未知不剔；热门歌手不按时长剔
+        assertTrue(DiscoverBannerLogic
+            .isTopicTitleMismatch("海屿你", "douyin", 0L))
+        assertFalse(DiscoverBannerLogic
+            .isTopicTitleMismatch("海屿你", "douyin", null))
+        assertFalse(DiscoverBannerLogic
+            .isTopicTitleMismatch("海屿你", "artists", 0L))
+        // 普通歌名不误杀
+        for (title in listOf("晴天", "热歌", "抖音里的歌")) {
             assertFalse(title, DiscoverBannerLogic
                 .isTopicTitleMismatch(title, "hot"))
         }
         // 每日推荐/新歌速递/经典老歌不生效不误杀
         for (id in listOf("daily", "new", "classic")) {
             assertFalse(DiscoverBannerLogic
-                .isTopicTitleMismatch("热门歌曲", id))
+                .isTopicTitleMismatch("热门歌曲", id, 0L))
             assertFalse(DiscoverBannerLogic
-                .isTopicArtistMismatch("热门歌曲", id))
+                .isTopicArtistMismatch("DJ", id))
         }
-        // 歌手名冒充
-        assertTrue(DiscoverBannerLogic
-            .isTopicArtistMismatch("热门歌曲", "artists"))
+        // 热门歌手非歌手条目：DJ/人数式剔，真歌手保留
+        for (artist in listOf(
+            "DJ", "dj", "200万人", "100万", "3000人",
+            "二百万人", "群星", "热门歌曲",
+        )) {
+            assertTrue(artist, DiscoverBannerLogic
+                .isTopicArtistMismatch(artist, "artists"))
+        }
+        for (artist in listOf(
+            "周杰伦", "DJ Snake", "2NE1", "5566",
+            "五月天", "热门乐队",
+        )) {
+            assertFalse(artist, DiscoverBannerLogic
+                .isTopicArtistMismatch(artist, "artists"))
+        }
+        // 黑名单只对热门歌手：热门/抖音不因 DJ 删歌
+        assertFalse(DiscoverBannerLogic
+            .isTopicArtistMismatch("DJ", "hot"))
         assertTrue(DiscoverBannerLogic
             .isTopicArtistMismatch("#抖音热歌", "douyin"))
-        assertFalse(DiscoverBannerLogic
-            .isTopicArtistMismatch("周杰伦", "artists"))
-        assertFalse(DiscoverBannerLogic
-            .isTopicArtistMismatch("热门乐队", "artists"))
     }
 }

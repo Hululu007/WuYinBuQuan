@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 const ui = f => r('android/app/src/main/java/com/musicfusion/app/ui/' + f);
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.84"') && b.includes('?: 584000'), 'version 0.5.84');
-ok(s.includes('"0.5.84"') && s.includes('"fix264"'), 'server fix262');
+ok(b.includes('?: "0.5.85"') && b.includes('?: 585000'), 'version 0.5.85');
+ok(s.includes('"0.5.85"') && s.includes('"fix265"'), 'server fix262');
 const mp = ui('MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 46/175 unchanged');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 36/107 unchanged');
@@ -90,7 +90,7 @@ ok(mine.includes('卡片宽度') && mine.includes('DiscoverCardWidthMode.entries
   'card width settings UI');
 
 // 4 下拉换批拉不动修复
-ok(ds.includes('36.dp.toPx()') && ds.includes('onPreScroll') &&
+ok(ds.includes('PULL_THRESHOLD_DP.dp.toPx()') && ds.includes('onPreScroll') &&
   ds.includes('(pullDistance * 1.6f).toDp()') &&
   ds.includes('短拉触发'), 'pull short threshold amplified follow');
 

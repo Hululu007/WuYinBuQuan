@@ -4,8 +4,8 @@ let n = 0;
 const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.84"') && b.includes('?: 584000'), 'version 0.5.84');
-ok(s.includes('"0.5.84"') && s.includes('"fix264"'), 'server fix261');
+ok(b.includes('?: "0.5.85"') && b.includes('?: 585000'), 'version 0.5.85');
+ok(s.includes('"0.5.85"') && s.includes('"fix265"'), 'server fix261');
 const mile = r('android/app/src/main/java/com/musicfusion/app/ui/MilestoneProgress.kt');
 ok(mile.includes('TOTAL_DONE = 46') &&
    mile.includes('MilestoneProgress("v0.5", "模块化/发现听歌识曲", 36, 107)'),
@@ -83,10 +83,10 @@ const exitIcon = r('android/app/src/main/res/drawable/ic_player_fullscreen_exit.
 ok(exitIcon.includes('fix254 退出全屏方向修'),
    'exit fullscreen icon inward fix254');
 const rotIcon = r('android/app/src/main/res/drawable/ic_screen_rotation.xml');
-ok(rotIcon.includes('左手机横着') &&
-   rotIcon.includes('右手机竖着') &&
-   rotIcon.includes('箭头自左上指向右侧竖手机'),
-   'rotation icon left landscape right portrait fix264');
+ok(rotIcon.includes('恢复旧版') &&
+   rotIcon.includes('M5,11h8.5') &&
+   rotIcon.includes('M11.5,4h3'),
+   'rotation icon old overlapping restored fix265');
 // 小修：舞台未唱低饱和/墓碑时间比较/步进小数点
 ok(pal.includes('舞台未唱色低饱和') &&
    pal.includes('hslColor(dominantHue, 0.12f, inactiveLightness)') &&

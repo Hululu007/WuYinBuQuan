@@ -6,8 +6,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 // 版本 v0.5.71/fix241 全仓一致
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.84"') && b.includes('?: 584000'), 'version 0.5.71');
-ok(s.includes('"0.5.84"') && s.includes('"fix264"'), 'server version fix241');
+ok(b.includes('?: "0.5.85"') && b.includes('?: 585000'), 'version 0.5.71');
+ok(s.includes('"0.5.85"') && s.includes('"fix265"'), 'server version fix241');
 
 // 1) 熔断纯逻辑：连续失败3次熔断5分钟，成功清零，到期半开
 const breaker = r('android/app/src/main/java/com/musicfusion/app/plugin/ResolveCircuitBreaker.kt');

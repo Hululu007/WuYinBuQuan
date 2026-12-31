@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 const ui = f => r('android/app/src/main/java/com/musicfusion/app/ui/' + f);
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.84"') && b.includes('?: 584000'), 'version 0.5.84');
-ok(s.includes('"0.5.84"') && s.includes('"fix264"'), 'server fix263');
+ok(b.includes('?: "0.5.85"') && b.includes('?: 585000'), 'version 0.5.85');
+ok(s.includes('"0.5.85"') && s.includes('"fix265"'), 'server fix263');
 const mp = ui('MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 46/175 unchanged');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 36/107 unchanged');
@@ -75,11 +75,9 @@ const rotPort = r('android/app/src/main/res/drawable/ic_screen_rotation.xml');
 ok(theatre.includes('ic_screen_rotation_to_landscape') &&
   theatre.includes('if (landscape)\n                        R.drawable.ic_screen_rotation'),
   'rotation icon by state indicates target');
-ok(rotLand.includes('左手机竖着') &&
-  rotLand.includes('右手机横着') &&
-  rotPort.includes('左手机横着') &&
-  rotPort.includes('右手机竖着'),
-  'rotation icons redrawn left current right target fix264');
+ok(rotPort.includes('恢复旧版') &&
+  rotLand.includes('android:rotation="90"'),
+  'rotation icons old restored + rotated fix265');
 ok(theatre.includes('横屏控制区+进度条缩矮') &&
   theatre.includes('Modifier.height(28.dp)') &&
   theatre.includes('buttonSize = if (landscape) 44.dp else 56.dp'),
@@ -90,15 +88,15 @@ ok(theatre.includes('WindowInsets.statusBars.getTop') &&
   'title capsule up with status bar insets');
 
 // 5 下拉防误触：按住时长门槛+底部不累计，跟手/1.6倍不变
-ok(ds.includes('const val PULL_HOLD_MS = 350L') &&
-  ds.includes('heldMs >= PULL_HOLD_MS') &&
+ok(ds.includes('const val PULL_HOLD_MS = 500L') &&
+  ds.includes('heldAfterThresholdMs >= PULL_HOLD_MS') &&
   ds.includes('按住片刻，松手换一批'),
   'pull hold duration gate');
 ok(ds.split('lastScrolledAt >= 250L').length - 1 === 2 &&
   ds.includes('底部防误触时间窗'),
   'bottom pull does not accumulate');
 ok(ds.includes('(pullDistance * 1.6f).toDp()') &&
-  ds.includes('36.dp.toPx()'),
+  ds.includes('PULL_THRESHOLD_DP.dp.toPx()'),
   'pull follow distance and 1.6x unchanged');
 
 // 6 刷新保常用与慢源+换批常用池内轮换
@@ -113,11 +111,11 @@ ok(ds.includes('fun <T> windowBatchCommon(') &&
   ds.includes('mvCommonNames') &&
   ds.includes('chartCommonNames'),
   'batch rotates only inside common pool');
-ok(dvm.includes('frontIdentitiesCommon(') &&
+ok(dvm.includes('windowIdentitiesCommon(') &&
   dvm.includes('firstIdentityCommon(') &&
   dvm.includes('effectivePoolSize(st.recommendedPlaylists)'),
   'vm batch judgement same common window as ui');
-ok(batchTest.includes('windowBatchCommonRotatesOnlyCommonPool'),
+ok(batchTest.includes('windowBatchCommonKeepsCommonPlatformSlots'),
   'common pool rotation tests');
 // 6追加 发现页范围行去掉，搜索页范围行保留（共用 scope 状态不动）
 ok((ds.match(/DiscoverScopeChips\(/g) || []).length === 2 &&
@@ -148,12 +146,10 @@ ok(fs.existsSync('android/app/src/main/res/drawable/ic_close.xml'),
   'close icon resource');
 
 // 独立审查 B1-B3 + 建议1-3
-ok(dvm.includes('val poolSizes = sectionPoolSizes(st)') &&
-  dvm.includes('playlistPool = poolSizes[0]') &&
-  dvm.includes('mvPool = poolSizes[1]') &&
-  dvm.includes('chartPool = poolSizes[2]') &&
+ok(dvm.includes('sectionBatchPeriod(st)') &&
+  dvm.includes('next.first % period != 0') &&
   !dvm.includes('playlistPool = st.recommendedPlaylists.size'),
-  'B1 poolExhausted uses common effective pool');
+  'B1 exhausted uses common batch period fix265');
 ok(batchTest.includes('poolExhaustedUsesCommonEffectivePool'),
   'B1 pool exhausted test');
 ok(adapters.includes('fun nameOf(key: String)') &&
@@ -172,8 +168,9 @@ ok(detail.includes('val scopedTracks = remember(visibleIndexed)') &&
   nav.includes('onDetailPlayAll = { shuffle, scopedTracks ->'),
   'suggestion1 artist scope buttons/header/prefetch');
 ok(player.includes('标题防折行') &&
-  player.includes('softWrap = false,\n                overflow = TextOverflow.Ellipsis,\n                modifier = Modifier.weight(1f),'),
-  'suggestion2 pace title no wrap');
+  player.includes('"歌词同步微调"') &&
+  player.includes('softWrap = false,'),
+  'suggestion2 pace title no wrap fix265 layout');
 ok(ds.includes('key(cardWidthContinue)') &&
   ds.includes('cardWidthChart.name + "|"') &&
   ds.split('discover-banner|').length - 1 === 5,

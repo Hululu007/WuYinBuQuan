@@ -5,8 +5,8 @@ const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1);
 const ui = f => r('android/app/src/main/java/com/musicfusion/app/ui/' + f);
 const b = r('android/app/build.gradle.kts');
 const s = r('server/src/version.ts');
-ok(b.includes('?: "0.5.84"') && b.includes('?: 584000'), 'version 0.5.84');
-ok(s.includes('"0.5.84"') && s.includes('"fix264"'), 'server fix261');
+ok(b.includes('?: "0.5.85"') && b.includes('?: 585000'), 'version 0.5.85');
+ok(s.includes('"0.5.85"') && s.includes('"fix265"'), 'server fix261');
 const mp = ui('MilestoneProgress.kt');
 ok(mp.includes('TOTAL_DONE = 46') && mp.includes('46/175=26.3%'), 'about 46/175 unchanged');
 ok(mp.includes(', 36, 107)') && mp.includes('36/107=33.6%'), 'about 36/107 unchanged');
@@ -29,7 +29,7 @@ ok(ds.includes('frontIdentities(') &&
   !ds.includes('visibleIdentities'),
   'front-two identity counting');
 // fix263 计数改常用池口径 frontIdentitiesCommon
-ok(vm.includes('logic.frontIdentitiesCommon(') &&
+ok(vm.includes('logic.windowIdentitiesCommon(') &&
   vm.includes('logic.refreshMessage(pools, changed, time)'),
   'vm counts front-two + refresh wording');
 const nav = ui('AppNav.kt');

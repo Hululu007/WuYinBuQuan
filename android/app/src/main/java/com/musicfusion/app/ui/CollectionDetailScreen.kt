@@ -197,7 +197,9 @@ fun CollectionDetailScreen(
                 ) {
                     // fix264 专题详情封面三选：自制固定图
                     // （默认，不借首曲）/第一首歌封面首见
-                    // 锁定不变/随机歌曲封面 4 秒轮换；
+                    // 锁定不变/随机动态（fix265 每次打开
+                    // 从列表随机同步一首歌封面，避开上次
+                    // 同张，停留不跳变）；
                     // 歌手二级仍该歌手头像（冻结），普通
                     // 详情仍原封面
                     val topicId = detail.topicId
@@ -241,28 +243,18 @@ fun CollectionDetailScreen(
                             com.musicfusion.app.settings
                                 .TopicDetailCoverMode
                                 .RANDOM_TRACK
-                        // fix264审查建议2 key 只留
-                        // randomMode（名单渐进变化不重启
-                        // 轮换计时），内部读最新名单并
-                        // 避开当前张不连跳同图
-                        val latestCovers = androidx.compose
-                            .runtime.rememberUpdatedState(
-                                listCovers)
-                        LaunchedEffect(randomMode) {
-                            if (randomMode) {
-                                while (true) {
-                                    val covers =
-                                        latestCovers.value
-                                    if (covers.isNotEmpty()) {
-                                        randomCover = covers
-                                            .filter {
-                                                it != randomCover
-                                            }.randomOrNull()
-                                            ?: covers.first()
-                                    }
-                                    kotlinx.coroutines.delay(
-                                        4_000)
-                                }
+                        // fix265 随机动态：列表封面到齐
+                        // 后抽一张锁定（渐进上屏不重抽、
+                        // 停留不跳变），避开上次打开同张
+                        LaunchedEffect(randomMode,
+                            listCovers.isNotEmpty()) {
+                            if (randomMode &&
+                                randomCover == null &&
+                                listCovers.isNotEmpty() &&
+                                topicId != null) {
+                                randomCover =
+                                    TopicRandomCoverMemory
+                                        .pick(topicId, listCovers)
                             }
                         }
                         CoverImage(

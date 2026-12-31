@@ -1,18 +1,24 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <!-- fix264 竖屏态示意去横屏：左手机竖着（描边，
-         当前态）、右手机横着（填充强调，目标态），
-         弧线箭头自左上指向右侧横手机 -->
-    <path android:pathData="M3.7,6.5h4.6a1.2,1.2 0 0 1 1.2,1.2v9.6a1.2,1.2 0 0 1 -1.2,1.2H3.7a1.2,1.2 0 0 1 -1.2,-1.2V7.7a1.2,1.2 0 0 1 1.2,-1.2z"
-        android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.4"/>
-    <path android:pathData="M4.8,8.2h2.4"
-        android:strokeColor="#FF000000" android:strokeWidth="1.1" android:strokeLineCap="round"/>
-    <path android:pathData="M13.2,9h7.6a1.2,1.2 0 0 1 1.2,1.2v3.6a1.2,1.2 0 0 1 -1.2,1.2h-7.6a1.2,1.2 0 0 1 -1.2,-1.2v-3.6A1.2,1.2 0 0 1 13.2,9z"
-        android:fillColor="#FF000000" android:fillAlpha="0.22"
-        android:strokeColor="#FF000000" android:strokeWidth="1.4"/>
-    <path android:pathData="M13.9,10.8v2.4"
-        android:strokeColor="#FF000000" android:strokeWidth="1.1" android:strokeLineCap="round"/>
-    <path android:pathData="M6,3.6C9.5,1.8 14.5,2.2 17.6,5.6"
-        android:fillColor="#00000000"
-        android:strokeColor="#FF000000" android:strokeWidth="1.4" android:strokeLineCap="round"/>
-    <path android:pathData="M18.6,7.4L15.4,6.2L17.8,3.9z" android:fillColor="#FF000000"/>
+    <!-- fix265 竖屏态图标=横屏旧版图标同一矢量整体
+         绕手机重叠转动轴（pivot 12,12，弧箭头圆心）
+         顺时针旋转 90 度，路径逐字相同不重画。
+         提示「切换横屏」 -->
+    <group android:pivotX="12" android:pivotY="12" android:rotation="90">
+        <path android:pathData="M5,11h8.5a1.5,1.5 0 0 1 1.5,1.5v3a1.5,1.5 0 0 1 -1.5,1.5H5a1.5,1.5 0 0 1 -1.5,-1.5v-3A1.5,1.5 0 0 1 5,11z"
+            android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.4"/>
+        <path android:pathData="M5.3,12.9v2.2"
+            android:strokeColor="#FF000000" android:strokeWidth="1.1" android:strokeLineCap="round"/>
+        <path android:pathData="M11.5,4h3a1.5,1.5 0 0 1 1.5,1.5v8a1.5,1.5 0 0 1 -1.5,1.5h-3a1.5,1.5 0 0 1 -1.5,-1.5v-8A1.5,1.5 0 0 1 11.5,4z"
+            android:fillColor="#FF000000" android:fillAlpha="0.22"
+            android:strokeColor="#FF000000" android:strokeWidth="1.4"/>
+        <path android:pathData="M12.3,6.1h1.4"
+            android:strokeColor="#FF000000" android:strokeWidth="1.1" android:strokeLineCap="round"/>
+        <path android:pathData="M2.34,9.41A10,10 0 0 1 3.81,6.26M4.93,4.93A10,10 0 0 1 7.46,3.09M9.08,2.44A10,10 0 0 1 12,2M13.74,2.15A10,10 0 0 1 16.38,3.01"
+            android:fillColor="#00000000"
+            android:strokeColor="#FF000000" android:strokeWidth="1.3" android:strokeLineCap="round"/>
+        <path android:pathData="M18.9,4.1L16.2,3.1L17.1,0.9z" android:fillColor="#FF000000"/>
+        <path android:pathData="M12,10.1a1.9,1.9 0 1 0 0.01,0z"
+            android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="0.7"/>
+        <path android:pathData="M12,11.05a0.95,0.95 0 1 0 0.01,0z" android:fillColor="#FF000000"/>
+    </group>
 </vector>
